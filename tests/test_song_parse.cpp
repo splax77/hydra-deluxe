@@ -315,9 +315,11 @@ TEST_CASE(".mid: each difficulty reads only the kick at its own pitch") {
     for (const Difficulty d : kAllDifficulties) {
         CAPTURE(difficulty_name(d));
         const Song song = load_songbytes_mid(data, ChartReading{d});
-        REQUIRE(song.sequence.size() == 1);
+        CHECK(song.sequence.size() == 1);
+        if (song.sequence.size() != 1) { want_tick += kBeat; continue; }
         CHECK(song.sequence[0].timecode.ticks() == want_tick);
-        REQUIRE(song.sequence[0].chord.notes().size() == 1);
+        CHECK(song.sequence[0].chord.notes().size() == 1);
+        if (song.sequence[0].chord.notes().size() != 1) { want_tick += kBeat; continue; }
         CHECK(song.sequence[0].chord.notes()[0].colortype == NoteColor::Kick);
         want_tick += kBeat;
     }
@@ -497,11 +499,13 @@ TEST_CASE("corpus .chart: the last note end spans every section, through the tem
                     (!drums_end || *end > *drums_end))
                     drums_end = end;
         }
-        REQUIRE(want.has_value());
+        CHECK(want.has_value());
+        if (!want.has_value()) continue;
         if (!drums_end || *want > *drums_end) ++past_drums;
 
         const Song song = load_songpath(path, ChartReading{});
-        REQUIRE(song.last_note_end_tick.has_value());
+        CHECK(song.last_note_end_tick.has_value());
+        if (!song.last_note_end_tick.has_value()) continue;
         CHECK(*song.last_note_end_tick == *want);
         // One microsecond: far under any error a wrong tempo segment makes,
         // far over the rounding of two sums of doubles.
@@ -684,7 +688,8 @@ TEST_CASE("drum lanes: each corpus lane is a lane line or marker of its own file
             // pad, so each one is lit and none is dropped.
             const auto sections = chart_text_sections(path);
             const auto drums = sections.find(expert_drums);
-            REQUIRE(drums != sections.end());
+            CHECK(drums != sections.end());
+            if (drums == sections.end()) continue;
             size_t lines = 0;
             for (const ChartTextLine& l : drums->second) {
                 if (l.words[0] != "S" || l.words.size() < 3) continue;
@@ -704,7 +709,8 @@ TEST_CASE("drum lanes: each corpus lane is a lane line or marker of its own file
             // note-off, both read from the drum track by the file reader.
             const MidiFile file = MidiFile(read_file_bytes(path));
             const MidiTrack* track = file.drums_track();
-            REQUIRE(track != nullptr);
+            CHECK(track != nullptr);
+            if (track == nullptr) continue;
             std::map<int, int64_t> open;  // marker pitch -> its note-on tick
             std::vector<std::pair<int64_t, int64_t>> markers;  // start, end
             int64_t tick = 0;
@@ -905,10 +911,11 @@ TEST_CASE("drum lanes take their pads from the shuffled notes with Note Shuffle 
         } catch (const KindedError& e) {
             // A chart the game freezes on has no shuffled song to compare
             // (the freeze test below); any other error fails here.
-            REQUIRE(e.kind() == ErrorKind::NoteShuffleFreezes);
+            CHECK(e.kind() == ErrorKind::NoteShuffleFreezes);
             continue;
         }
-        REQUIRE(shuffled->drum_lanes.size() == plain.drum_lanes.size());
+        CHECK(shuffled->drum_lanes.size() == plain.drum_lanes.size());
+        if (shuffled->drum_lanes.size() != plain.drum_lanes.size()) continue;
         for (size_t i = 0; i < plain.drum_lanes.size(); ++i) {
             CAPTURE(i);
             const DrumLane& lane = shuffled->drum_lanes[i];
@@ -1189,7 +1196,8 @@ TEST_CASE("mid: Won't Get Fooled Again (O) reads each kick's velocity as its dyn
         const int64_t at = ts.timecode.ticks();
         CAPTURE(at);
         const auto it = kick_velocities.find(at);
-        REQUIRE(it != kick_velocities.end());
+        CHECK(it != kick_velocities.end());
+        if (it == kick_velocities.end()) continue;
         const std::vector<int>& vels = it->second;
         const bool accent = std::find(vels.begin(), vels.end(), 127) != vels.end();
         const bool ghost = std::find(vels.begin(), vels.end(), 1) != vels.end();
@@ -1370,7 +1378,8 @@ TEST_CASE(".chart: disco markers match the pinned tables") {
                     "ExpertDrums", std::string(prior_on ? "  0 = E mix_3_drums0d\n" : "") +
                                        "  0 = N 0 0\n  192 = E " + marker + "\n  192 = N 1 0\n"));
                 const Song song = load_songbytes_chart(data, ChartReading{});
-                REQUIRE(song.sequence.size() == 2);
+                CHECK(song.sequence.size() == 2);
+                if (song.sequence.size() != 2) continue;
 
                 // A flipped red pad reads as a yellow cymbal.
                 const bool flipped = song.sequence[1].chord.at(NoteColor::Yellow).has_value();
@@ -1399,7 +1408,8 @@ TEST_CASE(".mid: disco markers match the pinned tables") {
                 ev.push_back(note_on(97, 100));                    // tick 480: red
                 ev.push_back(end_of_track());
                 const Song song = load_songbytes_mid(smf_drums(concat(ev)), ChartReading{});
-                REQUIRE(song.sequence.size() == 2);
+                CHECK(song.sequence.size() == 2);
+                if (song.sequence.size() != 2) continue;
                 const bool flipped = song.sequence[1].chord.at(NoteColor::Yellow).has_value();
                 CHECK_MESSAGE(flipped == want_flip(kDiscoAnswers[shape], byte, prior_on),
                               "byte " << byte << ", shape " << shape << ", prior " << prior_on);

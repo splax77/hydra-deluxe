@@ -558,10 +558,12 @@ TEST_CASE("struck_at: a chord exactly on the playhead counts as hit") {
     for (size_t i = 0; i < pd.scene.activations.size(); ++i) {
         const double from = i == 0 ? 0.0 : pd.scene.activations[i - 1].ms;
         const std::optional<double> jump = activation_jump_ms(pd.scene, from, +1);
-        REQUIRE(jump.has_value());
+        CHECK(jump.has_value());
+        if (!jump.has_value()) continue;
         INFO("activation " << i << " at " << *jump << " ms");
         const ReplayChord* c = struck_chord(r, *jump);
-        REQUIRE(c != nullptr);
+        CHECK(c != nullptr);
+        if (c == nullptr) continue;
         CHECK(c->ms == doctest::Approx(*jump));
         const std::string detail = score_box_at(pd.scene, *jump).detail;
         CHECK(detail.find("combo " + std::to_string(c->combo_after)) != std::string::npos);
@@ -593,15 +595,17 @@ TEST_CASE("score box: the multiplier is the replay's, doubled on chords Star Pow
     for (const PreviewActivation& act : scene.activations) {
         if (!act.has_sp_end) continue;
         const double before = act.sp_end_ms - 1.0;
-        REQUIRE(before > act.ms);
+        CHECK(before > act.ms);
         const ReplayChord* in = struck_chord(r, before);
-        REQUIRE(in != nullptr);
+        CHECK(in != nullptr);
+        if (in == nullptr) continue;
         CHECK(in->in_sp);
         CHECK(in->multiplier_shown == in->multiplier_after * kStarPowerMultiplier);
         CHECK(score_box_at(scene, before).detail ==
               score_detail(in->multiplier_shown, in->combo_after));
         const ReplayChord* at_end = struck_chord(r, act.sp_end_ms);
-        REQUIRE(at_end != nullptr);
+        CHECK(at_end != nullptr);
+        if (at_end == nullptr) continue;
         CHECK(score_box_at(scene, act.sp_end_ms).detail ==
               score_detail(at_end->multiplier_after, at_end->combo_after));
         ++ends_checked;
@@ -929,8 +933,9 @@ TEST_CASE("drain box: active inside the stored SP window, idle outside it") {
     for (size_t i = 0; i < scene.activations.size(); ++i) {
         const PreviewActivation& a = scene.activations[i];
         INFO("activation at tick " << a.tick);
-        REQUIRE(a.sp_end_tick == pd.path->walk_activations()[i].window_end_tick());
-        REQUIRE(a.sp_window().has_value());
+        CHECK(a.sp_end_tick == pd.path->walk_activations()[i].window_end_tick());
+        CHECK(a.sp_window().has_value());
+        if (!a.sp_window().has_value()) continue;
         const double start = a.sp_window()->first;
         const double end = a.sp_window()->second;
 
@@ -1363,8 +1368,8 @@ TEST_CASE("activation jumps: nearest activation before or after the playhead") {
         const std::optional<double> next = activation_jump_ms(pd.scene, acts[i].ms, +1);
         const std::optional<double> prev = activation_jump_ms(pd.scene, acts[i].ms, -1);
         if (i + 1 < acts.size()) {
-            REQUIRE(next.has_value());
-            CHECK(*next == doctest::Approx(want[i + 1]));
+            CHECK(next.has_value());
+            if (next.has_value()) CHECK(*next == doctest::Approx(want[i + 1]));
             // Between activation i and the next, each way lands on one of the two.
             const double mid = (acts[i].ms + acts[i + 1].ms) / 2.0;
             CHECK(activation_jump_ms(pd.scene, mid, +1) == doctest::Approx(want[i + 1]));
@@ -1373,7 +1378,8 @@ TEST_CASE("activation jumps: nearest activation before or after the playhead") {
             CHECK_FALSE(next.has_value());
         }
         if (i > 0) {
-            REQUIRE(prev.has_value());
+            CHECK(prev.has_value());
+            if (!prev.has_value()) continue;
             CHECK(*prev == doctest::Approx(want[i - 1]));
         } else {
             CHECK_FALSE(prev.has_value());

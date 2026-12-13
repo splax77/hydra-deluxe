@@ -110,7 +110,8 @@ void check_tight_notes(const Path& shown, const CoachList& list, double limit) {
             continue;
         }
         const std::optional<double> needs = acts[i].difficulty();
-        REQUIRE(needs.has_value());
+        CHECK(needs.has_value());
+        if (!needs.has_value()) continue;
         CHECK(note.find(hydra::format_ms(*needs)) != std::string::npos);
         CHECK(note.find(hydra::format_ms_whole(limit)) != std::string::npos);
     }
@@ -138,9 +139,11 @@ TEST_CASE("coach rows: a two-click path's rows read their costs and tiers from t
         const hydra::pathbuilder::CoachRow& row = list.rows[i];
         CHECK(row.act_tick == acts[i].timecode.ticks());
         CHECK(row.token == acts[i].notationstr());
-        REQUIRE(row.cost.has_value());
+        CHECK(row.cost.has_value());
+        if (!row.cost.has_value()) continue;
         CHECK(*row.cost == costs.windows[i]);
-        REQUIRE(row.tier.has_value());
+        CHECK(row.tier.has_value());
+        if (!row.tier.has_value()) continue;
         CHECK(*row.tier == hydra::app::cost_tier(costs.windows[i], bf0));
         // A row inside the limit, or under no limit, carries no note.
         if (!c.settings.ms_filter || acts[i].within_ms_limit(*c.settings.ms_filter))
@@ -339,7 +342,7 @@ TEST_CASE("coach click: a fill that rules out a later window is refused in the l
     size_t refused = 0;
     for (const int64_t tick : unused) {
         CAPTURE(tick);
-        REQUIRE(tick < best[0].act_tick);
+        CHECK(tick < best[0].act_tick);
         // On a path with no window the fill can be activated, so a refusal
         // once the path's windows are kept is a later window's doing.
         const ClickResult alone = hydra::pathbuilder::start_window(*c.graph, c.settings, {}, tick);
@@ -391,10 +394,13 @@ TEST_CASE("coach end: choosing the last window's end pins it") {
         others += hydra::pathbuilder::is_kept_end(four[3], end) ? 0 : 1;
         const ClickResult chosen =
             hydra::pathbuilder::choose_end(*c.graph, c.settings, four, end.window);
-        REQUIRE(chosen.windows.has_value());
-        REQUIRE(chosen.path.has_value());
+        CHECK(chosen.windows.has_value());
+        if (!chosen.windows.has_value()) continue;
+        CHECK(chosen.path.has_value());
+        if (!chosen.path.has_value()) continue;
         CHECK(chosen.message.empty());
-        REQUIRE(chosen.windows->size() == four.size());
+        CHECK(chosen.windows->size() == four.size());
+        if (chosen.windows->size() != four.size()) continue;
         const PinnedWindow& pinned = (*chosen.windows)[3];
         CHECK(pinned.deact_tick == end.window.deact_tick);
         CHECK(hydra::pathbuilder::is_kept_end(pinned, end));
@@ -403,11 +409,13 @@ TEST_CASE("coach end: choosing the last window's end pins it") {
         // Each end carries the activation the path takes with it, so the
         // screen reads the end's words from the end.
         const ActivationWalk acts = chosen.path->walk_activations();
-        REQUIRE(acts.size() == four.size());
+        CHECK(acts.size() == four.size());
+        if (acts.size() != four.size()) continue;
         CHECK(acts[3].notationstr() == end.activation.notationstr());
         const std::vector<hydra::ActivationTiming> want = end.activation.badge_timings();
         const std::vector<hydra::ActivationTiming> got = acts[3].badge_timings();
-        REQUIRE(got.size() == want.size());
+        CHECK(got.size() == want.size());
+        if (got.size() != want.size()) continue;
         for (size_t t = 0; t < got.size(); ++t) {
             CAPTURE(t);
             CHECK(got[t].part == want[t].part);
@@ -541,9 +549,11 @@ TEST_CASE("coach remove: removing every window leaves the empty path") {
     while (!windows.empty()) {
         const ClickResult r = hydra::pathbuilder::remove_window(*c.graph, c.settings, windows,
                                                                 windows.back().act_tick);
-        REQUIRE(r.windows.has_value());
+        CHECK(r.windows.has_value());
+        if (!r.windows.has_value()) break;
         CHECK(r.message.empty());
-        REQUIRE(r.windows->size() + 1 == windows.size());
+        CHECK(r.windows->size() + 1 == windows.size());
+        if (r.windows->size() + 1 != windows.size()) break;
         for (size_t i = 0; i < r.windows->size(); ++i) {
             CAPTURE(i);
             CHECK((*r.windows)[i].act_tick == windows[i].act_tick);
