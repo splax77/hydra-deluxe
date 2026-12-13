@@ -1374,9 +1374,11 @@ void test_library_layout(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < 4; ++i)
         chips[i] = "**/" + hydra::ui::chip_label(chip_order[i],
                                                   h.app->library.counts().of(chip_order[i]));
-    for (const std::string& chip : chips)
-        IM_CHECK_LE(ctx->ItemInfo(chip.c_str()).RectFull.Max.x,
-                    lib->ContentRegionRect.Max.x + 0.5f);
+    for (const std::string& chip : chips) {
+        IM_CHECK_LE_NO_RET(ctx->ItemInfo(chip.c_str()).RectFull.Max.x,
+                           lib->ContentRegionRect.Max.x + 0.5f);
+        if (ctx->IsError()) return;
+    }
     IM_CHECK_GT_NO_RET(ctx->ItemInfo(chips[3].c_str()).RectFull.Min.y,
                 ctx->ItemInfo(chips[0].c_str()).RectFull.Min.y);
 
