@@ -5,9 +5,10 @@
 // of stereo 48 kHz) it overflows and the stem plays silent. Pulling a few
 // thousand frames at a time never builds that buffer.
 //
-// Samples go through int16 (stb's short conversion, then / 32768), so a
-// straight-through read is bit-identical to a stb_vorbis_decode_memory decode
-// (tests/test_stem_reader.cpp pins that).
+// Samples are stb_vorbis's own floats, never rounded to 16-bit, so a peak the
+// decode puts past full scale reaches the mix as it is. A straight-through read
+// is bit-identical to a whole-file float decode (tests/test_stem_reader.cpp
+// pins that).
 
 #include "audio/stem_reader.h"
 
@@ -66,15 +67,12 @@ public:
         int64_t done = 0;
         while (!at_end_ && done < frames) {
             const int want = static_cast<int>(std::min<int64_t>(kChunkFrames, frames - done));
-            const int got = stb_vorbis_get_samples_short_interleaved(
-                v_, channels_, scratch_.data(), want * channels_);
+            float* dst = out + static_cast<std::size_t>(done) * channels_;
+            const int got = stb_vorbis_get_samples_float_interleaved(v_, channels_, dst, want * channels_);
             if (got <= 0) {
                 at_end_ = true;
                 break;
             }
-            float* dst = out + static_cast<std::size_t>(done) * channels_;
-            const std::size_t count = static_cast<std::size_t>(got) * channels_;
-            for (std::size_t i = 0; i < count; ++i) dst[i] = scratch_[i] / 32768.0f;
             done += got;
         }
         pos_ += done;
@@ -98,7 +96,7 @@ private:
     // CountedLength's two decoder calls.
     bool restart() { return stb_vorbis_seek_start(v_) != 0; }
     DecodeStep skip(int64_t frames) {
-        const int got = stb_vorbis_get_samples_short_interleaved(
+        const int got = stb_vorbis_get_samples_float_interleaved(
             v_, channels_, scratch_.data(), static_cast<int>(frames) * channels_);
         DecodeStep step;
         step.frames = got > 0 ? got : 0;
@@ -113,7 +111,7 @@ private:
     int64_t length_ = 0;
     int64_t pos_ = 0;       // the frame the next read returns
     CountedLength counted_;  // the header said 0 frames, so length_ is a count
-    std::vector<short> scratch_;
+    std::vector<float> scratch_;  // where a counted seek's skipped frames land
     bool at_end_ = false;
 };
 
