@@ -364,7 +364,7 @@ TEST_CASE("StemReader: straight-through read equals the full decode") {
         CAPTURE(std::string(name));
         std::vector<uint8_t> bytes = read_fixture(name);
         DecodedAudio full = old_full_decode(bytes);
-        REQUIRE(full.frames() > 0);
+        CHECK(full.frames() > 0);
 
         auto r = open_stem_reader(StemBytes{bytes, nullptr});
         CHECK(r->channels() == full.channels);
