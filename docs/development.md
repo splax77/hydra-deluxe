@@ -206,7 +206,8 @@ precheck prints, so nobody types a test list. `hydra_tests` runs once for the
 `tests:` line and once for each `always:` line. `hydra_uitest` runs with the
 `uitest:` line's arguments, and `hydra_pathbuilder_uitest` with the
 `pb_uitest:` line's. A line that says none runs nothing. Every program runs to
-its end, whatever the ones before it did. Each program's whole output goes to
+its end, whatever the ones before it did; only a failed precheck stops the
+round, because it names nothing to run. Each program's whole output goes to
 its own file in a `test_round` folder inside the build folder.
 
 The tool then writes `fix_brief.md` in that folder. The brief holds the
@@ -215,7 +216,9 @@ whole output of every failed command. It also holds the build's errors-only
 files from `build_log`, and a failed Ninja target's whole log. So unit test,
 GUI test and compile failures are all in one file. A failed round goes to one
 fresh executor with that brief. The tool prints only the brief's path, its line
-count and one line per program, and exits non-zero when any program failed.
+count, one line per program, and a line for anything it could not run or
+record. It exits non-zero when any program failed or the precheck printed no
+line for one.
 Read the brief and the output files with the Read tool, a slice at a time;
 `cat` or `Get-Content` would be trimmed by the shell-output hook. The tool also
 adds one line per run to `test_results.jsonl` in the git common folder, beside
