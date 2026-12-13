@@ -203,7 +203,8 @@ void check_sheet_matches(const xlsx::Sheet& sheet, const TableView<Row>& view, c
         CAPTURE(k);
         const Row& row = view.rows()[shown[k]];
         const std::vector<xlsx::Cell>& cells = sheet.rows[1 + k];
-        REQUIRE(cells.size() == columns.size());
+        CHECK(cells.size() == columns.size());
+        if (cells.size() != columns.size()) continue;
         for (size_t c = 0; c < columns.size(); ++c) {
             const Column<Row>& column = columns[c];
             CAPTURE(column.id);

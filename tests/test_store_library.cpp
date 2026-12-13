@@ -1206,7 +1206,8 @@ void check_same_index(const ChartIndex& got, const ChartIndex& want) {
         CHECK(got.copies(id) == want.copies(id));
         const ChartLibraryEntry* got_name = got.naming(id);
         const ChartLibraryEntry* want_name = want.naming(id);
-        REQUIRE((got_name != nullptr) == (want_name != nullptr));
+        CHECK((got_name != nullptr) == (want_name != nullptr));
+        if ((got_name != nullptr) != (want_name != nullptr)) continue;
         if (!want_name) continue;
         CHECK(got_name->md5 == want_name->md5);
         check_same_entry(*got_name, *want_name);
