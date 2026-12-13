@@ -42,7 +42,7 @@ After you hand over, the main session builds the joined branch once with the tar
 
 The main session runs the merge's tests once, after the review: the ones `build-cpp\Release\hydra_precheck.exe --repo <worktree path> --tests main...<wave branch>` prints, all run by `tools\test_round.ps1` (`docs/agents/agent-rules.md`, rule 1).
 
-When the build or the scan test fails, a fresh executor fixes it on the wave branch from the failure output. For a round run by `tools\test_round.ps1`, that output is the `fix_brief.md` the tool writes. A common case is one task renaming or moving a name another task's rows still use. Never loosen a scan row to make it pass.
+When the build or the scan test fails, a fresh executor fixes it on the wave branch from the failure output. For a round run by `tools\test_round.ps1`, that output is the `<build folder>\test_round\fix_brief.md` the tool writes. A common case is one task renaming or moving a name another task's rows still use. Never loosen a scan row to make it pass.
 
 If a join break shows up only after an earlier merge is already committed, fix it in the next merge commit instead. Never amend.
 

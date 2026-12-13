@@ -58,7 +58,7 @@ If your brief asks for a failing-first test, write it and hand it back. The revi
 
 You never build, and you never start anything that builds (agent rule 14). That covers `build_cpp.ps1`, `cmake --build`, MSBuild and any script that calls them. At most three builds run at once on this machine, and only a main session starts one, through a pass from `hydra_build_pass`. A hook refuses that tool to every agent.
 
-So you hand your branch back uncompiled. The main session builds it and runs the tests that need a build. A page that says `.\build_cpp.ps1 -Target x` is telling the main session what to do; if your work needs that build, say so in your report. The main session builds after review, once every branch of the work is signed. If that build or a test fails, the failure output goes to a fresh executor, as the `fix_brief.md` that `tools\test_round.ps1` writes; it holds every build error and every failed test's whole output from that round.
+So you hand your branch back uncompiled. The main session builds it and runs the tests that need a build. A page that says `.\build_cpp.ps1 -Target x` is telling the main session what to do; if your work needs that build, say so in your report. The main session builds after review, once every branch of the work is signed. If that build or a test fails, the failure output goes to a fresh executor, as the `<build folder>\test_round\fix_brief.md` that `tools\test_round.ps1` writes; it holds every build error and every failed test's whole output from that round.
 
 ## Committing
 
