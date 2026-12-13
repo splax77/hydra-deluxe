@@ -1331,7 +1331,7 @@ void test_library_sort_scroll(ImGuiTestContext* ctx) {
     for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
         if ((w->Flags & ImGuiWindowFlags_ChildWindow) && std::strstr(w->Name, "##librarytable"))
             table = w;
-    IM_CHECK_NO_RET(table != nullptr);
+    IM_CHECK(table != nullptr);
     if (table == nullptr) return;
     const std::string last_ref = "**/" + escape_ref(last);
     const auto last_in_view = [&] {
