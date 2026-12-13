@@ -1903,9 +1903,11 @@ void test_startup_screen(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store_ready(); }, 30));
     IM_CHECK_NO_RET(!h.app->store_open_failed());
     IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
-    if (ctx->IsError()) return;
-    for (const char* title : kStartupTitles)
-        IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(title) != std::string::npos; }, 5));
+    for (const char* title : kStartupTitles) {
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(
+            wait_until(ctx, [&] { return visible_text(h).find(title) != std::string::npos; }, 5));
+    }
     // A file that converts is never set aside.
     for (const std::string& file :
          hydra::store::with_side_files(hydra::store::set_aside_path(h.db_path)))
