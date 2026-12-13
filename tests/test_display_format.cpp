@@ -8,6 +8,7 @@
 #include <string>
 
 #include "app/display_format.h"
+#include "core/game_rules.h"  // kCloneHeroRules, kStageTourRules
 #include "core/model.h"
 
 using hydra::app::clock_str;
@@ -16,6 +17,21 @@ using hydra::counted;
 using hydra::format_ms_whole;
 using hydra::group_thousands;
 using hydra::has_have;
+
+TEST_CASE("star_factor_hint: says without the solo bonus only where the game's average multiplier counts solo points and the chart has a solo") {
+    const std::string plain =
+        "The average multiplier a path needs for this many stars. The cutoff is the Base score times this factor.";
+    const std::string without_solo =
+        "The average multiplier without the solo bonus a path needs for this many stars. The cutoff is the "
+        "Base score times this factor.";
+    // Stage Tour's results screen counts solo points in its average multiplier
+    // and its stars leave them out, so a chart with a solo needs the words.
+    CHECK(hydra::app::star_factor_hint(hydra::kStageTourRules, 16900) == without_solo);
+    CHECK(hydra::app::star_factor_hint(hydra::kStageTourRules, 0) == plain);
+    // Clone Hero's average multiplier already leaves solo points out.
+    CHECK(hydra::app::star_factor_hint(hydra::kCloneHeroRules, 16900) == plain);
+    CHECK(hydra::app::star_factor_hint(hydra::kCloneHeroRules, 0) == plain);
+}
 
 TEST_CASE("format_percent: nearest at the asked decimals") {
     // 12 of 453 is 2.65%, so the nearest whole percent is 3, not 2.

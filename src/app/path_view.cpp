@@ -656,6 +656,14 @@ std::string within_label(DepthMode depth_mode, int depth_value) {
 
 }  // namespace
 
+std::string allzero_hint(const GameRules& game) {
+    const std::string first = "The best path that activates at the first chance every time (no skips). ";
+    if (!has_early_fill(game)) return first + "Every squeeze on it is 0 ms or easier.";
+    return first +
+           "An early fill it lets pass (written E1 in the path) still counts as no skip. Every squeeze "
+           "and early fill on it is 0 ms or easier.";
+}
+
 PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, int depth_value) {
     PathButtonsView view;
     // The callers hold the INI's int; Settings::search_depth_mode (SE1) owns

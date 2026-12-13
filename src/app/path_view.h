@@ -389,6 +389,10 @@ PathListView build_path_list(const HydraRecord& record);
 // section, the Path Builder's left-list row and the Preview picker's all-0 item.
 inline constexpr const char* kBestAllZeroLabel = "Best all-0 path";
 
+// The Paths tab's hover on that heading. The early-fill words appear only in
+// a game that has early fills (has_early_fill in core/model.h).
+std::string allzero_hint(const GameRules& game);
+
 // One path as a button in the list.
 struct PathButtonView {
     enum class Group { Optimal, Within, AllZero };

@@ -254,3 +254,13 @@ TEST_CASE("PathsTabCache: a new mode rebuilds the details in its words") {
         CHECK(st.breakdown == build_score_breakdown(best, GameMode::StageTour));
     });
 }
+
+TEST_CASE("allzero_hint: Stage Tour has no early fill, so its all-0 hint names squeezes only") {
+    CHECK(allzero_hint(kStageTourRules) ==
+          "The best path that activates at the first chance every time (no skips). Every squeeze on it is 0 "
+          "ms or easier.");
+    CHECK(allzero_hint(kCloneHeroRules) ==
+          "The best path that activates at the first chance every time (no skips). An early fill it lets "
+          "pass (written E1 in the path) still counts as no skip. Every squeeze and early fill on it is 0 "
+          "ms or easier.");
+}

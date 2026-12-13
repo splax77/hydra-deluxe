@@ -8,6 +8,10 @@
 #include <cstdint>
 #include <string>
 
+namespace hydra {
+struct GameRules;  // core/game_rules.h
+}  // namespace hydra
+
 namespace hydra::app {
 
 // The separator between two facts on one line of text: " · " (U+00B7 in UTF-8
@@ -23,6 +27,13 @@ std::string format_avg_mult(double v);
 
 // The average multiplier's name, wherever a screen labels it (D115).
 inline constexpr char kAverageMultiplierLabel[] = "Average Multiplier";
+
+// The Stars tab's hover on its average multiplier column. A star counts the
+// score without solo points (core/stars.h), so when the game's average
+// multiplier counts them (GameRules::average_multiplier_counts_solo) and the
+// chart has a solo, the hover says the factor is the one without the solo
+// bonus.
+std::string star_factor_hint(const GameRules& game, int64_t solo_bonus);
 
 // A timing in ms is written by format_ms in core/model.h, which the copied
 // path shares; a whole-ms limit by format_ms_whole beside it.
