@@ -115,7 +115,8 @@ function Invoke-NativeStep([scriptblock]$Step, [string]$Name, [string[]]$NativeA
 function Format-FailedStep([string]$Prefix, $Step) {
     $why = if ($null -eq $Step.Code) { $Step.Note } else { "exit code $($Step.Code)" }
     $line = "${Prefix}: $($Step.Name) ($why)"
-    if ($Step.Errors) { $line += "; errors in $($Step.Errors)" }
+    # A call with no error leaves its errors-only file holding no error, so it is not named.
+    if ($Step.Errors -and (Test-BuildErrorsFile $Step.Errors)) { $line += "; errors in $($Step.Errors)" }
     $line + "; whole log in $($Step.Whole)"
 }
 

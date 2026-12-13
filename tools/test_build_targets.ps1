@@ -250,6 +250,14 @@ try {
     $holding = @(Get-BuildErrorsFiles $logDir | ForEach-Object FullName | Sort-Object)
     $expected = @($cases.Keys | Where-Object { $cases[$_].Holds } | ForEach-Object { (Get-BuildLogPaths $logDir $_).Errors } | Sort-Object)
     Check (($holding -join ',') -eq ($expected -join ',')) "the folder's errors-only files that hold an error are exactly those with error text (got: $($holding -join ', '))"
+    # The console line names an errors-only file only when it holds an error.
+    foreach ($name in 'bom_only', 'bom_error') {
+        $logs = Get-BuildLogPaths $logDir $name
+        $line = Format-FailedStep 'build failed' ([pscustomobject]@{ Name = $name; Code = 1; Note = ''; Whole = $logs.Whole; Errors = $logs.Errors })
+        $named = $line.Contains("errors in $($logs.Errors)")
+        Check ($named -eq ($name -eq 'bom_error')) "the failed-step line names the errors-only file of '$name' only if it holds an error (got: $line)"
+        Check ($line.EndsWith("; whole log in $($logs.Whole)")) "the failed-step line for '$name' names the whole log"
+    }
 } finally {
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
