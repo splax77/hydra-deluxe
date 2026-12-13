@@ -179,7 +179,7 @@ The plan check already judges the rows a reviewed range added or changed (P2, P2
 
 Every marked quote on a plan line the range added or changed goes to W1's check. A refused quote refuses the stamp, in the same refusal that names failing rows today.
 
-A plan's exclusions sit in one table under a heading that is exactly `## Out of scope`, and the table has a "Chosen by" column. Each row the range added or changed is judged by the test Promise rows already get: the user's words, or `question N` (P2). A table with no such column fails every judged row.
+A plan's exclusions sit in one table under a heading that is exactly `## Out of scope`, and the table has a "Chosen by" column. The proposal named three kinds of line that must quote the user: "out of scope", "deferred" and "approved as drawn". All three kinds are rows of this one table, the kind written in the Item cell. A hook cannot find such a line written elsewhere in prose, so the plan reviewer does, and it is a finding (W7 puts that in the page). Each row the range added or changed is judged by the test Promise rows already get: the user's words, or `question N` (P2). A table with no such column fails every judged row.
 
 **Acceptance criteria.**
 
@@ -222,7 +222,7 @@ A claim-checker's own launch is never held, or nothing could start. Question 2 a
 
 Each page says what changed for its reader and points at the owner file. No page copies a line form.
 
-The preamble says a brief has built parts, which part is whose, and that anything under the main session's heading is a claim to verify. It also says the user's words are written only in the marked form. Step 9 of the code review page gains its mirror: list what the user's words asked for and show where each is delivered. The doc review page's "Plans" paragraph says every exclusion sits in the Out of scope table, that an exclusion found anywhere else is a finding, and that a blind-list item is dismissed only with a quote or a code line. The premise map page gives the Out of scope table's shape and updates "The blind list".
+The preamble says a brief has built parts, which part is whose, and that anything under the main session's heading is a claim to verify. It also says the user's words are written only in the marked form. Step 9 of the code review page gains its mirror: list what the user's words asked for and show where each is delivered. The doc review page's "Plans" paragraph says every "out of scope", "deferred" or "approved as drawn" line sits in the Out of scope table, that one found anywhere else is a finding, and that a blind-list item is dismissed only with a quote or a code line. The premise map page gives the Out of scope table's shape and updates "The blind list".
 
 **Acceptance criteria.**
 
