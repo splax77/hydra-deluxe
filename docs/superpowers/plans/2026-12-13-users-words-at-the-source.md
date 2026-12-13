@@ -143,6 +143,7 @@ The script records each brief it builds by its fingerprint, in the session's sta
 4. A brief with no plan builds and is recorded. This is the row "The step the gate was built for sitting outside the plan's phase table".
 5. A plan read from a worktree path builds the same brief as from the main checkout at the same commit.
 6. A built brief changed by one character no longer matches any recorded fingerprint.
+7. A task of a plan that holds an `## Owner map` is built with no reading part, and a non-empty reading file is refused with a sentence. The user's rule for such briefs is "gives the user's requirement in the user's own words and names the engine values it points at. It never adds the main session's own sentence about how to apply them" (`docs/agents/agent-rules.md:25`), and the reading part would break it.
 
 ### W4: The hand-back lines
 
@@ -342,7 +343,7 @@ One more thing is outside what any hook here can see: what the main session type
 | P30: In session b1bd4715 "Time the setup step first" was the main session's offer, the planner's hand-back wrote that the user said it, and the user never typed it. Grep of that session's transcript found the offer in the main session's text and the hand-back sentence. Whether any of the 25 matching records is a typed message was not settled, because that needs the card tools' reader, which an agent may not run. | unchecked | `reports/Critical agents T6 rescan (Nov 29-Dec 12).md:124` | W1 |
 | P31: In session 97245ab7 the user rejected a scope limit nobody had asked them about. | ruling | `docs/sessions/2026-11-22-97245ab7.md:22` `i never approved that scope limitation` | checked 2026-12-13 |
 | P32: Cases 4, 5 and 34 of the T6 report's new window happened as the report says. Only the report was read for them. | unchecked | `reports/Critical agents T6 rescan (Nov 29-Dec 12).md:89` | W4 |
-| P33: The words test on the largest live transcript finishes inside the timeout `percall.py` is registered with. Nothing was timed. | unchecked | `C:\Users\Patrick\.claude\gates\settings.fragment.json` | W2 |
+| P33: The words test on the largest live transcript finishes inside the timeout `percall.py` is registered with. Nothing was timed. The registered timeout is 10, read at the lines named. | unchecked | `C:\Users\Patrick\.claude\gates\settings.fragment.json:141-143` `"timeout": 10,` | W2 |
 | P34: A Workflow agent's transcript holds the script's task text before its first tool call. One real transcript was opened (session 279f1780): its first record is the harness's relay of the user's request and says the computed task text follows in the next turn. That next record was not read. | unchecked | `C:\Users\Patrick\.claude\gates\README.md:244` | W6 |
 | P35: The planner's page already tells a planner to move an unhomed promise to an "Out of scope" list for the user to approve. | code | `C:\Users\Patrick\.claude\agents\planner.md:11` `move it to an "Out of scope" list for the user to approve` | checked 2026-12-13 |
 | P36: The hooks repo gates `gates/`, `agents/` and the session-card tools, so each hooks task needs one fresh reviewer. | code | `C:\Users\Patrick\.claude\gates\README.md:170` `So a change to any of them needs one fresh reviewer before it reaches` | checked 2026-12-13 |
