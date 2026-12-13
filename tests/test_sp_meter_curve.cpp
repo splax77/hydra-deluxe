@@ -84,7 +84,8 @@ void for_each_corpus_scene(Visit&& visit) {
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
-            REQUIRE(scene.activations.size() == p->walk_activations().size());
+            CHECK(scene.activations.size() == p->walk_activations().size());
+            if (scene.activations.size() != p->walk_activations().size()) continue;
             visit(song, *p, scene);
         }
     }
@@ -169,7 +170,8 @@ int check_drain_across_cuts(CutsOf&& cuts_of) {
         for (size_t i = 0; i < acts.size(); ++i) {
             const Activation& a = acts[i];
             const std::optional<int64_t> end = a.window_end_tick();
-            REQUIRE(end.has_value());
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             const int64_t start = a.timecode.ticks();
             const int64_t stop =
                 i + 1 < acts.size() ? std::min(*end, acts[i + 1].timecode.ticks()) : *end;
@@ -250,7 +252,8 @@ TEST_CASE("sp meter curve: the bank between windows is the record's, not a phras
             for (size_t i = 0; i < acts.size(); ++i) {
                 const Activation& a = acts[i];
                 const std::optional<int64_t> end = a.window_end_tick();
-                REQUIRE(end.has_value());
+                CHECK(end.has_value());
+                if (!end.has_value()) continue;
                 CHECK(sp_meter_bars_at(c, std::nextafter(test::tick_ms(song, *end), -1e300)) ==
                       doctest::Approx(record_level(a, song, *end, /*just_before=*/true)));
                 const int64_t mid = (a.timecode.ticks() + *end) / 2;
@@ -325,7 +328,8 @@ TEST_CASE("sp meter curve: a phrase collected mid-activation jumps the meter a b
             for (size_t i = 0; i < acts.size(); ++i) {
                 const Activation& a = acts[i];
                 const std::optional<int64_t> end = a.window_end_tick();
-                REQUIRE(end.has_value());
+                CHECK(end.has_value());
+                if (!end.has_value()) continue;
                 CAPTURE(i);
                 for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
                     const SpEndStep& step = a.sp_end_steps[k];
@@ -473,7 +477,8 @@ TEST_CASE("sp meter curve: a full bank that collects a phrase and stores no row"
         for (size_t i = 0; i < acts.size(); ++i) {
             const Activation& a = acts[i];
             const std::optional<int64_t> bars_end = a.nominal_end();
-            REQUIRE(bars_end.has_value());
+            CHECK(bars_end.has_value());
+            if (!bars_end.has_value()) continue;
             bool collected = false;
             for (size_t k = 1; k < a.sp_end_steps.size(); ++k)
                 if (a.sp_end_steps[k].kind == SpEndKind::Collected &&
@@ -513,7 +518,8 @@ TEST_CASE("sp meter curve: two clamped collections refill twice and empty at the
         for (size_t i = 0; i < acts.size(); ++i) {
             const Activation& a = acts[i];
             const std::optional<int64_t> end = a.window_end_tick();
-            REQUIRE(end.has_value());
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             CAPTURE(i);
             bool clamped = false;
             for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
@@ -737,7 +743,8 @@ TEST_CASE("sp meter curve: a squeezed-out bar arrives on the squeezed chord") {
             ++strict;
             CHECK(scene.activations[i].sp_end_tick == chord);
             const std::vector<int64_t> next = p.bank_arrivals(i + 1);
-            REQUIRE_FALSE(next.empty());
+            CHECK_FALSE(next.empty());
+            if (next.empty()) continue;
             CHECK(next.front() == chord);
             const double chord_ms = test::tick_ms(song, chord);
             CHECK(sp_meter_bars_at(c, std::nextafter(chord_ms, -1e300)) ==
@@ -863,9 +870,11 @@ TEST_CASE("sp_window: the stored window, from the activation note to the record'
             CAPTURE(i);
             const Activation& a = acts[i];
             const std::optional<int64_t> end = a.window_end_tick();
-            REQUIRE(end.has_value());
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             const std::optional<std::pair<double, double>> w = scene.activations[i].sp_window();
-            REQUIRE(w.has_value());
+            CHECK(w.has_value());
+            if (!w.has_value()) continue;
             CHECK(w->first == doctest::Approx(song.timecode(a.timecode.ticks()).ms()));
             CHECK(w->second == doctest::Approx(test::tick_ms(song, *end)));
             ++windows;
@@ -885,7 +894,8 @@ TEST_CASE("sp_running_at: on from the strike, off at the window's end") {
             const Activation& a = acts[i];
             const PreviewActivation& pa = scene.activations[i];
             const std::optional<int64_t> end = a.window_end_tick();
-            REQUIRE(end.has_value());
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             const double start_ms = song.timecode(a.timecode.ticks()).ms();
             const double end_ms = test::tick_ms(song, *end);
             CHECK_FALSE(pa.sp_running_at(std::nextafter(start_ms, -1e300)));
@@ -929,7 +939,8 @@ TEST_CASE("sp meter curve: a stored SP end that drops a fraction of a tick") {
             const Activation& a = acts[i];
             const int64_t act = a.timecode.ticks();
             const std::optional<int64_t> first_end = a.nominal_end();
-            REQUIRE(first_end.has_value());
+            CHECK(first_end.has_value());
+            if (!first_end.has_value()) continue;
             // A stored step on the note itself moves the level there.
             if (a.sp_end_steps.size() > 1 && a.sp_end_steps[1].tick == act) continue;
             CAPTURE(i);
@@ -987,10 +998,11 @@ TEST_CASE("sp meter curve: every corpus gauge reads the record's level up to its
             size_t i = 0;
             for (const Activation& a : p->walk_activations()) {
                 const PreviewActivation& pa = scene.activations.at(i++);
-                REQUIRE(pa.has_sp_end);
+                CHECK(pa.has_sp_end);
                 ++windows;
                 const std::optional<int64_t> end = a.window_end_tick();
-                REQUIRE(end.has_value());
+                CHECK(end.has_value());
+                if (!end.has_value()) continue;
                 CHECK(pa.sp_end_tick == *end);
                 const double end_ms = song.timing().ms_index().at(*end);
                 CHECK(pa.sp_end_ms == doctest::Approx(end_ms));
@@ -1053,7 +1065,8 @@ TEST_CASE("sp meter readout: bars banked over the cap") {
                 const std::string r = sp_meter_readout(scene.sp_meter, ms);
                 CAPTURE(r);
                 const size_t slash = r.find('/');
-                REQUIRE(slash != std::string::npos);
+                CHECK(slash != std::string::npos);
+                if (slash == std::string::npos) continue;
                 CHECK(r.substr(slash) == over_cap);
                 CHECK(std::fabs(std::stod(r.substr(0, slash)) -
                                 sp_meter_bars_at(scene.sp_meter, ms)) <= half_tenth + 1e-9);
@@ -1106,14 +1119,17 @@ TEST_CASE("Preview windows end on the squeezed chord on every corpus path") {
                                                            std::nullopt, /*ghost_path=*/p);
             const SpMeterCurve& c = scene.sp_meter;
             const ActivationWalk acts = p->walk_activations();
-            REQUIRE(scene.activations.size() == acts.size());
-            REQUIRE(scene.ghost_windows.size() == acts.size());
+            CHECK(scene.activations.size() == acts.size());
+            if (scene.activations.size() != acts.size()) continue;
+            CHECK(scene.ghost_windows.size() == acts.size());
+            if (scene.ghost_windows.size() != acts.size()) continue;
             for (size_t i = 0; i < acts.size(); ++i) {
                 CAPTURE(i);
                 const Activation& a = acts[i];
                 const PreviewActivation& pa = scene.activations[i];
                 const std::optional<int64_t> deact = a.deact_tick();
-                REQUIRE(deact.has_value());
+                CHECK(deact.has_value());
+                if (!deact.has_value()) continue;
 
                 // Where the record says this window's Star Power is over.
                 int64_t over_tick = *deact;
@@ -1124,7 +1140,8 @@ TEST_CASE("Preview windows end on the squeezed chord on every corpus path") {
                     const std::vector<int64_t>& next = i + 1 < acts.size()
                                                            ? scene.activations[i + 1].bank_rise_ticks
                                                            : scene.trailing_bank_ticks;
-                    REQUIRE_FALSE(next.empty());
+                    CHECK_FALSE(next.empty());
+                    if (next.empty()) continue;
                     CHECK(next.front() == chord);
                     if (early_sqout(a)) {
                         ++early_out;
@@ -1145,7 +1162,8 @@ TEST_CASE("Preview windows end on the squeezed chord on every corpus path") {
                     }
                 }
                 const std::optional<std::pair<double, double>> w = pa.sp_window();
-                REQUIRE(w.has_value());
+                CHECK(w.has_value());
+                if (!w.has_value()) continue;
                 CHECK(pa.sp_end_tick == over_tick);
                 // Both sides come from the song's one tick-to-ms map; the
                 // tight epsilon keeps a squeezed chord a few ticks before its
@@ -1155,7 +1173,8 @@ TEST_CASE("Preview windows end on the squeezed chord on every corpus path") {
                       doctest::Approx(ms_at(over_tick)).epsilon(1e-12));
 
                 // Each squeeze-in step, against the gauge's change.
-                REQUIRE(pa.sp_end_changes.size() == a.sp_end_steps.size());
+                CHECK(pa.sp_end_changes.size() == a.sp_end_steps.size());
+                if (pa.sp_end_changes.size() != a.sp_end_steps.size()) continue;
                 for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
                     const SpEndStep& step = a.sp_end_steps[k];
                     if (!is_sqin_kind(step.kind)) continue;
@@ -1206,7 +1225,8 @@ TEST_CASE("Preview lights each chord the record says is before the end") {
             for (size_t i = 0; i < acts.size(); ++i) any = any || early_sqout(acts[i]);
             if (!any) continue;
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
-            REQUIRE(scene.activations.size() == acts.size());
+            CHECK(scene.activations.size() == acts.size());
+            if (scene.activations.size() != acts.size()) continue;
             const hydra::PathReplay replay = replay_stored_path(song, *p, cfg.rules, opts);
             for (size_t i = 0; i < acts.size(); ++i) {
                 const Activation& a = acts[i];
