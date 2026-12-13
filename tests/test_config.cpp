@@ -308,7 +308,7 @@ TEST_CASE("a missing settings file starts each game on its own difficulty") {
 
         // The game's own file takes its starting difficulty back.
         const std::string saved = testtemp::temp_path("mode_default_saved", ".ini");
-        REQUIRE(s.save_file(saved, c.mode));
+        CHECK(s.save_file(saved, c.mode));
         CHECK(Settings::load_file(saved, c.mode).difficulty() == c.difficulty);
         std::remove(saved.c_str());
     }
@@ -326,7 +326,7 @@ TEST_CASE("settings reset: each game's reset lands on its own difficulty") {
         // Another difficulty both games offer, so the change is a real one.
         Settings t = d;
         t.view_difficulty = hydra::difficulty_name(hydra::Difficulty::Hard);
-        REQUIRE(t.difficulty() == hydra::Difficulty::Hard);
+        CHECK(t.difficulty() == hydra::Difficulty::Hard);
         CHECK(t.analysis_changes() ==
               std::vector<hydra::app::AnalysisSetting>{hydra::app::AnalysisSetting::Difficulty});
         const Settings reset = t.with_analysis_defaults();
@@ -344,7 +344,7 @@ TEST_CASE("early_fill_window_ms: round-trips, and a file without the line loads 
         Settings s;
         s.early_fill_window_ms = ms;
         const std::string path = testtemp::temp_path("efill_roundtrip", ".ini");
-        REQUIRE(s.save_file(path));
+        CHECK(s.save_file(path));
         const Settings r = Settings::load_file(path);
         std::remove(path.c_str());
         CHECK(r.early_fill_window_ms == ms);
@@ -467,7 +467,7 @@ TEST_CASE("safe_paths: on and off each survive a save and a load") {
         Settings s;
         s.safe_paths = on;
         const std::string path = testtemp::temp_path("safe_roundtrip", ".ini");
-        REQUIRE(s.save_file(path));
+        CHECK(s.save_file(path));
         const Settings r = Settings::load_file(path);
         std::remove(path.c_str());
         CHECK(r.safe_paths == on);
@@ -616,7 +616,8 @@ TEST_CASE("a bad line refuses") {
         CAPTURE(b.key);
         CAPTURE(b.value);
         const std::optional<std::string> msg = refusal(b.key, b.value);
-        REQUIRE(msg.has_value());
+        CHECK(msg.has_value());
+        if (!msg.has_value()) continue;
         CHECK(msg->find(path) != std::string::npos);
         CHECK(msg->find(b.key) != std::string::npos);
         if (b.names_value) {
@@ -836,7 +837,8 @@ TEST_CASE("with_chartmode rebuilds the settings behind every key, shuffled or no
             const std::string key = shuffled ? c.key_on : c.key_off;
             CAPTURE(key);
             const std::optional<Settings> mode = base.with_chartmode(key);
-            REQUIRE(mode.has_value());
+            CHECK(mode.has_value());
+            if (!mode.has_value()) continue;
             CHECK(mode->view_difficulty == c.difficulty);
             CHECK(mode->view_prodrums == c.prodrums);
             CHECK(mode->view_bass2x == c.bass2x);
@@ -853,7 +855,8 @@ TEST_CASE("with_chartmode rebuilds the settings behind every key, shuffled or no
     for (const std::string& key : stored.keys) {
         CAPTURE(key);
         const std::optional<Settings> mode = base.with_chartmode(key);
-        REQUIRE(mode.has_value());
+        CHECK(mode.has_value());
+        if (!mode.has_value()) continue;
         CHECK(mode->sp_cap == 7);
         CHECK(mode->chartmode_key() == key);
     }
@@ -1056,7 +1059,7 @@ TEST_CASE("each retired settings key loads silently and is never written back") 
             const Settings s = Settings::load_file(path, mode);
             CHECK(s.analysis_changes().empty());
             // save_file writes every live key, so a retired one must not appear.
-            REQUIRE(s.save_file(path, mode));
+            CHECK(s.save_file(path, mode));
             std::ifstream in(path);
             const std::string saved{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
             in.close();
@@ -1241,7 +1244,8 @@ TEST_CASE("settings reset: puts back each panel setting and keeps the rest") {
     int keyed_lines = 0;
     for (const std::string& line : saved_lines(d, "reset_keys")) {
         const std::optional<hydra::IniPair> pair = hydra::split_ini_line(line);
-        REQUIRE(pair.has_value());
+        CHECK(pair.has_value());
+        if (!pair.has_value()) continue;
         const std::string changed = pair->key + "=" + other_value(pair->value) + "\n";
         CAPTURE(changed);
         const Settings t = load_ini_text("reset_key", changed);
@@ -1302,7 +1306,7 @@ TEST_CASE("settings summary: the early-fill window, off its default") {
     for (const int ms : {hydra::kMaxEarlyFillWindowMs, 0}) {
         CAPTURE(ms);
         s.early_fill_window_ms = ms;
-        REQUIRE(s.early_fill_window_ms != Settings{}.early_fill_window_ms);
+        CHECK(s.early_fill_window_ms != Settings{}.early_fill_window_ms);
         CHECK(hydra::app::describe_settings(s.to_analysis_settings()).early_fill ==
               hydra::format_ms_whole(ms));
         CHECK(settings_button_label(s, false).find(phrase(s)) != std::string::npos);

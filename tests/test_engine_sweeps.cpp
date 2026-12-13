@@ -579,16 +579,18 @@ TEST_CASE("corpus: squeeze-ins at exactly 0 and what they change") {
         const std::vector<const Path*> ranked = rec.all_paths();
         // record_of counts every kept path but saves only the first
         // kPathsPerRecord of them (record_store.h).
-        REQUIRE(row.pathcount == static_cast<int>(ranked.size()));
-        REQUIRE(row.paths.size() ==
-                (std::min)(ranked.size(), static_cast<size_t>(store::kPathsPerRecord)));
+        CHECK(row.pathcount == static_cast<int>(ranked.size()));
+        CHECK(row.paths.size() ==
+              (std::min)(ranked.size(), static_cast<size_t>(store::kPathsPerRecord)));
+        if (row.paths.size() != (std::min)(ranked.size(), static_cast<size_t>(store::kPathsPerRecord)))
+            continue;
         for (size_t i = 0; i < row.paths.size(); ++i) {
             const store::PathRow& saved = row.paths[i];
             const Path& path = *ranked[i];
             // record_of keeps all_paths() in order; a row paired with another
             // path would make the comparison below meaningless.
-            REQUIRE(saved.path == path.pathstring());
-            REQUIRE(saved.score == path.totalscore());
+            CHECK(saved.path == path.pathstring());
+            CHECK(saved.score == path.totalscore());
             // A fresh row shows what Path::difficulty() shows: saving the
             // engine's figure changes nothing on screen.
             CHECK_MESSAGE(shown_timing(saved.hardest_ms) == path.difficulty(),
@@ -661,7 +663,8 @@ TEST_CASE("run_search: EngineOptions carries each knob to the engine") {
 
         // The defaults are a plain best-path search: score depth 0, no limit.
         const std::vector<Path> best = run_search(graph, EngineOptions{});
-        REQUIRE_FALSE(best.empty());
+        CHECK_FALSE(best.empty());
+        if (best.empty()) continue;
         // A chart with no Star Power phrase has nothing to pin.
         if (best.front().activations.empty()) continue;
         ++pinned_charts;
@@ -672,7 +675,8 @@ TEST_CASE("run_search: EngineOptions carries each knob to the engine") {
         const std::vector<int64_t> ticks = test::act_ticks(best.front());
         pinned.target_act_ticks = ticks;
         const std::vector<Path> again = run_search(graph, pinned);
-        REQUIRE_FALSE(again.empty());
+        CHECK_FALSE(again.empty());
+        if (again.empty()) continue;
         CHECK(again.front().pathstring() == best.front().pathstring());
         CHECK(again.front().totalscore() == best.front().totalscore());
     }
@@ -881,7 +885,8 @@ TEST_CASE("safe paths: no main-list path holds a short row, and the search never
                 }
                 ++badge_acts;
                 const std::optional<WindowEnds> owner = early_fill_window_end(act, chords);
-                REQUIRE(row.has_value() == owner.has_value());
+                CHECK(row.has_value() == owner.has_value());
+                if (row.has_value() != owner.has_value()) continue;
                 if (row) CHECK(row->safe_ms == owner->safe_ms);
             }
         }
@@ -972,8 +977,10 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
         CHECK(test::path_identities(safe) == safe_identities(plain, chords, song.timing()));
         CHECK(strings_and_scores(flatten_paths(safe)) == strings_and_scores(kept));
 
-        REQUIRE_FALSE(kept.empty());
-        REQUIRE_FALSE(safe.empty());
+        CHECK_FALSE(kept.empty());
+        if (kept.empty()) continue;
+        CHECK_FALSE(safe.empty());
+        if (safe.empty()) continue;
         int64_t best_safe = kept.front()->totalscore();
         for (const Path* p : kept) best_safe = std::max(best_safe, p->totalscore());
         CHECK(safe.front().totalscore() == best_safe);
@@ -998,7 +1005,8 @@ TEST_CASE("safe paths: off changes nothing") {
         explicit_off.safe_paths = false;
         const std::vector<Path> plain = run_search(graph, EngineOptions{});
         const std::vector<Path> off = run_search(graph, explicit_off);
-        REQUIRE(plain.size() == off.size());
+        CHECK(plain.size() == off.size());
+        if (plain.size() != off.size()) continue;
         for (size_t i = 0; i < plain.size(); ++i)
             CHECK(path_identity(plain[i]) == path_identity(off[i]));
         CHECK(test::path_identities(plain) == test::path_identities(off));
