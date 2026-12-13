@@ -210,8 +210,8 @@ TEST_CASE("fill deadline: CH 1.0's floor, ceiling and fill length are played sec
     for (const hydra::Song* song : {&half, &twice}) {
         CAPTURE(song->speed_percent());
         const double played = lead(*song, 192);
-        REQUIRE(played > hydra::kCh10FillLeadFloorMs);
-        REQUIRE(played < hydra::kCh10FillLeadCeilingMs);
+        CHECK(played > hydra::kCh10FillLeadFloorMs);
+        CHECK(played < hydra::kCh10FillLeadCeilingMs);
         CHECK(played * song->timing().speed_ratio() ==
               doctest::Approx(lead(normal, 192)).epsilon(kSameDeadline));
     }

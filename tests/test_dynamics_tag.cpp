@@ -171,7 +171,8 @@ TEST_CASE("dynamics tag: the Dynamics tab's Chart line") {
     for (const LateCase& c : {LateCase{1, "1 earlier marking"}, LateCase{1234, "1,234 earlier markings"}}) {
         CAPTURE(c.marks);
         const Song song = late_tag_song(c.marks);
-        REQUIRE(song.dynamics_marks_before_tag == c.marks);
+        CHECK(song.dynamics_marks_before_tag == c.marks);
+        if (song.dynamics_marks_before_tag != c.marks) continue;
         const std::string time_text = app::format_duration(late_tag_ms(song) / 1000.0);
         const std::string expected = "Dynamics enabled: from " + time_text + " on (" +
                                      std::string(c.count_text) + " ignored by Clone Hero)";

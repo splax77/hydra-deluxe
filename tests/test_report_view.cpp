@@ -121,7 +121,7 @@ std::vector<DmReportRow> corpus_scores() {
         if (!seen) best.push_back(&r);
     }
     REQUIRE(best.size() >= 4);
-    for (const ReportRow& r : corpus_report_rows()) REQUIRE(r.hyhash != testdm::kHash);
+    for (const ReportRow& r : corpus_report_rows()) CHECK(r.hyhash != testdm::kHash);
 
     const auto score = [](const std::string& id, int64_t points, int speed, const char* posted,
                           std::optional<int> rank) {
@@ -576,7 +576,7 @@ TEST_CASE("path report cells read as the page wrote them") {
         const auto place = std::find_if(tiers.begin(), tiers.end(), [&](const TimingTier& t) {
             return r.tier == t.name;
         });
-        REQUIRE(place != tiers.end());
+        CHECK(place != tiers.end());
         CHECK(std::get<double>(key("tier", r)) ==
               static_cast<double>(std::distance(tiers.begin(), place)));
     }

@@ -135,7 +135,7 @@ std::map<std::string, std::string> values_by_key(const TableRows& rows, const st
         for (const auto& [name, value] : row)
             if (!left_out.count(name)) v += name + '=' + value + '\x1f';
         // Each key names one row in each file, or the counts mean nothing.
-        REQUIRE(out.emplace(k, v).second);
+        CHECK(out.emplace(k, v).second);
     }
     return out;
 }
@@ -286,7 +286,7 @@ TEST_CASE("compare_db: two files that number the same profiles the other way rou
         const RecordRead ra = record_rows(a, t.table, t.own_key);
         const RecordRead rb = record_rows(b, t.table, t.own_key);
         const Expected e = expected_counts(ra.rows, rb.rows, ra.key, kProfileNumbers);
-        REQUIRE(e.differ == 0);
+        CHECK(e.differ == 0);
         CHECK(report_line(report.str(), t.table) == count_line(t.table, e));
     }
 
@@ -326,7 +326,7 @@ TEST_CASE("compare_db: the records of a profile only one file holds are each rep
         const RecordRead ra = record_rows(a, t.table, t.own_key);
         const RecordRead rb = record_rows(b, t.table, t.own_key);
         const Expected e = expected_counts(ra.rows, rb.rows, ra.key, kProfileNumbers);
-        REQUIRE(e.differ > 0);
+        CHECK(e.differ > 0);
         CHECK(report_line(report.str(), t.table) == count_line(t.table, e));
 
         // Each key the report names is a row under the profile only file B

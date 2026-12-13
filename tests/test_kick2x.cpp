@@ -42,7 +42,8 @@ TEST_CASE(".mid: each difficulty reads its own 2x kick pitch, as Clone Hero does
         const testdiff::Literals& w = testdiff::kLiterals[i];
         CAPTURE(w.name);
         const Song on = load_songbytes_mid(mid, ChartReading{w.d});
-        REQUIRE(on.sequence.size() == 1);
+        CHECK(on.sequence.size() == 1);
+        if (on.sequence.size() != 1) continue;
         CHECK(on.sequence[0].timecode.ticks() == static_cast<int64_t>(i * kStep));
         CHECK(on.sequence[0].chord.at(NoteColor::Kick)->is2x);
         CHECK(load_songbytes_mid(mid, ChartReading{w.d, true, false}).sequence.empty());
@@ -224,7 +225,8 @@ TEST_CASE(".chart: a pad with both an accent and a ghost marker is an accent") {
     for (bool pro : {true, false}) {
         CAPTURE(pro);
         const Song song = load_songbytes_chart(data, ChartReading{Difficulty::Expert, pro, true});
-        REQUIRE(song.sequence.size() == 2);
+        CHECK(song.sequence.size() == 2);
+        if (song.sequence.size() != 2) continue;
         CHECK(song.sequence[0].chord.code() == ".a...");
         CHECK(song.sequence[1].chord.code() == ".a...");
     }

@@ -86,8 +86,9 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     std::set<int64_t> scores;
     for (size_t i = 0; i < ids.size(); ++i) {
         CAPTURE(ids[i]);
-        REQUIRE(lookups[i].status == hydra::store::RecordStatus::Ready);
-        REQUIRE(lookups[i].record.summary().has_scored_best_path());
+        CHECK(lookups[i].status == hydra::store::RecordStatus::Ready);
+        CHECK(lookups[i].record.summary().has_scored_best_path());
+        if (!lookups[i].record.summary().has_scored_best_path()) continue;
         scores.insert(*lookups[i].record.summary().score);
         // Each record's chart is a corpus row: a hash no row lists changes nothing.
         CHECK(named.set_summary_for(ids[i], lookups[i]) > 0);
@@ -105,7 +106,7 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
             plain.set_sort(column, ascending);
             backwards.set_sort(column, ascending);
             const std::vector<std::string> want = shown_paths(named);
-            REQUIRE(want.size() == by_name.size());
+            CHECK(want.size() == by_name.size());
             CHECK(shown_paths(plain) == want);
             CHECK(shown_paths(backwards) == want);
         }

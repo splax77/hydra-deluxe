@@ -55,10 +55,12 @@ TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file t
         CAPTURE(c.entry.notespath);
         const std::vector<std::string> names = file_names_in(c.folder);
         const std::optional<NotesFilePick> pick = pick_notes_file(names);
-        REQUIRE(pick.has_value());
+        CHECK(pick.has_value());
+        if (!pick.has_value()) continue;
         CHECK(join_folder(c.folder, names[pick->index]) == c.entry.notespath);
         // The scan takes a folder chart only beside its song.ini.
-        REQUIRE_FALSE(c.song_ini.empty());
+        CHECK_FALSE(c.song_ini.empty());
+        if (c.song_ini.empty()) continue;
         CHECK(is_song_ini(c.song_ini.substr(c.folder.size() + 1)));
         CHECK(c.timing == app::read_chart_timing_meta(c.entry.notespath));
     }

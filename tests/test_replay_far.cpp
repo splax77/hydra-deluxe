@@ -55,7 +55,8 @@ void each_far_activation(double reach_ms, Check check) {
             const std::vector<FarActivation> far_acts = far_squeezes(c.analysis.song, *p, reach_ms);
             size_t i = 0;
             for (const Activation& act : p->walk_activations()) {
-                REQUIRE(i < far_acts.size());
+                CHECK(i < far_acts.size());
+                if (i >= far_acts.size()) continue;
                 check(c, act, far_acts[i]);
                 ++i;
             }
@@ -88,7 +89,8 @@ TEST_CASE("far-squeezes: a squeeze-out for every phrase the window collected, me
         for (size_t k = 0; k < outs.size(); ++k) {
             const FarPhrase& p = *outs[k];
             INFO(c.path << " activation " << fa.number << " step " << k + 1);
-            REQUIRE(p.step.has_value());
+            CHECK(p.step.has_value());
+            if (!p.step.has_value()) continue;
             CHECK(*p.step == k + 1);
             CHECK(p.phrase_tick == steps[k + 1].tick);
             CHECK(p.end_step == k);
@@ -106,7 +108,8 @@ TEST_CASE("far-squeezes: a squeeze-in for every phrase past the deactivation nod
             std::vector<int64_t> listed;
             for (const FarPhrase& p : fa.phrases) {
                 if (p.kind != SqueezeKind::SqIn) continue;
-                REQUIRE(d.has_value());
+                CHECK(d.has_value());
+                if (!d.has_value()) continue;
                 CHECK(p.end_tick == *d);
                 CHECK_FALSE(p.step.has_value());
                 CHECK(core::after_sp_end(p.phrase_tick, *d));

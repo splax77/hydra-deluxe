@@ -1087,7 +1087,7 @@ TEST_CASE("the batch confirm counts the rows on screen when a search and a chip 
     app.set_search("hash00");
     const size_t matches = app.library_shown_count();
     for (const int i : with_result)
-        REQUIRE(row_of(app, library_entry(i).md5).status != RecordStatus::NotAnalyzed);
+        CHECK(row_of(app, library_entry(i).md5).status != RecordStatus::NotAnalyzed);
     app.library.set_chip(hydra::ui::StatusChip::NotAnalyzed);
     REQUIRE(app.library_shown_count() + with_result.size() == matches);
     check_confirm_runs_shown_rows(app, with_result);
@@ -1625,7 +1625,7 @@ TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     app->set_search("\"" + other_title + "\"");
     REQUIRE(app->library_shown_count() > 0);
     for (size_t i = 0; i < app->library_shown_count(); ++i)
-        REQUIRE(app->library_row_at(i).entry.md5 != hidden);
+        CHECK(app->library_row_at(i).entry.md5 != hidden);
     CHECK(returns_while_held(*app->store, [&] { app->select_chart(hidden); }));
     REQUIRE(app->selected.has_value());
     const std::vector<ChartLibraryEntry> copies =

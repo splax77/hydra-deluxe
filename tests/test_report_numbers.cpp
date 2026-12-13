@@ -123,7 +123,8 @@ TEST_CASE("report numbers: an unset path timing gives no number") {
     for (const char* id : {"ms", "efill"}) {
         CAPTURE(id);
         const Column<ReportRow>& c = find_column(cols, id);
-        REQUIRE(c.number);
+        CHECK(c.number);
+        if (!c.number) continue;
         CHECK_FALSE(c.number(row).has_value());
     }
 }
@@ -187,7 +188,8 @@ TEST_CASE("report numbers: an unset comparison value gives no number") {
     for (const char* id : {"optimal", "delta", "timing", "rank"}) {
         CAPTURE(id);
         const Column<DmReportRow>& c = find_column(cols, id);
-        REQUIRE(c.number);
+        CHECK(c.number);
+        if (!c.number) continue;
         CHECK_FALSE(c.number(row).has_value());
     }
 }

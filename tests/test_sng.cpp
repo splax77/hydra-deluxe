@@ -287,7 +287,7 @@ TEST_CASE("sng: unmasking into the caller's buffer undoes the stored masking") {
         for (size_t i = m; i < want.size(); i += kSngXorMaskSize)
             want[i] = static_cast<uint8_t>(~want[i]);
         std::vector<uint8_t> got;
-        REQUIRE(sng_decode_file_into(flipped, table[1], got));
+        CHECK(sng_decode_file_into(flipped, table[1], got));
         CHECK(got == want);
     }
 
@@ -518,7 +518,7 @@ TEST_CASE("sng: what sng_write writes reads back through the reader") {
         CAPTURE(i);
         CHECK(table[i].name == files[i].first);
         std::vector<uint8_t> got;
-        REQUIRE(sng_decode_file_into(buf, table[i], got));
+        CHECK(sng_decode_file_into(buf, table[i], got));
         CHECK(got == files[i].second);
     }
 }
@@ -541,7 +541,8 @@ TEST_CASE("sng: what sng_write writes reads back in pieces") {
         CAPTURE(i);
         CHECK(table[i].name == files[i].first);
         const std::optional<std::vector<uint8_t>> got = sng_read_file(src, head, table[i]);
-        REQUIRE(got.has_value());
+        CHECK(got.has_value());
+        if (!got.has_value()) continue;
         CHECK(*got == files[i].second);
     }
     // The note loader's own read of the notes entry takes the same bytes.

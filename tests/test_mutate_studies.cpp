@@ -129,7 +129,8 @@ TEST_CASE("mutate studies: first-use names each line's test with the report's ow
         const std::string& tid = r.map.order[i];
         CAPTURE(tid);
         const mutate::FirstUseRow& row = rows[i];
-        REQUIRE(row.test_id.has_value());
+        CHECK(row.test_id.has_value());
+        if (!row.test_id.has_value()) continue;
         CHECK(*row.test_id == tid);
         CHECK(*row.test == r.map.tests.at(tid).name);
         const mutate::ReportTest& rec = r.tests.at(tid);
@@ -169,7 +170,7 @@ TEST_CASE("mutate studies: a failed check's own line names the bug that failed i
     const std::vector<mutate::FirstUseRow> rows = mutate::first_use_rows(entries, r, repo, studies_reader());
     for (const mutate::FirstUseRow& row : rows) {
         CAPTURE(row.entry.line);
-        REQUIRE_FALSE(row.exact.empty());
+        CHECK_FALSE(row.exact.empty());
         for (const int n : row.exact) {
             bool on_line = false;
             for (const mutate::Catch& c : r.catches.at(n))

@@ -131,7 +131,7 @@ TEST_CASE("game rules: can_have_multiplier_squeeze agrees with MultSqueeze::appl
         Chord chord(*game);
         chord.add_note(NoteColor::Yellow);
         set_lane_flag(chord.add_note(NoteColor::Blue));
-        REQUIRE(chord.count() == 2);
+        CHECK(chord.count() == 2);
 
         bool engine_squeezes = false;
         for (int combo : test::combos_through_top_multiplier())

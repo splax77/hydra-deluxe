@@ -181,9 +181,10 @@ TEST_CASE("mix_song_stems plays the plain mix at 100% and the stretched mix at a
         std::vector<std::unique_ptr<StemReader>> readers;
         readers.push_back(sine_reader());
         const SongMix fast = mix_song_stems(std::move(readers), 250.0, ratio);
-        REQUIRE(fast.mix != nullptr);
+        CHECK(fast.mix != nullptr);
         const auto* stretched = dynamic_cast<const StretchSource*>(fast.mix.get());
-        REQUIRE(stretched != nullptr);
+        CHECK(stretched != nullptr);
+        if (stretched == nullptr) continue;
         CHECK(stretched->speed_ratio() == ratio);
         // The offset stays in the file's own time: the speed never scales it
         // (app::audio_ms_of_chart_ms).

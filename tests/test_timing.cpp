@@ -245,7 +245,8 @@ TEST_CASE("timing: a measure line's number and tick agree with the grid walk") {
     for (const auto& sigs : grids) {
         hydra::MeasureIndex mi(sigs, 480);
         const std::vector<int64_t> lines = measure_lines(mi, last_tick);
-        REQUIRE(lines.size() > 3);
+        CHECK(lines.size() > 3);
+        if (lines.size() <= 3) continue;
         for (size_t n = 0; n < lines.size(); ++n) {
             CAPTURE(n);
             CHECK(mi.measure_line_tick(static_cast<int64_t>(n)) == lines[n]);
@@ -673,7 +674,8 @@ TEST_CASE("song speed: the Dynamic Hit Window side follows the formula on played
         const hydra::Song song = sixteenths_at(percent);
         const hydra::MsIndex& ms = song.timing().ms_index();
         const hydra::ChordTimes ct = hydra::chord_times(song);
-        REQUIRE(ct.ms.size() == song.sequence.size());
+        CHECK(ct.ms.size() == song.sequence.size());
+        if (ct.ms.size() != song.sequence.size()) continue;
         // A middle chord: a neighbour either side.
         const size_t i = ct.ms.size() / 2;
         const double before = ms.at(ct.ticks[i]) - ms.at(ct.ticks[i - 1]);

@@ -144,7 +144,7 @@ TEST_CASE("a name nothing near it matches is missing") {
     pointers::Judge judge(hooks.places());
     const std::string name = "docs/agents/handoff.md.gone";
     for (const std::string& f : precheck::run_git(repo_root(), {"ls-files"}))
-        REQUIRE(f.find("handoff.md.gone") == std::string::npos);
+        CHECK(f.find("handoff.md.gone") == std::string::npos);
     CHECK(judge.judge(name, repo_root()) == std::optional<std::string>("missing"));
 }
 

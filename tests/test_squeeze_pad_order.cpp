@@ -285,7 +285,7 @@ TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is pa
                       core::backend_row_value(off, row.sp_points, row.sqout_sp_points, pos, lw));
                 const int place = *chords.at(row.timecode.ticks());
                 const ReplayChord& c = r.result.chords[(size_t)place];
-                REQUIRE(c.paid_by.size() == 1);
+                CHECK(c.paid_by.size() == 1);
                 CHECK(paid_by_window(c, act));
                 CHECK(c.points.sp == one_doubling(song, table, place));
             }
@@ -333,7 +333,7 @@ TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged
                     const ReplayChord& c = r.result.chords[(size_t)d];
                     CAPTURE(c.tick);
                     CHECK(forced_on(forced, c.tick) == 0);
-                    REQUIRE(c.paid_by.size() == 1);
+                    CHECK(c.paid_by.size() == 1);
                     CHECK(paid_by_window(c, act));
                     CHECK(c.points.sp == one_doubling(song, table, d));
                 }

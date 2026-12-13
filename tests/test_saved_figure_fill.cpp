@@ -267,7 +267,7 @@ TEST_CASE("a chart whose replay throws keeps its rows empty, and the fill goes o
                                           .record.paths.at(rank_index(throws_ranks.front()))
                                           .path;
     const hydra::store::RecordLookup kept_saved = store.lookup_one(kept.entry.md5, profile);
-    for (const hydra::store::PathRow& p : kept_saved.record.paths) REQUIRE(p.path != throwing_text);
+    for (const hydra::store::PathRow& p : kept_saved.record.paths) CHECK(p.path != throwing_text);
     int thrown = 0;
     const hydra::app::PathReplay replay = [&](const hydra::Song& song,
                                               const hydra::ScoreGraph& graph,
@@ -467,7 +467,7 @@ TEST_CASE("a result this build saves holds a saved figure on every path with a s
     for (const FigureChart* chart : {&smash, &everlong}) {
         store.save(fresh_record(*chart));
         const hydra::store::RecordLookup found = store.lookup_one(chart->entry.md5, profile);
-        REQUIRE(found.status == hydra::store::RecordStatus::Ready);
+        CHECK(found.status == hydra::store::RecordStatus::Ready);
         for (const hydra::store::PathRow& p : found.record.paths) {
             if (p.sqin_count == 0) continue;
             ++squeezed;

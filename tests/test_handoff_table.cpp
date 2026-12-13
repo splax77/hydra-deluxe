@@ -188,7 +188,7 @@ TEST_CASE("handoff_table: a merged commit is found, and a cut hash is missing") 
 TEST_CASE("handoff_table: the exit code is 0 exactly when every judged row is ok") {
     for (const std::string& text : {docs_gaps_handoff(), unknowns_handoff()}) {
         const TableRun r = run_table(text);
-        REQUIRE(r.out.size() >= 2);
+        CHECK(r.out.size() >= 2);
         bool all_pass = true;
         for (std::size_t i = 0; i + 1 < r.out.size(); ++i)
             if (!starts_with(r.out[i], "ok | ") && !starts_with(r.out[i], "manual | ")) all_pass = false;

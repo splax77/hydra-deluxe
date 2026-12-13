@@ -303,7 +303,8 @@ TEST_CASE("mutate score: a rescore rewrites every bug and the summary from the f
         CAPTURE(r.number);
         const nlohmann::json old =
             nlohmann::json::parse(hydra::read_file_text(kept_path("bugs/" + std::to_string(r.number) + ".json")));
-        REQUIRE(r.clean_seconds.has_value());
+        CHECK(r.clean_seconds.has_value());
+        if (!r.clean_seconds.has_value()) continue;
         CHECK(*r.clean_seconds == old.at("clean_seconds").get<double>());
         CHECK(*r.time_limit_seconds == old.at("time_limit_seconds").get<double>());
     }

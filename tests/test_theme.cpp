@@ -376,7 +376,8 @@ TEST_CASE("report table: the path report's cells read in the window's colours") 
         check_same_color("Charter", c.color, kDimTextColor);
 
         const report_frame::CellPaint chip = report_frame::cell_paint(*timing, row, look);
-        REQUIRE(chip.chip.has_value());
+        CHECK(chip.chip.has_value());
+        if (!chip.chip.has_value()) continue;
         CHECK(*chip.chip == tier_token(row.tok));
         check_same_color("Timing", chip.color, chip_color(tier_token(row.tok)));
     }
@@ -441,7 +442,8 @@ TEST_CASE("report table: the comparison's cells read in the window's colours") {
         row.status = w.status;
         CAPTURE(row.status);
         const report_frame::CellPaint chip = report_frame::cell_paint(*status, row, look);
-        REQUIRE(chip.chip.has_value());
+        CHECK(chip.chip.has_value());
+        if (!chip.chip.has_value()) continue;
         CHECK(*chip.chip == status_token(row.status));
         check_same_color("Status", chip.color, chip_color(status_token(row.status)));
     }

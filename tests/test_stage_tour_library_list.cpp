@@ -87,8 +87,10 @@ TEST_CASE("stage tour list: the line under a title is the scanned length, and bl
         const hydra::store::ChartLibraryEntry* entry = nullptr;
         for (const hydra::store::ChartLibraryEntry& e : entries)
             if (e.md5 == row.entry.md5) entry = &e;
-        REQUIRE(entry != nullptr);
-        REQUIRE(entry->timing.has_value());
+        CHECK(entry != nullptr);
+        if (entry == nullptr) continue;
+        CHECK(entry->timing.has_value());
+        if (!entry->timing.has_value()) continue;
         if (entry->timing->length_ms)
             CHECK(hydra::ui::length_line(row) == app::format_duration(*entry->timing->length_ms / 1000.0));
         else

@@ -874,8 +874,9 @@ TEST_CASE("the click's Dynamics count keeps the 2x kicks with 2x Bass off") {
         app->settings.view_bass2x = bass2x;
         app->commit_settings();
         click(*app, song);
-        REQUIRE(app->viewed.ready());
-        REQUIRE(app->viewed.dynamics.has_value());
+        CHECK(app->viewed.ready());
+        CHECK(app->viewed.dynamics.has_value());
+        if (!app->viewed.dynamics.has_value()) continue;
         kick2x_by_bass2x[bass2x] =
             app->viewed.dynamics->row(hydra::app::DynamicsRow::Kick2x).normal;
         const hydra::app::AnalysisSettings as = app->settings.to_analysis_settings();

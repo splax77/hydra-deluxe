@@ -97,7 +97,8 @@ TEST_CASE("audio_sniff: the ID3v2 tag length counts the header, the size and the
         const std::vector<uint8_t> tagged = concat({*t, flac});
         const std::size_t length = id3v2_tag_length(tagged.data(), tagged.size());
         CHECK(length == t->size());
-        REQUIRE(length <= tagged.size() - flac.size());
+        CHECK(length <= tagged.size() - flac.size());
+        if (length > tagged.size() - flac.size()) continue;
         CHECK(std::equal(flac.begin(), flac.end(), tagged.begin() + length));
     }
     // The footer is counted: the same tag with the footer flag is longer.

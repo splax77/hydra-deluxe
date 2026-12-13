@@ -188,7 +188,8 @@ TEST_CASE("path_tiles: each tile counts the rows shown, read from the store") {
         const std::vector<report::Tile> tiles = page_tiles(page, shown);
         // path_tiles' order: Charts shown, Paths shown, Hardest ms, Past
         // <edge> ms, Highest skip.
-        REQUIRE(tiles.size() == 5);
+        CHECK(tiles.size() == 5);
+        if (tiles.size() != 5) continue;
         CHECK(tiles[0].value == charts_shown_text(page, shown));
         CHECK(tiles[1].value == group_thousands(static_cast<int64_t>(shown.size())));
 
@@ -343,8 +344,9 @@ TEST_CASE("report colours meet WCAG contrast in every colour scheme") {
                 text == "sp" ? testwcag::kLargeTextOrMarkContrast : testwcag::kTextContrast;
             for (const char* ground : {"paper", "surface", "raised"}) {
                 INFO(schemes << ": " << text << " on " << std::string(ground));
-                REQUIRE(scheme.count(text) == 1);
-                REQUIRE(scheme.count(ground) == 1);
+                CHECK(scheme.count(text) == 1);
+                CHECK(scheme.count(ground) == 1);
+                if (scheme.count(text) != 1 || scheme.count(ground) != 1) continue;
                 CHECK(contrast(scheme.at(text), scheme.at(ground)) >= minimum);
             }
         }

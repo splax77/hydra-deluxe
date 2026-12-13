@@ -1822,8 +1822,10 @@ TEST_CASE("rows missing the hardest figure: a Ready row with an empty figure the
     // file and signature of the library row that lists it.
     for (const MissingHardestRow& row : rows) {
         CAPTURE(row.rank);
-        REQUIRE(row.rank >= 1);
-        REQUIRE(static_cast<size_t>(row.rank) <= found.record.paths.size());
+        CHECK(row.rank >= 1);
+        if (row.rank < 1) continue;
+        CHECK(static_cast<size_t>(row.rank) <= found.record.paths.size());
+        if (static_cast<size_t>(row.rank) > found.record.paths.size()) continue;
         const PathRow& saved = found.record.paths[static_cast<size_t>(row.rank - 1)];
         CHECK(row.song_id == chart.entry.md5);
         CHECK(row.path == saved.path);

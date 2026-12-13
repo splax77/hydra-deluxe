@@ -163,7 +163,7 @@ TEST_CASE("git_lookup: a name only the docs hold, or only part of a word, is not
     const std::string whole = "function_name";
     const std::string part = whole.substr(0, whole.size() - 1);
     for (size_t at = tokens_h.find(part); at != std::string::npos; at = tokens_h.find(part, at + 1))
-        REQUIRE(tokens_h.compare(at, whole.size(), whole) == 0);
+        CHECK(tokens_h.compare(at, whole.size(), whole) == 0);
 
     precheck_fixture::FixtureRepo fixture("git_lookup_words", {{"tools/doc_names.h", tokens_h},
                                                               {"docs/agents/handoff.md", handoff_md},

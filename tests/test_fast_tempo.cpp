@@ -118,7 +118,7 @@ TEST_CASE("fast tempo: graph tracks run forward and every phrase sits on its own
             for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr)
                 if (n->adv_edge) CHECK(n->adv_edge->dest->timecode.ticks() > n->timecode.ticks());
             const ScoreGraphNode* sp_start = test::sp_track_start(graph);
-            REQUIRE(sp_start != nullptr);
+            CHECK(sp_start != nullptr);
             for (const ScoreGraphNode* n = sp_start; n && n->adv_edge; n = n->adv_edge->dest) {
                 const int64_t from = n->timecode.ticks(), to = n->adv_edge->dest->timecode.ticks();
                 CHECK(to > from);
@@ -157,7 +157,7 @@ TEST_CASE("fast tempo: the crash charts analyze, one SqIn step per SqIn") {
         const app::AnalysisSettings cfg = scores_settings(cap);
         HydraRecord rec;
         if (!analyzes(song, cfg, rec)) continue;
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
         for (const Path* p : rec.all_paths()) check_one_step_per_sqin(*p);
         check_record_banks(song, rec);
         const std::vector<const Path*> all = all_tied(rec.paths);

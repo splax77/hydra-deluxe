@@ -137,7 +137,8 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
         INFO("chart " << id);
         CHECK(index.copies(id) == rows_of[id]);
         const ChartLibraryEntry* naming = index.naming(id);
-        REQUIRE(naming != nullptr);
+        CHECK(naming != nullptr);
+        if (naming == nullptr) continue;
         CHECK(naming->notespath == first_row[id]->notespath);
         CHECK(naming->title == first_row[id]->title);
     }

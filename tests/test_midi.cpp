@@ -628,7 +628,7 @@ TEST_CASE("midi: with drum tracks on track 0 and track 1, track 1 is read") {
         concat({track_name("PART DRUMS"), after(480, note_on(96, 22)), end_of_track()}),
     });
     for (const hydra::MidiFile& read : both_reads(file)) {
-        REQUIRE(read.drums_track() == &read.tracks[1]);
+        CHECK(read.drums_track() == &read.tracks[1]);
         CHECK(drum_velocity(read) == 22);
     }
     // Track 0's kick is at tick 0 and track 1's at tick 480, so the chord's
@@ -655,7 +655,8 @@ TEST_CASE("midi: the events track is named events in any case, and track 0 can b
             CHECK(read.events_track() == &read.tracks[0]);
         }
         const hydra::Song song = hydra::load_songbytes_mid(file, hydra::ChartReading{});
-        REQUIRE(song.practice_sections.size() == 1);
+        CHECK(song.practice_sections.size() == 1);
+        if (song.practice_sections.size() != 1) continue;
         CHECK(song.practice_sections[0].name == "Intro");
     }
     for (const std::string name : {"EVENTS ", "EVENT", "PART EVENTS"}) {
