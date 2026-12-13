@@ -1339,33 +1339,37 @@ void test_preview_activation_jumps(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < count; ++i) {
         const hydra::app::PreviewActivation& act = checked_activation(ctx, best, i);
         const std::optional<double> at = hydra::app::song_fraction(act.ms, pc.playback_end_ms());
-        IM_CHECK(at.has_value());
+        IM_CHECK_NO_RET(at.has_value());
         if (at) IM_CHECK_FLOAT_NEAR_EQ(marks[i], *at, 1e-9);
-        IM_CHECK(marks[i] > 0.0);
-        IM_CHECK(marks[i] < 1.0);
-        if (i > 0) IM_CHECK(marks[i - 1] < marks[i]);
+        IM_CHECK_NO_RET(marks[i] > 0.0);
+        IM_CHECK_NO_RET(marks[i] < 1.0);
+        if (i > 0) IM_CHECK_NO_RET(marks[i - 1] < marks[i]);
     }
 
     // Before the first activation the box names the first.
     pc.seek_ms(0.0);
-    IM_CHECK(pc.next_act_box().shown);
-    IM_CHECK_STR_EQ(pc.next_act_box().notation.c_str(), checked_activation(ctx, best, 0).notation.c_str());
+    IM_CHECK_NO_RET(pc.next_act_box().shown);
+    IM_CHECK_STR_EQ_NO_RET(pc.next_act_box().notation.c_str(), checked_activation(ctx, best, 0).notation.c_str());
     // The box with its notation line, for a person to look at.
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(screenshot(ctx, "next-act-notation.png"));
+    IM_CHECK_NO_RET(screenshot(ctx, "next-act-notation.png"));
 
     // "Act >" lands on the first activation, "]" on each one after it, and
     // the box names the one the playhead is on.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Act >##nextact");
     const double act1 = pc.position_ms();
     IM_CHECK_FLOAT_NEAR_EQ(act1, checked_activation(ctx, best, 0).ms, 0.5);
     for (size_t i = 1; i < count; ++i) {
+        if (ctx->IsError()) return;
         ctx->KeyPress(ImGuiKey_RightBracket);
         const hydra::app::PreviewActivation& act = checked_activation(ctx, best, i);
         IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), act.ms, 0.5);
-        IM_CHECK_STR_EQ(pc.next_act_box().notation.c_str(), act.notation.c_str());
+        IM_CHECK_STR_EQ_NO_RET(pc.next_act_box().notation.c_str(), act.notation.c_str());
     }
     // "[" goes back one: to the one before the last, or stays on a lone one.
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_LeftBracket);
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), checked_activation(ctx, best, count >= 2 ? count - 2 : 0).ms, 0.5);
     // Nothing before the first activation: the playhead stays.
@@ -1375,11 +1379,13 @@ void test_preview_activation_jumps(ImGuiTestContext* ctx) {
 
     // A jump keeps playing when playing.
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_RightBracket);
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 
     // The readout's cap is the scene's meter cap, in sp_meter_readout's own
     // format (readout_of at any level shows the same "/cap" tail).
@@ -1389,24 +1395,25 @@ void test_preview_activation_jumps(ImGuiTestContext* ctx) {
     IM_CHECK(slash != std::string::npos);
     if (slash == std::string::npos) return;
     const std::string cap_tail = tail_of_cap.substr(slash);
-    IM_CHECK(readout.size() > cap_tail.size());
-    IM_CHECK(hydra::ends_with(readout, cap_tail));
+    IM_CHECK_NO_RET(readout.size() > cap_tail.size());
+    IM_CHECK_NO_RET(hydra::ends_with(readout, cap_tail));
 
     // The time box's end is where playback stops, and that is the song's one
     // length (the click's analysis_song_length, D255).
-    IM_CHECK(h.app->viewed.song_length_ms.has_value());
+    IM_CHECK_NO_RET(h.app->viewed.song_length_ms.has_value());
     if (h.app->viewed.song_length_ms) IM_CHECK_FLOAT_NEAR_EQ(pc.playback_end_ms(), *h.app->viewed.song_length_ms, 0.001);
     pc.seek_ms(pc.playback_end_ms());
-    IM_CHECK_STR_EQ(pc.time_box().position.c_str(), pc.time_box().length.c_str());
-    IM_CHECK(pc.time_box().tempo.rfind("BPM ", 0) == 0);
+    IM_CHECK_STR_EQ_NO_RET(pc.time_box().position.c_str(), pc.time_box().length.c_str());
+    IM_CHECK_NO_RET(pc.time_box().tempo.rfind("BPM ", 0) == 0);
 
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     // The key bar: each group's action is on screen in its short form, never
     // the long one.
     const std::string text = visible_text(h);
     for (const char* action : {"Activation", "5 seconds", "10 ms", "Play/pause", "Space"})
-        IM_CHECK(text.find(action) != std::string::npos);
-    IM_CHECK(text.find("previous/next activation") == std::string::npos);
+        IM_CHECK_NO_RET(text.find(action) != std::string::npos);
+    IM_CHECK_NO_RET(text.find("previous/next activation") == std::string::npos);
 }
 
 // The Preview plays at the song speed (the user chose "Play at the speed").
