@@ -29,21 +29,17 @@ void test_paste_refused_keeps_path(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     h.chart_arg = corpus::burnout_notes();
     reset_app(h);
-    IM_CHECK_NO_RET(wait_idle(ctx));
-    if (ctx->IsError()) return;
+    IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     const hydra::pathbuilder::OpenChart* chart = h.app->state.chart();
-    IM_CHECK_NO_RET(chart != nullptr);
-    if (!chart) return;
+    IM_CHECK_RETV(chart != nullptr, );
     const hydra::Path& best = chart->record.best_path();
 
     const std::string best_text = hydra::pathbuilder::copy_text(chart->record, best);
     ImGui::SetClipboardText(best_text.c_str());
     ctx->SetRef(h.home_ref.c_str());
-    if (ctx->IsError()) return;
     ctx->MenuClick("Edit/Paste");
-    IM_CHECK_NO_RET(wait_idle(ctx));
-    if (ctx->IsError()) return;
+    IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     const hydra::pathbuilder::PathHistory& history = h.app->state.history();
     IM_CHECK_NO_RET(history.current().path.has_value());
