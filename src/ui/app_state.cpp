@@ -764,7 +764,8 @@ void AppState::finish_mode_switch() {
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
-    if (mode == app::GameMode::StageTour) set_stage_tour_install(search_stage_tour_install());
+    if (mode == app::GameMode::StageTour)
+        set_stage_tour_install(search_stage_tour_install());
     start_store_open();
 }
 

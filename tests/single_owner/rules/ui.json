@@ -2055,9 +2055,9 @@
           "why": "game_rules, the owner"
         },
         {
-          "file": "src/app/config.cpp",
-          "line_text": "bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }",
-          "why": "P3: the file-local test that game_rules and the database and settings file pickers ask"
+          "file": "src/app/config.h",
+          "line_text": "constexpr bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }",
+          "why": "P3: the test that game_rules, the database and settings file pickers and the retired stage_tour_folder key ask"
         },
         {
           "file": "src/app/config.cpp",
@@ -2088,11 +2088,6 @@
           "file": "src/app/config.cpp",
           "line_text": "is_stage_tour(mode) ? g_overrides.stagetour_ini_path : g_overrides.ini_path;",
           "why": "P3: ini_path"
-        },
-        {
-          "file": "src/app/config.cpp",
-          "line_text": "only_in_file_of(GameMode::StageTour,",
-          "why": "P6: stage_tour_folder belongs to Stage Tour's settings file only"
         },
         {
           "file": "src/app/game_flag.h",
@@ -2211,7 +2206,7 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "begin_mode_switch(app::GameMode::CloneHero, std::nullopt);",
+          "line_text": "begin_mode_switch(app::GameMode::CloneHero);",
           "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
         },
         {
@@ -2221,18 +2216,8 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (game_mode_ != app::GameMode::StageTour) return false;",
-          "why": "P4: may_reopen_stage_tour"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "begin_mode_switch(app::GameMode::StageTour, std::move(install));",
-          "why": "P4: the install search switches to Stage Tour with the install it found"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
           "line_text": "if (mode == app::GameMode::StageTour)",
-          "why": "P4: the finished mode switch keeps the Stage Tour install it found"
+          "why": "P4: the finished mode switch searches for the Stage Tour install"
         },
         {
           "file": "src/ui/app_state.cpp",

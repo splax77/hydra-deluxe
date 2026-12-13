@@ -1,7 +1,6 @@
 // Tests for Stage Tour's own words on screens Clone Hero shares: the meter's
 // name (power_name, power_short), the path report's columns and empty-page
-// sentence, the opened row's hover hints, and the Game folder window's
-// "In the library" line. Each Clone Hero text is checked to be what it was;
+// sentence, the opened row's hover hints, and app::library_listed_line. Each Clone Hero text is checked to be what it was;
 // each Stage Tour text is checked against what the code works out.
 
 #include "doctest.h"

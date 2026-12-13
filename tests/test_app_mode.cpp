@@ -313,57 +313,46 @@ TEST_CASE("app mode: Stage Tour starts no dmleaderboards comparison") {
     CHECK(app.dm_report_job == nullptr);
 }
 
-TEST_CASE("app mode: choosing a Stage Tour folder saves it and opens the store for the install in it") {
+// The install search reads Steam's library list and, in a test, the
+// PathOverrides install folder; never a folder from the settings file. A
+// Stage Tour file that still names a real install in an old stage_tour_folder
+// line leaves the mode with no install when Steam lists none. If the search
+// read that line, the switch would find the install and this would fail.
+TEST_CASE("app mode: the Stage Tour install search reads no folder from the settings file") {
     const CloneHeroAfter reset;
-    ModePaths paths("app_mode_choose_folder");
+    ModePaths paths("app_mode_no_folder_setting");
     const std::string steam = write_steam_without_stage_tour(paths.folder.path);
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    const std::string folder = hydra::join_folder(paths.folder.path, "Stage Tour Copy");
+    stfolder::write_placeholder_install(folder);  // outside any Steam library
+    const hydra::stagetour::InstallSearch search = hydra::stagetour::find_user_install(folder);
+    REQUIRE(search.found());
+    {
+        std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::StageTour)));
+        ini << "stage_tour_folder=" << folder << "\n";
+    }
 
     AppState app;
     app.wait_store_open();
     REQUIRE(app.set_game_mode(GameMode::StageTour));
     app.tick(0.0);
-    REQUIRE(app.stage_tour_without_install());
-
-    // A folder that is not an install: refused with the search's reason, and
-    // the mode still holds no store.
-    const std::string not_install = hydra::join_folder(paths.folder.path, "Not An Install");
-    std::filesystem::create_directories(hydra::os_path(not_install));
-    CHECK_FALSE(app.choose_stage_tour_folder(not_install));
     app.wait_store_open();
+    CHECK(app.settings_error.empty());
     CHECK(app.stage_tour_without_install());
-    CHECK(app.stage_tour_install().reason == hydra::stagetour::find_user_install(not_install).reason);
+    CHECK(app.stage_tour_install().reason == hydra::stagetour::find_install(steam).reason);
 
-    // A real install: found, saved in the Stage Tour settings, and its store
-    // opens for the install's build id.
-    const std::string folder = hydra::join_folder(paths.folder.path, "Stage Tour Copy");
-    stfolder::write_placeholder_install(folder);  // outside any Steam library
-    const hydra::stagetour::InstallSearch search = hydra::stagetour::find_user_install(folder);
-    REQUIRE(search.found());
-    CHECK(app.choose_stage_tour_folder(folder));
-    app.wait_store_open();
-    CHECK(app.store_ready());
-    CHECK_FALSE(app.stage_tour_without_install());
-    CHECK(app.game_mode() == GameMode::StageTour);
-    CHECK(app.stage_tour_install().folder == folder);
-    CHECK(app.stage_tour_install().build_id == search.build_id);
-    CHECK(app.settings.stage_tour_folder == folder);
-    CHECK(hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::StageTour), GameMode::StageTour)
-              .stage_tour_folder == folder);
-
-    // Searching again finds the same install, which keeps its open store.
-    const hydra::store::RecordStore* open_store = app.store.get();
-    app.search_stage_tour_install_again();
-    CHECK(app.store.get() == open_store);
-    CHECK(app.stage_tour_install().folder == folder);
-
-    // Back in Clone Hero the call is refused and saves nothing.
+    // The test's install folder is searched in place of Steam's list.
     REQUIRE(app.set_game_mode(GameMode::CloneHero));
     app.tick(0.0);
     app.wait_store_open();
-    CHECK_FALSE(app.choose_stage_tour_folder(not_install));
-    CHECK(hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::StageTour), GameMode::StageTour)
-              .stage_tour_folder == folder);
+    const ScopedPathOverrides install_override(
+        [&](hydra::app::PathOverrides& o) { o.stagetour_install_folder = folder; });
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    app.wait_store_open();
+    CHECK(app.store_ready());
+    CHECK(app.stage_tour_install().folder == folder);
+    CHECK(app.stage_tour_install().build_id == search.build_id);
 }
 
 namespace {

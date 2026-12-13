@@ -121,43 +121,26 @@ TEST_CASE("stage tour settings: a Stage Tour difficulty name reads as Expert und
     CHECK(s.difficulty() == Difficulty::ExpertPlus);
 }
 
-TEST_CASE("stage tour settings: the install folder round-trips through Stage Tour's file only") {
-    const TempIni ini("st_folder");
-    Settings s;
-    // A # inside, which a folder path may hold, so a comment rule that cut
-    // it would show.
-    s.stage_tour_folder = "D:\\Games\\Stage #2\\Stage Tour";
+// A Stage Tour file an earlier build saved may still hold a stage_tour_folder
+// line. It loads, the line changes nothing, and the next save leaves it out.
+// Clone Hero's file never took the line and still refuses it.
+TEST_CASE("stage tour settings: an old install folder line is skipped in Stage Tour's file only") {
+    const std::string key = "stage_tour_folder";
+    REQUIRE(hydra::app::is_retired_key(hydra::app::kRetiredSettingsKeys, key, GameMode::StageTour));
+    const TempIni ini("st_old_folder");
+    ini.write(key + "=D:\\Games\\Stage #2\\Stage Tour\n");
 
-    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
-    CHECK(Settings::load_file(ini.path, GameMode::StageTour).stage_tour_folder ==
-          s.stage_tour_folder);
+    Settings loaded;
+    REQUIRE_NOTHROW(loaded = Settings::load_file(ini.path, GameMode::StageTour));
+    REQUIRE(loaded.save_file(ini.path, GameMode::StageTour));
+    const std::string saved = hydra::read_file_text(ini.path);
+    REQUIRE_FALSE(saved.empty());
+    CHECK(saved.find(key + "=") == std::string::npos);
+    REQUIRE(Settings{}.save_file(ini.path, GameMode::StageTour));
+    CHECK(hydra::read_file_text(ini.path) == saved);
 
-    // Clone Hero's file never holds it: saved under Clone Hero, the file is
-    // the one a Settings without the folder writes.
-    REQUIRE(s.save_file(ini.path, GameMode::CloneHero));
-    const std::string with_folder = hydra::read_file_text(ini.path);
-    REQUIRE(Settings{}.save_file(ini.path, GameMode::CloneHero));
-    CHECK(hydra::read_file_text(ini.path) == with_folder);
-}
-
-TEST_CASE("stage tour settings: Clone Hero's file refuses the install folder's line") {
-    // The line Stage Tour's own file writes, handed to Clone Hero's reader.
-    const TempIni ini("ch_refuses_folder");
-    Settings s;
-    s.stage_tour_folder = "D:\\Stage Tour";
-    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
-    std::vector<std::string> folder_lines;
-    {
-        std::ifstream f(ini.path);
-        std::string line;
-        while (std::getline(f, line))
-            if (line.find(s.stage_tour_folder) != std::string::npos) folder_lines.push_back(line);
-    }
-    REQUIRE(folder_lines.size() == 1);
-    ini.write(folder_lines.front() + "\n");
+    ini.write(key + "=D:\\Stage Tour\n");
     CHECK_THROWS_AS(Settings::load_file(ini.path, GameMode::CloneHero), SettingsFileError);
-    CHECK(Settings::load_file(ini.path, GameMode::StageTour).stage_tour_folder ==
-          s.stage_tour_folder);
 }
 
 namespace {
@@ -220,17 +203,6 @@ TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines
     const Settings again = Settings::load_file(ini.path, GameMode::CloneHero);
     CHECK(again.legacy_fills);
     CHECK(again.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
-}
-
-TEST_CASE("stage tour settings: the install folder is not an analysis setting") {
-    // Choosing another install keys no result again: the profile, the
-    // panel's change list and the reset all leave it out.
-    const Settings d;
-    Settings s;
-    s.stage_tour_folder = "D:\\Stage Tour";
-    CHECK(s.profile() == d.profile());
-    CHECK(s.analysis_changes().empty());
-    CHECK(s.with_analysis_defaults().stage_tour_folder == s.stage_tour_folder);
 }
 
 namespace {

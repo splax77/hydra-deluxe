@@ -2,9 +2,9 @@
 // scan dialog's title (scan_modal_id), the Search tips' squeeze meanings
 // (app::search_tips), and the batch confirm's and settings button's fill
 // lines (batch_settings_summary, settings_changes_summary), the cap's name and
-// value (app::cap_name, app::cap_value_text), and the Game folder window's
-// In the library row (library_row_value, AppState::stage_tour_hidden_songs)
-// on an install the test writes (stagetour_install.h). Each Stage Tour
+// value (app::cap_name, app::cap_value_text), and the hidden songs AppState
+// keeps (AppState::stage_tour_hidden_songs) on an install the test writes
+// (stagetour_install.h). Each Stage Tour
 // answer is checked through its owner, and each Clone Hero answer is checked
 // to be what it was.
 
@@ -171,19 +171,6 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
     CHECK(app::cap_name(GameMode::StageTour) != app::cap_name(GameMode::CloneHero));
 }
 
-TEST_CASE("stage tour library: the Game folder window's In the library row comes from the kept list") {
-    // No list kept yet: the row is left out.
-    CHECK_FALSE(detail::library_row_value(nullptr, 3).has_value());
-    // A read that failed: its sentence.
-    hydra::ui::StageTourHiddenSongs failed;
-    failed.error = "The manifest could not be read.";
-    CHECK(detail::library_row_value(&failed, 3) == failed.error);
-    // A list: the library's count and the hidden songs, worded by the scan's owner.
-    hydra::ui::StageTourHiddenSongs kept;
-    kept.songs = {{"Calibration Track", "Test Band"}};
-    CHECK(detail::library_row_value(&kept, 3) == app::library_listed_line(3, kept.songs));
-}
-
 namespace {
 
 namespace st = hydra::stagetour;
@@ -227,8 +214,9 @@ TEST_CASE("stage tour library: the store's open and the scan both hand AppState 
     ScopedPathOverrides stage_tour_paths([&](app::PathOverrides& o) {
         o.stagetour_db_path = hydra::join_folder(root, "hydra_stagetour.db");
         o.stagetour_ini_path = hydra::join_folder(root, "hydra_stagetour_settings.ini");
+        o.stagetour_install_folder = hydra::join_folder(root, "Stage Tour Copy");
     });
-    const std::string folder = hydra::join_folder(root, "Stage Tour Copy");
+    const std::string folder = app::path_overrides().stagetour_install_folder;
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam"));
     ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
     stfolder::write_placeholder_install(folder);
@@ -237,11 +225,10 @@ TEST_CASE("stage tour library: the store's open and the scan both hand AppState 
     {
         hydra::ui::AppState app;
         app.wait_store_open();
+        // In Clone Hero no install is held, so no list.
+        CHECK(app.stage_tour_hidden_songs() == nullptr);
         REQUIRE(app.set_game_mode(GameMode::StageTour));
         app.tick(0.0);
-        // No install yet, so no list.
-        CHECK(app.stage_tour_hidden_songs() == nullptr);
-        REQUIRE(app.choose_stage_tour_folder(folder));
         app.wait_store_open();
         REQUIRE(app.store_ready());
 

@@ -64,12 +64,11 @@ void write_test_install(const std::string& folder) {
 }
 
 // The best path's total the main app stores for kSongId under `settings`:
-// the install the settings name (app::require_stage_tour_install), whose
-// scan lists the song, analyzed by the main app's analyzer
-// (app::stage_tour_item_analyzer). None when the scan does not list it.
-// Throws what those throw.
+// the user's install (app::require_stage_tour_install), whose scan lists the
+// song, analyzed by the main app's analyzer (app::stage_tour_item_analyzer).
+// None when the scan does not list it. Throws what those throw.
 std::optional<int64_t> main_app_best_total(const app::Settings& settings) {
-    const st::InstallSearch found = app::require_stage_tour_install(settings);
+    const st::InstallSearch found = app::require_stage_tour_install();
     st::SongSource source(found.folder, st::SongSource::Decrypt::PassThrough);
     const app::StageTourScan scan =
         app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), found.build_id);
@@ -97,9 +96,18 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
         IM_ERRORF("could not write the test's install: %s", e.what());
         return;
     }
-    // The GUI tests' settings, with the install as the chosen folder.
-    app::Settings settings = scratch_settings();
-    settings.stage_tour_folder = folder;
+    // The install is the test's install folder (PathOverrides) until the
+    // test ends; the GUI tests' settings are saved as Stage Tour's.
+    struct InstallOverride {
+        app::PathOverrides previous = app::path_overrides();
+        explicit InstallOverride(const std::string& install) {
+            app::PathOverrides next = previous;
+            next.stagetour_install_folder = install;
+            app::set_path_overrides(next);
+        }
+        ~InstallOverride() { app::set_path_overrides(previous); }
+    } install_override(folder);
+    const app::Settings settings = scratch_settings();
     IM_CHECK_RETV(settings.save_file(h.stage_tour_ini_path, app::GameMode::StageTour), );
 
     std::optional<int64_t> expected;

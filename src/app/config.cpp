@@ -79,7 +79,6 @@ namespace {
 PathOverrides g_overrides;
 std::atomic<GameMode> g_game_mode{GameMode::CloneHero};
 
-bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
 }  // namespace
 
 const GameRules& game_rules(GameMode mode) {

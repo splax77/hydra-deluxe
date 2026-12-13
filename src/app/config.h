@@ -145,8 +145,9 @@ constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key,
     return false;
 }
 
-// Whether `mode` is Stage Tour, for a key only Stage Tour's file took.
-constexpr bool in_stage_tour_file(GameMode mode) { return mode == GameMode::StageTour; }
+// Whether `mode` is Stage Tour: the path overrides and a key only Stage
+// Tour's file took ask it.
+constexpr bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
 
 // hydra_settings.ini's retired keys: Settings::load_file skips them, and
 // refuses any other key no setting has.
@@ -161,7 +162,7 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     {kLegacyFillsKey, "3.5.2", &without_early_fill},
     {kEarlyFillWindowKey, "3.5.2", &without_early_fill},
     // Hydra finds Stage Tour only through Steam's library list.
-    {"stage_tour_folder", "3.5.2", &in_stage_tour_file},
+    {"stage_tour_folder", "3.5.2", &is_stage_tour},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed

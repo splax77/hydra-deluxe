@@ -1,5 +1,5 @@
 // The Stage Tour main task, clicked end to end in the real UI: switch to Stage
-// Tour, read the Game folder window, scan, open a song and let its analysis
+// Tour, check its toolbar has no folder button, scan, open a song and let its analysis
 // run, read Paths, Preview and Stars, and open it in the Path Builder. The
 // install is one the test writes into its scratch folder, read through the
 // pass-through decryptor; nothing here comes from the game (GC4). Every
@@ -47,11 +47,6 @@ namespace {
 
 namespace st = hydra::stagetour;
 using hydra::app::GameMode;
-
-// The Game folder window's title, which is also its window name. It is
-// private to library_toolbar.cpp (kGameFolderModalId there), so the test
-// names it as a window ref the way a script would.
-constexpr const char* kGameFolderWindow = "//Stage Tour game folder";
 
 // The songs the made-up package holds and its manifest lists. The test opens
 // the first; the second makes the package's and the library's counts more
@@ -180,35 +175,14 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     // the app goes back to Clone Hero.
     const auto clone_hero_db = database_files(h);
 
-    // ---- The Game folder window ----
-    // The store's open reads the install's hidden songs and AppState keeps
-    // them; the window leaves its "In the library" row out until they arrive.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->stage_tour_hidden_songs() != nullptr; }, 30));
-    if (ctx->IsError()) return;
-    ctx->ItemClick("Game folder...");
-    {
-        // "Song package": the song count of the package's own index.
-        const st::PackageIndex index = st::read_package_index_file(st::install_files(install.folder).package);
-        IM_CHECK(wait_until(ctx, [&] {
-            return on_screen(h, hydra::counted(static_cast<int64_t>(index.songs.size()), "song", "songs"));
-        }, 5));
-        // "In the library": the window's own owner of the row, on the list
-        // AppState keeps, with the library's count.
-        const auto listed = [&] {
-            return hydra::ui::detail::library_row_value(h.app->stage_tour_hidden_songs(), h.app->library.rows().size());
-        };
-        IM_CHECK(listed().has_value());
-        if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return on_screen(h, *listed()); }, 5));
-        // "Results kept in": both modes' database files, Stage Tour's apart
-        // from Clone Hero's.
-        IM_CHECK(on_screen(h, std::string(hydra::app::database_file_name(GameMode::StageTour))));
-        IM_CHECK(on_screen(h, std::string(hydra::app::database_file_name(GameMode::CloneHero))));
-        // "Found by": Steam's library list, naming Stage Tour's app.
-        IM_CHECK(on_screen(h, std::string(st::kStageTourAppId)));
-    }
-    ctx->ItemClick((std::string(kGameFolderWindow) + "/Close").c_str());
-    ctx->SetRef("//Hydra");
+    // ---- The toolbar has no folder button ----
+    // Hydra finds Stage Tour only through Steam, so Stage Tour's toolbar has
+    // neither Clone Hero's folder button nor one of its own. Scan library is
+    // found under the same ref, so the missing buttons are not a wrong ref.
+    // The check fails if the toolbar draws a "Game folder..." button again.
+    ctx->Yield();
+    IM_CHECK(ctx->ItemExists("Scan library"));
+    IM_CHECK(!ctx->ItemExists("Game folder..."));
     if (ctx->IsError()) return;
 
     // ---- The analysis settings: GC7 and the first half of GC3 ----
