@@ -406,7 +406,7 @@ TEST_CASE("dm comparison: a score's search text is folded and tag-free") {
     for (const std::string& name : {rows[0].song, rows[0].artist, rows[0].charter}) {
         CAPTURE(name);
         const app::LibraryQuery query = app::parse_library_query(name);
-        REQUIRE_FALSE(query.terms.empty());
+        CHECK_FALSE(query.terms.empty());
         for (const app::QueryTerm& term : query.terms) {
             CAPTURE(term.folded);
             CHECK(text.find(term.folded) != std::string::npos);
@@ -552,7 +552,8 @@ TEST_CASE("dm_tiles: the tiles count only the scores shown") {
         const std::vector<size_t>& shown = subsets[s];
         const std::vector<app::report::Tile> tiles = dmr::dm_tiles(rows, shown);
         // Scores shown, the status tiles and the points left.
-        REQUIRE(tiles.size() == status_tiles + 2);
+        CHECK(tiles.size() == status_tiles + 2);
+        if (tiles.size() != status_tiles + 2) continue;
 
         // The first tile counts every shown score (D103 item 27).
         CHECK(tiles[0].value == group_thousands(static_cast<int64_t>(shown.size())));
@@ -603,7 +604,7 @@ TEST_CASE("status_token: each status's chip colour") {
     REQUIRE(rows.size() == 4);
     for (size_t i = 0; i < 3; ++i) {
         CAPTURE(i);
-        REQUIRE(rows[i].status != dmr::kStatusOtherSpeed);
+        CHECK(rows[i].status != dmr::kStatusOtherSpeed);
         CHECK(status_token(rows[i].status) != ChipToken::muted);
     }
     CHECK(status_token(rows[0].status) == status_token(rows[1].status));
@@ -836,7 +837,8 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
         const auto offered = std::find_if(choices.begin(), choices.end(), [&](const auto& c) {
             return c.status == std::optional<std::string>(w.status);
         });
-        REQUIRE(offered != choices.end());
+        CHECK(offered != choices.end());
+        if (offered == choices.end()) continue;
         CHECK(starts_with(offered->label, w.name));
         const std::string gloss = w.gloss;
         if (gloss.empty()) continue;
@@ -977,10 +979,10 @@ TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's se
             app::Settings s = testdm::settings();
             s.view_difficulty = difficulty_name(d);
             s.view_prodrums = prodrums;
-            REQUIRE(s.difficulty() == d);
+            CHECK(s.difficulty() == d);
             const std::string sentence =
                 dmr::why_not_comparable(d, kCloneHeroSpCap, s.legacy_fills, s.view_noteshuffle);
-            REQUIRE_FALSE(sentence.empty());
+            CHECK_FALSE(sentence.empty());
             CHECK(join_refusal(store, s.profile_at_clone_hero_cap()) == sentence);
         }
     }
@@ -1112,7 +1114,7 @@ TEST_CASE("settings_change_touches: every analysis setting but the SP cap and th
         app::Settings after = before;
         std::visit(Change{after}, f.member);
         CAPTURE(static_cast<int>(f.setting));
-        REQUIRE(after.profile() != before.profile());
+        CHECK(after.profile() != before.profile());
         // The comparison is pinned at Clone Hero's cap and the default speed
         // (Settings::profile_at_clone_hero_cap), so neither reaches a row.
         const bool pinned =

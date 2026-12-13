@@ -77,10 +77,13 @@ std::vector<SqOutSeen> sqouts_of(const std::vector<Path>& paths, int64_t phrase_
         for (const Activation& act : p->all_activations()) {
             if (!act.sqout_tick || *act.sqout_tick != phrase_tick) continue;
             const std::optional<int64_t> end = act.deact_tick();
-            REQUIRE(end.has_value());
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             const BackendSqueeze* row = act.sqout_row();
-            REQUIRE(row != nullptr);
-            REQUIRE(row->offset_ms.has_value());
+            CHECK(row != nullptr);
+            if (row == nullptr) continue;
+            CHECK(row->offset_ms.has_value());
+            if (!row->offset_ms.has_value()) continue;
             out.push_back({act.timecode.ticks(), *end, *row->offset_ms});
         }
     }
@@ -156,7 +159,7 @@ TEST_CASE("SP end clamp: two ends clamped to one tick each keep their own squeez
         const int64_t own_end = act == 2304 ? 5376 : 5568;
         const double own_ms = act == 2304 ? -250.0 : -275.0;  // 3456 against own_end
         INFO("activation at " << act);
-        REQUIRE_FALSE(seen.empty());
+        CHECK_FALSE(seen.empty());
         for (const SqOutSeen& s : seen) {
             CHECK(s.act_tick == act);
             CHECK(s.end_tick == own_end);
@@ -207,7 +210,8 @@ TEST_CASE("SP end clamp: tied paths clamped from different ends keep their own s
             INFO("window at " << w.acts.back());
             CHECK(*last.sqout_tick == 14976);
             CHECK(last.deact_tick() == std::optional<int64_t>(w.own_end));
-            REQUIRE(last.sqout_row() != nullptr);
+            CHECK(last.sqout_row() != nullptr);
+            if (last.sqout_row() == nullptr) continue;
             CHECK(*last.sqout_row()->offset_ms == ms(w.own_ms));
             w.seen = true;
         }
@@ -261,7 +265,7 @@ TEST_CASE("SP end clamp: a plain bar tying the ceiling squeezes out only for its
         // Each window gets only its own end's squeeze-out. Were the 2112
         // window offered the 4992 one (-200 ms), its SqIn branch would spend
         // 3456, and its own squeeze-out at 5184 would never come.
-        REQUIRE_FALSE(seen.empty());
+        CHECK_FALSE(seen.empty());
         for (const SqOutSeen& s : seen) {
             CHECK(s.act_tick == act);
             CHECK(s.end_tick == own_end);
@@ -271,7 +275,7 @@ TEST_CASE("SP end clamp: a plain bar tying the ceiling squeezes out only for its
         // its own end.
         for (const Path* p : flatten_paths(paths))
             for (const Activation& a : p->all_activations()) {
-                REQUIRE(a.timecode.ticks() == act);
+                CHECK(a.timecode.ticks() == act);
                 for (const SPSqueeze& q : a.sqinouts) {
                     CAPTURE(q.type_name());
                     CHECK(q.offset_ms == ms(own_ms));
