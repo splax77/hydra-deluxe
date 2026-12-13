@@ -139,7 +139,7 @@ std::vector<float> kspecs_split(float available, float spacing, float num) {
 TEST_CASE("column_widths: a header wider than every cell sets the width") {
     const std::string header = "Artist";
     const Rows rows = {{"Abc"}, {"Ab"}};
-    for (const auto& row : rows) REQUIRE(ten_px(row[0]) < ten_px(header));
+    for (const auto& row : rows) CHECK(ten_px(row[0]) < ten_px(header));
     const MeasuredWidths m = hydra::ui::measure_widths({spec(header, false)}, 2, cells(rows));
     CHECK(m.widths == std::vector<float>{ten_px(header)});
     CHECK(m.header_widths == std::vector<float>{ten_px(header)});
@@ -198,7 +198,7 @@ TEST_CASE("column_widths: five text columns, all shown, split the room by their 
     std::vector<float> expected;
     for (std::size_t c = 0; c < kLibrarySpecs.size(); ++c) {
         expected.push_back(split_px(room, share_of(c), total));
-        REQUIRE(expected[c] > header_px(c));  // no column stops at its header
+        CHECK(expected[c] > header_px(c));  // no column stops at its header
     }
     const ColumnLayout l = hydra::ui::place_columns(library_measure(), kLibrarySpecs, room_of(room));
     CHECK(l.widths == expected);
@@ -250,7 +250,7 @@ TEST_CASE("column_widths: a text column whose split is below its header stops th
     SUBCASE("150 px: every column at its header, and the table scrolls") {
         const float room = 150.0f;
         for (std::size_t c : {kTitle, kArtist, kBestPath})
-            REQUIRE(split_px(room, share_of(c), total) < header_px(c));
+            CHECK(split_px(room, share_of(c), total) < header_px(c));
         const float headers = header_px(kTitle) + header_px(kArtist) + header_px(kBestPath);
         const ColumnLayout l =
             hydra::ui::place_columns(m, kLibrarySpecs, room_of(room, kPanelOpen));
@@ -310,7 +310,7 @@ TEST_CASE("column_widths: a dragged text column keeps its width and the others r
         float given = 0.0f;
         for (std::size_t c = 0; c < kLibrarySpecs.size(); ++c) {
             const float w = c == kFolder ? drag : split_px(left, share_of(c), rest);
-            REQUIRE(w >= header_px(c));  // no column stops at its header
+            CHECK(w >= header_px(c));  // no column stops at its header
             if (c != kFolder) given += w;
             expected.push_back(w);
         }

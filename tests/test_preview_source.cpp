@@ -419,7 +419,8 @@ TEST_CASE("resolve_preview_source reads a .sng or .srb from disk once") {
         CHECK(count.reads.size() == 1);
         CHECK(count.reads[path] == 1);
         CHECK_FALSE(src.song.is_empty());
-        REQUIRE(src.stems.size() == 1);
+        CHECK(src.stems.size() == 1);
+        if (src.stems.size() != 1) continue;
         CHECK(src.stems[0].bytes == ogg);
     }
 
@@ -446,14 +447,15 @@ TEST_CASE("the song and stem halves share one container read and match the whole
         CAPTURE(path);
         CountingReader count;
         const SharedBytes container = read_preview_container(count.reader(), path);
-        REQUIRE(container != nullptr);
+        CHECK(container != nullptr);
         const PreviewSong ps = resolve_preview_song(path, container, ChartReading{}, core::default_rules(), kTestFillRule);
         const std::vector<PreviewAudioStem> stems = resolve_preview_stems(path, container);
         CHECK(count.reads[path] == 1);
         const PreviewSource whole = resolve_preview_source(path, ChartReading{}, core::default_rules(), kTestFillRule);
         CHECK(ps.song.chart_offset_s == whole.song.chart_offset_s);
         CHECK(ps.audio_offset_ms == whole.audio_offset_ms);
-        REQUIRE(stems.size() == 1);
+        CHECK(stems.size() == 1);
+        if (stems.size() != 1) continue;
         CHECK(stems[0].bytes == ogg);
         // A stop request before the first entry gives no stems.
         if (path == sng) CHECK(resolve_preview_stems(path, container, [] { return false; }).empty());
@@ -512,7 +514,8 @@ TEST_CASE("container charts give the same Song, stems and offset as the chart in
             const PreviewSource src =
                 resolve_preview_source(path, reading, core::default_rules(), kTestFillRule);
             CHECK(song_text(src.song) == want);
-            REQUIRE(src.stems.size() == c.stems.size());
+            CHECK(src.stems.size() == c.stems.size());
+            if (src.stems.size() != c.stems.size()) continue;
             for (size_t i = 0; i < c.stems.size(); ++i) {
                 CHECK(src.stems[i].bytes == c.stems[i]);
                 CHECK_FALSE(src.stems[i].from_file());

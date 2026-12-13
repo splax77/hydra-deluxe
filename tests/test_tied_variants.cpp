@@ -300,12 +300,12 @@ TEST_CASE("tied variants: the banked-phrase charts analyze and every variant pri
         const Song song = load_songpath(
             corpus::root() + "/test_folded_sqin/" + name, ChartReading{});
         HydraRecord rec;
-        REQUIRE_NOTHROW(rec = analyze_chart(song, cfg));
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_NOTHROW(rec = analyze_chart(song, cfg));
+        CHECK_FALSE(rec.paths.empty());
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             for (const Activation& act : p->walk_activations()) {
-                REQUIRE_FALSE(act.sp_end_steps.empty());
+                CHECK_FALSE(act.sp_end_steps.empty());
                 if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
                 for (size_t k = 1; k < act.sp_end_steps.size(); ++k)
                     CHECK(act.sp_end_steps[k].tick > act.timecode.ticks());
@@ -336,7 +336,7 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
         const Song song = load_songpath(
             corpus::root() + "/test_folded_sqin/" + name, ChartReading{});
         HydraRecord rec;
-        REQUIRE_NOTHROW(rec = analyze_chart(song, cfg));
+        CHECK_NOTHROW(rec = analyze_chart(song, cfg));
         int sqouts = 0;
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
@@ -345,8 +345,9 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
                 ++sqouts;
                 // The squeezed-out row's offset is measured from the node SP
                 // really ended on; the record's end must be that node.
-                REQUIRE(a.deact_tick().has_value());
-                REQUIRE(a.sqout_row() != nullptr);
+                CHECK(a.deact_tick().has_value());
+                CHECK(a.sqout_row() != nullptr);
+                if (!a.deact_tick().has_value() || a.sqout_row() == nullptr) continue;
                 CHECK(*a.sqout_row()->offset_ms ==
                       offset_from_sp_end(song.timecode(*a.sqout_tick).ms(),
                                          song.timecode(*a.deact_tick()).ms()));
@@ -443,7 +444,7 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own p
         for (const Path* p : flatten_paths(kept)) {
             CAPTURE(p->pathstring());
             for (const Activation& a : p->walk_activations()) {
-                REQUIRE(a.timecode.ticks() == act);
+                CHECK(a.timecode.ticks() == act);
                 for (const SPSqueeze& q : a.sqinouts) {
                     ++squeezes;
                     CHECK(q.offset_ms == own_ms);
@@ -550,9 +551,10 @@ TEST_CASE("tied variants: a variant's trailing fills are its own") {
         // Each lists what a search pricing it alone lists.
         for (const Path* p : {t.root, t.variant}) {
             CAPTURE(p->pathstring());
-            REQUIRE(p->has_activations());
+            CHECK(p->has_activations());
             const std::optional<std::vector<int64_t>> alone = lone_trailing_fills(graph, *p);
-            REQUIRE_MESSAGE(alone.has_value(), "no unfolded lone root is this path");
+            CHECK_MESSAGE(alone.has_value(), "no unfolded lone root is this path");
+            if (!alone.has_value()) continue;
             CHECK(p->trailing_skipped_fill_ticks == *alone);
         }
         if (t.variant->trailing_skipped_fill_ticks != t.root->trailing_skipped_fill_ticks)

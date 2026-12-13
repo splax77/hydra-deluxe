@@ -193,7 +193,8 @@ TEST_CASE("a saved record reads back whole across the corpus and config matrix")
         ids.reserve(saved[c].size());
         for (const Saved& s : saved[c]) ids.push_back(s.id);
         const std::vector<RecordLookup> found = store.lookup(ids, config_profile(kMatrix[c]));
-        REQUIRE(found.size() == saved[c].size());
+        CHECK(found.size() == saved[c].size());
+        if (found.size() != saved[c].size()) continue;
         for (size_t i = 0; i < found.size(); ++i) {
             const Saved& s = saved[c][i];
             const RecordLookup& got = found[i];
@@ -451,7 +452,7 @@ TEST_CASE("a current-version save purges the chart's old-version records at ever
     const int64_t before = store.record_count();
     for (const std::string& id : ids) {
         INFO(id);
-        REQUIRE(store.lookup_one(id, OldLibrary::profile()).status == RecordStatus::Stale);
+        CHECK(store.lookup_one(id, OldLibrary::profile()).status == RecordStatus::Stale);
     }
 
     // A save at another cap, under the same lens.
@@ -667,7 +668,8 @@ TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
     };
     for (const auto& [cap, statuses] : want) {
         const std::vector<RecordLookup> got = store.lookup(page, profile_at(cap));
-        REQUIRE(got.size() == page.size());
+        CHECK(got.size() == page.size());
+        if (got.size() != page.size()) continue;
         for (size_t i = 0; i < page.size(); ++i) {
             INFO(page[i] << " at " << cap);
             CHECK(got[i].status == statuses[i]);
@@ -733,10 +735,11 @@ TEST_CASE("store: the saved hardest figure is the engine's, sign included") {
         INFO(path);
         save_record(store, path, at4, *record);
         const RecordLookup got = store.lookup_one(path, at4);
-        REQUIRE(got.status == RecordStatus::Ready);
+        CHECK(got.status == RecordStatus::Ready);
         // The saved paths, in rank order, are the first of all_paths.
         const std::vector<const Path*> kept = record->all_paths();
-        REQUIRE(got.record.paths.size() <= kept.size());
+        CHECK(got.record.paths.size() <= kept.size());
+        if (got.record.paths.size() > kept.size()) continue;
         for (size_t i = 0; i < got.record.paths.size(); ++i) {
             CHECK(got.record.paths[i].hardest_ms == engine_hardest_ms(*kept[i]));
             ++compared;

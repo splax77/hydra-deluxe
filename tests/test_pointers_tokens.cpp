@@ -81,10 +81,12 @@ TEST_CASE("every name on a real page sits at the line and column it is given, in
         for (const docnames::DocName& n : names) {
             CAPTURE(n.line);
             CAPTURE(n.text);
-            REQUIRE(n.line >= 1);
-            REQUIRE(static_cast<size_t>(n.line) <= lines.size());
+            CHECK(n.line >= 1);
+            CHECK(static_cast<size_t>(n.line) <= lines.size());
+            if (n.line < 1 || static_cast<size_t>(n.line) > lines.size()) continue;
             const std::string& line = lines[static_cast<size_t>(n.line) - 1];
-            REQUIRE(n.column < line.size());
+            CHECK(n.column < line.size());
+            if (n.column >= line.size()) continue;
             if (n.backticked) {
                 CHECK(line[n.column] == '`');
                 CHECK(line.find(n.text, n.column) != std::string::npos);
@@ -116,7 +118,8 @@ TEST_CASE("a file the repo tracks is a path that names a file, with or without a
         }
         // Written in backticks on a line, it is the one name there.
         const std::vector<docnames::DocName> names = docnames::doc_names("See `" + rel + "` for it.");
-        REQUIRE(names.size() == 1);
+        CHECK(names.size() == 1);
+        if (names.size() != 1) continue;
         CHECK(names[0].text == rel);
         CHECK(names[0].backticked);
         CHECK(names[0].line == 1);

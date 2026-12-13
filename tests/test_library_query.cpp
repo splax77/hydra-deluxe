@@ -559,7 +559,8 @@ TEST_CASE("library query: squeeze<=N keeps analyzed rows whose hardest squeeze i
         if (!c->facts.hardest_ms) continue;  // the untimed case is the next block's
         const double ms = *c->facts.hardest_ms;
         const LibraryQuery q = parse_library_query("squeeze<=" + ms_text(ms));
-        REQUIRE(q.squeeze_max_ms.has_value());
+        CHECK(q.squeeze_max_ms.has_value());
+        if (!q.squeeze_max_ms.has_value()) continue;
         CHECK(*q.squeeze_max_ms == ms);
         CHECK_FALSE(q.squeeze_max_strict);
         CHECK(query_matches(q, c->row, c->facts));
@@ -701,7 +702,8 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
         CAPTURE(text);
         const LibraryQuery q = parse_library_query(text);
         CHECK(q.errors.empty());
-        REQUIRE(q.terms.size() == 1);
+        CHECK(q.terms.size() == 1);
+        if (q.terms.size() != 1) continue;
         CHECK(q.terms[0].folded == fold_for_search(text));
     }
 }
@@ -740,7 +742,8 @@ TEST_CASE("library query: bad filter values give a plain error and filter nothin
             const LibraryQuery q = parse_library_query(text);
             CHECK_FALSE(q.squeeze_max_ms.has_value());
             CHECK_FALSE(q.squeeze_min_ms.has_value());
-            REQUIRE(q.errors.size() == 1);
+            CHECK(q.errors.size() == 1);
+            if (q.errors.size() != 1) continue;
             CHECK(q.errors[0].find(filter + " ") == 0);
             const std::string example = check_example_parses(q.errors[0]);
             CHECK(example.find(filter) == 0);
@@ -863,7 +866,8 @@ TEST_CASE("library query: every Search tips example parses into the key its entr
         // Each example sets exactly one key: one term or one filter.
         const size_t keys = q.terms.size() + (q.stars ? 1u : 0u) + (q.squeeze_max_ms ? 1u : 0u) +
                             (q.squeeze_min_ms ? 1u : 0u);
-        REQUIRE(keys == 1);
+        CHECK(keys == 1);
+        if (keys != 1) continue;
         if (!q.terms.empty()) {
             const QueryTerm& term = q.terms[0];
             const size_t colon = example.find(':');
@@ -877,7 +881,7 @@ TEST_CASE("library query: every Search tips example parses into the key its entr
             if (term.field == QueryField::Any) {
                 CHECK(colon == std::string::npos);
             } else {
-                REQUIRE(colon != std::string::npos);
+                CHECK(colon != std::string::npos);
                 // The meaning names the field the example's key limits it to.
                 CHECK(meaning.find("in the " + example.substr(0, colon)) != std::string::npos);
             }

@@ -497,7 +497,8 @@ TEST_CASE("library model: a row keeps its chart's hash, file and folder, and a c
         const auto item = std::find_if(
             scanned.begin(), scanned.end(),
             [&](const hydra::app::ScanItem& i) { return i.notespath == row.entry.notespath; });
-        REQUIRE(item != scanned.end());
+        CHECK(item != scanned.end());
+        if (item == scanned.end()) continue;
         CHECK(row.entry.md5 == item->md5);
         CHECK(row.entry.rootfolder == item->rootfolder);
         CHECK(row.title == item->title);
@@ -716,7 +717,8 @@ TEST_CASE("library model: status_label is the one source of the status words") {
     for (StatusChip chip : {StatusChip::NotAnalyzed, StatusChip::Stale, StatusChip::Analyzed,
                             StatusChip::CantAnalyze}) {
         const std::optional<RecordStatus> s = hydra::ui::status_of(chip);
-        REQUIRE(s.has_value());
+        CHECK(s.has_value());
+        if (!s.has_value()) continue;
         CHECK(hydra::ui::chip_label(chip, 1).find(status_label(*s)) == 0);
     }
 }
@@ -1308,7 +1310,8 @@ TEST_CASE("library model: set_summaries_for holds the row order under the Best p
         }
         INFO("row " << row.title);
         CHECK(unscored_after.empty());  // no scored row below an unscored one
-        REQUIRE(row.summary.has_scored_best_path());
+        CHECK(row.summary.has_scored_best_path());
+        if (!row.summary.has_scored_best_path()) continue;
         if (last_score) CHECK(*row.summary.score <= *last_score);
         last_score = row.summary.score;
     }
@@ -1619,8 +1622,8 @@ TEST_CASE("library model: filtering 20,000 charts gives each search the rows it 
         const std::string md5 = "result" + std::to_string(k);
         store.save(hydra::store::prepare_record(md5, run.profile, analysed[k].result.record));
         results.push_back(store.lookup_one(md5, run.profile));
-        REQUIRE(results.back().status == RecordStatus::Ready);
-        REQUIRE(results.back().record.summary().has_scored_best_path());
+        CHECK(results.back().status == RecordStatus::Ready);
+        CHECK(results.back().record.summary().has_scored_best_path());
     }
     // The result row i is given, or none.
     const auto result_of = [&](int i) -> const RecordLookup* {

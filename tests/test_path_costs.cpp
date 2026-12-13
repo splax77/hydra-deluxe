@@ -101,16 +101,18 @@ TEST_CASE("cost list: the costs sum exactly to the gap") {
     for (const Case& c : allies_cases()) {
         CAPTURE(c.what);
         const LadderRun run = ladder_for(song, c.windows);
-        REQUIRE(run.complete);
+        CHECK(run.complete);
         const std::vector<int64_t>& bf = run.ladder.bf;
-        REQUIRE(bf.size() == c.windows.size() + 1);
+        CHECK(bf.size() == c.windows.size() + 1);
+        if (bf.size() != c.windows.size() + 1) continue;
         // BF(0) pins nothing, so it is the analysis's own best path.
         CHECK(bf.front() == best_total);
 
         // Window k's cost is BF(k-1) - BF(k); the line after the last window
         // is BF(n) less the player's own total.
         const CostList costs = cost_list(run.ladder);
-        REQUIRE(costs.windows.size() == c.windows.size());
+        CHECK(costs.windows.size() == c.windows.size());
+        if (costs.windows.size() != c.windows.size()) continue;
         for (size_t k = 1; k < bf.size(); ++k) CHECK(costs.windows[k - 1] == bf[k - 1] - bf[k]);
         CHECK(costs.after_last == bf.back() - run.ladder.player_total);
         const int64_t sum =
@@ -125,7 +127,8 @@ TEST_CASE("cost list: no cost is below zero") {
     for (const Case& c : allies_cases()) {
         CAPTURE(c.what);
         const LadderRun run = ladder_for(allies, c.windows);
-        REQUIRE(run.complete);
+        CHECK(run.complete);
+        if (!run.complete) continue;
         for (size_t k = 1; k < run.ladder.bf.size(); ++k)
             CHECK(run.ladder.bf[k] <= run.ladder.bf[k - 1]);
         const CostList costs = cost_list(run.ladder);

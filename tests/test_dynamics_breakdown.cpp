@@ -301,9 +301,9 @@ TEST_CASE("dynamics_breakdown: the 2x kick line counts its noun from the total")
         const std::string twice_text = group_thousands(twice);
         const std::string total_text = counted(total, "kick note", "kick notes");
         const size_t at_twice = line.find(twice_text);
-        REQUIRE(at_twice != std::string::npos);
+        CHECK(at_twice != std::string::npos);
         const size_t at_total = line.find(total_text, at_twice + twice_text.size());
-        REQUIRE(at_total != std::string::npos);
+        CHECK(at_total != std::string::npos);
         CHECK(line.find(dynamics_share(twice, total), at_total + total_text.size()) !=
               std::string::npos);
     }
@@ -388,7 +388,8 @@ TEST_CASE("dynamics_breakdown: a two-part line with no tail reads as its lead") 
     for (const TwoPartLine& line : real_two_part_lines()) {
         const std::string whole = line.whole();
         CAPTURE(whole);
-        REQUIRE_FALSE(line.lead.empty());
+        CHECK_FALSE(line.lead.empty());
+        if (line.lead.empty()) continue;
         CHECK(line.lead.front() != ' ');
         CHECK(line.lead.back() != ' ');
         if (line.tail.empty()) {
@@ -524,7 +525,8 @@ TEST_CASE("dynamics_breakdown: the rules never change a chart's Dynamics count")
                 const ChartReading reading{difficulty, pro, kDynamicsParseBass2x, false};
                 const Song base = load_songpath(path, reading, core::default_rules());
                 const Song moved = load_songpath(path, reading, other);
-                REQUIRE(base.sequence.size() == moved.sequence.size());
+                CHECK(base.sequence.size() == moved.sequence.size());
+                if (base.sequence.size() != moved.sequence.size()) continue;
                 for (size_t i = 0; i < base.sequence.size(); ++i)
                     if (base.sequence[i].activation_length != moved.sequence[i].activation_length) {
                         ++fills_moved;

@@ -171,7 +171,8 @@ TEST_CASE("StreamMix: reading start to end equals mix_stems of every decoded ste
         CHECK(mix.sample_rate() == 48000);
         CHECK(mix.length_frames() == ref.frames());
         std::vector<float> got = read_frames(mix, mix.length_frames() + 1000);
-        REQUIRE(got.size() == ref.samples.size());
+        CHECK(got.size() == ref.samples.size());
+        if (got.size() != ref.samples.size()) continue;
         CHECK(max_diff(got, ref.samples.data(), 0, got.size()) <= 1e-6);
         // The pad really is silence.
         CHECK(std::all_of(got.begin(), got.begin() + c.pad * 2, [](float v) { return v == 0.0f; }));
@@ -296,7 +297,8 @@ TEST_CASE("StreamMix: a seek lands on the same audio as a straight read") {
             mix.seek(f);
             std::vector<float> got = read_frames(mix, 4800);
             const int64_t expect = std::min<int64_t>(4800, len - f);
-            REQUIRE(static_cast<int64_t>(got.size()) == expect * 2);
+            CHECK(static_cast<int64_t>(got.size()) == expect * 2);
+            if (static_cast<int64_t>(got.size()) != expect * 2) continue;
             const std::size_t skip = static_cast<std::size_t>(std::min(warm, expect)) * 2;
             CHECK(max_diff(got, ref.samples.data() + f * 2, skip, got.size()) <= 1e-3);
             // Inside the front pad nothing is warming up: silence is exact.
@@ -311,7 +313,8 @@ TEST_CASE("StreamMix: a seek lands on the same audio as a straight read") {
         CHECK(mix.read(tail, 4) == 0);
         mix.seek(0);
         std::vector<float> again = read_frames(mix, len);
-        REQUIRE(again.size() == ref.samples.size());
+        CHECK(again.size() == ref.samples.size());
+        if (again.size() != ref.samples.size()) continue;
         CHECK(max_diff(again, ref.samples.data(), 0, again.size()) <= 1e-6);
     }
 }
@@ -359,7 +362,8 @@ TEST_CASE("StreamMix: a stem that stops early goes silent, the others keep playi
         DecodedAudio alone = reference({good}, 0);
         CHECK(mix.length_frames() == both.frames());
         std::vector<float> got = read_frames(mix, mix.length_frames());
-        REQUIRE(got.size() == both.samples.size());
+        CHECK(got.size() == both.samples.size());
+        if (got.size() != both.samples.size()) continue;
         // Before the failure: both stems (allow a few frames for the resampler).
         const std::size_t cut = static_cast<std::size_t>(12000 - 64) * 2;
         CHECK(max_diff(got, both.samples.data(), 0, cut) <= 1e-6);

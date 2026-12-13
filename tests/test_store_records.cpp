@@ -958,7 +958,7 @@ TEST_CASE("store: a save purges the chart's unreadable records in every mode, an
         RecordStore store(old.path);
         for (const std::string& id : OldLibrary::song_ids()) {
             INFO(id);
-            REQUIRE(store.lookup_one(id, old_profile).status == RecordStatus::Stale);
+            CHECK(store.lookup_one(id, old_profile).status == RecordStatus::Stale);
             store.save(prepare_record(id, this_mode, fixture().record));
             CHECK(store.lookup_one(id, old_profile).status == RecordStatus::NotAnalyzed);
             CHECK(store.lookup_one(id, this_mode).status == RecordStatus::Ready);
@@ -1452,7 +1452,8 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
         store.save_under_build_for_test(prepare_record(id, at4(), fixture().record), stamp_text);
         CHECK(store.lookup_one(id, at4()).status == RecordStatus::Ready);
         const auto settled = store.settled_song_ids(at4());
-        REQUIRE(settled.count(id) == 1u);
+        CHECK(settled.count(id) == 1u);
+        if (settled.count(id) != 1u) continue;
         CHECK(settled.at(id) == RecordStatus::Ready);
     }
 
@@ -1607,14 +1608,16 @@ TEST_CASE("store: rows missing the hardest figure are exactly the paths the engi
     for (const std::string& name : names) {
         CAPTURE(name);
         const std::string file = corpus::chart_named(name);
-        REQUIRE_FALSE(file.empty());
+        CHECK_FALSE(file.empty());
+        if (file.empty()) continue;
         const ChartLibraryEntry entry = corpus::scanned_entry(file, name);
         const HydraRecord& analysis = corpus::analyzed(file, settings.to_analysis_settings());
         const std::vector<const Path*> engine_paths = analysis.all_paths();
         PreparedRecord prepared = prepare_record(entry.md5, profile, analysis);
-        REQUIRE_FALSE(prepared.record.paths.empty());
+        CHECK_FALSE(prepared.record.paths.empty());
         for (PathRow& p : prepared.record.paths) {
-            REQUIRE(static_cast<size_t>(p.rank) <= engine_paths.size());
+            CHECK(static_cast<size_t>(p.rank) <= engine_paths.size());
+            if (static_cast<size_t>(p.rank) > engine_paths.size()) continue;
             const bool has_figure =
                 engine_hardest_ms(*engine_paths[static_cast<size_t>(p.rank - 1)]).has_value();
             rows.push_back({entry.md5, p.rank, has_figure});
@@ -1632,7 +1635,7 @@ TEST_CASE("store: rows missing the hardest figure are exactly the paths the engi
     store.rebuild_chart_library(library);
     for (const PreparedRecord& p : saves) {
         store.save(p);
-        REQUIRE(store.lookup_one(p.record.song_id, profile).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(p.record.song_id, profile).status == RecordStatus::Ready);
     }
 
     std::set<std::pair<std::string, int>> picked;

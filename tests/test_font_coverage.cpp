@@ -123,11 +123,13 @@ TEST_CASE("font coverage: a character some backup font holds draws in the main a
 TEST_CASE("font coverage: the main and mono fonts draw printable ASCII from their own files") {
     HeadlessImGui imgui;
     for (ImFont* font : {ImGui::GetIO().FontDefault, hydra::ui::g_mono_font}) {
-        REQUIRE(font != nullptr);
+        CHECK(font != nullptr);
+        if (font == nullptr) continue;
         const float size = font->Sources[0]->SizePixels;
         for (ImWchar c = 0x21; c < 0x7F; ++c) {
             const ImFontGlyph* g = own_glyph(font, size, c);
-            REQUIRE(g != nullptr);
+            CHECK(g != nullptr);
+            if (g == nullptr) continue;
             CHECK_MESSAGE(g->SourceIdx == 0, hex(c) << " comes from a backup font");
         }
     }
@@ -136,7 +138,8 @@ TEST_CASE("font coverage: the main and mono fonts draw printable ASCII from thei
 TEST_CASE("font coverage: the backups leave the main and mono fonts' ascent and descent alone") {
     HeadlessImGui imgui;
     for (ImFont* font : {ImGui::GetIO().FontDefault, hydra::ui::g_mono_font}) {
-        REQUIRE(font != nullptr);
+        CHECK(font != nullptr);
+        if (font == nullptr) continue;
         const ImFontConfig* own = font->Sources[0];
         // The same file loaded alone, with no backups behind it.
         ImFontAtlas alone;
@@ -144,7 +147,8 @@ TEST_CASE("font coverage: the backups leave the main and mono fonts' ascent and 
         cfg.FontDataOwnedByAtlas = false;
         ImFont* bare = alone.AddFontFromMemoryTTF(own->FontData, own->FontDataSize,
                                                   own->SizePixels, &cfg);
-        REQUIRE(bare != nullptr);
+        CHECK(bare != nullptr);
+        if (bare == nullptr) continue;
         const ImFontBaked* merged_baked = font->GetFontBaked(own->SizePixels);
         const ImFontBaked* bare_baked = bare->GetFontBaked(own->SizePixels);
         CHECK(merged_baked->Ascent == bare_baked->Ascent);
