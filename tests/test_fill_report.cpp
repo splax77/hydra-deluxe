@@ -289,15 +289,19 @@ TEST_CASE("collect_fill_rows: each row's delta and status follow its two real sc
     for (const ScoredChart& c : charts) {
         CAPTURE(c.entry.notespath);
         const FillCompareRow* r = find(rows, c.entry.md5);
-        REQUIRE(r != nullptr);
+        CHECK(r != nullptr);
+        if (r == nullptr) continue;
         const store::RecordRow old_rec = store::record_of(c.entry.md5, c.ch10);
         const store::RecordRow new_rec = store::record_of(c.entry.md5, c.ch11);
         check_side(r->old_score, r->old_path, r->old_acts, old_rec);
         check_side(r->new_score, r->new_path, r->new_acts, new_rec);
         CHECK(r->notes == new_rec.summary().notecount);
-        REQUIRE(r->old_score.has_value());
-        REQUIRE(r->new_score.has_value());
-        REQUIRE(r->delta.has_value());
+        CHECK(r->old_score.has_value());
+        if (!r->old_score.has_value()) continue;
+        CHECK(r->new_score.has_value());
+        if (!r->new_score.has_value()) continue;
+        CHECK(r->delta.has_value());
+        if (!r->delta.has_value()) continue;
         CHECK(*r->delta == *r->new_score - *r->old_score);
         CHECK(r->status == status_of_delta(*r->delta));
     }
@@ -355,7 +359,8 @@ TEST_CASE("collect_fill_rows: a chart that failed under both rules gets no row")
             failure = app::prepare_failed_chart(
                 failing.md5, testdm::settings().profile_with_fills(rule), e);
         }
-        REQUIRE(failure.has_value());
+        CHECK(failure.has_value());
+        if (!failure.has_value()) continue;
         store.save(*failure);
     }
 
@@ -595,7 +600,8 @@ TEST_CASE("collect_fill_rows: a record under both rules with a score under one i
         put_no_paths(store, legacy_fills_for(unscored), c.entry.md5);
 
         const std::vector<FillCompareRow> rows = compare(store);
-        REQUIRE(rows.size() == 1);
+        CHECK(rows.size() == 1);
+        if (rows.size() != 1) continue;
         const FillCompareRow& r = rows[0];
         CHECK(r.status == app::fill_report::kStatusInBoth);
         CHECK_FALSE(r.delta.has_value());

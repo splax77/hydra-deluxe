@@ -564,11 +564,13 @@ int64_t mp3_frame_count(const std::vector<uint8_t>& b) {
     int64_t n = 0;
     std::size_t pos = 0;
     while (pos < b.size()) {
-        REQUIRE(pos + 4 <= b.size());
+        CHECK(pos + 4 <= b.size());
+        if (pos + 4 > b.size()) break;
         CHECK(b[pos] == 0xFF);
         if (b[pos] != 0xFF) break;
         const std::size_t size = mp3_l3_frame_size(&b[pos]);
-        REQUIRE(size > 0);
+        CHECK(size > 0);
+        if (size == 0) break;
         pos += size;
         ++n;
     }
