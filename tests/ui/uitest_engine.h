@@ -72,10 +72,12 @@ struct EngineHooks {
     // The open verb: open the song titled `title`, waiting at most
     // `settle_seconds` for it to settle. Returns the plain reason it could
     // not, or "" when it opened (or an engine action failed instead, its
-    // reason in the test's log). Empty: the verb refuses, because the
-    // program has no songs to open.
+    // reason in the test's log). When it opened one of several songs that
+    // share the title, *note (never null) names the one it opened, and is
+    // empty otherwise; the verb replies with it. Empty: the verb refuses,
+    // because the program has no songs to open.
     std::function<std::string(ImGuiTestContext* ctx, const std::string& title,
-                              double settle_seconds)>
+                              double settle_seconds, std::string* note)>
         open_song;
     // A status line visible_text adds after the drawn text, or nullopt for
     // none. Empty: none.

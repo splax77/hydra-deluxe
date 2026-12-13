@@ -99,8 +99,9 @@ Harness::Harness() {
         return library_row_title(*this, label);
     };
     hooks.library_unfiltered = [this] { return library_unfiltered(*this); };
-    hooks.open_song = [](ImGuiTestContext* ctx, const std::string& title, double settle_seconds) {
-        return open_titled_reason(ctx, title, title, settle_seconds);
+    hooks.open_song = [](ImGuiTestContext* ctx, const std::string& title, double settle_seconds,
+                         std::string* note) {
+        return open_titled_reason(ctx, title, title, settle_seconds, note);
     };
     hooks.status_line = [this]() -> std::optional<std::string> {
         if (!app) return std::nullopt;
@@ -585,15 +586,38 @@ bool tabs_placed_within(ImGuiTestContext* ctx, double seconds) {
 }
 }  // namespace
 
+// The table sits in the library's child window, and each row's Selectable
+// under a PushID of its index in the library's rows, labelled with its title
+// cell (library_table.cpp). The child window is named in full, its '/'
+// escaped, because its ID hashes its whole name.
+std::string library_row_ref(const hydra::ui::AppState& app, size_t row_index) {
+    const std::vector<hydra::ui::LibraryRow>& rows = app.library.rows();
+    if (row_index >= rows.size()) return "";
+    const ImGuiWindow* list = window_named("##librarytable");
+    if (list == nullptr || list->ParentWindow == nullptr) return "";
+    std::string library_window;
+    for (const char* c = list->ParentWindow->Name; *c; ++c)
+        library_window += *c == '/' ? std::string("\\/") : std::string(1, *c);
+    return "//" + library_window + "/##librarytable/$$" + std::to_string(row_index) + "/" +
+           escape_ref(hydra::ui::library_cell_text(rows[row_index], hydra::ui::kColumnTitle));
+}
+
 bool open_details_within(ImGuiTestContext* ctx, size_t index, double settle_seconds) {
     Harness& h = harness(ctx);
     IM_CHECK_RETV(index < h.app->library_shown_count(), true);
-    const std::string title = h.app->library_row_at(index).title;
+    const hydra::ui::LibraryRow& row = h.app->library_row_at(index);
+    const std::string title = row.title;
+    const std::string notespath = row.entry.notespath;
+    // The row's own ref, not its title: rows that share a title share that
+    // label, and a click by label could land on another of them.
+    const std::string ref = library_row_ref(*h.app, h.app->library_view_order()[index]);
+    IM_CHECK_RETV(!ref.empty(), true);
     ctx->SetRef("//Hydra");
-    ctx->ItemClick(("**/" + escape_ref(title)).c_str());
+    ctx->ItemClick(ref.c_str());
     ctx->Yield(3);
     IM_CHECK_RETV(h.app->details_open(), true);
     IM_CHECK_RETV(h.app->selected && h.app->selected->title == title, true);
+    IM_CHECK_RETV(h.app->selected->notespath == notespath, true);
     set_panel_ref(ctx);
     if (ctx->IsError()) return true;
     // The ImGui context outlives reset_app, so the tab bar remembers the tab a
@@ -606,18 +630,32 @@ bool open_details_within(ImGuiTestContext* ctx, size_t index, double settle_seco
 // Narrow the library with `search` typed into the search box, then open the
 // row titled `title`.
 std::string open_titled_reason(ImGuiTestContext* ctx, const std::string& search,
-                               const std::string& title, double settle_seconds) {
+                               const std::string& title, double settle_seconds,
+                               std::string* note) {
     Harness& h = harness(ctx);
+    if (note) note->clear();
     ctx->SetRef("//Hydra");
     ctx->ItemInputValue("**/##search", search.c_str());
     if (ctx->IsError()) return "";  // the engine's own failure is in the log
-    size_t idx = 0;
-    auto find_row = [&] {
+    // The box applies typing at most once per its throttle, so until the
+    // applied search is the typed text the list may still show the last
+    // search's rows (library_table.cpp).
+    auto applied = [&] { return h.app->search == search && !h.app->library_ui.search_pending; };
+    // The shown rows titled `title`, in view order.
+    auto matches = [&] {
+        std::vector<size_t> found;
         for (size_t i = 0; i < h.app->library_shown_count(); ++i)
-            if (h.app->library_row_at(i).title == title) { idx = i; return true; }
-        return false;
+            if (h.app->library_row_at(i).title == title) found.push_back(i);
+        return found;
     };
-    if (!wait_until(ctx, find_row, 5)) {
+    std::vector<size_t> rows;
+    if (wait_until(ctx, [&] { return applied() && !matches().empty(); }, 5)) {
+        // One more frame draws the list the applied search shows, rows held
+        // in place for an open song included, before a row is picked.
+        ctx->Yield();
+        rows = matches();
+    }
+    if (rows.empty()) {
         if (ctx->IsError()) return "";
         const size_t shown = h.app->library_shown_count();
         std::string why = "no row titled \"" + title + "\" after searching \"" + search +
@@ -629,12 +667,25 @@ std::string open_titled_reason(ImGuiTestContext* ctx, const std::string& search,
         if (shown > 0) why += shown > kNamed ? "\" and more" : "\"";
         return why;
     }
+    // The first match in view order, the one at the top of the list.
+    const size_t idx = rows.front();
+    std::string named;
+    if (rows.size() > 1) {
+        const hydra::ui::LibraryRow& row = h.app->library_row_at(idx);
+        // The chart folder is the one holding the notes file: two copies of
+        // one chart differ there.
+        named = "opened row 1 of " + std::to_string(rows.size()) + " titled \"" + title + "\": " +
+                hydra::ui::library_cell_text(row, hydra::ui::kColumnArtist) + ", charted by " +
+                hydra::ui::library_cell_text(row, hydra::ui::kColumnCharter) + ", " +
+                hydra::parent_folder(row.entry.notespath);
+    }
     if (!open_details_within(ctx, idx, settle_seconds) && !ctx->IsError()) {
         char secs[32];
         std::snprintf(secs, sizeof(secs), "%g", settle_seconds);
         return "opened \"" + title + "\", but its analysis was still running after " + secs +
                " s; use wait-idle";
     }
+    if (note && !ctx->IsError()) *note = std::move(named);
     return "";
 }
 

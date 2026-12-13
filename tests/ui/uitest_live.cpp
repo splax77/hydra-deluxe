@@ -18,6 +18,7 @@
 #include <cfloat>
 #include <chrono>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -27,9 +28,11 @@
 
 #include "../env_util.h"
 #include "../temp_util.h"
+#include "../testdata_dirs.h"  // root
 #include "../wait_util.h"
 #include "core/winstr.h"
 #include "live_protocol.h"
+#include "store/record_store.h"  // list_chart_library_copies
 #include "ui/library_model.h"
 
 namespace uitest {
@@ -399,6 +402,123 @@ void test_command_open_unknown(ImGuiTestContext* ctx) {
     IM_CHECK(!h.app->details_open());
 }
 
+// A live session on one corpus chart copied into two folders beside a second
+// chart, the library test_library_twin_rows builds, ref on //Hydra. `title`
+// is the title the two copies share, `other` the second chart's. With
+// `twin_open`, the copy the store lists second is open, so the list holds its
+// row in place when the search changes (list_scroll.cpp).
+struct TwinSession {
+    CommandSession session;
+    std::string title;
+    std::string other;
+};
+
+std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folder, bool twin_open) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    start_session(ctx);
+    const fs::path tier = fs::u8path(corpus::root()) / "common" / "IB24" / "T1";
+    const fs::path songs = fs::u8path(h.temp_dir) / folder;
+    fs::remove_all(songs);
+    fs::create_directories(songs);
+    const fs::path twin = tier / "Allister - Overrated";
+    fs::copy(twin, songs / "a", fs::copy_options::recursive);
+    fs::copy(twin, songs / "b", fs::copy_options::recursive);
+    fs::copy(tier / "Hawthorne Heights - Saying Sorry", songs / "other", fs::copy_options::recursive);
+    h.app->settings.chartfolders = {songs.u8string()};
+    scan_library(ctx);
+    if (ctx->IsError()) return std::nullopt;
+    IM_CHECK_RETV(h.app->library_shown_count() == 3, std::nullopt);
+    TwinSession t;
+    std::string twin_md5;
+    for (size_t i = 0; i < 3; ++i)
+        for (size_t j = i + 1; j < 3; ++j)
+            if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)
+                twin_md5 = h.app->library_row_at(i).entry.md5;
+    IM_CHECK_RETV(!twin_md5.empty(), std::nullopt);
+    for (size_t i = 0; i < 3; ++i) {
+        const hydra::ui::LibraryRow& row = h.app->library_row_at(i);
+        (row.entry.md5 == twin_md5 ? t.title : t.other) = row.title;
+    }
+    IM_CHECK_RETV(t.title != t.other, std::nullopt);
+    if (twin_open) {
+        const std::vector<hydra::store::ChartLibraryEntry> copies =
+            h.app->store->list_chart_library_copies(twin_md5);
+        IM_CHECK_RETV(copies.size() == 2, std::nullopt);
+        h.app->select(copies[1], hydra::ui::SelectionSource::Click);
+        ctx->Yield(3);
+        IM_CHECK_RETV(h.app->details_open(), std::nullopt);
+    }
+    ctx->SetRef("//Hydra");
+    t.session.live = true;
+    return t;
+}
+
+// The first shown row titled `title`, in view order.
+std::optional<size_t> first_titled(const Harness& h, const std::string& title) {
+    for (size_t i = 0; i < h.app->library_shown_count(); ++i)
+        if (h.app->library_row_at(i).title == title) return i;
+    return std::nullopt;
+}
+
+// An open typed while the box still holds back the last edit (its throttle,
+// library_table.cpp) picks its row only from the list the typed title
+// shows: when it returns, that search is applied and the open song is the
+// first row titled so in view order. The search is cleared first, so the
+// list it could read too early shows every row, both copies included.
+void run_open_stale_list(ImGuiTestContext* ctx, bool twin_open) {
+    Harness& h = harness(ctx);
+    std::optional<TwinSession> t = twin_session(ctx, "open_stale_list", twin_open);
+    if (!t || ctx->IsError()) return;
+    CommandResult r = run_command(ctx, t->session, "type **/##search | " + t->other);
+    IM_CHECK(r.ok);
+    r = run_command(ctx, t->session, "type **/##search |");
+    IM_CHECK(r.ok);
+    // The reply is not checked here: naming the row is the next test's.
+    run_command(ctx, t->session, "open " + t->title);
+    IM_CHECK_STR_EQ(h.app->search.c_str(), t->title.c_str());
+    const std::optional<size_t> first = first_titled(h, t->title);
+    IM_CHECK_RETV(first.has_value(), );
+    IM_CHECK(h.app->selected &&
+             h.app->selected->notespath == h.app->library_row_at(*first).entry.notespath);
+}
+
+void test_command_open_stale_list(ImGuiTestContext* ctx) { run_open_stale_list(ctx, false); }
+void test_command_open_stale_list_song_open(ImGuiTestContext* ctx) { run_open_stale_list(ctx, true); }
+
+// An open of a title two rows share opens the first of them in view order,
+// and its reply's first line names that row: its place among the matches,
+// its artist and charter as the table shows them, and its chart folder, the
+// one thing the two copies differ in.
+void run_open_shared_title(ImGuiTestContext* ctx, bool twin_open) {
+    Harness& h = harness(ctx);
+    std::optional<TwinSession> t = twin_session(ctx, "open_shared_title", twin_open);
+    if (!t || ctx->IsError()) return;
+    const CommandResult r = run_command(ctx, t->session, "open " + t->title);
+    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ(h.app->search.c_str(), t->title.c_str());
+    IM_CHECK_EQ(h.app->library_shown_count(), size_t{2});
+    if (h.app->library_shown_count() != 2) return;
+    const hydra::ui::LibraryRow& opened = h.app->library_row_at(0);
+    const hydra::ui::LibraryRow& other_copy = h.app->library_row_at(1);
+    IM_CHECK_RETV(opened.title == t->title && other_copy.title == t->title, );
+    IM_CHECK(h.app->selected && h.app->selected->notespath == opened.entry.notespath);
+    const std::string head = "opened row 1 of 2 titled \"" + t->title + "\": " +
+                             hydra::ui::library_cell_text(opened, hydra::ui::kColumnArtist) +
+                             ", charted by " +
+                             hydra::ui::library_cell_text(opened, hydra::ui::kColumnCharter) + ", ";
+    IM_CHECK_STR_EQ(r.text.substr(0, head.size()).c_str(), head.c_str());
+    // One line, ending in the opened copy's folder, not the other copy's.
+    const std::string folder = hydra::parent_folder(opened.entry.notespath);
+    IM_CHECK(folder != hydra::parent_folder(other_copy.entry.notespath));
+    IM_CHECK_STR_EQ(r.text.c_str(), (head + folder + "\n").c_str());
+}
+
+void test_command_open_shared_title(ImGuiTestContext* ctx) { run_open_shared_title(ctx, false); }
+void test_command_open_shared_title_song_open(ImGuiTestContext* ctx) {
+    run_open_shared_title(ctx, true);
+}
+
 void test_command_row_click_refused(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     CommandSession session = scanned_session(ctx);
@@ -428,10 +548,8 @@ void test_command_row_click_after_search(ImGuiTestContext* ctx) {
 }
 
 // An absolute ref to a row is held to the same guard as a wildcard one. The
-// ref is the row's own path, so after a search it finds the row: the table
-// sits in the library's child window, and the row's Selectable under a PushID
-// of its index in the library's rows (library_table.cpp). The child window is
-// named in full, its '/' escaped, because its ID hashes its whole name.
+// ref is the row's own path (library_row_ref), so after a search it finds the
+// row.
 void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     CommandSession session = scanned_session(ctx);
@@ -443,13 +561,9 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
            hydra::ui::library_cell_text(rows[index], hydra::ui::kColumnTitle) != kSong)
         ++index;
     IM_CHECK_RETV(index < rows.size(), );
-    const ImGuiWindow* list = window_named("##librarytable");
-    IM_CHECK_RETV(list != nullptr && list->ParentWindow != nullptr, );
-    std::string library_window;
-    for (const char* c = list->ParentWindow->Name; *c; ++c)
-        library_window += *c == '/' ? std::string("\\/") : std::string(1, *c);
-    const std::string click = "click //" + library_window + "/##librarytable/$$" +
-                              std::to_string(index) + "/" + kSong;
+    const std::string ref = library_row_ref(*h.app, index);
+    IM_CHECK_RETV(!ref.empty(), );
+    const std::string click = "click " + ref;
 
     CommandResult r = run_command(ctx, session, click);
     IM_CHECK(!r.ok);
@@ -750,6 +864,10 @@ const std::vector<TestEntry>& command_tests() {
         {"command-bare-ref-ambiguous", test_command_bare_ref_ambiguous},
         {"command-open", test_command_open},
         {"command-open-unknown", test_command_open_unknown},
+        {"command-open-stale-list", test_command_open_stale_list},
+        {"command-open-stale-list-song-open", test_command_open_stale_list_song_open},
+        {"command-open-shared-title", test_command_open_shared_title},
+        {"command-open-shared-title-song-open", test_command_open_shared_title_song_open},
         {"command-row-click-refused", test_command_row_click_refused},
         {"command-row-click-after-search", test_command_row_click_after_search},
         {"library-scroll-guard-absolute-ref", test_library_scroll_guard_absolute_ref},
