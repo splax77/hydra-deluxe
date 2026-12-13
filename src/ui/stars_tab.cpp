@@ -1,7 +1,7 @@
 #include "ui/details_parts.h"
 
 #include "app/config.h"          // game_rules
-#include "app/display_format.h"  // kAverageMultiplierLabel
+#include "app/display_format.h"  // kAverageMultiplierLabel, star_factor_hint
 #include "core/game_rules.h"     // GameRules::star_multipliers
 #include "core/model.h"          // group_thousands
 #include "core/stars.h"
@@ -70,11 +70,9 @@ void render_stars_panel(AppState& app) {
                           [&](size_t r, size_t c) { return rows[r][c]; })) {
         // The headers, drawn one by one so the factor column can explain
         // itself on hover.
+        const std::string factor_hint = app::star_factor_hint(game, sc.solo_bonus);
         draw_table_headers(specs, [&](size_t c) {
-            if (c == kMultiplierColumn)
-                overflow_tooltip(
-                    "The average multiplier a path needs for this many stars. The cutoff is "
-                    "the Base score times this factor.");
+            if (c == kMultiplierColumn) overflow_tooltip(factor_hint.c_str());
         });
         for (const std::vector<std::string>& row : rows) {
             ImGui::TableNextRow();

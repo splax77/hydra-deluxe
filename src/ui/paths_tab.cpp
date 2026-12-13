@@ -266,8 +266,9 @@ bool score_fold(const app::PathButtonView& b) {
 // The buttons under their headings: Optimal, the "Within N" group, and the
 // all-0 group (app::kBestAllZeroLabel). A heading is drawn where the group changes, and inside
 // Optimal and Within each score gets its own fold, so tied paths sit together
-// and a lower score always starts a new fold.
-void render_path_list(const app::PathButtonsView& list, const Path*& selected_path) {
+// and a lower score always starts a new fold. `game` words the all-0 hint
+// (app::allzero_hint).
+void render_path_list(const app::PathButtonsView& list, const Path*& selected_path, const GameRules& game) {
     using Group = app::PathButtonView::Group;
     bool fold_open = false;  // a TreeNode is pushed and needs its TreePop
     bool hidden = false;     // inside a closed fold
@@ -285,10 +286,7 @@ void render_path_list(const app::PathButtonsView& list, const Path*& selected_pa
                                   : b.group == Group::Within ? list.within_label.c_str()
                                                              : app::kBestAllZeroLabel;
             ImGui::TextDisabled("%s", heading);
-            if (b.group == Group::AllZero)
-                hint("The best path that activates at the first chance every time "
-                     "(no skips). An early fill it lets pass (written E1 in the path) still "
-                     "counts as no skip. Every squeeze and early fill on it is 0 ms or easier.");
+            if (b.group == Group::AllZero) hint(app::allzero_hint(game).c_str());
         }
         if (new_fold) {
             hidden = false;
@@ -906,7 +904,7 @@ void render_path_panel(AppState& app, const Path*& selected_path) {
         std::min(tab_w * kMaxPathListShare, tab_w - px(24.0f) - px(kMinPathDetailsW));
     const float list_w = std::max(px(kMinPathListW), std::min(list_fit, list_max));
     ImGui::BeginChild("##pathlist", ImVec2(list_w, 0.0f));
-    render_path_list(list, selected_path);
+    render_path_list(list, selected_path, app::game_rules(app.game_mode()));
     ImGui::EndChild();
 
     ImGui::SameLine(0.0f, px(24.0f));

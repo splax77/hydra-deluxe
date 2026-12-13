@@ -23,6 +23,12 @@ std::string format_avg_mult(double v) {
     return buf;
 }
 
+std::string star_factor_hint(const GameRules& game, int64_t solo_bonus) {
+    const bool without_solo = game.average_multiplier_counts_solo && solo_bonus > 0;
+    return std::string("The average multiplier ") + (without_solo ? "without the solo bonus " : "") +
+           "a path needs for this many stars. The cutoff is the Base score times this factor.";
+}
+
 namespace {
 
 int64_t ten_to(int decimals) {
