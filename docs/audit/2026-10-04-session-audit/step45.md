@@ -1,4 +1,4 @@
-# Draft: step 4 (docs) and step 5 (shell path), checked at main 50e4b0b
+# Draft: step 4 (docs) and step 5 (shell path), checked at main 24978378
 
 Short version. Of the 45 findings in this slice, 4 are already fixed, 5 are partly fixed, and 36 are untouched. Steps 1 and 2 rewrote ADR 0011, 0013 and 0014 and the cap-clamped doc, which closed 46 and 48, and D31 reworded the fill-slop guide line (96). The rest of the ADR 0019 and ADR 0012 text, the User Guide sentences and the CLI messages still say what the audit found. Nothing in this slice changes a stored record. 13 findings change something a user reads (guide text, a tooltip, a CLI line); the other 28 are comments, ADR text, and "write the decision down" items. Two of those 28 (R7.31, R7.39) only stay code-only if the user confirms the current behaviour.
 

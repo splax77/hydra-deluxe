@@ -1,6 +1,6 @@
 # Step 3a draft: display format, first half (24 findings)
 
-Checked at main head 50e4b0b on 2026-10-04. Read-only; nothing in the repo was changed.
+Checked at main 24978378 on 2026-10-04. Read-only; nothing in the repo was changed.
 
 The short version: none of the 24 is fixed. Every one still reads the way the audit describes, and no commit or decision since the audit names any of them (grep of `git log --all --grep` for each number, the decisions file D1-D47, and the handoff's fixed lists). Two were moved by the R7 reviews without a change in behaviour (57, 69). One is half-answered by D25 (309: off-speed scores now have their own status, so only the chip names stay open). One is code-only (249). The other 23 change something a drummer sees, so they need a yes from the user, grouped below into 17 short questions.
 

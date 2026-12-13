@@ -529,7 +529,7 @@ Compiled from the finder and verifier reports only. H = C:\Users\Patrick\Downloa
 - **Source:** I10-007; F27; V27.
 - **Kind:** K6, K1
 - **Verdict:** CONFIRMED
-- **Homes:** H tools\check_pointers.py:38 `` `git show ([0-9a-fA-F]{7,40}):([^`\s]+)` `` (backticks required; upper or lower hex). H tests\test_docs_match_code.cpp:1334-1346 `is_removed_citation` (lowercase `[0-9a-f]{7,40}:` plus the docs path, no backticks needed; or "never committed", any case). H CLAUDE.md:57 "as `<path>` (removed; `git show <commit>:<path>`)". Verifier note: 07-internals.md IN-76 line 5 uses `(removed; git show 6804353f:...)` without backticks, which the C++ test accepts and the Python form would not.
+- **Homes:** H tools\check_pointers.py:38 `` `git show ([0-9a-fA-F]{7,40}):([^`\s]+)` `` (backticks required; upper or lower hex). H tests\test_docs_match_code.cpp:1334-1346 `is_removed_citation` (lowercase `[0-9a-f]{7,40}:` plus the docs path, no backticks needed; or "never committed", any case). H CLAUDE.md:57 "as `<path>` (removed; `git show <commit>:<path>`)". Verifier note: 07-internals.md IN-76 line 5 uses `(removed; git show 98e165b9:...)` without backticks, which the C++ test accepts and the Python form would not.
 - **Splits:** (1) backticks required in Python, not in C++. (2) uppercase hash accepted by Python, refused by C++. (3) "never committed" accepted by C++ only.
 - **Ruling quotes:** None found.
 - **Tests:** none holds them equal.

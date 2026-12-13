@@ -22,7 +22,7 @@ Budget note: I checked the candidates that carry the finder's splits and owner c
 - tools/check_pointers.py:38: `` `git show ([0-9a-fA-F]{7,40}):([^`\s]+)` `` (backticks required; upper or lower hex).
 - tests/test_docs_match_code.cpp:1334-1346 `is_removed_citation`: matches "never committed" (any case), or a hash `[0-9a-f]{7,40}:` (lowercase) followed by the docs path, with no backticks needed.
 - Splits (separate lines): (1) backticks required in Python, not in C++; (2) uppercase hash accepted by Python, refused by C++ (the lead-in class takes A-F but the hash itself is lowercase only); (3) "never committed" accepted by C++ only.
-- Note: IN-76 line 5 in 07-internals.md uses the form `(removed; git show 6804353f:...)` without backticks around git show; the C++ test accepts it, the Python form needs backticks. Not run.
+- Note: IN-76 line 5 in 07-internals.md uses the form `(removed; git show 98e165b9:...)` without backticks around git show; the C++ test accepts it, the Python form needs backticks. Not run.
 
 ### I10-017 (what a commit hash looks like): CONFIRMED
 - check_handoff.py:28 `_FULL_HASH` = `^[0-9a-fA-F]{40}$` (upper allowed).

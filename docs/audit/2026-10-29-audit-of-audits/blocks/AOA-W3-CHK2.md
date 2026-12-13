@@ -1,6 +1,6 @@
 # AOA-W3-CHK2: closure checks for AOA-W3d and AOA-W3e
 
-Paths are relative to the aoa-w3 worktree (main 76ffb2a8) unless absolute.
+Paths are relative to the aoa-w3 worktree (main 99c732cd) unless absolute.
 
 ### V7-SN1
 - **Scout said:** PASS
