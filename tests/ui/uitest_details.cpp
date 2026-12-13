@@ -1394,24 +1394,29 @@ void test_view_cancel_try_again(ImGuiTestContext* ctx) {
 void test_view_rules_broken(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h, "max_tied_paths = 0\n");
-    IM_CHECK(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(h.app->analysis_blocked());
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
     open_titled(ctx, "Acid Romance", "Acid Romance");
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::AnalysisOff;
     }, 60));
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
     ctx->Yield(3);
     std::string text = visible_text(h);
     // The panel uses the toolbar's sentence (D114 item 13), whose one home is
     // kAnalysisOffSentence (app/user_messages.h).
-    IM_CHECK(text.find(hydra::app::kAnalysisOffSentence) != std::string::npos);
-    IM_CHECK(text.find("Analysis is off until") == std::string::npos);
-    IM_CHECK(!h.app->viewed.record.has_value());
-    IM_CHECK(!ctx->ItemExists("**/##path0"));
-    IM_CHECK(!ctx->ItemExists("**/Copy path"));
+    IM_CHECK_NO_RET(text.find(hydra::app::kAnalysisOffSentence) != std::string::npos);
+    IM_CHECK_NO_RET(text.find("Analysis is off until") == std::string::npos);
+    IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/##path0"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Copy path"));
+    if (ctx->IsError()) return;
 
     ctx->ItemClick("##DetailsTabs/Dynamics");
     ctx->Yield(3);
@@ -1419,9 +1424,9 @@ void test_view_rules_broken(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const hydra::app::DynamicsBreakdown& bd = *h.app->viewed.dynamics;
     text = visible_text(h);
-    IM_CHECK(text.find(hydra::ui::detail::dynamics_enabled_text(bd)) != std::string::npos);
-    IM_CHECK(text.find(ghosts_line(bd, h.app->settings.effective_bass2x())) != std::string::npos);
-    IM_CHECK(h.app->store->record_count() == 0);  // nothing saved
+    IM_CHECK_NO_RET(text.find(hydra::ui::detail::dynamics_enabled_text(bd)) != std::string::npos);
+    IM_CHECK_NO_RET(text.find(ghosts_line(bd, h.app->settings.effective_bass2x())) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 0);  // nothing saved
 }
 
 // The panel has no Analyze or Re-analyze button in any state: a click
@@ -1442,15 +1447,18 @@ void test_no_analyze_button(ImGuiTestContext* ctx) {
         ViewGate gate;  // while the click analyzes
         open_details(ctx, 0);
         if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
-        IM_CHECK(no_button());
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(no_button());
     }
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);  // once it is Ready
     if (ctx->IsError()) return;
-    IM_CHECK(no_button());
+    IM_CHECK_NO_RET(no_button());
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Stars");
     ctx->Yield(2);
-    IM_CHECK(no_button());
+    IM_CHECK_NO_RET(no_button());
 }
 
 // The progress box shows only once the click has run
@@ -1496,12 +1504,15 @@ void test_view_progress_delay(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     {
         ViewGate gate;
-        IM_CHECK_GE(click_and_time_box(0), delay);
-        IM_CHECK(ctx->ItemExists("**/Cancel"));
+        IM_CHECK_GE_NO_RET(click_and_time_box(0), delay);
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(ctx->ItemExists("**/Cancel"));
     }
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(!box_on_screen());
+    IM_CHECK_NO_RET(!box_on_screen());
+    if (ctx->IsError()) return;
 
     // ---- A second held click: the clock starts again ----
     ctx->SetRef("//Hydra");
@@ -1509,11 +1520,12 @@ void test_view_progress_delay(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     {
         ViewGate gate;
-        IM_CHECK_GE(click_and_time_box(1), delay);
+        IM_CHECK_GE_NO_RET(click_and_time_box(1), delay);
     }
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(!box_on_screen());
+    IM_CHECK_NO_RET(!box_on_screen());
 }
 
 // A burst of setting changes with the song open (a held +/- box) ends with
@@ -1534,19 +1546,21 @@ void test_view_setting_burst(ImGuiTestContext* ctx) {
         ViewGate gate;  // no step's analysis can finish before the burst ends
         for (int cap = start_cap + 1; cap <= last_cap; ++cap) {
             set_sp_cap(ctx, cap);
-            IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
-            IM_CHECK(h.app->view_running());
+            IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+            IM_CHECK_NO_RET(h.app->view_running());
+            if (ctx->IsError()) return;
         }
     }
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->viewed.record->sp_cap == last_cap);
+    IM_CHECK_NO_RET(h.app->viewed.record->sp_cap == last_cap);
     for (int cap = start_cap + 1; cap < last_cap; ++cap)
-        IM_CHECK(row0_status_at_cap(h, cap) == hydra::store::RecordStatus::NotAnalyzed);
-    IM_CHECK(row0_status_at_cap(h, last_cap) == hydra::store::RecordStatus::Ready);
-    IM_CHECK(h.app->store->record_count() == 2);  // the first click's and the last cap's
+        IM_CHECK_NO_RET(row0_status_at_cap(h, cap) == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(row0_status_at_cap(h, last_cap) == hydra::store::RecordStatus::Ready);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the first click's and the last cap's
     const std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
 }
 
 // The settings lock while a batch runs and unlock when it stops. Locked, the
@@ -1559,7 +1573,8 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     // A click's analysis doesn't lock the settings (D90 item 2).
@@ -1567,53 +1582,73 @@ void test_settings_lock(ImGuiTestContext* ctx) {
         ViewGate view_gate;
         open_details(ctx, 0);
         if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return view_gate.started() >= 1; }, 30));
-        IM_CHECK(h.app->view_running());
-        IM_CHECK(h.app->settings_lock() == hydra::ui::AppState::SettingsLock::None);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return view_gate.started() >= 1; }, 30));
+        IM_CHECK_NO_RET(h.app->view_running());
+        IM_CHECK_NO_RET(h.app->settings_lock() == hydra::ui::AppState::SettingsLock::None);
+        if (ctx->IsError()) return;
         open_settings_panel(ctx);
         if (ctx->IsError()) return;
-        IM_CHECK((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
-        IM_CHECK((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) ==
+        IM_CHECK_NO_RET((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) ==
                  0);
-        IM_CHECK((ctx->ItemInfo("**/##prodrums").ItemFlags & ImGuiItemFlags_Disabled) == 0);
-        IM_CHECK(!on_screen(h, "Stop the batch to change these."));
-        IM_CHECK(!on_screen(h, "(locked)"));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET((ctx->ItemInfo("**/##prodrums").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        IM_CHECK_NO_RET(!on_screen(h, "Stop the batch to change these."));
+        IM_CHECK_NO_RET(!on_screen(h, "(locked)"));
+        if (ctx->IsError()) return;
         close_settings_panel(ctx);
         ctx->ItemClick("**/X##closepanel");
         ctx->Yield(3);
     }
-    IM_CHECK(wait_until(ctx, [&] { return !jobs_busy(h); }, 60));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 60));
+    if (ctx->IsError()) return;
 
     // The whole library still analyzes in a blink, so hold its first chart at
     // the gate: the checks below then look at a run that is provably going.
     BatchGate gate;
     h.app->start_batch(false);
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
-    IM_CHECK(h.app->batch_running());
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "(locked)"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+    IM_CHECK_NO_RET(h.app->batch_running());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, "(locked)"); }, 5));
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "Stop the batch to change these."); }, 5));
-    IM_CHECK((ctx->ItemInfo(settings_control(ctx, "##prodrums", "##difficulty")).ItemFlags &
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, "Stop the batch to change these."); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo(settings_control(ctx, "##prodrums", "##difficulty")).ItemFlags &
               ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("**/##prodrums").ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("**/##noteshuffle").ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("**/##mslimit").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##prodrums").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##noteshuffle").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##mslimit").ItemFlags & ImGuiItemFlags_Disabled) != 0);
     // The reset is greyed by the lock, not by having nothing to undo.
-    IM_CHECK(!hydra::ui::detail::settings_at_defaults(h.app->settings));
-    IM_CHECK((ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET(!hydra::ui::detail::settings_at_defaults(h.app->settings));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     h.app->batch_job->stop();
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
-    IM_CHECK(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
-    IM_CHECK(wait_until(ctx, [&] { return !on_screen(h, "(locked)"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, "(locked)"); }, 5));
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
-    IM_CHECK((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##earlyfillwindow").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
