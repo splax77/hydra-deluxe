@@ -863,10 +863,13 @@ void test_library_search(ImGuiTestContext* ctx) {
         return "**/" + hydra::ui::chip_label(chip, count);
     };
 
-    IM_CHECK_EQ(shown(), total);
-    IM_CHECK(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, total).c_str()));
-    IM_CHECK(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::NotAnalyzed, total).c_str()));
-    IM_CHECK((ctx->ItemInfo(chip_ref(hydra::ui::StatusChip::Stale, 0).c_str()).ItemFlags &
+    IM_CHECK_EQ_NO_RET(shown(), total);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, total).c_str()));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::NotAnalyzed, total).c_str()));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo(chip_ref(hydra::ui::StatusChip::Stale, 0).c_str()).ItemFlags &
               ImGuiItemFlags_Disabled) != 0);
 
     // A quoted phrase: the charts in a "Tier 4" folder, and only those.
@@ -875,13 +878,16 @@ void test_library_search(ImGuiTestContext* ctx) {
                r.entry.notespath.find("/Tier 4/") != std::string::npos;
     });
     IM_CHECK_RETV(!tier4.empty(), );
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "\"tier 4\"");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "\"tier 4\""; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return shown_paths_sorted(h) == tier4; }, 5));
-    IM_CHECK(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "\"tier 4\""; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return shown_paths_sorted(h) == tier4; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
     std::string text = visible_text(h);
     for (size_t i = 0; i < shown(); ++i)
-        IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
+        IM_CHECK_NO_RET(text.find(h.app->library_row_at(i).title) != std::string::npos);
 
     // Every row shows its folder on the title's second line while a song is
     // open, so the check reads the first row that is wholly on screen and has
@@ -963,13 +969,16 @@ void test_library_search(ImGuiTestContext* ctx) {
 
     // With a song open, Folder makes way, so each row shows its folder on
     // the title's second line. No note under the table says where it matched.
+    if (ctx->IsError()) return;
     h.app->select(h.app->library_row_at(0).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK(wait_until(ctx, [&] { return !ctx->ItemExists("**/Folder"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !ctx->ItemExists("**/Folder"); }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(folder_under_title());
-    IM_CHECK(!on_screen(h, "Matched on"));
+    IM_CHECK_NO_RET(folder_under_title());
+    IM_CHECK_NO_RET(!on_screen(h, "Matched on"));
+    if (ctx->IsError()) return;
     h.app->close_details();
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
 
     // album: limits a word to the album: the rows whose album holds "vector"
     // and no others. The checks below want exactly one such chart.
@@ -978,24 +987,30 @@ void test_library_search(ImGuiTestContext* ctx) {
             return r.searchable.album.find("vector") != std::string::npos;
         });
     IM_CHECK_RETV(vector_album.size() == 1, );
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "album:vector");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "album:vector"; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "album:vector"; }, 5));
+    if (ctx->IsError()) return;
     IM_CHECK(wait_until(ctx, [&] { return shown_paths_sorted(h) == vector_album; }, 5));
     // The album as the table draws it, colour tags removed.
     const std::string album = h.app->library_row_at(0).album;
     const std::string doctor_title = h.app->library_row_at(0).title;
     IM_CHECK_RETV(!album.empty(), );
-    IM_CHECK(ctx->ItemExists("**/Album"));
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Album"));
     // With a song open, Album makes way with Charter and Folder, and the
     // album shows on the row's second line instead.
+    if (ctx->IsError()) return;
     h.app->select(h.app->library_row_at(0).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK(wait_until(ctx, [&] { return !ctx->ItemExists("**/Album"); }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, album); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !ctx->ItemExists("**/Album"); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, album); }, 5));
     // The user's case: the song stays open and the search box is emptied.
     // Every row still shows its album under the artist, and its folder under
     // the title: the folder line follows the open song, not the search.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty() && shown() == total; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search.empty() && shown() == total; }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     // The open song was on screen in the narrow list, so the list moves to
     // keep it there once every row is back (ui/list_scroll.h decides).
@@ -1011,15 +1026,18 @@ void test_library_search(ImGuiTestContext* ctx) {
     if (!open_row_drawn)
         ctx->LogWarning("open song: row %d (%s) is not one wholly drawn row", (int)*open_row,
                         h.app->library_row_at(*open_row).title.c_str());
-    IM_CHECK(open_row_drawn);
-    IM_CHECK(!ctx->ItemExists("**/Album"));
-    IM_CHECK(on_screen(h, album));
-    IM_CHECK(folder_under_title());
+    IM_CHECK_NO_RET(open_row_drawn);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Album"));
+    IM_CHECK_NO_RET(on_screen(h, album));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(folder_under_title());
+    if (ctx->IsError()) return;
     const float open_no_search_h =
         ctx->ItemInfo(("**/" + escape_ref(h.app->library_row_at(0).title)).c_str())
             .RectFull.GetHeight();
     h.app->close_details();
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Album"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Album"); }, 5));
 
     // Only Album hidden, from the header menu: the rows grow a second line
     // that carries the album under Artist. No song is open and Folder is
@@ -1028,6 +1046,7 @@ void test_library_search(ImGuiTestContext* ctx) {
     ImGuiTable* table = library_table();
     IM_CHECK_RETV(table != nullptr, );
     const std::string doctor_ref = "**/" + escape_ref(doctor_title);
+    if (ctx->IsError()) return;
     const float one_line_h = [&] {
         ctx->ItemInputValue("**/##search", "");
         wait_until(ctx, [&] { return h.app->search.empty(); }, 5);
@@ -1036,19 +1055,22 @@ void test_library_search(ImGuiTestContext* ctx) {
     }();
     // Album shown, no search: one line. Album hidden by the open song: two,
     // so the row is taller (library_table.cpp, row_h).
-    IM_CHECK_GT(open_no_search_h, one_line_h);
+    IM_CHECK_GT_NO_RET(open_no_search_h, one_line_h);
+    if (ctx->IsError()) return;
     ctx->TableSetColumnEnabled(table->ID, "Album", false);
     ctx->Yield(3);
-    IM_CHECK(!table->Columns[hydra::ui::kColumnAlbum].IsEnabled);
+    IM_CHECK_NO_RET(!table->Columns[hydra::ui::kColumnAlbum].IsEnabled);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "album:vector");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->search == "album:vector" && shown_paths_sorted(h) == vector_album;
     }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     const float two_line_h = ctx->ItemInfo(doctor_ref.c_str()).RectFull.GetHeight();
-    IM_CHECK_GT(two_line_h, one_line_h);
-    IM_CHECK_EQ(count_on_screen(h, album), (size_t)1);
-    IM_CHECK_EQ(count_on_screen(h, h.app->library_row_at(0).entry.rootfolder), (size_t)1);
+    IM_CHECK_GT_NO_RET(two_line_h, one_line_h);
+    IM_CHECK_EQ_NO_RET(count_on_screen(h, album), (size_t)1);
+    IM_CHECK_EQ_NO_RET(count_on_screen(h, h.app->library_row_at(0).entry.rootfolder), (size_t)1);
     // The album sits in the Artist cell: the frame's text runs title, artist,
     // album line, then the Folder column.
     {
@@ -1058,24 +1080,27 @@ void test_library_search(ImGuiTestContext* ctx) {
         const size_t artist_at = all.find(doctor.artist, title_at);
         const size_t album_at = all.find(album, artist_at);
         const size_t folder_at = all.find(doctor.entry.rootfolder, artist_at);
-        IM_CHECK(title_at != std::string::npos && artist_at != std::string::npos);
-        IM_CHECK(album_at != std::string::npos && folder_at != std::string::npos);
-        IM_CHECK_LT(artist_at, album_at);
-        IM_CHECK_LT(album_at, folder_at);
+        IM_CHECK_NO_RET(title_at != std::string::npos && artist_at != std::string::npos);
+        IM_CHECK_NO_RET(album_at != std::string::npos && folder_at != std::string::npos);
+        IM_CHECK_LT_NO_RET(artist_at, album_at);
+        IM_CHECK_LT_NO_RET(album_at, folder_at);
     }
     // No search, Album still hidden: the rows stay two lines tall and the
     // album is still under the artist.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     const std::string first_ref = "**/" + escape_ref(h.app->library_row_at(0).title);
-    IM_CHECK_EQ(ctx->ItemInfo(first_ref.c_str()).RectFull.GetHeight(), two_line_h);
-    IM_CHECK(on_screen(h, album));
+    IM_CHECK_EQ_NO_RET(ctx->ItemInfo(first_ref.c_str()).RectFull.GetHeight(), two_line_h);
+    IM_CHECK_NO_RET(on_screen(h, album));
     // Album back as a column: one line, and the album is drawn once.
+    if (ctx->IsError()) return;
     ctx->TableSetColumnEnabled(table->ID, "Album", true);
     ctx->Yield(3);
-    IM_CHECK_EQ(ctx->ItemInfo(first_ref.c_str()).RectFull.GetHeight(), one_line_h);
-    IM_CHECK_EQ(count_on_screen(h, album), (size_t)1);
+    IM_CHECK_EQ_NO_RET(ctx->ItemInfo(first_ref.c_str()).RectFull.GetHeight(), one_line_h);
+    IM_CHECK_EQ_NO_RET(count_on_screen(h, album), (size_t)1);
 
     // Words in any order, across title and artist: every row whose title and
     // artist hold both words, the title's word given second.
@@ -1086,8 +1111,9 @@ void test_library_search(ImGuiTestContext* ctx) {
                    r.searchable.title.find("burnout") != std::string::npos;
         });
     IM_CHECK_RETV(!green_burnout.empty(), );
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "green burnout");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->search == "green burnout" && shown_paths_sorted(h) == green_burnout;
     }, 5));
 
@@ -1105,41 +1131,50 @@ void test_library_search(ImGuiTestContext* ctx) {
                         (e.charter.find("<color=") != std::string::npos &&
                          hydra::strip_rich_tags(e.charter) == "Bloodline");
     IM_CHECK_RETV(tagged_stored, );
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "bloodline");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->search == "bloodline" && shown_paths_sorted(h) == bloodline;
     }, 5));
     text = visible_text(h);
-    IM_CHECK(text.find("Bloodline") != std::string::npos);
-    IM_CHECK(text.find("<color=") == std::string::npos);
+    IM_CHECK_NO_RET(text.find("Bloodline") != std::string::npos);
+    IM_CHECK_NO_RET(text.find("<color=") == std::string::npos);
 
     // A filter it can't read says so under the box.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "stars:9");
     IM_CHECK(wait_until(ctx, [&] { return !h.app->library.query().errors.empty(); }, 5));
-    IM_CHECK(visible_text(h).find(h.app->library.query().errors[0]) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(h.app->library.query().errors[0]) != std::string::npos);
 
     // Nothing matches: the empty state, with no button of its own. The X by
     // the box is the one way to clear it by mouse, and it brings it all back.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "zzqx");
-    IM_CHECK(wait_until(ctx, [&] { return shown() == 0; }, 5));
-    IM_CHECK(visible_text(h).find(hydra::app::html::kNothingMatches) != std::string::npos);
-    IM_CHECK(!ctx->ItemExists("**/Clear search"));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return shown() == 0; }, 5));
+    IM_CHECK_NO_RET(visible_text(h).find(hydra::app::html::kNothingMatches) != std::string::npos);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Clear search"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/X##clearsearch");
-    IM_CHECK(wait_until(ctx, [&] { return shown() == total && h.app->search.empty(); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return shown() == total && h.app->search.empty(); }, 5));
 
     // Escape in the box clears it; a second Escape leaves the box.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "chair");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "chair"; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "chair"; }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##search");
     ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
 
     // Ctrl+F puts the cursor in the box.
     ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_F);
     ctx->Yield(2);
-    IM_CHECK_EQ(ctx->UiContext->ActiveId, ctx->ItemInfo("**/##search").ID);
+    IM_CHECK_EQ_NO_RET(ctx->UiContext->ActiveId, ctx->ItemInfo("**/##search").ID);
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
 }
@@ -1154,33 +1189,41 @@ void test_analyze_follows_chip(ImGuiTestContext* ctx) {
     scan_library(ctx);
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
-    IM_CHECK(ctx->ItemExists("Analyze library..."));
+    IM_CHECK_NO_RET(ctx->ItemExists("Analyze library..."));
 
     // One chart gets a result, so the Not analyzed chip leaves rows out.
-    IM_CHECK(batch_search(ctx, "Burnout"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(batch_search(ctx, "Burnout"));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
     ctx->ItemInputValue("**/##search", "");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
     const size_t total = h.app->library.rows().size();
     const size_t not_analyzed = h.app->library.counts().not_analyzed;
-    IM_CHECK_GT(not_analyzed, size_t{0});
-    IM_CHECK_LT(not_analyzed, total);
-    IM_CHECK(ctx->ItemExists("Analyze library..."));
+    IM_CHECK_GT_NO_RET(not_analyzed, size_t{0});
+    IM_CHECK_LT_NO_RET(not_analyzed, total);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("Analyze library..."));
 
+    if (ctx->IsError()) return;
     ctx->ItemClick(("**/" + hydra::ui::chip_label(StatusChip::NotAnalyzed, not_analyzed)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->library_shown_count() == not_analyzed; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->library_shown_count() == not_analyzed; }, 5));
     const std::string heading =
         std::to_string(not_analyzed) + " of " + std::to_string(total) + " charts";
-    IM_CHECK(visible_text(h).find(heading) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(heading) != std::string::npos);
     const std::string label =
         hydra::ui::detail::analyze_shown_label(static_cast<int64_t>(not_analyzed));
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists(label.c_str()); }, 5));
-    IM_CHECK(!ctx->ItemExists("Analyze library..."));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists(label.c_str()); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("Analyze library..."));
 
+    if (ctx->IsError()) return;
     ctx->ItemClick(label.c_str());
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
-    IM_CHECK_EQ(h.app->batch_scope_charts(), static_cast<int64_t>(not_analyzed));
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
+    IM_CHECK_EQ_NO_RET(h.app->batch_scope_charts(), static_cast<int64_t>(not_analyzed));
+    if (ctx->IsError()) return;
     ctx->SetRef("//Analyze library");
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
@@ -1188,7 +1231,7 @@ void test_analyze_follows_chip(ImGuiTestContext* ctx) {
     // Back to All: the whole library, and the button says so.
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + hydra::ui::chip_label(StatusChip::All, total)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("Analyze library..."); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("Analyze library..."); }, 5));
 }
 
 // A chart whose failure a batch kept reads Can't analyze in the Best path
@@ -1203,52 +1246,60 @@ void test_library_cant_analyze(ImGuiTestContext* ctx) {
     reset_app(h);
     h.app->settings.view_difficulty = "Easy";
     h.app->commit_settings();
-    IM_CHECK(h.app->settings.difficulty() == hydra::Difficulty::Easy);
+    IM_CHECK_NO_RET(h.app->settings.difficulty() == hydra::Difficulty::Easy);
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     const size_t total = h.app->library.rows().size();
-    IM_CHECK((ctx->ItemInfo(("**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, 0)).c_str())
+    IM_CHECK_NO_RET((ctx->ItemInfo(("**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, 0)).c_str())
                   .ItemFlags &
               ImGuiItemFlags_Disabled) != 0);
 
+    if (ctx->IsError()) return;
     start_library_batch(ctx);
     // A batch that never started can't finish, so the wait ends at once.
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return !h.app->batch_job || h.app->batch_job->snapshot().finished;
     }, 300));
-    IM_CHECK(h.app->batch_job && h.app->batch_job->snapshot().finished);
+    IM_CHECK_NO_RET(h.app->batch_job && h.app->batch_job->snapshot().finished);
     if (ctx->IsError()) return;
     dismiss_done(ctx);
     if (ctx->IsError()) return;
     const size_t failed = h.app->library.counts().cant_analyze;
-    IM_CHECK(failed > 0);
-    IM_CHECK(failed < total);
-    IM_CHECK_EQ(h.app->library.counts().all, total);
+    IM_CHECK_NO_RET(failed > 0);
+    IM_CHECK_NO_RET(failed < total);
+    IM_CHECK_EQ_NO_RET(h.app->library.counts().all, total);
     if (failed == 0) return;
     const std::string chip = "**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, failed);
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists(chip.c_str()); }, 5));
-    IM_CHECK((ctx->ItemInfo(chip.c_str()).ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists(chip.c_str()); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo(chip.c_str()).ItemFlags & ImGuiItemFlags_Disabled) == 0);
 
+    if (ctx->IsError()) return;
     ctx->ItemClick(chip.c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->library_shown_count() == failed; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->library_shown_count() == failed; }, 5));
     for (size_t i = 0; i < h.app->library_shown_count(); ++i)
-        IM_CHECK(h.app->library_row_at(i).status == hydra::store::RecordStatus::CantAnalyze);
+        IM_CHECK_NO_RET(h.app->library_row_at(i).status == hydra::store::RecordStatus::CantAnalyze);
     // The cell draws the word: the chip's label and the cell both show it.
     const std::string word = hydra::ui::status_label(hydra::store::RecordStatus::CantAnalyze);
     const std::string text = visible_text(h);
     const size_t first = text.find(word);
-    IM_CHECK(first != std::string::npos);
-    IM_CHECK(text.find(word, first + word.size()) != std::string::npos);
+    IM_CHECK_NO_RET(first != std::string::npos);
+    IM_CHECK_NO_RET(text.find(word, first + word.size()) != std::string::npos);
 
     // The Analyze button counts the charts on screen.
     const std::string label =
         hydra::ui::detail::analyze_shown_label(static_cast<int64_t>(failed));
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists(label.c_str()); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists(label.c_str()); }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemClick(label.c_str());
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
-    IM_CHECK_EQ(h.app->batch_scope_charts(), static_cast<int64_t>(failed));
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
+    IM_CHECK_EQ_NO_RET(h.app->batch_scope_charts(), static_cast<int64_t>(failed));
+    if (ctx->IsError()) return;
     ctx->SetRef("//Analyze library");
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
@@ -1263,14 +1314,14 @@ void test_library_sort_scroll(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
 
-    IM_CHECK(h.app->library.sort_column() == hydra::ui::LibrarySort::Title);
-    IM_CHECK(h.app->library.ascending());
+    IM_CHECK_NO_RET(h.app->library.sort_column() == hydra::ui::LibrarySort::Title);
+    IM_CHECK_NO_RET(h.app->library.ascending());
     const size_t count = h.app->library_shown_count();
     const std::string first = h.app->library_row_at(0).title;
     const std::string last = h.app->library_row_at(count - 1).title;
-    IM_CHECK(visible_text(h).find(first) != std::string::npos);
-    IM_CHECK(visible_text(h).find("Not analyzed") != std::string::npos);
-    IM_CHECK(visible_text(h).find("-----") == std::string::npos);  // no filler rows
+    IM_CHECK_NO_RET(visible_text(h).find(first) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find("Not analyzed") != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find("-----") == std::string::npos);  // no filler rows
 
     // The table scrolls like any list: its end brings the last title into
     // view. (The harness's text log turns the row clipper off, so every row
@@ -1280,25 +1331,29 @@ void test_library_sort_scroll(ImGuiTestContext* ctx) {
     for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
         if ((w->Flags & ImGuiWindowFlags_ChildWindow) && std::strstr(w->Name, "##librarytable"))
             table = w;
-    IM_CHECK(table != nullptr);
+    IM_CHECK_NO_RET(table != nullptr);
     if (table == nullptr) return;
     const std::string last_ref = "**/" + escape_ref(last);
     const auto last_in_view = [&] {
         ImGuiTestItemInfo info = ctx->ItemInfo(last_ref.c_str(), ImGuiTestOpFlags_NoError);
         return info.ID != 0 && table->InnerRect.Contains(info.RectFull.GetCenter());
     };
-    IM_CHECK(!last_in_view());  // below the fold
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!last_in_view());  // below the fold
+    if (ctx->IsError()) return;
     ctx->ScrollToBottom(ImGuiTestRef(table->ID));
-    IM_CHECK(wait_until(ctx, last_in_view, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, last_in_view, 5));
 
     // The Title header reverses the order; a second click restores it (the
     // ImGui context, and so the table's sort, outlives this test's app).
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Title");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->library.ascending(); }, 5));
-    IM_CHECK(h.app->library_row_at(0).title == last);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->library.ascending(); }, 5));
+    IM_CHECK_NO_RET(h.app->library_row_at(0).title == last);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Title");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->library.ascending(); }, 5));
-    IM_CHECK(h.app->library_row_at(0).title == first);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->library.ascending(); }, 5));
+    IM_CHECK_NO_RET(h.app->library_row_at(0).title == first);
 }
 
 // The Title column's table, found through its scrolling child window.
