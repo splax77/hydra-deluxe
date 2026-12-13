@@ -460,7 +460,7 @@ const std::string& named_chart(const Args& a) { return is_stage_tour(a) ? a.song
 Song load_run_song(const Args& a, const app::Settings& s) {
     if (!is_stage_tour(a))
         return load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
-    const std::string folder = a.install.empty() ? app::require_stage_tour_install(s).folder : a.install;
+    const std::string folder = a.install.empty() ? app::require_stage_tour_install().folder : a.install;
     using Decrypt = stagetour::SongSource::Decrypt;
     stagetour::SongSource source(folder, a.pass_through ? Decrypt::PassThrough : Decrypt::Dll);
     return app::read_stage_tour_song(source.song_file(a.song), s.to_analysis_settings());

@@ -190,8 +190,8 @@ std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, 
 }
 
 const char* empty_library_message(const app::Settings& s) {
-    // Songs from the game's install have no song folders: the Game folder
-    // window names the install, and "Scan library" reads them.
+    // Songs from the game's install have no song folders: "Scan library"
+    // reads them.
     if (app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall)
         return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
                "install.";

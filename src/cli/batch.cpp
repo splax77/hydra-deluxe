@@ -114,7 +114,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
                      hydra::cli::BatchScope scope, const std::vector<std::string>& song_ids,
                      const std::optional<std::string>& dbpath, bool redo, bool legacy_fills) {
     namespace st = hydra::stagetour;
-    const st::InstallSearch install = hydra::app::find_stage_tour_install(settings);
+    const st::InstallSearch install = hydra::app::find_stage_tour_install();
     if (!install.found()) {
         std::fprintf(stderr, "%s\n", install.reason.c_str());
         return 2;

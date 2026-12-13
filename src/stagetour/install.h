@@ -14,11 +14,6 @@ namespace hydra::stagetour {
 // Stage Tour's Steam app id. Steam names the game's app manifest after it.
 inline constexpr std::string_view kStageTourAppId = "4452700";
 
-// What found an install: Steam's library list (find_install), or a folder the
-// user chose (find_user_install with a chosen folder), whichever way that
-// folder's build id was read.
-enum class InstallSource { SteamLibrary, ChosenFolder };
-
 // What find_install found: the game's install folder, or why there is none.
 struct InstallSearch {
     // The game's install folder, UTF-8. Empty when it was not found.
@@ -29,12 +24,10 @@ struct InstallSearch {
     // The installed build's identity, which a game update changes. From
     // find_install it is the app manifest's buildid, Steam's number for the
     // build, and a manifest with no build id is reported as not found. From
-    // find_user_install on a chosen folder outside a Steam library it is a
+    // find_user_install on a test's folder outside a Steam library it is a
     // fingerprint of GameAssembly.dll (stagetour/song_file.h). Never empty for
     // an install that was found.
     std::string build_id;
-    // What found the install. Read only when found().
-    InstallSource found_by = InstallSource::SteamLibrary;
 
     bool found() const { return !folder.empty(); }
 

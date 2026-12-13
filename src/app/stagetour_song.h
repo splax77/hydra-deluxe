@@ -22,13 +22,14 @@
 
 namespace hydra::app {
 
-// The user's Stage Tour install under `settings`: stagetour::find_user_install
-// on the folder the user chose (Settings::stage_tour_folder).
-stagetour::InstallSearch find_stage_tour_install(const Settings& settings);
+// The user's Stage Tour install: stagetour::find_user_install, the install
+// Steam's library list names. A test's PathOverrides::stagetour_install_folder
+// is searched in its place when set; this is that field's one reader.
+stagetour::InstallSearch find_stage_tour_install();
 
 // find_stage_tour_install's answer when it found an install. Throws
 // std::runtime_error with the search's reason when it found none.
-stagetour::InstallSearch require_stage_tour_install(const Settings& settings);
+stagetour::InstallSearch require_stage_tour_install();
 
 // Test seam, the one owner of how the main app and the Path Builder decrypt
 // the Stage Tour install's songs. A test that wrote its own install sets

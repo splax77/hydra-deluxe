@@ -21,12 +21,12 @@ void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) { g
 
 stagetour::SongSource::Decrypt stage_tour_decrypt() { return g_stage_tour_decrypt; }
 
-stagetour::InstallSearch find_stage_tour_install(const Settings& settings) {
-    return stagetour::find_user_install(settings.stage_tour_folder);
+stagetour::InstallSearch find_stage_tour_install() {
+    return stagetour::find_user_install(path_overrides().stagetour_install_folder);
 }
 
-stagetour::InstallSearch require_stage_tour_install(const Settings& settings) {
-    stagetour::InstallSearch found = find_stage_tour_install(settings);
+stagetour::InstallSearch require_stage_tour_install() {
+    stagetour::InstallSearch found = find_stage_tour_install();
     if (!found.found()) throw std::runtime_error(found.reason);
     return found;
 }

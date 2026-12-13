@@ -296,8 +296,8 @@ void remember_game_mode(app::GameMode mode);
 // Test seam: the Steam folder AppState searches for the Stage Tour install
 // (stagetour::find_install) in place of the user's own
 // (stagetour::find_user_install), so a test can hand it a Steam tree it
-// wrote. A chosen folder (Settings::stage_tour_folder) is still searched
-// itself. An empty folder puts the user's own back. Only tests set it.
+// wrote. A test's install folder (app::PathOverrides::stagetour_install_folder)
+// wins over it. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
 
 class AppState {
@@ -410,30 +410,15 @@ public:
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
-    // Stage Tour, at each switch to it, and on the Game folder window's two
-    // calls below. Each search is stagetour::find_user_install on the
-    // settings' stage_tour_folder. Its `reason` says why none was found, for
-    // the Game folder window. Empty before any search.
+    // Stage Tour and at each switch to it. Each search is
+    // app::find_stage_tour_install. Its `reason` says why none was found.
+    // Empty before any search.
     const stagetour::InstallSearch& stage_tour_install() const { return stage_tour_install_; }
     // What the Preview reads a Stage Tour song from: the install
     // stage_tour_install() found. Empty when none was found. AppState hands
     // it to its Preview when it makes one and each time the install changes
     // (PreviewController::set_stage_tour_finder).
     StageTourFinder stage_tour_finder() const;
-    // The Game folder window's "Choose another folder...", in Stage Tour.
-    // Saves `folder_utf8` as the settings' stage_tour_folder (commit_settings),
-    // searches it, and opens Stage Tour's store again for what it found, as a
-    // switch to Stage Tour does: the open song closes and the jobs on the old
-    // store stop first. An install that is the one already open keeps its
-    // store. True when an install was found; otherwise stage_tour_install()
-    // .reason says why and the mode holds no store. Refused, false, with
-    // nothing saved, outside Stage Tour and while can_switch_mode says no
-    // (kBatchRunningStatus during a batch).
-    bool choose_stage_tour_folder(const std::string& folder_utf8);
-    // The Game folder window's search again: searches the settings'
-    // stage_tour_folder again and opens the store for what it found, as
-    // choose_stage_tour_folder does. Refused the same way.
-    void search_stage_tour_install_again();
     // Stage Tour is the open mode and no install was found, so there is no
     // Stage Tour store: `store` is null, the library is empty, and a scan or
     // an analysis is refused with stage_tour_install().reason. False while a
@@ -972,21 +957,15 @@ private:
     // Stage Tour with no install it starts none. Both the startup open and a
     // finished mode switch start it here.
     void start_store_open();
-    // The mode switch's first half, for set_game_mode and the Stage Tour
-    // install's reopen (use_stage_tour_install): closes the open song, stops
-    // every job that reads the store, and asks finish_mode_switch for
-    // `mode`. `install` is a Stage Tour install already searched for; with
-    // none, finish_mode_switch searches once the mode's settings are read.
-    void begin_mode_switch(app::GameMode mode, std::optional<stagetour::InstallSearch> install);
+    // The mode switch's first half, for set_game_mode and a failed Stage
+    // Tour open: closes the open song, stops every job that reads the store,
+    // and asks finish_mode_switch for `mode`.
+    void begin_mode_switch(app::GameMode mode);
     // The mode switch's second half: once no job still holds the old store
     // (store_in_use), lets go of the old mode's store and jobs, loads the
-    // new mode's settings, searches for the Stage Tour install unless one
-    // was handed over, and starts its store_open. tick() calls it.
+    // new mode's settings, searches for the Stage Tour install, and starts
+    // its store_open. tick() calls it.
     void finish_mode_switch();
-    // The Game folder window's two calls' shared end: the store opens again
-    // for `install`, unless it is the install already open, which keeps its
-    // store.
-    void use_stage_tour_install(stagetour::InstallSearch install);
     // Every change of stage_tour_install_ goes through here, so the Preview,
     // when there is one, reads songs from the install the app holds.
     void set_stage_tour_install(stagetour::InstallSearch install);
@@ -997,9 +976,6 @@ private:
     // Whether the open mode is Stage Tour, whose songs live in the game's
     // package and not in chart files.
     bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }
-    // Whether the Game folder window's calls may run now: in Stage Tour, and
-    // when can_switch_mode says yes (kBatchRunningStatus during a batch).
-    bool may_reopen_stage_tour();
     // Whether any job still holds a reference to `store`: the scan, the
     // batch, the click's job, the path report and the comparison, parked
     // ones included. Finished ones that wait to be collected count as done.
@@ -1011,9 +987,6 @@ private:
     app::GameMode game_mode_ = app::GameMode::CloneHero;
     std::optional<app::GameMode> pending_mode_;
     stagetour::InstallSearch stage_tour_install_;
-    // The install a pending switch to Stage Tour was handed
-    // (begin_mode_switch); none when finish_mode_switch searches.
-    std::optional<stagetour::InstallSearch> pending_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
     // The last hidden-song read, with its install; stage_tour_hidden_songs
     // hands it out only for the install the app holds.
