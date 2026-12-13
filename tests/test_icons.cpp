@@ -24,7 +24,9 @@ TEST_CASE("icons: every icon PNG under resource/ decodes to 32 by 32 pixels") {
         CAPTURE(icon.file);
         const std::string path = (sourcetree::root() / "resource" / icon.file).u8string();
         std::vector<uint8_t> bytes;
-        REQUIRE_NOTHROW(bytes = hydra::read_file_bytes(path));
+        bool read = false;
+        CHECK_NOTHROW(bytes = hydra::read_file_bytes(path), read = true);
+        if (!read) continue;
         const hydra::image::DecodedImage img = hydra::image::decode_image(bytes);
         CHECK(img.width == 32);
         CHECK(img.height == 32);

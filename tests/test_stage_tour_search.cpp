@@ -204,7 +204,9 @@ TEST_CASE("Stage Tour: corpus charts search to the end and record no early-fill 
         CAPTURE(c.chart);
         const Song stage_tour = under_stage_tour(c.result.song);
         HydraRecord st;
-        REQUIRE_NOTHROW(st = analyze_chart(stage_tour, cfg));
+        bool analyzed = false;
+        CHECK_NOTHROW(st = analyze_chart(stage_tour, cfg), analyzed = true);
+        if (!analyzed) continue;
         for (const Path* p : st.all_paths())
             for (const Activation& act : p->walk_activations()) {
                 CHECK_FALSE(act.e_offset.has_value());

@@ -403,8 +403,11 @@ TEST_CASE("forced_sp_points: a forced squeezed-out chord gets no row; a tick tha
     for (const int64_t sqout : {kLoneKickTick, kDraggedTick}) {
         CAPTURE(sqout);
         std::vector<ForcedSpRow> with_sqout;
-        REQUIRE_NOTHROW(with_sqout = forced_sp_points(chords, table.rows, {kLoneKickTick}, end,
-                                                      std::optional<int64_t>(sqout), rule));
+        bool forced = false;
+        CHECK_NOTHROW(with_sqout = forced_sp_points(chords, table.rows, {kLoneKickTick}, end,
+                                                    std::optional<int64_t>(sqout), rule),
+                      forced = true);
+        if (!forced) continue;
         CHECK_FALSE(has_row(with_sqout, sqout));
         CHECK(with_sqout.size() + 1 == plain.size());
         for (const ForcedSpRow& f : plain) {

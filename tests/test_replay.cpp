@@ -499,7 +499,8 @@ TEST_CASE("targeted search rejects a tick that is not a fill") {
             continue;
         }
         const HydraRecord& rec = corpus::analyzed(path, cfg);
-        REQUIRE_MESSAGE(!rec.paths.empty(), "a chart with notes stored no path");
+        CHECK_MESSAGE(!rec.paths.empty(), "a chart with notes stored no path");
+        if (rec.paths.empty()) continue;
         const std::vector<Activation> acts = rec.best_path().all_activations();
         if (acts.empty()) {
             ++no_activation;
@@ -1144,13 +1145,15 @@ TEST_CASE("paths_json: a constant tempo gives end ratios of 1 and no change on a
                 ++activations;
                 // Null when the search stored no ratio: only a stored one is read.
                 for (const char* key : {"end_scale_early", "end_scale_late"}) {
-                    REQUIRE_MESSAGE(a.contains(key), key);
+                    CHECK_MESSAGE(a.contains(key), key);
+                    if (!a.contains(key)) continue;
                     if (!a[key].is_number()) continue;
                     ++ratios;
                     CHECK_MESSAGE(a[key].get<double>() == doctest::Approx(1.0), key);
                 }
                 for (const char* key : kSteadyFields) {
-                    REQUIRE_MESSAGE(a.contains(key), key);
+                    CHECK_MESSAGE(a.contains(key), key);
+                    if (!a.contains(key)) continue;
                     CHECK_MESSAGE(a[key].is_null(), key);
                 }
             }
@@ -1307,11 +1310,13 @@ TEST_CASE("paths_json: an activation with no deact tick writes every end field n
     const json a = dump_one_activation(timing, 3840, std::nullopt);
     CHECK(a["deact_tick"].get<int64_t>() == -1);
     for (const char* k : {"end_anchor_tick", "end_scale_early", "end_scale_late"}) {
-        REQUIRE_MESSAGE(a.contains(k), k);
+        CHECK_MESSAGE(a.contains(k), k);
+        if (!a.contains(k)) continue;
         CHECK_MESSAGE(a[k].is_null(), k);
     }
     for (const char* k : kSteadyFields) {
-        REQUIRE_MESSAGE(a.contains(k), k);
+        CHECK_MESSAGE(a.contains(k), k);
+        if (!a.contains(k)) continue;
         CHECK_MESSAGE(a[k].is_null(), k);
     }
 }
@@ -1355,9 +1360,8 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     REQUIRE(dumped.size() == all.size());
     for (size_t k = 0; k < all.size(); ++k) {
         const ActivationWalk acts = all[k]->walk_activations();
-        // Kept as a REQUIRE: the read of dumped[0]["activations"][0] after this
-        // loop is out of range when the first path's count is wrong.
-        REQUIRE(dumped[k]["activations"].size() == acts.size());
+        CHECK(dumped[k]["activations"].size() == acts.size());
+        if (dumped[k]["activations"].size() != acts.size()) continue;
         for (size_t i = 0; i < acts.size(); ++i) {
             const json& a = dumped[k]["activations"][i];
             CHECK(a["skipped_fill_ticks"].get<std::vector<int64_t>>() ==
@@ -1369,6 +1373,7 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     // and each tick it names is a fill the chart carries before that
     // activation. The ticks come from the song, never a typed number.
     const int64_t act_tick = opts.target_act_ticks->front();
+    REQUIRE_FALSE(dumped[0]["activations"].empty());
     const std::vector<int64_t> skipped =
         dumped[0]["activations"][0]["skipped_fill_ticks"].get<std::vector<int64_t>>();
     CHECK_FALSE(skipped.empty());

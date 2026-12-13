@@ -282,7 +282,9 @@ TEST_CASE("theme: tier_token reads every token tier_for gives") {
     int previous = -1;
     for (const hydra::TimingTier& t : tiers) {
         CAPTURE(std::string(t.tok));
-        REQUIRE_NOTHROW(tier_token(t.tok));
+        bool known = false;
+        CHECK_NOTHROW(tier_token(t.tok), known = true);
+        if (!known) continue;
         const int chip = static_cast<int>(tier_token(t.tok));
         CHECK(chip > previous);
         previous = chip;

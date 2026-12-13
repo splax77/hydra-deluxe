@@ -489,7 +489,9 @@ static void check_real_range(const std::string& label, const std::string& merge)
     for (const std::string& l : lines) {
         INFO(label << ": not on a line the range adds: " << l);
         std::smatch m;
-        REQUIRE(std::regex_search(l, m, where));
+        const bool found = std::regex_search(l, m, where);
+        CHECK(found);
+        if (!found) continue;
         CHECK(added.added(m[1].str(), std::stoi(m[2].str())));
     }
 }

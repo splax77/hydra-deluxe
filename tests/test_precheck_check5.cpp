@@ -189,9 +189,11 @@ TEST_CASE("precheck check 5: the four second homes print F with their wording, t
         const std::string head = "F " + p.at + "  ";
         const auto it = std::find_if(lines.begin(), lines.end(),
                                      [&](const std::string& l) { return l.rfind(head, 0) == 0; });
-        REQUIRE(it != lines.end());
+        CHECK(it != lines.end());
+        if (it == lines.end()) continue;
         const size_t mark = it->find(why_mark);
-        REQUIRE(mark != std::string::npos);
+        CHECK(mark != std::string::npos);
+        if (mark == std::string::npos) continue;
         const std::string what = it->substr(head.size(), mark - head.size());
         for (const std::string& name : p.names) {
             CAPTURE(name);

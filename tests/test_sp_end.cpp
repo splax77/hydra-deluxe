@@ -728,7 +728,9 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
         const Song& song = corpus_song_with_notes(path, ChartReading{});
         ScoreGraph graph(song, 4);
         std::vector<Path> paths;
-        REQUIRE_NOTHROW(paths = run_search(graph, EngineOptions{DepthMode::Scores, 4}));
+        bool searched = false;
+        CHECK_NOTHROW(paths = run_search(graph, EngineOptions{DepthMode::Scores, 4}), searched = true);
+        if (!searched) continue;
         for (const Path& p : paths) {
             for (const Activation& act : p.all_activations()) {
                 int n = 0;

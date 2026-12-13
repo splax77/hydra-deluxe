@@ -549,10 +549,13 @@ std::vector<std::string> framework_dirs() {
         const std::vector<std::string> lines = real_lines(main_file);
         const auto define = std::find_if(lines.begin(), lines.end(),
                                          [](const std::string& l) { return hydra::trim(l) == kImplementLine; });
-        REQUIRE(define != lines.end());
-        REQUIRE(define + 1 != lines.end());
+        CHECK(define != lines.end());
+        if (define == lines.end()) continue;
+        CHECK(define + 1 != lines.end());
+        if (define + 1 == lines.end()) continue;
         const std::string next = hydra::trim(*(define + 1));
-        REQUIRE(hydra::starts_with(next, include));
+        CHECK(hydra::starts_with(next, include));
+        if (!hydra::starts_with(next, include)) continue;
         const std::string header = next.substr(include.size(), next.find('"', include.size()) - include.size());
         for (const std::string& dir : dirs) {
             const std::vector<std::string> held = files_in(dir);
@@ -569,7 +572,7 @@ void check_real_shared(const std::vector<std::string>& files) {
     SharedProbe probe;
     for (const std::string& file : files) {
         CAPTURE(file);
-        REQUIRE_FALSE(real_lines(file).empty());
+        CHECK_FALSE(real_lines(file).empty());
         CHECK(probe.of(file));
     }
 }
@@ -612,9 +615,11 @@ TEST_CASE("precheck pick (h): the build script CI runs makes the whole suite run
         for (const std::string& line : real_lines(workflow)) {
             if (line.find("-Target hydra_tests") == std::string::npos) continue;
             const size_t at = line.find(".\\");
-            REQUIRE(at != std::string::npos);
+            CHECK(at != std::string::npos);
+            if (at == std::string::npos) continue;
             const size_t end = line.find(".ps1", at);
-            REQUIRE(end != std::string::npos);
+            CHECK(end != std::string::npos);
+            if (end == std::string::npos) continue;
             scripts.push_back(hydra::replace_all(line.substr(at + 2, end + 4 - (at + 2)), "\\", "/"));
         }
     check_real_shared(scripts);

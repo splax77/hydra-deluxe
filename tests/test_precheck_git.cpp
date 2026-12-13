@@ -468,8 +468,8 @@ TEST_CASE("precheck: items print in kind order, then file, line and text") {
         INFO(item_line(b));
         const size_t ka = kind_order().find(a.kind);
         const size_t kb = kind_order().find(b.kind);
-        REQUIRE(ka != std::string::npos);
-        REQUIRE(kb != std::string::npos);
+        CHECK(ka != std::string::npos);
+        CHECK(kb != std::string::npos);
         CHECK(ka <= kb);
         if (ka != kb) continue;
         CHECK_FALSE(text_before(b.file, a.file));

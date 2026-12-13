@@ -680,7 +680,9 @@ TEST_CASE("rules: the engine's tied count matches the recount") {
         }
         ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules());
         std::vector<Path> paths;
-        REQUIRE_NOTHROW(paths = run_search(graph, EngineOptions{}));
+        bool searched = false;
+        CHECK_NOTHROW(paths = run_search(graph, EngineOptions{}), searched = true);
+        if (!searched) continue;
         CHECK_FALSE(paths.empty());
         for (const Path& p : paths) CHECK(p.tied_pathcount() >= 1);
         if (++charts == kSample) break;
