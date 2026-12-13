@@ -16,7 +16,7 @@ const std::vector<TestEntry>& command_tests();  // uitest_live.cpp
 
 void register_tests(Harness& h) {
     // Order does not matter: every run of more than one test gives each test
-    // its own process (uitest_main.cpp), so no test sees another's state.
+    // its own process (run_in_processes in uitest_engine.h), so no test sees another's state.
     auto register_entries = [&h](const std::vector<TestEntry>& entries) {
         for (const TestEntry& e : entries) {
             ImGuiTest* t = IM_REGISTER_TEST(h.engine, "hydra", e.name);

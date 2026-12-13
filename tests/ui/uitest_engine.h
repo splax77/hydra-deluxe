@@ -222,6 +222,45 @@ std::string item_line(const ImGuiTestItemInfo& it, int depth);
 bool screenshot(ImGuiTestContext* ctx, const std::string& file, std::string* saved_to = nullptr,
                 const ImRect* crop = nullptr);
 
+// ---- a set of tests, each in its own process ------------------------------
+// Both GUI runners (hydra_uitest, hydra_pathbuilder_uitest) run a set of
+// tests through these, so --all and --jobs mean one thing in each.
+
+// Whether a test name given on the command line picks the test called
+// `test_name`: "all" picks every test, any other name only the test with
+// exactly that name.
+bool selects(const std::string& what, const char* test_name);
+
+// How many test processes run at once when --jobs is not given. It is the CI
+// test tooling plan's recommendation (D294, question 3). CMakeLists.txt reads
+// this line to book ctest's slots for hydra_uitest, so keep its form.
+constexpr int kDefaultJobs = 4;
+
+// One test's process and the file its output goes to.
+struct TestProcess {
+    std::string name;
+    std::string log;
+    HANDLE process = nullptr;
+    DWORD exit_code = 1;
+    ULONGLONG started_ms = 0;  // GetTickCount64 at launch
+    bool timed_out = false;    // ran past testwait::kUitestProcessCap and was killed
+};
+
+// Runs every registered test that a name in `wanted` picks (selects), each in
+// its own run of this program (`--test <name>` plus `passthrough`), at most
+// `jobs` at once, then prints report_processes to stdout in registration
+// order. `program` names the runner in its messages. Returns what the
+// runner's main returns: 0 when every test passed, 1 when any failed, 2 when
+// a name picks no test.
+int run_in_processes(Engine& e, const std::vector<std::string>& wanted, int jobs,
+                     const std::vector<std::string>& passthrough, const char* program);
+
+// The report of finished test processes, in the order given, appended to
+// `out`: each process's log, a [FAIL] block for one that was stopped or
+// printed no result line, then the "N of M passed" line. Returns how many
+// failed, as their exit codes say.
+int report_processes(const std::vector<TestProcess>& done, std::string& out);
+
 // A GUI test runner's command line, read one flag at a time. Every runner's
 // main reads its flags through it, so a flag's value is found one way.
 class ArgReader {

@@ -83,11 +83,6 @@ struct Harness : Engine {
     void stop() override;
 };
 
-// Whether a test name given on the command line picks the test called
-// `test_name`: "all" picks every test, any other name only the test with
-// exactly that name.
-bool selects(const std::string& what, const char* test_name);
-
 // Why a seed the command line gave (`flag` is "--db" or "--ini") cannot be
 // used: it is not an existing file. Empty when it can. A mistyped seed would
 // otherwise start every test on an empty library or the default settings.
@@ -145,6 +140,10 @@ void register_tests(Harness& h);
 // command lines from a named pipe. What ends it is run_live's loop
 // (uitest_live.cpp).
 void register_live_test(Harness& h);
+// Register the "process-report" test (uitest_processes.cpp), the test of
+// report_processes (uitest_engine.h). hydra_uitest's main registers it; the
+// file is compiled into that runner only.
+void register_process_report_test(Engine& e);
 
 // ---- helpers shared by the tests ------------------------------------------
 

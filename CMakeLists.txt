@@ -714,7 +714,8 @@ option(HYDRA_UITEST_ATTACHED
 
 # ---- hydra_uitest_engine: the app-free half of the headless GUI runner -----
 # The WARP device, the test engine, the frame and its text, the widget dump,
-# screenshots, the command verbs and the script runner. It reaches the program
+# screenshots, the command verbs, the script runner and the run of a set of
+# tests one process each, which both GUI runners share. It reaches the program
 # it drives only through EngineHooks (uitest_engine.h), so it includes nothing
 # from hydra_ui and any GUI program can link it.
 add_library(hydra_uitest_engine STATIC
@@ -936,8 +937,9 @@ endif()
 # ---- hydra_uitest: the headless GUI test runner ----------------------------
 # Runs the real ImGui UI with no window, driven by the Dear ImGui Test Engine;
 # see docs/agents/ui-testing.md. The GUI tests themselves live in
-# hydra_uitest_harness (above), which Hydra.exe shares in dev builds.
-add_executable(hydra_uitest tests/ui/uitest_main.cpp)
+# hydra_uitest_harness (above), which Hydra.exe shares in dev builds. The
+# test of the engine's process report is this runner's alone.
+add_executable(hydra_uitest tests/ui/uitest_main.cpp tests/ui/uitest_processes.cpp)
 target_link_libraries(hydra_uitest PRIVATE
     hydra_uitest_harness d3d11 dxgi d3dcompiler hydra_warnings)
 
@@ -969,14 +971,14 @@ add_test(NAME hydra_tests_shards_cover_all
 
 add_test(NAME hydra_uitest COMMAND hydra_uitest --all)
 # The GUI runner starts test processes of its own, kDefaultJobs at once
-# (tests/ui/uitest_main.cpp, which owns that count). ctest -j books it that
+# (tests/ui/uitest_engine.h, which owns that count). ctest -j books it that
 # many slots, so it does not start hydra_tests slices beside its children.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    ${CMAKE_SOURCE_DIR}/tests/ui/uitest_main.cpp)
-file(STRINGS ${CMAKE_SOURCE_DIR}/tests/ui/uitest_main.cpp hydra_uitest_jobs_line
+    ${CMAKE_SOURCE_DIR}/tests/ui/uitest_engine.h)
+file(STRINGS ${CMAKE_SOURCE_DIR}/tests/ui/uitest_engine.h hydra_uitest_jobs_line
      REGEX "^constexpr int kDefaultJobs = [0-9]+;")
 if(NOT hydra_uitest_jobs_line MATCHES "= ([0-9]+)")
-    message(FATAL_ERROR "tests/ui/uitest_main.cpp: cannot find 'constexpr int kDefaultJobs = N;'")
+    message(FATAL_ERROR "tests/ui/uitest_engine.h: cannot find 'constexpr int kDefaultJobs = N;'")
 endif()
 set_tests_properties(hydra_uitest PROPERTIES PROCESSORS ${CMAKE_MATCH_1})
 

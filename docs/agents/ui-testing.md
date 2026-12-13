@@ -25,13 +25,13 @@ The main session builds and runs these; an agent does neither (agent rule 14). `
 .\build-cpp\Release\hydra_uitest.exe --all
 ```
 
-Agents do not run `hydra_uitest` at all. The main session runs the tests for a change with `--test <name>`, and the merge's tests once; `docs/agents/agent-rules.md`, rule 1, says which.
+Agents do not run `hydra_uitest` at all. The main session does not pick a change's GUI tests by hand. `hydra_precheck --tests` names them, on its `uitest:` line for `hydra_uitest` and its `pb_uitest:` line for `hydra_pathbuilder_uitest`, and `tools\test_round.ps1` runs both lines as printed; `docs/agents/agent-rules.md`, rule 1, says which tests a merge runs.
 
 | Command | What it does |
 |---|---|
 | `hydra_uitest --all` | run every checked-in test, each in its own process |
 | `hydra_uitest --test scan` | run one test, in this process; give `--test` more than once and each test gets its own process |
-| `--jobs <n>` | how many test processes run at once (default: `kDefaultJobs` in `tests/ui/uitest_main.cpp`) |
+| `--jobs <n>` | how many test processes run at once (default: `kDefaultJobs` in `tests/ui/uitest_engine.h`) |
 | `hydra_uitest --list` | list the tests |
 | `hydra_uitest --script file.txt` | run a command file (see below) |
 | `hydra_uitest --live --pipe <name>` | take commands one at a time from the named pipe `<name>` (see "Live mode and the MCP server"; `run_live` in `tests/ui/uitest_live.cpp` decides when it ends). The two flags go together, and `--live` runs alone |
@@ -42,7 +42,7 @@ Agents do not run `hydra_uitest` at all. The main session runs the tests for a c
 
 Output is `[PASS]`/`[FAIL]` per test. A failed test prints the engine's log. The log names the check that failed, as a file and line under `tests/ui/` (like uitest_library.cpp:120), and every action before it. A run of more than one test ends with an `N of M passed` line. The exit code is 0 only when everything passed. `ctest` runs `--all` too, so ctest, CI and a run by hand all mean the same thing.
 
-**One run mode.** A run of more than one test gives each test its own `hydra_uitest --test <name>` process, at most `--jobs` at once. Each process has its own scratch folder and a fresh ImGui context, so no test sees another's leftovers, and the order the tests run in does not matter. The results print in registration order. A single `--test`, or a `--script`, runs in the one process instead: a script needs the test engine in that process, and one test is the debugging case. A script runs only on its own, never beside other tests. `hydra_uitest --list` prints the current tests. The full suite took about 90 s at the default job count, measured on 2026-10-10 at commit 4c037634 over 1 run, on a machine whose CPU other builds held at 100%; a quiet machine will be faster.
+**One run mode.** A run of more than one test gives each test its own `hydra_uitest --test <name>` process, at most `--jobs` at once. `run_in_processes` in `tests/ui/uitest_engine.cpp` does this for both GUI runners, so the Path Builder's runner (below) runs a set of tests the same way. Each process has its own scratch folder and a fresh ImGui context, so no test sees another's leftovers, and the order the tests run in does not matter. The results print in registration order. A single `--test`, or a `--script`, runs in the one process instead: a script needs the test engine in that process, and one test is the debugging case. A script runs only on its own, never beside other tests. `hydra_uitest --list` prints the current tests. The full suite took about 90 s at the default job count, measured on 2026-10-10 at commit 4c037634 over 1 run, on a machine whose CPU other builds held at 100%; a quiet machine will be faster.
 
 The 98 test charts analyze in a blink: a whole-library batch can start and finish between two frames. So a test that looks at a running batch (the strip, Pause, Stop, the settings lock) makes a `BatchGate` before it starts the batch. The gate holds each chart until the test lets it through with `allow(n)`, and `started()` says how many charts have reached it. The run is then provably still going when the test looks, however busy the machine is. The gate runs the batch on one worker unless given a count: `BatchGate gate(3)` runs three, so three charts sit at the gate at once (`batch-strip-workers` tests the strip that way).
 
@@ -149,7 +149,7 @@ The second group goes end to end through AppState: the toolbar, the batch strip 
 
 ## The Path Builder's tests
 
-The Path Builder has its own headless runner, `hydra_pathbuilder_uitest`, built on the same engine. Its tests live in `tests/pb_ui`. It has no `--all`; run a test by name with `--test <name>`, and `--list` prints the names. The main session builds it with `.\build_cpp.ps1 -Target hydra_pathbuilder_uitest`.
+The Path Builder has its own headless runner, `hydra_pathbuilder_uitest`, built on the same engine. Its tests live in `tests/pb_ui`. Its flags mean what they mean to `hydra_uitest`, without `--live`, `--db` and `--ini`. `--all` runs every test, `--test <name>` runs one, and `--list` prints the names. A run of more than one test gives each test its own process, at most `--jobs` at once, through the same `run_in_processes`. The main session builds it with `.\build_cpp.ps1 -Target hydra_pathbuilder_uitest`.
 
 | Item | What it is |
 |---|---|
@@ -353,7 +353,7 @@ Rules of thumb:
 
 ## Layout
 
-- `tests/ui/uitest_engine.{h,cpp}` — the app-free half of the runner, in the library `hydra_uitest_engine`: the WARP device, the offscreen target, the test engine's setup, `frame()`, `visible_text`, `wait_until`, `widget_dump`, `open_modal_note`, `screenshot`. It reaches the program it drives only through the hooks in `EngineHooks`, so it includes nothing from Hydra's window and another GUI program can link it.
+- `tests/ui/uitest_engine.{h,cpp}` — the app-free half of the runner, in the library `hydra_uitest_engine`: the WARP device, the offscreen target, the test engine's setup, `frame()`, `visible_text`, `wait_until`, `widget_dump`, `open_modal_note`, `screenshot`, and `run_in_processes`, which runs a set of tests one process each for both GUI runners. It reaches the program it drives only through the hooks in `EngineHooks`, so it includes nothing from Hydra's window and another GUI program can link it.
 - `tests/ui/uitest_harness.{h,cpp}` — Hydra's half: `Harness` builds on the engine, owns the `AppState`, and fills in the hooks from it. It also holds the scratch files, the seams, the gates, and the shared helpers every area file calls.
 - `tests/ui/uitest_commands.{h,cpp}` — the command interpreter: what one line does (`run_command`), shared by command files and live mode. Part of `hydra_uitest_engine`.
 - `tests/ui/uitest_script.cpp` — the command-file test, and `command_line`, which decides which lines are commands. Part of `hydra_uitest_engine`.
@@ -363,7 +363,8 @@ Rules of thumb:
 - `tests/ui/uitest_library.cpp`, `tests/ui/uitest_details.cpp`, `tests/ui/uitest_preview.cpp`, `tests/ui/uitest_batch_reports.cpp` — the checked-in tests by area, each with its entry table.
 - `tests/ui/uitest_paths.cpp` — the Paths tab tests.
 - `tests/ui/uitest_report_windows.cpp` — the report windows' tests, on the real report a corpus batch builds.
-- `tests/ui/uitest_main.cpp` — the CLI and the one-process-per-test runner.
+- `tests/ui/uitest_main.cpp` — the CLI. A run of several tests goes to `run_in_processes` in the engine.
+- `tests/ui/uitest_processes.cpp` — the `process-report` test, of the report `run_in_processes` prints. It is compiled into `hydra_uitest` only.
 - `src/ui/app_shell.{h,cpp}` — `run_frame` and Hydra's window placements, shared by `Hydra.exe` and the runner. `src/ui/imgui_setup.{h,cpp}` — `setup_imgui` and the `FrameText` capture that `run_frame` calls around its draw (`begin_frame_text_capture` / `end_frame_text_capture`); `FrameText` holds every string ImGui drew, which is what `text`/`wait-text` read. Callers of `setup_imgui` set `ImGuiSetupOptions::before_ini_load` to `install_placement_handler` (app_shell.h).
 
 ## Seeing it in the real app

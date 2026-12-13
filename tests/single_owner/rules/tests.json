@@ -510,8 +510,8 @@
     },
     {
       "question": "Which GUI tests does a name select?",
-      "owner": "uitest::selects in tests/ui/uitest_harness.cpp",
-      "owner_file": "tests/ui/uitest_harness.cpp",
+      "owner": "uitest::selects in tests/ui/uitest_engine.cpp",
+      "owner_file": "tests/ui/uitest_engine.cpp",
       "owner_symbol": "selects",
       "date": "2026-10-04",
       "decision": "audit finding 294 (phase 6 task J1-2)",
@@ -528,7 +528,7 @@
       ],
       "owner_lines": [
         {
-          "file": "tests/ui/uitest_harness.cpp",
+          "file": "tests/ui/uitest_engine.cpp",
           "line_text": "return what == \"all\" || what == test_name;",
           "why": "uitest::selects, the owner"
         }
@@ -1090,8 +1090,8 @@
     },
     {
       "question": "How many GUI test processes does the CI runner start at once?",
-      "owner": "kDefaultJobs in tests/ui/uitest_main.cpp",
-      "owner_file": "tests/ui/uitest_main.cpp",
+      "owner": "kDefaultJobs in tests/ui/uitest_engine.h",
+      "owner_file": "tests/ui/uitest_engine.h",
       "owner_symbol": "kDefaultJobs",
       "date": "2026-10-10",
       "decision": "D294, the CI and test tooling plan's decision 3 (2026-10-10); CI and test tooling plan, decision 3 (2026-10-10); derive-once review of ct-t4",

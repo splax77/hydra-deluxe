@@ -10,7 +10,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstddef>
 #include <filesystem>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -21,9 +23,11 @@
 #include "imgui_te_internal.h"
 
 #include "../temp_util.h"
+#include "../wait_util.h"
 #include "../warp_util.h"  // tests/ is not on the runner's include path
 
 #include "app/allocator.h"
+#include "core/winstr.h"
 
 namespace fs = std::filesystem;
 
@@ -486,6 +490,164 @@ bool ArgReader::value(std::string& out) {
     if (at_ + 1 >= args_.size()) return false;
     out = args_[++at_];
     return true;
+}
+
+bool selects(const std::string& what, const char* test_name) {
+    return what == "all" || what == test_name;
+}
+
+namespace {
+
+// Starts `<exe> --test <name>` with its stdout and stderr in p.log.
+bool launch_process(TestProcess& p, const std::wstring& exe,
+                    const std::vector<std::string>& passthrough) {
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};  // the child inherits the file
+    HANDLE out = CreateFileW(hydra::utf8_to_wide(p.log).c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                             &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) return false;
+    std::wstring cmd = L"\"" + exe + L"\" --test \"" + hydra::utf8_to_wide(p.name) + L"\"";
+    for (const std::string& a : passthrough) cmd += L" \"" + hydra::utf8_to_wide(a) + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = out;
+    si.hStdError = out;
+    PROCESS_INFORMATION pi{};
+    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                   nullptr, nullptr, &si, &pi);
+    CloseHandle(out);  // the child holds its own copy
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    p.process = pi.hProcess;
+    p.started_ms = GetTickCount64();
+    return true;
+}
+
+}  // namespace
+
+int report_processes(const std::vector<TestProcess>& done, std::string& out) {
+    // Each process printed its own [PASS]/[FAIL] line and, on a failure, its log.
+    int failed = 0;
+    for (const TestProcess& p : done) {
+        std::string text;
+        try {
+            text = hydra::read_file_text(p.log);
+        } catch (const std::runtime_error&) {
+        }
+        out += text;
+        if (p.exit_code == 0) continue;
+        ++failed;
+        if (p.timed_out) {
+            out += "[FAIL] hydra/" + p.name + "\n---- log ----\nthe test process ran past " +
+                   testwait::cap_text(testwait::kUitestProcessCap) +
+                   " and was stopped\n---- end ----\n";
+        } else if (text.find("[FAIL]") == std::string::npos) {
+            // A crash prints no result line of its own.
+            char code[16];
+            std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(p.exit_code));
+            out += "[FAIL] hydra/" + p.name +
+                   "\n---- log ----\nthe test process ended with exit code " + code +
+                   " and printed no result\n---- end ----\n";
+        }
+    }
+    out += std::to_string(done.size() - static_cast<size_t>(failed)) + " of " +
+           std::to_string(done.size()) + " passed\n";
+    return failed;
+}
+
+int run_in_processes(Engine& e, const std::vector<std::string>& wanted, int jobs,
+                     const std::vector<std::string>& passthrough, const char* program) {
+    // The chosen tests in registration order, the order --all runs them in.
+    ImVector<ImGuiTest*> tests;
+    ImGuiTestEngine_GetTestList(e.engine, &tests);
+    std::vector<TestProcess> procs;
+    for (ImGuiTest* t : tests) {
+        if (std::strcmp(t->Name, "script") == 0) continue;
+        for (const std::string& w : wanted) {
+            if (selects(w, t->Name)) {
+                TestProcess p;
+                p.name = t->Name;
+                p.log = e.temp_dir + "\\" + p.name + ".log";
+                procs.push_back(p);
+                break;
+            }
+        }
+    }
+    for (const std::string& w : wanted) {
+        bool found = false;
+        for (const TestProcess& p : procs) found = found || selects(w, p.name.c_str());
+        if (!found) {
+            std::fprintf(stderr, "%s: no test \"%s\" (a script runs only on its own; try --list)\n",
+                         program, w.c_str());
+            return 2;
+        }
+    }
+
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+
+    std::vector<size_t> running;
+    size_t next = 0, done = 0;
+    while (done < procs.size()) {
+        while (running.size() < static_cast<size_t>(jobs) && next < procs.size()) {
+            TestProcess& p = procs[next];
+            if (launch_process(p, exe, passthrough)) {
+                running.push_back(next);
+            } else {
+                std::fprintf(stderr, "%s: could not start the process for %s\n", program,
+                             p.name.c_str());
+                ++done;
+            }
+            ++next;
+        }
+        if (running.empty()) continue;
+        // Wait no longer than the oldest running process has left of its cap.
+        const ULONGLONG cap_ms = static_cast<ULONGLONG>(testwait::kUitestProcessCap.count());
+        const ULONGLONG now = GetTickCount64();
+        ULONGLONG wait_ms = cap_ms;
+        size_t oldest = 0;
+        for (size_t j = 0; j < running.size(); ++j) {
+            const ULONGLONG ran = now - procs[running[j]].started_ms;
+            const ULONGLONG left = ran >= cap_ms ? 0 : cap_ms - ran;
+            if (left < wait_ms) {
+                wait_ms = left;
+                oldest = j;
+            }
+        }
+        std::vector<HANDLE> handles;
+        for (size_t i : running) handles.push_back(procs[i].process);
+        const DWORD r = WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(),
+                                               FALSE, static_cast<DWORD>(wait_ms));
+        size_t k = 0;
+        if (r == WAIT_TIMEOUT) {
+            // The oldest process ran past its cap: stop it and count it failed.
+            k = oldest;
+            TestProcess& late = procs[running[k]];
+            TerminateProcess(late.process, 1);
+            WaitForSingleObject(late.process, static_cast<DWORD>(testwait::kWaitCap.count()));
+            late.timed_out = true;
+        } else if (r < WAIT_OBJECT_0 + handles.size()) {
+            k = r - WAIT_OBJECT_0;
+        } else {
+            std::fprintf(stderr, "%s: waiting on the test processes failed\n", program);
+            return 1;
+        }
+        TestProcess& p = procs[running[k]];
+        GetExitCodeProcess(p.process, &p.exit_code);
+        if (p.timed_out) p.exit_code = 1;
+        CloseHandle(p.process);
+        p.process = nullptr;
+        running.erase(running.begin() + static_cast<std::ptrdiff_t>(k));
+        ++done;
+        std::fprintf(stderr, "[%zu/%zu] %s %s\n", done, procs.size(),
+                     p.exit_code == 0 ? "done" : "FAILED", p.name.c_str());
+    }
+
+    std::string report;
+    const int failed = report_processes(procs, report);
+    std::fputs(report.c_str(), stdout);
+    std::fflush(stdout);
+    return failed == 0 ? 0 : 1;
 }
 
 }  // namespace uitest
