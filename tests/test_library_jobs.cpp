@@ -45,6 +45,7 @@
 #include "env_util.h"  // read_env
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // NoNotesError
+#include "scoped_game_mode.h"
 #include "scoped_hook.h"
 #include "record_lookup_same.h"  // same_answer
 #include "store/record_store.h"
@@ -1252,7 +1253,8 @@ TEST_CASE("jobs: the startup open reads saved paths with its own words, then the
     OpenRecorder recorder;
     std::vector<OpenReport>& seen = recorder.seen;
     {
-        hydra::ui::StoreOpenJob job(db, hydra::core::RulesStamp::of(settings.rules), settings);
+        hydra::ui::StoreOpenJob job(db, hydra::app::GameMode::CloneHero,
+                                     hydra::core::RulesStamp::of(settings.rules), settings);
         job.start();
         job.wait();
         REQUIRE(job.ok());
@@ -1287,7 +1289,8 @@ TEST_CASE("jobs: the startup open reads saved paths with its own words, then the
     // the library, and nothing reads as an upgrade.
     seen.clear();
     {
-        hydra::ui::StoreOpenJob again(db, hydra::core::RulesStamp::of(settings.rules), settings);
+        hydra::ui::StoreOpenJob again(db, hydra::app::GameMode::CloneHero,
+                                     hydra::core::RulesStamp::of(settings.rules), settings);
         again.start();
         again.wait();
         REQUIRE(again.ok());
@@ -1310,6 +1313,54 @@ TEST_CASE("jobs: the startup open reads saved paths with its own words, then the
     testtemp::remove_dir(dir);
 }
 
+TEST_CASE("jobs: Clone Hero's open reads the same library whichever mode is open while it runs") {
+    using hydra::app::GameMode;
+    const std::string dir = testtemp::temp_dir("open_ch_any_mode");
+    testtemp::remove_dir(dir);
+    const std::string db = testtemp::temp_dir("open_ch_any_mode") + "\\library.db";
+    const hydra::app::Settings settings;
+    // A wrong mode would look for another profile: the two games file these
+    // settings' results under different profiles.
+    REQUIRE_FALSE(settings.profile(GameMode::CloneHero) == settings.profile(GameMode::StageTour));
+    {
+        // Saved as Clone Hero files it: the library's one chart, analysed by
+        // the code's own analysis, with the fill still to run.
+        const ScopedGameMode clone_hero(GameMode::CloneHero);
+        write_old_build_library(db, settings);
+    }
+
+    // Opens the file as Clone Hero's while `open` is the process-wide mode,
+    // and returns its library. The fill runs on the first open, under Stage
+    // Tour, so it is the fill's own mode that files its marker.
+    const auto open_while = [&](GameMode open) {
+        const ScopedGameMode scoped(open);
+        hydra::ui::StoreOpenJob job(db, GameMode::CloneHero,
+                                    hydra::core::RulesStamp::of(settings.rules), settings);
+        job.start();
+        job.wait();
+        REQUIRE(job.ok());
+        CHECK(job.library_problem().empty());
+        const std::unique_ptr<RecordStore> store = job.take_store();
+        CHECK(store->hardest_figure_filled(settings.profile(GameMode::CloneHero)));
+        return job.take_library();
+    };
+    const hydra::ui::LibraryModel under_stage_tour = open_while(GameMode::StageTour);
+    const hydra::ui::LibraryModel under_clone_hero = open_while(GameMode::CloneHero);
+
+    REQUIRE(under_clone_hero.rows().size() == 1);
+    REQUIRE(under_stage_tour.rows().size() == under_clone_hero.rows().size());
+    for (size_t i = 0; i < under_clone_hero.rows().size(); ++i) {
+        const hydra::ui::LibraryRow& want = under_clone_hero.rows()[i];
+        const hydra::ui::LibraryRow& got = under_stage_tour.rows()[i];
+        CHECK(want.status == hydra::store::RecordStatus::Ready);
+        CHECK(got.entry.md5 == want.entry.md5);
+        CHECK(got.status == want.status);
+        CHECK(got.bestpath == want.bestpath);
+        CHECK(got.summary == want.summary);
+    }
+    testtemp::remove_dir(dir);
+}
+
 TEST_CASE("jobs: a fill that fails still opens the library and leaves its sentence for the "
           "status line") {
     using Step = hydra::ui::StoreOpenProgress::Step;
@@ -1326,7 +1377,8 @@ TEST_CASE("jobs: a fill that fails still opens the library and leaves its senten
     OpenRecorder recorder;
     const std::vector<OpenReport>& seen = recorder.seen;
     {
-        hydra::ui::StoreOpenJob job(db, hydra::core::RulesStamp::of(settings.rules), settings);
+        hydra::ui::StoreOpenJob job(db, hydra::app::GameMode::CloneHero,
+                                     hydra::core::RulesStamp::of(settings.rules), settings);
         job.start();
         job.wait();
         REQUIRE(job.ok());
@@ -1371,7 +1423,8 @@ std::vector<OpenReport> open_stopped_at(
             if (held && stop_here(p)) held->cancel();
         });
     {
-        hydra::ui::StoreOpenJob job(db, hydra::core::RulesStamp::of(settings.rules), settings);
+        hydra::ui::StoreOpenJob job(db, hydra::app::GameMode::CloneHero,
+                                     hydra::core::RulesStamp::of(settings.rules), settings);
         held = &job;
         job.start();
         job.wait();

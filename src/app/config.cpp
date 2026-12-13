@@ -411,9 +411,11 @@ float Settings::volume_gain(int percent) {
     return static_cast<float>(clamp(&Settings::preview_volume, percent)) / 100.0f;
 }
 
-Difficulty Settings::difficulty() const {
-    return difficulty_from_name(view_difficulty, offered_difficulties(game_mode()))
-        .value_or(default_difficulty(game_mode()));
+Difficulty Settings::difficulty() const { return difficulty(game_mode()); }
+
+Difficulty Settings::difficulty(GameMode mode) const {
+    return difficulty_from_name(view_difficulty, offered_difficulties(mode))
+        .value_or(default_difficulty(mode));
 }
 
 // 2x Bass applies at every difficulty, as Clone Hero's Double Kick modifier
@@ -441,10 +443,12 @@ std::string chartmode_key(const ChartReading& reading, const GameRules& rules) {
     return key;
 }
 
-ChartReading Settings::reading() const {
+ChartReading Settings::reading() const { return reading(game_mode()); }
+
+ChartReading Settings::reading(GameMode mode) const {
     // The difficulty comes from difficulty(), so an uncleaned view_difficulty
     // ("easy", "Legendary") still names a real difficulty (finding 134).
-    return ChartReading{difficulty(), view_prodrums, effective_bass2x(), view_noteshuffle,
+    return ChartReading{difficulty(mode), view_prodrums, effective_bass2x(), view_noteshuffle,
                         speed_percent};
 }
 
@@ -458,8 +462,10 @@ Settings Settings::with_reading(const ChartReading& r) const {
     return out;
 }
 
-std::string Settings::chartmode_key() const {
-    return app::chartmode_key(reading(), game_rules(game_mode()));
+std::string Settings::chartmode_key() const { return chartmode_key(game_mode()); }
+
+std::string Settings::chartmode_key(GameMode mode) const {
+    return app::chartmode_key(reading(mode), game_rules(mode));
 }
 
 Settings Settings::with_analysis_defaults() const {
@@ -511,8 +517,12 @@ Settings Settings::with_known_chartmode(const std::string& chartmode) const {
 }
 
 AnalysisSettings Settings::to_analysis_settings() const {
+    return to_analysis_settings(game_mode());
+}
+
+AnalysisSettings Settings::to_analysis_settings(GameMode mode) const {
     AnalysisSettings s;
-    s.reading() = reading();
+    s.reading() = reading(mode);
     s.depth_mode = search_depth_mode();
     s.depth_value = depth_value;
     s.ms_filter = mslimit_enabled ? std::optional<double>(mslimit_value) : std::nullopt;
@@ -543,8 +553,10 @@ store::Lens Settings::lens() const {
         early_fill_window_ms, speed_percent, safe_paths);
 }
 
-store::Profile Settings::profile() const {
-    return {chartmode_key(), cap_query(), lens()};
+store::Profile Settings::profile() const { return profile(game_mode()); }
+
+store::Profile Settings::profile(GameMode mode) const {
+    return {chartmode_key(mode), cap_query(), lens()};
 }
 
 // The two variants change one setting on a copy and ask profile() again, so

@@ -270,8 +270,8 @@ struct ReportSlot {
 using PathReportSlot = ReportSlot<app::report::GeneratedReport>;
 using DmReportSlot = ReportSlot<app::dm_report::GeneratedDmReport>;
 
-// What the app reads before it opens the store, for the open mode
-// (app::game_mode): the settings, with hydra_rules.ini already loaded, and
+// What the app reads before it opens a mode's store, for that mode: the
+// settings, with hydra_rules.ini already loaded, and
 // each loader's error if its file was bad. A bad settings file leaves
 // `settings` at the mode's defaults (Settings::defaults); `install` is the
 // Stage Tour install the store opens for when the mode is Stage Tour

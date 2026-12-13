@@ -41,16 +41,16 @@ stagetour::InstallSearch search_stage_tour_install() {
     return app::find_stage_tour_install();
 }
 
-// `mode` becomes the open mode (app::set_game_mode), then its settings plus
-// hydra_rules.ini are read. A bad file is not fatal: the app still opens so
-// the user can read the error, but analysis stays off. A bad settings file
-// leaves `mode`'s defaults (D276 item 1; Settings::defaults).
+// `mode`'s settings plus hydra_rules.ini, read with no change to the open mode
+// (app::game_mode): the caller makes `mode` the open one when it should be. A
+// bad file is not fatal: the app still opens so the user can read the error,
+// but analysis stays off. A bad settings file leaves `mode`'s defaults (D276
+// item 1; Settings::defaults).
 StartupSettings load_startup_settings(app::GameMode mode) {
-    app::set_game_mode(mode);
     StartupSettings start;
     start.settings = Settings::defaults(mode);
     try {
-        start.settings = Settings::load();
+        start.settings = Settings::load_file(app::ini_path(mode), mode);
     } catch (const app::SettingsFileError& e) {
         start.settings_error = app::plain_error_detail(e);
     }
@@ -67,6 +67,7 @@ StartupSettings load_startup_settings(app::GameMode mode) {
 // and the search's reason stays in `install` (AppState::stage_tour_install).
 StartupSettings load_startup_settings() {
     const app::GameMode mode = saved_game_mode();
+    app::set_game_mode(mode);
     StartupSettings start = load_startup_settings(mode);
     if (mode == app::GameMode::StageTour)
         start.install = search_stage_tour_install();
@@ -90,12 +91,13 @@ AppState::AppState(StartupSettings start)
 // upgrades. A bad rules file gates the store on RulesStamp::none(), so no row
 // reads Ready under the defaults the settings still hold.
 void AppState::start_store_open() {
-    const bool stage_tour = game_mode() == app::GameMode::StageTour;
+    const app::GameMode mode = game_mode();
+    const bool stage_tour = mode == app::GameMode::StageTour;
     // Stage Tour's store needs the install's build id (app::store_results), so
     // with no install the mode holds no store (stage_tour_without_install).
     if (stage_tour && !stage_tour_install_.found()) return;
     store_open_job = std::make_unique<StoreOpenJob>(
-        app::db_path(),
+        app::db_path(mode), mode,
         rules_error.empty() ? core::RulesStamp::of(settings.rules) : core::RulesStamp::none(),
         settings, stage_tour ? std::optional<StageTourPlace>(stage_tour_place()) : std::nullopt);
     store_open_job->start();
@@ -736,8 +738,8 @@ void AppState::finish_mode_switch() {
     // The fresh model reads the table header's sort on its first frame.
     library_ui.sort_synced = false;
 
-    // load_startup_settings makes `mode` the open mode (game_mode).
     remember_game_mode(mode);
+    app::set_game_mode(mode);
     StartupSettings start = load_startup_settings(mode);
     settings = std::move(start.settings);
     committed_settings_ = settings;

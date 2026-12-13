@@ -395,31 +395,36 @@ struct Settings {
     // preview_volume key in config.cpp. The one percent-to-gain rule.
     static float volume_gain(int percent);
 
-    // view_difficulty as the parsers' enum, among the open mode's
+    // view_difficulty as the parsers' enum, among `mode`'s
     // offered_difficulties. The name matches in any case ("hard" reads as
     // Hard). An unrecognized string, which only a caller setting the field
-    // can leave (load_file refuses one), reads as the open mode's
-    // default_difficulty.
+    // can leave (load_file refuses one), reads as `mode`'s
+    // default_difficulty. With no mode, the open mode's.
     // chartmode_key() names the difficulty through here, so a junk word never
     // reaches a key.
     Difficulty difficulty() const;
+    Difficulty difficulty(GameMode mode) const;
 
     // Whether an analysis, the Preview and a record's key read 2x kicks: the
     // 2x Bass box, at every difficulty (D20). Callers ask here rather than
     // reading view_bass2x, so the rule has one owner.
     bool effective_bass2x() const;
 
-    // The chart reading these settings ask for: difficulty(), view_prodrums,
-    // effective_bass2x(), view_noteshuffle and speed_percent (ChartReading).
+    // The chart reading these settings ask for in `mode`: difficulty(mode),
+    // view_prodrums, effective_bass2x(), view_noteshuffle and speed_percent
+    // (ChartReading). With no mode, the open mode's.
     ChartReading reading() const;
+    ChartReading reading(GameMode mode) const;
 
     // These settings with the view fields set to ask for `reading`, the rest
     // kept as they are; reading() of the result gives `reading` back. The one
     // place a whole reading is written onto the settings.
     Settings with_reading(const ChartReading& reading) const;
 
-    // app::chartmode_key of reading(), under the open mode's game_rules.
+    // app::chartmode_key of reading(mode), under `mode`'s game_rules. With no
+    // mode, the open mode's.
     std::string chartmode_key() const;
+    std::string chartmode_key(GameMode mode) const;
 
     // These settings with the Difficulty, Pro Drums, 2x Bass and Note Shuffle
     // choices that make chartmode_key() spell `chartmode` in Clone Hero, the
@@ -445,7 +450,10 @@ struct Settings {
     // these, so it only names what a reset undoes.
     std::vector<AnalysisSetting> analysis_changes() const;
 
+    // The search settings these settings ask for in `mode`, whose reading is
+    // reading(mode). With no mode, the open mode's.
     AnalysisSettings to_analysis_settings() const;
+    AnalysisSettings to_analysis_settings(GameMode mode) const;
 
     // The backend display window as the view-model wants it: the value when
     // the limit is on, nullopt (show every stored row) when off.
@@ -459,10 +467,12 @@ struct Settings {
     // Safe paths, in the store's canonical form.
     store::Lens lens() const;
 
-    // The profile a chart is analyzed and filed under with these settings:
-    // the chartmode, the SP cap and the lens. Callers ask here, or through
-    // the named variants below, which start from it.
+    // The profile a chart is analyzed and filed under with these settings in
+    // `mode`: the chartmode (chartmode_key(mode)), the SP cap and the lens.
+    // With no mode, the open mode's. Callers ask here, or through the named
+    // variants below, which start from it.
     store::Profile profile() const;
+    store::Profile profile(GameMode mode) const;
 
     // profile() at Clone Hero's own SP cap (kCloneHeroSpCap) and the default
     // song speed (kNormalSpeedPercent), whatever cap and speed these
