@@ -540,10 +540,11 @@ void scan_library(ImGuiTestContext* ctx) {
     // The scan window's title is the open mode's (detail::scan_modal_id).
     ctx->SetRef((std::string("//") + hydra::ui::detail::scan_modal_id(h.app->game_mode())).c_str());
     // State, not the modal's wording.
-    IM_CHECK(h.app->scan_job->snapshot().charts_found > 0);
+    IM_CHECK_NO_RET(h.app->scan_job->snapshot().charts_found > 0);
     // The scan's own problem list, read while its job is still there, so a
     // library left empty below says what Hydra said went wrong.
     const std::vector<std::string> scan_errors = h.app->scan_job->snapshot().errors;
+    if (ctx->IsError()) return;
     ctx->ItemClick("Continue");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
@@ -556,7 +557,7 @@ void scan_library(ImGuiTestContext* ctx) {
                   h.app->status_message.c_str(), problems.c_str());
         return;
     }
-    IM_CHECK(h.app->library_shown_count() > 0);
+    IM_CHECK_NO_RET(h.app->library_shown_count() > 0);
 }
 
 // Point the ref at the song panel. It is a child window of the main window,
@@ -569,7 +570,7 @@ void set_panel_ref(ImGuiTestContext* ctx) {
 
 // Click row `index` of the library view and wait for the song panel.
 void open_details(ImGuiTestContext* ctx, size_t index) {
-    IM_CHECK(open_details_within(ctx, index, kSettleWaitSeconds));
+    IM_CHECK_NO_RET(open_details_within(ctx, index, kSettleWaitSeconds));
 }
 
 namespace {
@@ -697,9 +698,10 @@ void wait_song_analyzed(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     set_panel_ref(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
-    IM_CHECK(h.app->viewed.ready());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
+    IM_CHECK_NO_RET(h.app->viewed.ready());
     // Only now: the headline has landed, so the tab bar stays put.
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
 }
 
@@ -711,7 +713,7 @@ void start_preview(ImGuiTestContext* ctx) {
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
 }
 
 // Shared: open chart 0's Preview and wait for the load. Returns false on error.
@@ -750,7 +752,7 @@ void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char*
 
 void close_settings_panel(ImGuiTestContext* ctx) {
     ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK(wait_until(ctx, [] {
+    IM_CHECK_NO_RET(wait_until(ctx, [] {
         return !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     }, 5));
     ctx->SetRef("//Hydra");

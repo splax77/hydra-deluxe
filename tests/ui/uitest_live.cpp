@@ -382,11 +382,11 @@ void test_command_open(ImGuiTestContext* ctx) {
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
     const CommandResult r = run_command(ctx, session, std::string("open ") + kSong);
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
-    IM_CHECK(h.app->details_open());
-    IM_CHECK(h.app->selected && h.app->selected->title == kSong);
-    IM_CHECK_STR_EQ(ctx->RefStr, "//Hydra");
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(h.app->details_open());
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_STR_EQ_NO_RET(ctx->RefStr, "//Hydra");
 }
 
 void test_command_open_unknown(ImGuiTestContext* ctx) {
@@ -394,12 +394,13 @@ void test_command_open_unknown(ImGuiTestContext* ctx) {
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
     const CommandResult r = run_command(ctx, session, "open Zzq No Such Song");
-    IM_CHECK(!r.ok);
-    IM_CHECK(!ctx->IsError());
-    IM_CHECK_STR_EQ(r.text.c_str(),
+    IM_CHECK_NO_RET(!r.ok);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->IsError());
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(),
                     "no row titled \"Zzq No Such Song\" after searching \"Zzq No Such Song\": "
                     "the search shows 0 rows");
-    IM_CHECK(!h.app->details_open());
+    IM_CHECK_NO_RET(!h.app->details_open());
 }
 
 // A live session on one corpus chart copied into two folders beside a second
@@ -486,15 +487,17 @@ void run_open_stale_list(ImGuiTestContext* ctx, bool twin_open) {
     std::optional<TwinSession> t = twin_session(ctx, "open_stale_list", twin_open);
     if (!t || ctx->IsError()) return;
     CommandResult r = run_command(ctx, t->session, "type **/##search | " + t->other);
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     r = run_command(ctx, t->session, "type **/##search |");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
     // The reply is not checked here: naming the row is the next test's.
+    if (ctx->IsError()) return;
     run_command(ctx, t->session, "open " + t->title);
-    IM_CHECK_STR_EQ(h.app->search.c_str(), t->title.c_str());
+    IM_CHECK_STR_EQ_NO_RET(h.app->search.c_str(), t->title.c_str());
     const std::optional<size_t> first = first_titled(h, t->title);
     IM_CHECK_RETV(first.has_value(), );
-    IM_CHECK(h.app->selected &&
+    IM_CHECK_NO_RET(h.app->selected &&
              h.app->selected->notespath == h.app->library_row_at(*first).entry.notespath);
 }
 
@@ -510,23 +513,23 @@ void run_open_shared_title(ImGuiTestContext* ctx, bool twin_open) {
     std::optional<TwinSession> t = twin_session(ctx, "open_shared_title", twin_open);
     if (!t || ctx->IsError()) return;
     const CommandResult r = run_command(ctx, t->session, "open " + t->title);
-    IM_CHECK(r.ok);
-    IM_CHECK_STR_EQ(h.app->search.c_str(), t->title.c_str());
-    IM_CHECK_EQ(h.app->library_shown_count(), size_t{2});
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(h.app->search.c_str(), t->title.c_str());
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), size_t{2});
     if (h.app->library_shown_count() != 2) return;
     const hydra::ui::LibraryRow& opened = h.app->library_row_at(0);
     const hydra::ui::LibraryRow& other_copy = h.app->library_row_at(1);
     IM_CHECK_RETV(opened.title == t->title && other_copy.title == t->title, );
-    IM_CHECK(h.app->selected && h.app->selected->notespath == opened.entry.notespath);
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->notespath == opened.entry.notespath);
     const std::string head = "opened row 1 of 2 titled \"" + t->title + "\": " +
                              hydra::ui::library_cell_text(opened, hydra::ui::kColumnArtist) +
                              ", charted by " +
                              hydra::ui::library_cell_text(opened, hydra::ui::kColumnCharter) + ", ";
-    IM_CHECK_STR_EQ(r.text.substr(0, head.size()).c_str(), head.c_str());
+    IM_CHECK_STR_EQ_NO_RET(r.text.substr(0, head.size()).c_str(), head.c_str());
     // One line, ending in the opened copy's folder, not the other copy's.
     const std::string folder = hydra::parent_folder(opened.entry.notespath);
-    IM_CHECK(folder != hydra::parent_folder(other_copy.entry.notespath));
-    IM_CHECK_STR_EQ(r.text.c_str(), (head + folder + "\n").c_str());
+    IM_CHECK_NO_RET(folder != hydra::parent_folder(other_copy.entry.notespath));
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), (head + folder + "\n").c_str());
 }
 
 void test_command_open_shared_title(ImGuiTestContext* ctx) { run_open_shared_title(ctx, false); }
@@ -538,15 +541,17 @@ void test_command_row_click_refused(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->search.empty());
+    IM_CHECK_NO_RET(h.app->search.empty());
     // Both the wildcard ref and the bare one, which would be retried as it.
+    if (ctx->IsError()) return;
     for (const char* line : {"click **/Burnout", "click Burnout", "check **/Burnout"}) {
         const CommandResult r = run_command(ctx, session, line);
-        IM_CHECK(!r.ok);
-        IM_CHECK_STR_EQ(r.text.c_str(), kRowRefusal);
+        IM_CHECK_NO_RET(!r.ok);
+        IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
+        if (ctx->IsError()) return;
     }
-    IM_CHECK(!ctx->IsError());
-    IM_CHECK(!h.app->selected);
+    IM_CHECK_NO_RET(!ctx->IsError());
+    IM_CHECK_NO_RET(!h.app->selected);
 }
 
 void test_command_row_click_after_search(ImGuiTestContext* ctx) {
@@ -554,12 +559,14 @@ void test_command_row_click_after_search(ImGuiTestContext* ctx) {
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
     CommandResult r = run_command(ctx, session, "type **/##search | burnout");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "click **/Burnout");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
 }
 
 // An absolute ref to a row is held to the same guard as a wildcard one. The
@@ -569,7 +576,7 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->search.empty());
+    IM_CHECK_NO_RET(h.app->search.empty());
     const std::vector<hydra::ui::LibraryRow>& rows = h.app->library.rows();
     size_t index = 0;
     while (index < rows.size() &&
@@ -580,19 +587,24 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(!ref.empty(), );
     const std::string click = "click " + ref;
 
+    if (ctx->IsError()) return;
     CommandResult r = run_command(ctx, session, click);
-    IM_CHECK(!r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), kRowRefusal);
-    IM_CHECK(!ctx->IsError());
-    IM_CHECK(!h.app->selected);
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->IsError());
+    IM_CHECK_NO_RET(!h.app->selected);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | burnout");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, click);
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
 }
 
 // The key verb refuses the keys that scroll the focused library by a page or
@@ -603,40 +615,47 @@ void test_library_scroll_guard_keys(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->search.empty());
+    IM_CHECK_NO_RET(h.app->search.empty());
     ImGuiWindow* list = window_named("##librarytable");
     IM_CHECK_RETV(list != nullptr, );
+    if (ctx->IsError()) return;
     ctx->WindowFocus(list->ID);
 
     CommandResult r = run_command(ctx, session, "key PageDown");
-    IM_CHECK(!r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(),
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(),
                     "refused: PageDown would scroll the whole library and the search box is "
                     "empty; type into **/##search first, or ask the user");
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "key Down");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | burnout");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     ctx->WindowFocus(list->ID);
     r = run_command(ctx, session, "key PageDown");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search |");
-    IM_CHECK(r.ok);
-    IM_CHECK(h.app->search.empty());
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(h.app->search.empty());
     h.app->show_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     ImGuiWindow* report = window_named("###pathreport");
     IM_CHECK_RETV(report != nullptr, );
     ctx->WindowFocus(report->ID);
     r = run_command(ctx, session, "key PageDown");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
     h.app->close_path_report();
-    IM_CHECK(!ctx->IsError());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->IsError());
 }
 
 void test_command_bare_ref_retried(ImGuiTestContext* ctx) {
@@ -644,9 +663,9 @@ void test_command_bare_ref_retried(ImGuiTestContext* ctx) {
     CommandSession session = scanned_session(ctx);
     if (ctx->IsError()) return;
     const CommandResult r = run_command(ctx, session, "type ##search | burnout");
-    IM_CHECK(r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), "used ref **/##search\n");
-    IM_CHECK_STR_EQ(h.app->search.c_str(), "burnout");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "used ref **/##search\n");
+    IM_CHECK_STR_EQ_NO_RET(h.app->search.c_str(), "burnout");
 }
 
 void test_command_bare_ref_missing(ImGuiTestContext* ctx) {
@@ -656,9 +675,9 @@ void test_command_bare_ref_missing(ImGuiTestContext* ctx) {
     const bool failed_by_engine = ctx->IsError();
     // The engine's failure is the expected result here, not the test's.
     recover_for_next_command(ctx);
-    IM_CHECK(!r.ok);
-    IM_CHECK(failed_by_engine);
-    IM_CHECK_STR_EQ(r.text.c_str(), "failed: click Zzq No Such Widget");
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_NO_RET(failed_by_engine);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "failed: click Zzq No Such Widget");
 }
 
 // The Analysis settings panel draws a "-" button for each of its number
@@ -671,21 +690,22 @@ void test_command_bare_ref_ambiguous(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const CommandResult r = run_command(ctx, session, "click -");
     close_settings_panel(ctx);
-    IM_CHECK(!r.ok);
-    IM_CHECK(!ctx->IsError());
+    IM_CHECK_NO_RET(!r.ok);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->IsError());
     // How many "-" buttons there are follows the panel's number inputs, so the
     // count is not pinned here: the reply's own count must be two or more, and
     // the reply must name that many "-" widgets, each by its id.
     const std::string head = "refused: \"-\" matches ";
-    IM_CHECK_STR_EQ(r.text.substr(0, head.size()).c_str(), head.c_str());
+    IM_CHECK_STR_EQ_NO_RET(r.text.substr(0, head.size()).c_str(), head.c_str());
     IM_CHECK_RETV(r.text.size() > head.size() && std::isdigit(static_cast<unsigned char>(r.text[head.size()])), );
     const size_t claimed = static_cast<size_t>(std::stoull(r.text.substr(head.size())));
     const std::string one_named = "\"-\" id=0x";
     size_t listed = 0;
     for (size_t at = r.text.find(one_named); at != std::string::npos; at = r.text.find(one_named, at + 1))
         ++listed;
-    IM_CHECK(claimed >= 2);
-    IM_CHECK_EQ(listed, claimed);
+    IM_CHECK_NO_RET(claimed >= 2);
+    IM_CHECK_EQ_NO_RET(listed, claimed);
 }
 
 // A scan leaves its "Scanning charts" dialog open until Continue, and the
@@ -697,44 +717,52 @@ void test_command_modal_named(ImGuiTestContext* ctx) {
     CommandSession session;
     session.live = true;
     CommandResult r = run_command(ctx, session, "click Scan library");
-    IM_CHECK(r.ok);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; },
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; },
                         60));
     const std::string note = open_modal_note(ctx);
-    IM_CHECK(note.find("\"Scanning charts\"") != std::string::npos);
-    IM_CHECK(note.find("Continue") != std::string::npos);
+    IM_CHECK_NO_RET(note.find("\"Scanning charts\"") != std::string::npos);
+    IM_CHECK_NO_RET(note.find("Continue") != std::string::npos);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "wait-idle");
-    IM_CHECK(r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), (note + "\n").c_str());
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), (note + "\n").c_str());
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "dump");
     // First, not just somewhere: a full dump runs to hundreds of lines, and
     // the MCP helper cuts a long reply from the end (cap_reply).
     const std::string first = r.text.substr(0, r.text.find('\n'));
-    IM_CHECK_STR_EQ(first.substr(0, 25).c_str(), "window \"Scanning charts\" ");
-    IM_CHECK(first.find(" popup") != std::string::npos);
-    IM_CHECK(r.text.find("\"Continue\"") != std::string::npos);
+    IM_CHECK_STR_EQ_NO_RET(first.substr(0, 25).c_str(), "window \"Scanning charts\" ");
+    IM_CHECK_NO_RET(first.find(" popup") != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("\"Continue\"") != std::string::npos);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | x");
     const bool failed_by_engine = ctx->IsError();
     recover_for_next_command(ctx);
-    IM_CHECK(!r.ok);
-    IM_CHECK(failed_by_engine);
-    IM_CHECK_STR_EQ(r.text.c_str(), ("failed: type **/##search | x\n" + note).c_str());
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_NO_RET(failed_by_engine);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), ("failed: type **/##search | x\n" + note).c_str());
 
     // The dump again, after the failed command: the failure must not hide it.
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "dump");
-    IM_CHECK(r.text.find("window \"Scanning charts\"") != std::string::npos);
-    IM_CHECK(r.text.find("\"Continue\"") != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("window \"Scanning charts\"") != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("\"Continue\"") != std::string::npos);
 
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "click //Scanning charts/Continue");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(open_modal_note(ctx).c_str(), "");
+    IM_CHECK_STR_EQ_NO_RET(open_modal_note(ctx).c_str(), "");
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | x");
-    IM_CHECK(r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
 }
 
 // A wait-text that times out names the timeout as it was given, and keeps a
@@ -744,16 +772,19 @@ void test_command_wait_text_reply(ImGuiTestContext* ctx) {
     CommandSession session;
     session.live = true;
     CommandResult r = run_command(ctx, session, "timeout 0.4");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "wait-text Zzq never on screen");
-    IM_CHECK(!r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), "\"Zzq never on screen\" did not appear within 0.4 s");
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "\"Zzq never on screen\" did not appear within 0.4 s");
     const std::string long_text(1500, 'x');
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "wait-text " + long_text);
-    IM_CHECK(!r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(),
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(),
                     ("\"" + long_text + "\" did not appear within 0.4 s").c_str());
-    IM_CHECK(!ctx->IsError());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->IsError());
 }
 
 // ---------------------------------------------------------------------------
@@ -777,10 +808,11 @@ void test_live_reset_draws_while_opening(ImGuiTestContext* ctx) {
     session.live = true;
     OpenGate gate(OpenHold::StartupDrawn);
     const CommandResult r = run_command(ctx, session, "reset");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
-    IM_CHECK(gate.started() > 0);
-    IM_CHECK(store_state_is(ctx, session, "ready"));
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(gate.started() > 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(store_state_is(ctx, session, "ready"));
 }
 
 // A live reset never outlasts the timeout in force. Past it, the reply says
@@ -791,19 +823,23 @@ void test_live_reset_open_outlasts_timeout(ImGuiTestContext* ctx) {
     CommandSession session;
     session.live = true;
     CommandResult r = run_command(ctx, session, "timeout 0.4");
-    IM_CHECK(r.ok);
+    IM_CHECK_NO_RET(r.ok);
     OpenGate gate(OpenHold::LibraryRead);
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "reset");
-    IM_CHECK(!r.ok);
-    IM_CHECK_STR_EQ(r.text.c_str(), "the library was still opening after 0.4 s; use wait-idle");
-    IM_CHECK(store_state_is(ctx, session, "opening"));
+    IM_CHECK_NO_RET(!r.ok);
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "the library was still opening after 0.4 s; use wait-idle");
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(store_state_is(ctx, session, "opening"));
 
     gate.open();
     session.timeout = CommandSession{}.timeout;
+    if (ctx->IsError()) return;
     r = run_command(ctx, session, "wait-idle");
-    IM_CHECK_STR_EQ(r.text.c_str(), "");
-    IM_CHECK(r.ok);
-    IM_CHECK(store_state_is(ctx, session, "ready"));
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(store_state_is(ctx, session, "ready"));
 }
 
 // A file of junk bytes where the database should be, so the store's open
@@ -842,11 +878,11 @@ void test_live_reset_open_failed(ImGuiTestContext* ctx) {
     h.seed_db = seed_before;
 
     const char* sentence = "The scratch library did not open";
-    IM_CHECK(!live_reply.ok);
-    IM_CHECK(live_reply.text.find(sentence) != std::string::npos);
-    IM_CHECK(!script_reply.ok);
-    IM_CHECK(script_failed);
-    IM_CHECK(script_log.find(sentence) != std::string::npos);
+    IM_CHECK_NO_RET(!live_reply.ok);
+    IM_CHECK_NO_RET(live_reply.text.find(sentence) != std::string::npos);
+    IM_CHECK_NO_RET(!script_reply.ok);
+    IM_CHECK_NO_RET(script_failed);
+    IM_CHECK_NO_RET(script_log.find(sentence) != std::string::npos);
 }
 
 // The checked-in tests' reset still blocks: when it returns the store is open
@@ -859,8 +895,8 @@ void test_reset_app_blocks(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const int frame_before = ImGui::GetFrameCount();
     reset_app(h);
-    IM_CHECK(h.app->store_ready());
-    IM_CHECK_EQ(ImGui::GetFrameCount(), frame_before);
+    IM_CHECK_NO_RET(h.app->store_ready());
+    IM_CHECK_EQ_NO_RET(ImGui::GetFrameCount(), frame_before);
 }
 
 // A live session's start gives up at the cap it is given, with a reason.
@@ -868,8 +904,8 @@ void test_reset_app_blocks(ImGuiTestContext* ctx) {
 void test_live_start_gives_up_at_cap(ImGuiTestContext* ctx) {
     OpenGate gate(OpenHold::LibraryRead);
     const std::string why = start_live_session(ctx, std::chrono::milliseconds(400));
-    IM_CHECK(why.find("the library did not open within") != std::string::npos);
-    IM_CHECK(!harness(ctx).app->store_ready());
+    IM_CHECK_NO_RET(why.find("the library did not open within") != std::string::npos);
+    IM_CHECK_NO_RET(!harness(ctx).app->store_ready());
 }
 
 }  // namespace
