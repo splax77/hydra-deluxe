@@ -90,7 +90,8 @@ TEST_CASE("mutate find: the same file always gives the same numbered list") {
         CAPTURE(f.rel);
         const std::vector<mutate::Spot> a = mutate::find_spots(f.path);
         const std::vector<mutate::Spot> b = mutate::spots_in(f.text);
-        REQUIRE(a.size() == b.size());
+        CHECK(a.size() == b.size());
+        if (a.size() != b.size()) continue;
         for (size_t i = 0; i < a.size(); ++i) CHECK(same_spot(a[i], b[i]));
     }
 }
@@ -108,12 +109,14 @@ TEST_CASE("mutate find: every spot is the file's own code, numbered in file orde
             CAPTURE(s.original);
             CHECK(s.number == static_cast<int>(i) + 1);
             if (i > 0) CHECK(s.offset > spots[i - 1].offset);
-            REQUIRE(s.offset + s.length <= f.text.size());
+            CHECK(s.offset + s.length <= f.text.size());
+            if (s.offset + s.length > f.text.size()) continue;
             CHECK(f.text.compare(s.offset, s.length, s.original) == 0);
             // The spot's token is one the kind matches, and it changes to that
             // kind's swap.
             const mutate::BugKind* k = kind_named(s.kind);
-            REQUIRE(k != nullptr);
+            CHECK(k != nullptr);
+            if (k == nullptr) continue;
             bool swaps = false;
             for (const auto& p : k->swap) swaps = swaps || (p.first == s.original && p.second == s.replacement);
             CHECK(swaps);
@@ -139,8 +142,9 @@ TEST_CASE("mutate find: a planted spot carries tight bounds that hold it") {
                 CHECK_FALSE(s.lhs_start.has_value());
                 continue;
             }
-            REQUIRE(s.expr_start.has_value());
-            REQUIRE(s.expr_end.has_value());
+            CHECK(s.expr_start.has_value());
+            CHECK(s.expr_end.has_value());
+            if (!s.expr_start.has_value() || !s.expr_end.has_value()) continue;
             CHECK(*s.expr_start <= s.offset);
             CHECK(s.offset + s.length <= *s.expr_end);
             CHECK(tight(f.text, *s.expr_start, *s.expr_end));
@@ -149,10 +153,13 @@ TEST_CASE("mutate find: a planted spot carries tight bounds that hold it") {
                 CHECK_FALSE(s.rhs_start.has_value());
                 continue;
             }
-            REQUIRE(s.lhs_start.has_value());
-            REQUIRE(s.lhs_end.has_value());
-            REQUIRE(s.rhs_start.has_value());
-            REQUIRE(s.rhs_end.has_value());
+            CHECK(s.lhs_start.has_value());
+            CHECK(s.lhs_end.has_value());
+            CHECK(s.rhs_start.has_value());
+            CHECK(s.rhs_end.has_value());
+            if (!s.lhs_start.has_value() || !s.lhs_end.has_value() || !s.rhs_start.has_value() ||
+                !s.rhs_end.has_value())
+                continue;
             // Left operand, then the operator, then the right operand, all
             // inside the expression.
             CHECK(*s.expr_start <= *s.lhs_start);
