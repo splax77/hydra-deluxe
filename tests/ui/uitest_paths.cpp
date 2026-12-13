@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -642,6 +643,22 @@ std::vector<hydra::app::InkRun> costly_sqout_rating(hydra::ui::AppState& app) {
     return {};
 }
 
+// Checks activation 1's backend table is shut with the squeezed-out Rating
+// gone (`sqout_drawn` says whether it is drawn), clicks the table's fold and
+// checks it is open with the Rating back. False when the test must stop
+// there; a failed check that lets the test go on still returns true.
+bool backends_shut_then_reopened(ImGuiTestContext* ctx, const std::function<bool()>& sqout_drawn) {
+    Harness& h = harness(ctx);
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
+    IM_CHECK_NO_RET(!sqout_drawn());
+    if (ctx->IsError()) return false;
+    ctx->ItemClick("**/Backend timings##act1");
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
+    IM_CHECK_NO_RET(sqout_drawn());
+    return true;
+}
+
 // The backend table folds per activation, and the Backend limit on the Paths
 // tab hides rows from it. Every expected text is the activations view's. The
 // test leaves the Effective figures switch off, as a fresh app has it.
@@ -668,13 +685,7 @@ void test_paths_backend_timings(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
-    IM_CHECK_NO_RET(!sqout_drawn());
-    if (ctx->IsError()) return;
-    ctx->ItemClick("**/Backend timings##act1");
-    ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
-    IM_CHECK_NO_RET(sqout_drawn());
+    if (!backends_shut_then_reopened(ctx, sqout_drawn)) return;
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
@@ -684,14 +695,9 @@ void test_paths_backend_timings(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->ItemClick("**/##act1");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
-    IM_CHECK_NO_RET(!sqout_drawn());
-    // The rest of this test reads the table, so it opens again.
-    if (ctx->IsError()) return;
-    ctx->ItemClick("**/Backend timings##act1");
-    ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
-    IM_CHECK_NO_RET(sqout_drawn());
+    // Still shut after the row reopens. The rest of this test reads the
+    // table, so it opens again.
+    if (!backends_shut_then_reopened(ctx, sqout_drawn)) return;
     // The table has no explanation paragraph above it.
     IM_CHECK_NO_RET(!on_screen(h, "Timing is how far each note sits"));
 

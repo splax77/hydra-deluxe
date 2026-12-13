@@ -242,17 +242,11 @@ void test_difficulty(ImGuiTestContext* ctx) {
     // The settings, not the song panel, name the difficulty now.
     IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, true));
 
-    // The click analyzed it under Hard (D87 item 1).
+    // The click analyzed it under Hard (D87 item 1). The Hard record is filed
+    // under the Hard chartmode, so the library row now reads Ready under it.
     if (ctx->IsError()) return;
-    wait_song_analyzed(ctx);
-    if (ctx->IsError()) return;
-    IM_CHECK(!h.app->viewed.record->paths.empty());
-    std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
-    // The Hard record is filed under the Hard chartmode, so the library row
-    // now reads Ready under it.
-    IM_CHECK_NO_RET(h.app->library_row_at(0).status ==
-             hydra::store::RecordStatus::Ready);
+    std::string best;
+    if (!wait_best_path_shown(ctx, best)) return;
 
     // The Preview follows the selected difficulty: Hard's notes must load,
     // with no "Preview failed".
@@ -2730,10 +2724,7 @@ void test_version_bar(ImGuiTestContext* ctx) {
         if (ctx->IsError()) return;
         IM_CHECK_NO_RET(item_disabled(ctx, "**/##prodrums"));
         if (ctx->IsError()) return;
-        close_settings_panel(ctx);
-        if (ctx->IsError()) return;
-        h.app->batch_job->stop();
-        IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
+        close_settings_and_stop_batch(ctx);
     }
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
@@ -2781,6 +2772,27 @@ void test_version_bar(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(seams.launcher_calls.load() == 0);
 }
 
+// Clicks the "Search tips" link, checks the popup lists every
+// app::search_tips() entry and `note`, closes it with Escape and lets two
+// frames draw. False when the test must stop there; a failed check that lets
+// the test go on still returns true.
+bool search_tips_popup_round_trip(ImGuiTestContext* ctx, const std::string& note) {
+    Harness& h = harness(ctx);
+    ctx->ItemClick("**/Search tips##searchtips");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
+    for (const hydra::app::SearchTip& tip : hydra::app::search_tips()) {
+        IM_CHECK_NO_RET(on_screen(h, std::string(tip.example)));
+        IM_CHECK_NO_RET(on_screen(h, std::string(tip.meaning)));
+    }
+    IM_CHECK_NO_RET(on_screen(h, note));
+    if (ctx->IsError()) return false;
+    ctx->KeyPress(ImGuiKey_Escape);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
+    if (ctx->IsError()) return false;
+    ctx->Yield(2);
+    return true;
+}
+
 // Decision 10 of docs/superpowers/plans/2026-10-24-album-search.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-24-album-search.md):
 // one short line and a "Search tips" link under the search box, and a popup listing every
 // app::search_tips() entry, at the full width and with a song open.
@@ -2791,13 +2803,6 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     const std::string note(hydra::app::search_tips_note());
-    const auto popup_shows_every_tip = [&] {
-        for (const hydra::app::SearchTip& tip : hydra::app::search_tips()) {
-            IM_CHECK_NO_RET(on_screen(h, std::string(tip.example)));
-            IM_CHECK_NO_RET(on_screen(h, std::string(tip.meaning)));
-        }
-        IM_CHECK_NO_RET(on_screen(h, note));
-    };
 
     // The empty box shows its placeholder and no hint line.
     IM_CHECK_NO_RET(on_screen(h, hydra::app::html::search_hint({"song", "artist", "album", "charter", "folder"})));
@@ -2813,14 +2818,7 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     ctx->ItemInputValue("**/##search", "chair");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "chair"; }, 5));
     if (ctx->IsError()) return;
-    ctx->ItemClick("**/Search tips##searchtips");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
-    popup_shows_every_tip();
-    if (ctx->IsError()) return;
-    ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
-    if (ctx->IsError()) return;
-    ctx->Yield(2);
+    if (!search_tips_popup_round_trip(ctx, note)) return;
     IM_CHECK_NO_RET(h.app->search == "chair");
     IM_CHECK_NO_RET(std::strcmp(h.app->library_ui.search_buf, "chair") == 0);
 
@@ -2843,14 +2841,7 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(ctx->ItemExists("**/Search tips##searchtips"));
     if (ctx->IsError()) return;
-    ctx->ItemClick("**/Search tips##searchtips");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
-    popup_shows_every_tip();
-    if (ctx->IsError()) return;
-    ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
-    if (ctx->IsError()) return;
-    ctx->Yield(2);
+    if (!search_tips_popup_round_trip(ctx, note)) return;
     IM_CHECK_NO_RET(h.app->details_open());
     IM_CHECK_NO_RET(h.app->search == "chair");
     h.app->close_details();

@@ -323,6 +323,12 @@ std::string open_titled_reason(ImGuiTestContext* ctx, const std::string& search,
 // song open, starts it: D87 item 1, D90 item 1) and check it is Ready. Then
 // lands the panel on its Paths tab.
 void wait_song_analyzed(ImGuiTestContext* ctx);
+// wait_song_analyzed, then checks the record found paths, sets `best` to its
+// best path's text, waits for that text to show and checks library row 0
+// reads Ready. False when the test must stop there: the wait failed or the
+// record has no paths. A failed check of the shown text or the row still
+// returns true, as those checks let the test go on.
+bool wait_best_path_shown(ImGuiTestContext* ctx, std::string& best);
 // Fresh app, scan, open chart 0's details, click Preview and wait up to 10 s
 // for the Preview to start; it may still be loading. Check ctx->IsError() after.
 void start_preview(ImGuiTestContext* ctx);
@@ -349,6 +355,10 @@ void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char*
 // keeps every other window from being hovered, so a test closes it before
 // clicking anywhere else.
 void close_settings_panel(ImGuiTestContext* ctx);
+// close_settings_panel, then stops the running batch and waits for it to
+// end. It returns early when closing the panel failed; the caller
+// checks ctx->IsError() after it.
+void close_settings_and_stop_batch(ImGuiTestContext* ctx);
 
 }  // namespace uitest
 

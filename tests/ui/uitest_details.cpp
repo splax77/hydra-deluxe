@@ -133,14 +133,8 @@ void test_analyze(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
-    wait_song_analyzed(ctx);
-    if (ctx->IsError()) return;
-    IM_CHECK(!h.app->viewed.record->paths.empty());
-    std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
-    // The library row's Best Path cell now shows it too.
-    IM_CHECK_NO_RET(h.app->library_row_at(0).status ==
-             hydra::store::RecordStatus::Ready);
+    std::string best;
+    if (!wait_best_path_shown(ctx, best)) return;
 
     // Records are kept per SP cap: switching the cap away from 4 analyzes the
     // open song under the new cap and saves that cap's row (D90 item 1);
@@ -1648,11 +1642,7 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0);
     if (ctx->IsError()) return;
-    close_settings_panel(ctx);
-    if (ctx->IsError()) return;
-
-    h.app->batch_job->stop();
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
+    close_settings_and_stop_batch(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
     if (ctx->IsError()) return;

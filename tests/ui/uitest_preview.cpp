@@ -1596,6 +1596,24 @@ struct DeviceLog {
     hydra::audio::PreviewAudioDevice* newest = nullptr;
 };
 
+// The Preview holds a device again and the newest one runs, the muted
+// warning and `muted_line` are gone, and the song plays with Pause shown.
+// False when the test must stop there; a failed check that lets the test go
+// on still returns true.
+bool audio_device_back(ImGuiTestContext* ctx, hydra::ui::PreviewController& pc,
+                       const std::shared_ptr<DeviceLog>& devices, const std::string& muted_line) {
+    Harness& h = harness(ctx);
+    IM_CHECK_NO_RET(pc.has_audio_device());
+    if (!pc.has_audio_device()) return false;
+    IM_CHECK_NO_RET(devices->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(!on_screen(h, muted_line));
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return false;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    return true;
+}
+
 // The Preview's sound never fails silently (the user's ruling, in
 // docs/agents/rulings/ui-and-display.md). When the device stops mid-play the
 // Preview opens a fresh one, says nothing, and keeps playing; when that fresh
@@ -1651,14 +1669,7 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->Yield(2);
     IM_CHECK_EQ_NO_RET(devices->built, 2);
-    IM_CHECK_NO_RET(pc.has_audio_device());
-    if (!pc.has_audio_device()) return;
-    IM_CHECK_NO_RET(devices->newest->running());
-    IM_CHECK_NO_RET(!pc.has_audio_warning());
-    IM_CHECK_NO_RET(!on_screen(h, muted_line));
-    IM_CHECK_NO_RET(pc.playing());
-    if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    if (!audio_device_back(ctx, pc, devices, muted_line)) return;
 
     // Now the fresh device will not start. The stop comes again, the reopen's
     // start() throws, and the muted line shows over the highway, which still
@@ -1695,14 +1706,7 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     hydra::audio::set_start_fails(false);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(pc.has_audio_device());
-    if (!pc.has_audio_device()) return;
-    IM_CHECK_NO_RET(devices->newest->running());
-    IM_CHECK_NO_RET(!pc.has_audio_warning());
-    IM_CHECK_NO_RET(!on_screen(h, muted_line));
-    IM_CHECK_NO_RET(pc.playing());
-    if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    if (!audio_device_back(ctx, pc, devices, muted_line)) return;
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
     IM_CHECK_NO_RET(!pc.playing());

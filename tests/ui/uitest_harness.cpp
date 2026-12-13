@@ -705,6 +705,19 @@ void wait_song_analyzed(ImGuiTestContext* ctx) {
     ctx->ItemClick("##DetailsTabs/Paths");
 }
 
+bool wait_best_path_shown(ImGuiTestContext* ctx, std::string& best) {
+    Harness& h = harness(ctx);
+    wait_song_analyzed(ctx);
+    if (ctx->IsError()) return false;
+    IM_CHECK_RETV(!h.app->viewed.record->paths.empty(), false);
+    best = h.app->viewed.record->best_path().pathstring();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    // The library row's Best Path cell now shows it too.
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status ==
+             hydra::store::RecordStatus::Ready);
+    return true;
+}
+
 void start_preview(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -756,6 +769,14 @@ void close_settings_panel(ImGuiTestContext* ctx) {
         return !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     }, 5));
     ctx->SetRef("//Hydra");
+}
+
+void close_settings_and_stop_batch(ImGuiTestContext* ctx) {
+    close_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    Harness& h = harness(ctx);
+    h.app->batch_job->stop();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
 }
 
 }  // namespace uitest

@@ -354,7 +354,7 @@
         },
         {
           "file": "tests/test_model.cpp",
-          "line_text": "REQUIRE(ends_with(n, tail));",
+          "line_text": "CHECK(ends_with(n, tail));",
           "why": "checks that an activation's notation ends with its skip count and squeeze symbols, not a file format"
         },
         {
@@ -409,7 +409,7 @@
         },
         {
           "file": "tests/ui/uitest_preview.cpp",
-          "line_text": "IM_CHECK(hydra::ends_with(readout, cap_tail));",
+          "line_text": "IM_CHECK_NO_RET(hydra::ends_with(readout, cap_tail));",
           "why": "checks that the SP gauge's readout ends with the meter cap's tail, not a file format"
         },
         {
