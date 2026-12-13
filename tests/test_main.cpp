@@ -57,7 +57,8 @@ constexpr const char* kFailuresOnlyReporter = "failures";
 // console reporter that writes into a buffer, and the buffer is printed when
 // the test case failed. --duration asks for every test case's time, which the
 // mutation tool reads (tools/mutate/map.cpp, parse_durations), so with it every
-// test case's buffer is printed. The console reporter can be used here
+// test case's buffer is printed. --success asks for passing checks to be
+// printed, so it prints every buffer too. The console reporter can be used here
 // because this file defines DOCTEST_CONFIG_IMPLEMENT, which compiles doctest's
 // implementation, reporters included, into it.
 struct FailuresOnlyReporter : doctest::IReporter {
@@ -101,7 +102,7 @@ struct FailuresOnlyReporter : doctest::IReporter {
         // counts, so the list and the totals always agree.
         if (!st.testCaseSuccess && current_ != nullptr)
             failed_.push_back({current_->m_file.c_str(), static_cast<int>(current_->m_line), current_->m_name});
-        if (!st.testCaseSuccess || opt_.duration) out_.s << held_text_.str() << std::flush;
+        if (!st.testCaseSuccess || opt_.duration || opt_.success) out_.s << held_text_.str() << std::flush;
         held_text_.str(std::string());
         held_text_.clear();
     }
