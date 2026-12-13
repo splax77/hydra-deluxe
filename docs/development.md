@@ -713,8 +713,35 @@ Real database with `--redo`. Timing of analysis runs on a copy of the user's
 real GUI database, never only on a fresh one, because a fresh database once
 hid a 69-second slowdown. Hydra is usually running, so the copy is taken
 through SQLite's backup API, which reads a consistent snapshot while the live
-connection keeps writing, and leaves a single-file copy with no `-wal`:
-`py -c "import sqlite3; s = sqlite3.connect(r'file:C:/Program Files/Hydra/hydra.db?mode=ro', uri=True); d = sqlite3.connect(r'<scratch>\real.db'); s.backup(d); d.close(); s.close()"`.
+connection keeps writing, and leaves a single-file copy with no `-wal`. Run it
+from PowerShell, through Windows' own SQLite (`winsqlite3.dll`; Python is not
+the way, see `docs/agents/this-machine.md`, "Python"). Save this as a `.ps1`
+file in your scratch folder and run it with the source and the copy's paths:
+
+```powershell
+param([string]$Src = 'C:\Program Files\Hydra\hydra.db', [string]$Dest)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WinSqlite {
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] public static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPStr)] string f, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] public static extern IntPtr sqlite3_backup_init(IntPtr dst, [MarshalAs(UnmanagedType.LPStr)] string dn, IntPtr src, [MarshalAs(UnmanagedType.LPStr)] string sn);
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] public static extern int sqlite3_backup_step(IntPtr b, int n);
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] public static extern int sqlite3_backup_finish(IntPtr b);
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] public static extern int sqlite3_close(IntPtr db);
+}
+'@
+$s = [IntPtr]::Zero; $d = [IntPtr]::Zero
+[WinSqlite]::sqlite3_open_v2($Src, [ref]$s, 1, [IntPtr]::Zero) | Out-Null   # 1 = read-only
+[WinSqlite]::sqlite3_open_v2($Dest, [ref]$d, 6, [IntPtr]::Zero) | Out-Null  # 6 = read-write, create
+$b = [WinSqlite]::sqlite3_backup_init($d, 'main', $s, 'main')
+$step = [WinSqlite]::sqlite3_backup_step($b, -1)    # 101 = done
+$fin = [WinSqlite]::sqlite3_backup_finish($b)       # 0 = ok
+[WinSqlite]::sqlite3_close($d) | Out-Null
+[WinSqlite]::sqlite3_close($s) | Out-Null
+"step $step (101 = done), finish $fin (0 = ok)"
+```
+
 Keep that copy pristine and copy it again for each run. Then
 `hydra_batch.exe --db <copy> --redo` through the lock.
 
