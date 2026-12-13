@@ -44,6 +44,12 @@ public:
 // has one, so a stream longer than its blob is never cut short in silence.
 std::vector<uint8_t> read_whole_stream(AudioStream& stream, int32_t limit);
 
+// The blob's encrypted bytes as `package` holds them, whole. `id` is the
+// song's id, named in what is thrown. Throws std::runtime_error when the
+// blob's position or length is below zero, or the package ends before the
+// blob does.
+std::vector<uint8_t> blob_bytes(const ByteSource& package, const PackageBlob& blob, const std::string& id);
+
 class Decryptor {
 public:
     virtual ~Decryptor() = default;

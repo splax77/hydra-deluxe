@@ -10,6 +10,7 @@
 #include "app/stagetour_chart_store.h"  // the stored charts
 #include "core/winstr.h"                // ByteSource, file_byte_source
 #include "parse/stagetour_chart.h"      // read_stagetour_chart
+#include "stagetour/decryptor.h"        // blob_bytes
 #include "stagetour/package.h"          // kPackageVersion, PackageSong
 #include "search/graph.h"           // fill_rule_for
 #include "search/pather.h"          // analyze_chart
@@ -103,24 +104,12 @@ StageTourSongs::StageTourSongs(const std::string& folder, stagetour::Decrypt dec
 
 namespace {
 
-// The chart blob's bytes as `package` holds them at `song.chart`, encrypted.
-// Throws std::runtime_error naming the song when the blob's numbers are below
-// zero or the package ends before the blob does.
-std::vector<uint8_t> encrypted_chart(const ByteSource& package, const stagetour::PackageSong& song) {
-    if (song.chart.position < 0 || song.chart.cipher_length < 0)
-        throw std::runtime_error("Song " + song.id + ": its chart's position or length is below zero.");
-    std::vector<uint8_t> bytes =
-        package.read(static_cast<uint64_t>(song.chart.position), static_cast<size_t>(song.chart.cipher_length));
-    if (bytes.size() != static_cast<size_t>(song.chart.cipher_length))
-        throw std::runtime_error("Song " + song.id + ": the package ends before its chart does.");
-    return bytes;
-}
-
 // The fingerprint of `song`'s chart as `package` holds it now, read the way
-// `decrypt` says.
+// `decrypt` says. Throws what stagetour::blob_bytes throws.
 std::string chart_fingerprint(const ByteSource& package, const stagetour::PackageSong& song,
                               stagetour::Decrypt decrypt) {
-    return stage_tour_chart_fingerprint(song, stagetour::kPackageVersion, encrypted_chart(package, song), decrypt);
+    return stage_tour_chart_fingerprint(song, stagetour::kPackageVersion,
+                                        stagetour::blob_bytes(package, song.chart, song.id), decrypt);
 }
 
 }  // namespace
