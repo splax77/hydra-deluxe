@@ -27,20 +27,20 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "render/track_state.h"
-#include "stagetour/song_file.h"  // SongSource::Decrypt
+#include "stagetour/song_file.h"  // Decrypt
 #include "store/record_store.h"
 
 namespace hydra::ui {
 
-// A Stage Tour install to read songs from: the install folder and how its
-// songs are decrypted (stagetour::SongSource's two arguments), and the install's
-// Steam build id (stagetour::InstallSearch::build_id), which the library scan
-// keys its rows by. The Preview reads the first two only. The Preview, the
+// A Stage Tour install to read songs from: the install folder, how its songs
+// are decrypted (stagetour::Decrypt), and the install's Steam build id
+// (stagetour::InstallSearch::build_id), which the library scan keys its rows
+// by. All three are what app::open_stage_tour_songs takes. The Preview, the
 // app's scan, batch and click, and the Path Builder all name an install this
 // way.
 struct StageTourPlace {
     std::string folder;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+    stagetour::Decrypt decrypt = stagetour::Decrypt::Dll;
     std::string build_id;
 };
 
@@ -88,7 +88,7 @@ PreviewNotes read_preview_notes(const store::ChartLibraryEntry& entry,
 
 // read_preview_notes for a Stage Tour song, whose library entry's md5 is its
 // song id. `song_file` is that song's decrypted file
-// (stagetour::SongSource::song_file), read by
+// (StageTourSongs::song_file), read by
 // app::resolve_stagetour_preview_song, so the flam chords come along. The
 // length and the no-notes error are read_preview_notes' own.
 PreviewNotes read_stagetour_preview_notes(const store::ChartLibraryEntry& entry,
@@ -147,10 +147,10 @@ struct PreviewJobInputs {
 // same way, and with none the scene is the one built before ghosts existed.
 //
 // A Stage Tour song (`stage_tour` set, PreviewJobInputs::stage_tour) has no
-// file: the job finds the install, opens a stagetour::SongSource on its
-// worker, reads the song file, then runs the notes and the audio
-// (app::resolve_stagetour_preview_stems) one after the other on that one
-// thread, so its decryptor is never used by two threads. Its tracks open
+// file: the job finds the install, asks app::open_stage_tour_songs for the
+// install the process holds open, reads the song file under that handle's
+// lock, then reads the audio (app::resolve_stagetour_preview_stems) on a
+// decryptor opened for that one read. Its tracks open
 // through the same opener as a Clone Hero chart's stems. It has no chart file
 // to have changed, so chart_changed stays false.
 class PreviewLoadJob : public ResultJobBase {
@@ -242,7 +242,8 @@ private:
     void run();
     // A Clone Hero chart: the two branches above, side by side.
     void run_chart_file();
-    // A Stage Tour song: one SongSource, the notes then the audio.
+    // A Stage Tour song: the held install (app::open_stage_tour_songs), the
+    // notes then the audio.
     void run_stage_tour();
     // Branch (b): find and open every stem. Throws JobCancelled when the job
     // is cancelled or `stop` is set (branch (a) failed).
@@ -285,8 +286,8 @@ private:
 // The audio offset stays the first load's too: the speed never scales it
 // (app::audio_ms_of_chart_ms says why). `path` is
 // the path to draw (already drawn_path's answer). `ghost` is PreviewLoadJob's.
-// `stage_tour` is PreviewLoadJob's too: a Stage Tour song is read through a
-// SongSource the job opens on its own worker, with no audio.
+// `stage_tour` is PreviewLoadJob's too: a Stage Tour song is read through the
+// install the process holds open (app::open_stage_tour_songs), with no audio.
 class PreviewNotesJob : public ResultJobBase {
 public:
     PreviewNotesJob(store::ChartLibraryEntry entry, const ChartReading& reading,

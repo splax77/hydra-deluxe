@@ -478,7 +478,9 @@ void PbApp::draw_head(const OpenChart& chart) {
         ui::ScopedFont title(ui::TextRole::Title);
         ImGui::TextUnformatted(chart_title_line(chart).c_str());
     }
-    ImGui::TextDisabled("%s", app::chartmode_key(chart.settings.reading()).c_str());
+    // Spelled for the game the chart was read under.
+    ImGui::TextDisabled("%s",
+                        app::chartmode_key(chart.settings.reading(), *chart.song.game_rules).c_str());
     ImGui::EndGroup();
     if (!chart.has_star_power()) return;
 

@@ -79,15 +79,24 @@ bool open_game_has_early_fill() {
     return has_early_fill(app::game_rules(app::game_mode()));
 }
 
+// Whether the open mode's game offers the 2x Bass and Note Shuffle choices
+// (GameRules::chart_modifier_rows), and so has them to name. Read like
+// open_game_has_early_fill.
+bool open_game_has_chart_modifiers() {
+    return app::game_rules(app::game_mode()).chart_modifier_rows;
+}
+
 }  // namespace
 
 BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     BatchSettingsSummary out;
     out.difficulty = difficulty_name(s.difficulty());
     if (s.view_prodrums) out.difficulty += app::kFactSeparator + std::string(kProDrumsName);
-    if (s.effective_bass2x()) out.difficulty += app::kFactSeparator + std::string(kBass2xName);
-    if (s.view_noteshuffle)
-        out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
+    if (open_game_has_chart_modifiers()) {
+        if (s.effective_bass2x()) out.difficulty += app::kFactSeparator + std::string(kBass2xName);
+        if (s.view_noteshuffle)
+            out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
+    }
     const app::SettingsText values = setting_values(s);
     out.sp_cap_name = app::cap_name(app::game_mode());
     out.sp_cap = app::cap_value_text(s.sp_cap, app::game_mode());
@@ -136,15 +145,20 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
 // (Settings::analysis_changes, which is what a reset undoes).
 // settings_changes_summary words it; settings_at_defaults asks if it's empty.
 // A game with no early fill names neither the fill rule nor the early fill
-// window, as the batch confirm leaves out their lines.
+// window, as the batch confirm leaves out their lines. A game with no 2x Bass
+// or Note Shuffle choice names neither of those, as the batch confirm does.
 std::vector<std::string> settings_change_phrases(const app::Settings& s) {
     const app::SettingsText values = setting_values(s);
     const bool fill_settings = open_game_has_early_fill();
+    const bool chart_modifiers = open_game_has_chart_modifiers();
     std::vector<std::string> out;
     for (const app::AnalysisSetting setting : s.analysis_changes()) {
         const bool fill_setting = setting == app::AnalysisSetting::Fills ||
                                   setting == app::AnalysisSetting::EarlyFillWindow;
         if (fill_setting && !fill_settings) continue;
+        const bool modifier_setting = setting == app::AnalysisSetting::Bass2x ||
+                                      setting == app::AnalysisSetting::NoteShuffle;
+        if (modifier_setting && !chart_modifiers) continue;
         out.push_back(change_phrase(s, values, setting));
     }
     return out;

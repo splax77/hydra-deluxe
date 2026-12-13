@@ -73,7 +73,7 @@ namespace {
 
 // The user's install (app::require_stage_tour_install), decrypted as
 // `decrypt` says.
-ui::StageTourPlace stage_tour_install_for(stagetour::SongSource::Decrypt decrypt) {
+ui::StageTourPlace stage_tour_install_for(stagetour::Decrypt decrypt) {
     const stagetour::InstallSearch found = app::require_stage_tour_install();
     return ui::StageTourPlace{found.folder, decrypt, found.build_id};
 }
@@ -85,14 +85,14 @@ std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& instal
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel) {
     const app::AnalysisSettings run = settings.batch_run().settings;
-    stagetour::SongSource source(install.folder, install.decrypt);
+    const std::shared_ptr<app::StageTourSongs> songs =
+        app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id);
     // The library's own entry for the song: the scan reads the manifest, not
     // the chart, and lists only the songs the game lists.
-    const app::StageTourScan scan = app::scan_stage_tour_package(
-        source.package(), source.keys(), source.decryptor(), install.build_id);
+    const app::StageTourScan scan = songs->scan();
     const app::ScanItem* listed = app::find_listed_song(scan.entries, song_id);
     if (!listed) throw app::unlisted_song_error(song_id);
-    auto chart = std::make_unique<OpenChart>(app::read_stage_tour_song(source.song_file(song_id), run));
+    auto chart = std::make_unique<OpenChart>(app::read_stage_tour_song(songs->song_file(song_id), run));
     OpenChart& c = *chart;
     c.chart_path = song_id;
     c.stage_tour_install = install;
@@ -180,7 +180,7 @@ void PbState::open_with(const std::string& notespath, const app::Settings& setti
 void PbState::open_stage_tour(const std::string& song_id) {
     const app::Settings settings = load_game_settings(app::GameMode::StageTour);
     // Read here, so the worker never reads the seam while a test sets it.
-    const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();
+    const stagetour::Decrypt decrypt = app::stage_tour_decrypt();
     start_open(song_id, settings, [song_id, settings, decrypt](const std::atomic<bool>* cancel) {
         return load_stage_tour_song(stage_tour_install_for(decrypt), song_id, settings, cancel);
     });

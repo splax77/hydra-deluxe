@@ -1,8 +1,9 @@
 // The Stage Tour way in for the command-line tools: which game a run reads
-// (app/game_flag.h), which database it opens (cli/batch_scope.h), and the
-// opener both tools read
-// a song through (stagetour/song_file.h), on a package and an install folder
-// the tests write (stagetour_bytes.h, stagetour_chart_bytes.h).
+// (app/game_flag.h), which database it opens (cli/batch_scope.h), and how
+// both tools read a song: from a package (stagetour/song_file.h) and from an
+// install folder through the install opener (app/stagetour_song.h), on
+// packages and install folders the tests write (stagetour_bytes.h,
+// stagetour_chart_bytes.h).
 
 #include "doctest.h"
 
@@ -16,6 +17,7 @@
 
 #include "app/config.h"
 #include "app/game_flag.h"
+#include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "json.hpp"
 #include "cli/batch_scope.h"
 #include "cli_process_util.h"
@@ -26,6 +28,7 @@
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
 #include "replay_json.h"      // paths_json
+#include "scoped_game_mode.h"
 #include "search/pather.h"    // analyze_chart
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -106,8 +109,9 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
     const std::vector<uint8_t> song = snare_song_file();
     stinstall::write_install(folder, song, package_with_song);
 
-    st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
-    const std::vector<uint8_t> opened = source.song_file("song_a");
+    // Opened as both tools open an install (app::open_stage_tour_songs).
+    const std::vector<uint8_t> opened =
+        app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "1")->song_file("song_a");
     CHECK(opened == song);
 
     // The chart reader then reads it as the Stage Tour song both tools analyze.
@@ -128,8 +132,11 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     const std::vector<uint8_t> song_bytes = snare_song_file();
     stinstall::write_install(folder, song_bytes, package_with_song);
 
-    // The settings the sandboxed exe reads: the app's defaults.
-    const app::Settings settings{};
+    // The settings the sandboxed exe reads: Stage Tour's defaults, with no
+    // --difficulty given. The open mode is Stage Tour, so the reading and the
+    // key below are Stage Tour's.
+    const ScopedGameMode stage_tour(app::GameMode::StageTour);
+    const app::Settings settings = app::Settings::defaults(app::GameMode::StageTour);
     const hydra::Song song = st::read_stagetour_chart(song_bytes, settings.reading(), settings.rules,
                                                       hydra::fill_rule_for(settings.legacy_fills))
                                  .song;
@@ -165,6 +172,9 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     }();
 
     CHECK(printed["game"].get<std::string>() == app::kStageTourGameWord);
+    // A run with no --difficulty is filed under Stage Tour's own default
+    // difficulty, not Clone Hero's.
+    CHECK(printed["chartmode"].get<std::string>() == settings.chartmode_key());
     CHECK(printed["final"]["total"].get<int64_t>() == best.totalscore());
     const hydra::StarCutoffs cutoffs = hydra::star_cutoffs(best, hydra::kStageTourRules);
     CHECK(printed["stars"]["chart_base_score"].get<int64_t>() == best.chart_base_score());

@@ -20,7 +20,7 @@
 #include "pathbuilder/pb_coach.h"
 #include "search/graph.h"
 #include "search/pather.h"  // PinnedWindow
-#include "stagetour/song_file.h"  // SongSource::Decrypt
+#include "stagetour/song_file.h"  // Decrypt
 #include "store/record_store.h"  // ChartLibraryEntry
 #include "ui/preview_load_job.h"  // StageTourFinder
 
@@ -74,7 +74,7 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 
 // Opens the Stage Tour song `song_id` from `install` under `settings`, on the
 // calling thread, as load_open_chart opens a chart file: the song is read as
-// the Stage Tour batch reads it (stagetour::SongSource, then
+// the Stage Tour batch reads it (app::open_stage_tour_songs, then
 // read_stagetour_chart with the settings' reading, rules and fill rule), and
 // its entry is the library scan's (app::scan_stage_tour_package), so its title
 // and artist are the manifest's. A song the game does not list is refused by

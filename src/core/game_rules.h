@@ -90,6 +90,14 @@ enum class DifficultyList {
     Six,   // the owner's kStageTourDifficulties branch
 };
 
+// Which difficulty a fresh settings file starts on. app::default_difficulty
+// (app/config.cpp) is the owner, and turns it into a Difficulty, since the
+// difficulty type lives in the parse library.
+enum class DefaultDifficulty {
+    Expert,      // Difficulty::Expert
+    ExpertPlus,  // Difficulty::ExpertPlus
+};
+
 // Where the library's songs come from. The library table, its heading and
 // search hint (ui/library_table.cpp, ui/library_model.cpp) and the search
 // tips (app/library_query.cpp) read it.
@@ -179,25 +187,21 @@ struct GameRules {
     // Rests on: game fact, section 2, "The chart" (Beginner plays the Easy
     // notes, Expert+ the Expert notes) and "Kicks".
     DifficultyList difficulty_list;
-    // The word for the streak in the Score breakdown's bonus row.
-    // build_score_breakdown (app/path_view.cpp) is the owner.
-    // Rests on: today's screen; the game's own word is the streak (section
-    // 1, "What it does", "streak multiplier").
-    const char* streak_word;
+    // Which difficulty a fresh settings file starts on (DefaultDifficulty).
+    // Rests on: the user's choice. Offered "Make Expert+ Stage Tour's default,
+    // which matches Clone Hero's default of 2x Bass on.", the user answered
+    // "plan all of the fixes." (session b1bd4715).
+    DefaultDifficulty default_difficulty;
     // Whether the Settings panel offers the SP cap box. render_panel
     // (ui/settings_bar.cpp) is the owner.
     // Rests on: game fact, section 1, "The cap throws the excess away": the
     // cap is the game's own, not a setting.
     bool sp_cap_row;
-    // Whether the Settings panel's Chart group offers 2x Bass and Note
-    // Shuffle. That group, in ui/settings_bar.cpp, is the owner.
+    // Whether the game has the 2x Bass and Note Shuffle chart settings at
+    // all.
     // Rests on: game fact, section 6, "No Kicks" (the only drum modifier), and
     // section 2, "Kicks" (2x kicks are Expert+'s own chart).
     bool chart_modifier_rows;
-    // Whether the rules group prints the speed box's range under it. The
-    // rules group in ui/settings_bar.cpp is the owner.
-    // Rests on: today's screen; nothing is taken away.
-    bool speed_range_note;
     // Where the library's songs come from (LibraryKind).
     // Rests on: game fact, section 2, "Where everything is": every song lives
     // in one package, with no song folders.
@@ -224,14 +228,6 @@ struct GameRules {
     // Rests on: today's rule for each game; nothing is taken away. Stage
     // Tour's is the game fact in section 2, "What ends the song".
     SongLengthRule song_length;
-    // Whether the Activations line ends with the chart's fill and phrase
-    // counts (app::chart_counts_text). build_activations (app/path_view.cpp)
-    // is the owner.
-    // Rests on: the user's clicked-through two-mode mockup,
-    // docs/mockups/two-modes/Main.dc.html. Clone Hero's line there ends "no
-    // SP left over", and Stage Tour's ends "11 fills, 13 Stage Power phrases
-    // in the chart".
-    bool activations_chart_counts;
 };
 
 extern const GameRules kCloneHeroRules;

@@ -4,6 +4,7 @@
 // analysis alone, and stay out of Stage Tour's file.
 #include "doctest.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include "song_digest.h"           // record_hash
 #include "stagetour_chart_bytes.h"  // stchart, the Stage Tour song file builder
 #include "temp_util.h"
+#include "ui/library_parts.h"  // the settings panel's help texts and button label
 
 using hydra::Difficulty;
 using hydra::difficulty_name;
@@ -121,6 +123,33 @@ TEST_CASE("stage tour settings: a Stage Tour difficulty name reads as Expert und
     CHECK(s.difficulty() == Difficulty::ExpertPlus);
 }
 
+// Stage Tour starts on its own default difficulty only when its file names
+// none. A file that stores Expert, whoever wrote it, still loads as Expert,
+// and its next save writes the same line back.
+TEST_CASE("stage tour settings: a stored Expert line is kept, not moved to the default") {
+    const ScopedGameMode st(GameMode::StageTour);
+    const std::string expert = difficulty_name(Difficulty::Expert);
+    // The premise: Expert is not Stage Tour's default, so a line moved to the
+    // default would show.
+    REQUIRE(hydra::app::default_difficulty(GameMode::StageTour) != Difficulty::Expert);
+    const std::string line = "view_difficulty=" + expert;
+    const TempIni ini("st_stored_expert");
+    ini.write(line + "\n");
+
+    const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
+    CHECK(s.view_difficulty == expert);
+    CHECK(s.difficulty() == Difficulty::Expert);
+
+    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+    std::vector<std::string> difficulty_lines;
+    std::ifstream f(ini.path);
+    for (std::string saved; std::getline(f, saved);) {
+        if (!saved.empty() && saved.back() == '\r') saved.pop_back();
+        if (saved.rfind("view_difficulty=", 0) == 0) difficulty_lines.push_back(saved);
+    }
+    CHECK(difficulty_lines == std::vector<std::string>{line});
+}
+
 // A Stage Tour file an earlier build saved may still hold a stage_tour_folder
 // line. It loads, the line changes nothing, and the next save leaves it out.
 // Clone Hero's file never took the line and still refuses it.
@@ -136,7 +165,7 @@ TEST_CASE("stage tour settings: an old install folder line is skipped in Stage T
     const std::string saved = hydra::read_file_text(ini.path);
     REQUIRE_FALSE(saved.empty());
     CHECK(saved.find(key + "=") == std::string::npos);
-    REQUIRE(Settings{}.save_file(ini.path, GameMode::StageTour));
+    REQUIRE(Settings::defaults(GameMode::StageTour).save_file(ini.path, GameMode::StageTour));
     CHECK(hydra::read_file_text(ini.path) == saved);
 
     ini.write(key + "=D:\\Stage Tour\n");
@@ -168,7 +197,8 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     const TempIni ini("st_fill_keys");
     ini.write(fill_lines());
     const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
-    const Settings d;
+    // The defaults a Stage Tour file starts from (Settings::load_file).
+    const Settings d = Settings::defaults(GameMode::StageTour);
     CHECK(s.legacy_fills == d.legacy_fills);
     CHECK(s.early_fill_window_ms == d.early_fill_window_ms);
 
@@ -180,10 +210,14 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     CHECK_FALSE(holds_key(saved, kLegacyFillsKey));
     CHECK_FALSE(holds_key(saved, kEarlyFillWindowKey));
 
-    // Whatever the two fields hold, a Stage Tour save leaves them out.
-    Settings changed;
+    // Whatever the two fields hold, a Stage Tour save leaves them out. The
+    // settings the first save wrote, with only the two fill fields changed, so
+    // any difference between the two files comes from those fields.
+    Settings changed = s;
     changed.legacy_fills = true;
     changed.early_fill_window_ms = hydra::kMaxEarlyFillWindowMs;
+    REQUIRE(changed.legacy_fills != s.legacy_fills);
+    REQUIRE(changed.early_fill_window_ms != s.early_fill_window_ms);
     REQUIRE(changed.save_file(ini.path, GameMode::StageTour));
     CHECK(hydra::read_file_text(ini.path) == saved);
 }
@@ -259,7 +293,9 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
     // The premise of every check below: the song is Stage Tour's, it holds
     // fills, and the best path activates, so the fill rule has fills to judge.
     REQUIRE(base_song.game_rules == &hydra::kStageTourRules);
-    REQUIRE(base_song.fill_count() >= 2);
+    REQUIRE(std::count_if(base_song.sequence.begin(), base_song.sequence.end(),
+                          [](const hydra::SongTimestamp& ts) { return ts.has_activation(); }) >=
+            2);
     REQUIRE_FALSE(base.paths.empty());
     REQUIRE_FALSE(base.best_path().all_activations().empty());
 
@@ -278,4 +314,67 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
             CHECK(hydra::digest::record_hash(record) == hydra::digest::record_hash(base));
         }
     }
+}
+
+// Stage Tour's panel shows its rows only, as Clone Hero's does. What the
+// panel used to print under the Chart group about Stage Tour's two extra
+// difficulties now sits in the Difficulty row's (?), after the sentence
+// Clone Hero's row shows, and Clone Hero's (?) holds none of it: no name of a
+// difficulty its list lacks, and nothing Stage Tour's help adds.
+TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties in Stage Tour only") {
+    using hydra::ui::detail::difficulty_help_text;
+    const std::string clone_hero = difficulty_help_text(GameMode::CloneHero);
+    CHECK(!clone_hero.empty());
+
+    // The premise: the two names are Stage Tour's own, so Clone Hero's help
+    // has no reason to hold them.
+    for (Difficulty d : {Difficulty::Beginner, Difficulty::ExpertPlus}) {
+        CAPTURE(difficulty_name(d));
+        REQUIRE(offered(GameMode::StageTour, d));
+        REQUIRE(!offered(GameMode::CloneHero, d));
+        CHECK(clone_hero.find(difficulty_name(d)) == std::string::npos);
+    }
+
+    const std::string stage_tour = difficulty_help_text(GameMode::StageTour);
+    CHECK(stage_tour.substr(0, clone_hero.size()) == clone_hero);
+    CHECK(stage_tour.size() > clone_hero.size());
+    // What Stage Tour's help adds is what Clone Hero's must not hold.
+    const std::string added = stage_tour.substr(clone_hero.size());
+    CHECK(clone_hero.find(added) == std::string::npos);
+    CHECK(stage_tour.find(difficulty_name(Difficulty::Beginner)) != std::string::npos);
+    CHECK(stage_tour.find(difficulty_name(Difficulty::ExpertPlus)) != std::string::npos);
+}
+
+// The panel's speed-range line is gone because the Song speed row's (?)
+// already names both ends of Stage Tour's range.
+TEST_CASE("stage tour settings: the Song speed help names both ends of Stage Tour's range") {
+    const hydra::GameRules& rules = hydra::app::game_rules(GameMode::StageTour);
+    const std::string help = hydra::ui::detail::song_speed_help_text(GameMode::StageTour);
+    CHECK(help.find(std::to_string(rules.min_speed_percent) + "%") != std::string::npos);
+    CHECK(help.find(std::to_string(rules.max_speed_percent) + "%") != std::string::npos);
+}
+
+// The settings button keeps its place on the action row while its label at
+// the defaults fits there. That label is the open mode's: in Stage Tour a
+// default-built Settings is not the defaults (its difficulty is Clone
+// Hero's), so a label built from one would name a setting. Stage Tour runs
+// first, so a label kept from the first mode it was asked in fails in Clone
+// Hero.
+TEST_CASE("stage tour settings: the settings button's default label is the open mode's") {
+    using hydra::ui::detail::default_settings_button_label;
+    using hydra::ui::detail::settings_at_defaults;
+    using hydra::ui::detail::settings_button_label;
+    for (GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
+        CAPTURE(static_cast<int>(mode));
+        const ScopedGameMode open(mode);
+        // What "Reset to defaults" leaves behind, the panel's own defaults.
+        const Settings reset = Settings{}.with_analysis_defaults();
+        REQUIRE(settings_at_defaults(reset));
+        CHECK(default_settings_button_label() == settings_button_label(reset, false));
+    }
+    // The premise of the Stage Tour pass: a default-built Settings is not
+    // Stage Tour's defaults, so the check above can tell the two apart.
+    const ScopedGameMode st(GameMode::StageTour);
+    CHECK(!settings_at_defaults(Settings{}));
+    CHECK(settings_button_label(Settings{}, false) != default_settings_button_label());
 }

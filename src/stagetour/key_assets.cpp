@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 #include "core/bounds.h"
@@ -57,23 +58,54 @@ KeyAssets read_key_assets(const std::vector<uint8_t>& globalgamemanagers,
     // resources.assets stores a text asset as its name (length, bytes), zero
     // bytes up to the next multiple of four, then its data (length, bytes).
     const std::string_view text = as_text(resources_assets);
+    const std::vector<std::string> names = key_asset_names(globalgamemanagers);
+
+    // Each name's index in `names`, and which lengths some name has, so a
+    // place in the file whose length is no name's is passed over without a
+    // lookup.
+    std::unordered_map<std::string_view, size_t> name_index;
+    size_t longest = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+        name_index.emplace(names[i], i);
+        longest = std::max(longest, names[i].size());
+    }
+    std::vector<bool> is_name_length(longest + 1, false);
+    for (const std::string& name : names) is_name_length[name.size()] = true;
+
+    // How many places hold each name, and the first of them.
+    struct NameHits {
+        size_t count = 0;
+        size_t first = 0;
+    };
+    std::vector<NameHits> places(names.size());
+
+    // One walk over the file. A name counts only where its own length sits
+    // just before it; the same letters inside some longer string do not. So
+    // each place reads the length before it and looks up the bytes that
+    // length covers.
+    for (size_t at = 4; at < text.size(); ++at) {
+        uint32_t length = 0;
+        if (!length_before(resources_assets, at, &length)) continue;
+        if (length > longest || !is_name_length[length]) continue;
+        if (!core::fits(text.size(), at, length)) continue;
+        const auto hit = name_index.find(text.substr(at, length));
+        if (hit == name_index.end()) continue;
+        NameHits& p = places[hit->second];
+        if (p.count == 0) p.first = at;
+        ++p.count;
+    }
+
     const Md5Provider md5;
     KeyAssets out;
-    for (const std::string& name : key_asset_names(globalgamemanagers)) {
-        // The name counts only where its own length sits just before it; the
-        // same letters inside some longer string do not.
-        std::vector<size_t> hits;
-        for (size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-            uint32_t length = 0;
-            if (length_before(resources_assets, at, &length) && length == name.size())
-                hits.push_back(at);
-        }
-        if (hits.size() != 1) {
+    for (size_t i = 0; i < names.size(); ++i) {
+        const std::string& name = names[i];
+        if (places[i].count != 1) {
             out.problems.push_back("The key asset \"" + name + "\" is in resources.assets " +
-                                   std::to_string(hits.size()) + " times, not once.");
+                                   std::to_string(places[i].count) + " times, not once.");
             continue;
         }
-        const uint64_t data_length_at = (static_cast<uint64_t>(hits[0]) + name.size() + 3) & ~uint64_t{3};
+        const uint64_t data_length_at =
+            (static_cast<uint64_t>(places[i].first) + name.size() + 3) & ~uint64_t{3};
         if (!core::fits(resources_assets, data_length_at, 4)) {
             out.problems.push_back("The key asset \"" + name +
                                    "\" ends resources.assets before its data starts.");

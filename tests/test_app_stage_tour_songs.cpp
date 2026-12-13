@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,7 +20,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/stagetour_song.h"  // stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
+#include "app/stagetour_song.h"  // open_stage_tour_songs, stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
 #include "core/winstr.h"         // join_folder, os_path
 #include "pb_open_util.h"        // scratch_settings
 #include "pathbuilder/pb_state.h"
@@ -84,7 +83,7 @@ struct StageTourApp {
           }),
           folder(hydra::app::path_overrides().stagetour_install_folder),
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
-          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
+          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
         stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
         app.wait_store_open();
@@ -157,13 +156,12 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     CHECK(snap.failed == 0);
     CHECK(snap.analyzed == 1);
 
-    // The batch owner's analysis of the same song, on the same install.
-    st::SongSource source(t.folder, st::SongSource::Decrypt::PassThrough);
-    std::mutex lock;
+    // The batch owner's analysis of the same song, on the same install, opened
+    // as hydra_batch opens it (open_stage_tour_songs).
     const hydra::app::BatchRun run = t.app.settings.batch_run();
     const hydra::app::ScanItem item = t.stored_entry();
-    const hydra::app::AnalysisResult expected =
-        hydra::app::stage_tour_item_analyzer(source, lock)(item, run.settings, {});
+    const hydra::app::AnalysisResult expected = hydra::app::stage_tour_item_analyzer(hydra::app::open_stage_tour_songs(
+        t.folder, st::Decrypt::PassThrough, t.app.stage_tour_install().build_id))(item, run.settings, {});
 
     const hydra::ui::BatchJob::SavedRows saved = t.app.batch_job->take_saved_rows();
     REQUIRE(saved.answers.size() == 1);
@@ -200,7 +198,7 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     const hydra::ui::StageTourFinder finder = t.app.stage_tour_finder();
     REQUIRE(finder);
     CHECK(finder().folder == t.folder);
-    CHECK(finder().decrypt == st::SongSource::Decrypt::PassThrough);
+    CHECK(finder().decrypt == st::Decrypt::PassThrough);
     hydra::ChartReading expert;
     expert.difficulty = hydra::Difficulty::Expert;
     t.app.preview->open(entry, expert, hydra::kTestFillRule, nullptr, "", 4);
@@ -209,18 +207,55 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     CHECK_FALSE(t.app.preview->scene().notes.empty());
 }
 
+TEST_CASE("app stage tour: an install is opened once, and another build id opens anew") {
+    using Decrypt = st::Decrypt;
+    hydra::app::release_stage_tour_songs();  // whatever an earlier test left held
+    const std::string first = testtemp::temp_dir("st_songs_once");
+    const std::vector<uint8_t> first_song = stinstall::snare_song_file();
+    stinstall::write_install(first, first_song, package_listing_song_a);
+
+    const std::shared_ptr<hydra::app::StageTourSongs> opened =
+        hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
+    // The key-asset file an open reads whole is gone, so only an install
+    // already held can still read a song.
+    REQUIRE(std::filesystem::remove(
+        hydra::os_path(hydra::join_folder(st::install_files(first).data_folder, "resources.assets"))));
+    const std::shared_ptr<hydra::app::StageTourSongs> again =
+        hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
+    CHECK(again == opened);
+    CHECK(again->song_file("song_a") == first_song);
+    // Between reads the handle holds no game file open, so the package can go.
+    CHECK(std::filesystem::remove(hydra::os_path(st::install_files(first).package)));
+
+    // A second install, under another build id, with another song file.
+    const std::string second = testtemp::temp_dir("st_songs_second");
+    stchart::Chart one_note;
+    one_note.notes[3].push_back({0, stchart::kSnare});
+    const std::vector<uint8_t> second_song = stchart::song_file(one_note);
+    REQUIRE(second_song != first_song);
+    stinstall::write_install(second, second_song, package_listing_song_a);
+    const std::shared_ptr<hydra::app::StageTourSongs> other =
+        hydra::app::open_stage_tour_songs(second, Decrypt::PassThrough, "2");
+    CHECK(other != opened);
+    CHECK(other->song_file("song_a") == second_song);
+
+    hydra::app::release_stage_tour_songs();
+    testtemp::remove_dir(first);
+    testtemp::remove_dir(second);
+}
+
 TEST_CASE("app stage tour: the Path Builder hands its Preview the install it opened the song from") {
     const std::string folder = testtemp::temp_dir("pb_st_finder");
     stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
     hydra::pathbuilder::PbState s;
     CHECK_FALSE(s.stage_tour_finder());  // nothing open
-    s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"},
+    s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough, "1"},
                            "song_a", scratch_settings());
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
     REQUIRE(s.error().empty());
     const hydra::ui::StageTourFinder finder = s.stage_tour_finder();
     REQUIRE(finder);
     CHECK(finder().folder == folder);
-    CHECK(finder().decrypt == st::SongSource::Decrypt::PassThrough);
+    CHECK(finder().decrypt == st::Decrypt::PassThrough);
     testtemp::remove_dir(folder);
 }

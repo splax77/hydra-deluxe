@@ -413,8 +413,8 @@ void render_table(AppState& app, ImVec2 size) {
     LibraryViewState::ColumnWidths& widths = app.library_ui.column_widths;
     const std::vector<ColumnSpec>& columns = widths.specs;
     // A library of songs from the game's install has every column but Folder,
-    // with each song's length under its title, in a table of its own
-    // (library_table_id).
+    // with each song's length under its title when that line is drawn
+    // (title_line below), in a table of its own (library_table_id).
     const bool from_install = songs_from_install(app);
     const char* table_id = library_table_id(app);
     // A dragged column holds until the rows reload or the search changes.
@@ -488,11 +488,12 @@ void render_table(AppState& app, ImVec2 size) {
         (ImGui::TableGetColumnFlags(kColumnArtist) & ImGuiTableColumnFlags_IsEnabled) != 0;
     const bool searching_words = !q.terms.empty();
     // Which second lines this frame draws. The title's (second_line) is for
-    // any frame with a song open and the folder hidden, search or not, and
-    // for every frame of the install's table, whose rows always carry their
-    // length; the artist's (album_line) is for any frame where the album has
-    // no column of its own but Artist is there to carry it.
-    const bool title_line = from_install || (panel_open && !folder_shown);
+    // any frame with a song open and the folder hidden, search or not, in
+    // either table; the install's table never shows its Folder column, so
+    // there it follows only whether a song is open. The artist's (album_line)
+    // is for any frame where the album has no column of its own but Artist
+    // is there to carry it.
+    const bool title_line = panel_open && !folder_shown;
     const bool artist_line = !album_shown && artist_shown;
     // Every row gets the same height (the clipper needs that): two lines
     // while either second line is drawn.

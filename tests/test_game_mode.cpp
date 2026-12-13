@@ -103,9 +103,9 @@ TEST_CASE("game mode: saving Stage Tour's settings leaves Clone Hero's file as i
     {
         const ScopedGameMode st(GameMode::StageTour);
         Settings stage = Settings::load();
-        // Stage Tour's file does not exist yet, so its settings are the
-        // defaults, not Clone Hero's saved speed.
-        CHECK(stage.speed_percent == Settings().speed_percent);
+        // Stage Tour's file does not exist yet, so its settings are Stage
+        // Tour's defaults, not Clone Hero's saved speed.
+        CHECK(stage.speed_percent == Settings::defaults(GameMode::StageTour).speed_percent);
         stage.speed_percent = kStageTourRules.max_speed_percent;
         REQUIRE(stage.save());
         CHECK(Settings::load().speed_percent == kStageTourRules.max_speed_percent);
@@ -189,13 +189,58 @@ TEST_CASE("game mode: every difficulty is filed under its own record key") {
     // (docs/stage-tour/README.md, section 2), so a key that named only the
     // notes would file two difficulties' results as one. The key names the
     // difficulty itself: every difficulty there is gives a different key.
-    for (bool prodrums : {true, false}) {
-        for (bool bass2x : {true, false}) {
-            std::set<std::string> keys;
-            for (hydra::Difficulty d : hydra::kAllDifficulties)
-                keys.insert(hydra::app::chartmode_key(
-                    hydra::ChartReading{d, prodrums, bass2x, false, kNormalSpeedPercent}));
-            CHECK(keys.size() == std::size(hydra::kAllDifficulties));
+    for (GameMode mode : {GameMode::CloneHero, GameMode::StageTour}) {
+        const std::vector<hydra::Difficulty>& offered = hydra::app::offered_difficulties(mode);
+        const hydra::GameRules& rules = hydra::app::game_rules(mode);
+        for (bool prodrums : {true, false}) {
+            for (bool bass2x : {true, false}) {
+                std::set<std::string> keys;
+                for (hydra::Difficulty d : offered)
+                    keys.insert(hydra::app::chartmode_key(
+                        hydra::ChartReading{d, prodrums, bass2x, false, kNormalSpeedPercent}, rules));
+                CHECK(keys.size() == offered.size());
+            }
         }
+    }
+}
+
+TEST_CASE("game mode: a game with no 2x Bass or Note Shuffle choice files neither in its key") {
+    // Stage Tour offers neither choice (GameRules::chart_modifier_rows), so a
+    // reading that asks for them is filed with the one that does not.
+    const hydra::GameRules& rules = hydra::app::game_rules(GameMode::StageTour);
+    REQUIRE_FALSE(rules.chart_modifier_rows);
+    for (hydra::Difficulty d : hydra::app::offered_difficulties(GameMode::StageTour)) {
+        for (bool prodrums : {true, false}) {
+            const hydra::ChartReading plain{d, prodrums, false, false, kNormalSpeedPercent};
+            const std::string key = hydra::app::chartmode_key(plain, rules);
+            CAPTURE(key);
+            for (bool bass2x : {true, false}) {
+                for (bool noteshuffle : {true, false}) {
+                    const hydra::ChartReading r{d, prodrums, bass2x, noteshuffle, kNormalSpeedPercent};
+                    CHECK(hydra::app::chartmode_key(r, rules) == key);
+                }
+            }
+            CHECK(key.find("Bass") == std::string::npos);
+            CHECK(key.find("Note Shuffle") == std::string::npos);
+        }
+    }
+
+    // The open mode's settings ask the same: Settings::chartmode_key with the
+    // 2x Bass box on equals it with the box off.
+    const ScopedGameMode st(GameMode::StageTour);
+    hydra::app::Settings s = hydra::app::Settings::defaults(GameMode::StageTour);
+    s.view_bass2x = true;
+    const std::string on = s.chartmode_key();
+    s.view_bass2x = false;
+    CHECK(s.chartmode_key() == on);
+    CHECK(on.find("Bass") == std::string::npos);
+}
+
+TEST_CASE("game mode: a difficulty word no game offers reads as the open mode's default") {
+    for (GameMode mode : {GameMode::CloneHero, GameMode::StageTour}) {
+        const ScopedGameMode open(mode);
+        hydra::app::Settings s = hydra::app::Settings::defaults(mode);
+        s.view_difficulty = "Legendary";
+        CHECK(s.difficulty() == hydra::app::default_difficulty(mode));
     }
 }

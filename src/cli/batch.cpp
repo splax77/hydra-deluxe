@@ -105,7 +105,7 @@ void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
 }
 
 // A Stage Tour run: the songs of the user's install (app::find_stage_tour_install),
-// opened through stagetour::SongSource and analyzed by
+// opened through app::open_stage_tour_songs and analyzed by
 // app::stage_tour_item_analyzer, into Stage Tour's own database
 // (cli::run_database). A whole-library run saves the scan as Stage Tour's
 // library, as Scan library does; a run over --song ids leaves it alone.
@@ -121,13 +121,12 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
     }
     const hydra::app::BatchRun run = settings.batch_run();
     const std::string db = hydra::cli::run_database(game, dbpath);
-    std::unique_ptr<st::SongSource> source;
+    std::shared_ptr<hydra::app::StageTourSongs> songs;
     hydra::app::StageTourScan scan;
     std::unique_ptr<hydra::store::RecordStore> store_ptr;
     try {
-        source = std::make_unique<st::SongSource>(install.folder, st::SongSource::Decrypt::Dll);
-        scan = hydra::app::scan_stage_tour_package(source->package(), source->keys(), source->decryptor(),
-                                                   install.build_id);
+        songs = hydra::app::open_stage_tour_songs(install.folder, st::Decrypt::Dll, install.build_id);
+        scan = songs->scan();
         store_ptr = hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules), install.build_id);
     } catch (const std::exception& e) {
         return hydra::app::tool_error(e, 2);
@@ -159,8 +158,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
 
     const hydra::app::BatchPlan plan =
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
-    std::mutex source_lock;
-    return run_and_report(plan, run, store, hydra::app::stage_tour_item_analyzer(*source, source_lock));
+    return run_and_report(plan, run, store, hydra::app::stage_tour_item_analyzer(std::move(songs)));
 }
 
 int batch_main() {

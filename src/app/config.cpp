@@ -96,6 +96,14 @@ const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
     throw std::logic_error("offered_difficulties: a difficulty list with no reading");
 }
 
+Difficulty default_difficulty(GameMode mode) {
+    switch (game_rules(mode).default_difficulty) {
+        case DefaultDifficulty::Expert: return Difficulty::Expert;
+        case DefaultDifficulty::ExpertPlus: return Difficulty::ExpertPlus;
+    }
+    throw std::logic_error("default_difficulty: a default difficulty with no reading");
+}
+
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
 GameMode game_mode() { return g_game_mode.load(); }
 
@@ -143,6 +151,12 @@ std::unique_ptr<store::RecordStore> open_store(const std::string& db,
 std::string asset_dir() {
     if (!g_overrides.asset_dir.empty()) return g_overrides.asset_dir;
     return join_folder(join_folder(exe_dir(), "assets"), "preview");
+}
+
+Settings Settings::defaults(GameMode mode) {
+    Settings s;
+    s.view_difficulty = difficulty_name(default_difficulty(mode));
+    return s;
 }
 
 Settings Settings::load() { return load_file(ini_path(), game_mode()); }
@@ -228,8 +242,8 @@ Key only_with_early_fill(Key k) {
     return k;
 }
 
-// In the order save_file writes them. Each key's default is its field's
-// initializer in config.h; the boxes and clamp take their ranges from here.
+// In the order save_file writes them. Each key's default is the file's
+// mode's Settings::defaults; the boxes and clamp take their ranges from here.
 const std::vector<Key>& keys() {
     static const std::vector<Key> k = {
         on_off("is_rescan", &Settings::is_rescan),
@@ -325,7 +339,7 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
 Settings Settings::load_file(const std::string& path) { return load_file(path, game_mode()); }
 
 Settings Settings::load_file(const std::string& path, GameMode mode) {
-    Settings s;
+    Settings s = defaults(mode);
     std::ifstream f(os_path(path));
     if (!f) return s;  // defaults
 
@@ -395,7 +409,7 @@ float Settings::volume_gain(int percent) {
 
 Difficulty Settings::difficulty() const {
     return difficulty_from_name(view_difficulty, offered_difficulties(game_mode()))
-        .value_or(Difficulty::Expert);
+        .value_or(default_difficulty(game_mode()));
 }
 
 // 2x Bass applies at every difficulty, as Clone Hero's Double Kick modifier
@@ -407,12 +421,16 @@ bool Settings::effective_bass2x() const { return view_bass2x; }
 // would no longer find the results already in the store.
 const char* drums_name(bool prodrums) { return prodrums ? "Pro Drums" : "Drums"; }
 
-std::string chartmode_key(const ChartReading& reading) {
+std::string chartmode_key(const ChartReading& reading, const GameRules& rules) {
     const std::string prodrums = drums_name(reading.prodrums);
+    std::string key = std::string(difficulty_name(reading.difficulty)) + " " + prodrums;
+    // A game that offers no 2x Bass or Note Shuffle choice files its results
+    // under the difficulty and the drums word alone, so a choice it does not
+    // offer never reaches its results' names.
+    if (!rules.chart_modifier_rows) return key;
     // These words are stored with every result, so a new spelling would no
     // longer find the results already in the store.
-    std::string bass = reading.bass2x ? "2x Bass" : "1x Bass";
-    std::string key = std::string(difficulty_name(reading.difficulty)) + " " + prodrums + ", " + bass;
+    key += reading.bass2x ? ", 2x Bass" : ", 1x Bass";
     // Only an ending, so a key stored before Note Shuffle existed still names
     // the unshuffled result (D104).
     if (reading.noteshuffle) key += ", Note Shuffle";
@@ -436,10 +454,12 @@ Settings Settings::with_reading(const ChartReading& r) const {
     return out;
 }
 
-std::string Settings::chartmode_key() const { return app::chartmode_key(reading()); }
+std::string Settings::chartmode_key() const {
+    return app::chartmode_key(reading(), game_rules(game_mode()));
+}
 
 Settings Settings::with_analysis_defaults() const {
-    const Settings d;
+    const Settings d = defaults(game_mode());
     Settings out = *this;
     for (const AnalysisField& f : kAnalysisFields)
         std::visit([&](auto member) { out.*member = d.*member; }, f.member);
@@ -447,7 +467,7 @@ Settings Settings::with_analysis_defaults() const {
 }
 
 std::vector<AnalysisSetting> Settings::analysis_changes() const {
-    const Settings d;
+    const Settings d = defaults(game_mode());
     std::vector<AnalysisSetting> out;
     for (const AnalysisField& f : kAnalysisFields) {
         const bool differs =
@@ -459,6 +479,9 @@ std::vector<AnalysisSetting> Settings::analysis_changes() const {
 }
 
 std::optional<Settings> Settings::with_chartmode(const std::string& chartmode) const {
+    // Only Clone Hero results are read back this way (config.h), so the keys
+    // tried are Clone Hero's.
+    const GameRules& clone_hero = game_rules(GameMode::CloneHero);
     for (Difficulty d : kAllDifficulties) {
         for (bool prodrums : {true, false}) {
             for (bool bass2x : {true, false}) {
@@ -468,7 +491,7 @@ std::optional<Settings> Settings::with_chartmode(const std::string& chartmode) c
                     // speed is no part of the chart mode, so it is this
                     // reading's own, kept.
                     const ChartReading r{d, prodrums, bass2x, noteshuffle, speed_percent};
-                    if (app::chartmode_key(r) == chartmode) return with_reading(r);
+                    if (app::chartmode_key(r, clone_hero) == chartmode) return with_reading(r);
                 }
             }
         }

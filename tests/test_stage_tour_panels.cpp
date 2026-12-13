@@ -1,7 +1,5 @@
-// The Paths tab's Activations line from the approved two-mode mockup, read
-// from the engine's own values (build_activations with the chart's counts,
-// app/path_view.h), in each game's form. Also the owner behind the fill count,
-// Song::fill_count.
+// The Paths tab's Activations line in Stage Tour, read from the engine's own
+// values (build_activations, app/path_view.h).
 //
 // The charts are written here with the Stage Tour chart byte builder that
 // stagetour_install.h uses, and read by the real reader
@@ -18,12 +16,10 @@
 #include <utility>
 #include <vector>
 
-#include "chart_text.h"           // testchart, the .chart text writer
-#include "load_util.h"            // load_songbytes_chart with the tests' fill rule
 #include "app/config.h"          // Settings
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
-#include "core/game_rules.h"     // kCloneHeroRules, kStageTourRules
+#include "core/game_rules.h"     // kStageTourRules
 #include "core/model.h"          // HydraRecord, Path
 #include "core/note_window.h"    // ChordTimes
 #include "parse/stagetour_chart.h"
@@ -82,89 +78,27 @@ Song read_panel_song(const stchart::Chart& c, const Settings& settings) {
 
 }  // namespace
 
-TEST_CASE("Song::fill_count counts only the fills that hold an activation note") {
-    const Settings settings{};
-    const Song all = read_panel_song(drum_chart({kNoteFillA, kEmptyFill, kNoteFillC}), settings);
-    const Song without_empty = read_panel_song(drum_chart({kNoteFillA, kNoteFillC}), settings);
-    const Song empty_only = read_panel_song(drum_chart({kEmptyFill}), settings);
-
-    // Each of the two fills with notes inside marks one activation note.
-    CHECK(without_empty.fill_count() == 2);
-    // The fill with no note inside marks none, so it adds nothing to the count
-    // although the chart wrote it.
-    CHECK(empty_only.fill_count() == 0);
-    CHECK(all.fill_count() == without_empty.fill_count());
-}
-
-TEST_CASE("Song::fill_count counts a Clone Hero chart's written fills") {
-    // Two written fills, each with a chord inside it, so each marks one
-    // activation chord; the chart's other chords end no fill.
-    using testchart::line;
-    const std::string drums = testchart::section(
-        "ExpertDrums", line(48, "S 64 48") + line(72, "N 1 0") + line(384, "N 2 0") +
-                           line(1000, "S 64 48") + line(1024, "N 3 0") + line(1500, "N 1 0"));
-    const Song song = load_songbytes_chart(testchart::chart_bytes(drums),
-                                           ChartReading{Difficulty::Expert});
-    CHECK(song.fill_count() == 2);
-}
-
-TEST_CASE("Stage Tour Activations line: the count, then the chart's fills and Stage Power phrases") {
-    // The line follows the game's table (GameRules::activations_chart_counts),
-    // and Stage Tour's says yes.
-    REQUIRE(kStageTourRules.activations_chart_counts);
+// The user asked for Clone Hero's form of the line in Stage Tour too: the
+// activation count, then what is left over, and nothing after it.
+TEST_CASE("Stage Tour's Activations line is Clone Hero's: the count and what is left over, nothing after") {
     const Settings settings{};
     const Song song = read_panel_song(drum_chart({kNoteFillA, kEmptyFill, kNoteFillC}), settings);
     const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
     REQUIRE_FALSE(rec.paths.empty());
     const Path& best = rec.best_path();
 
-    // The counts the view job carries out are the song's own: the chart wrote
-    // three phrases and three fills, one of them with no note inside.
-    const ChartCounts counts = chart_counts(song);
-    CHECK(counts.fills == 2);
-    CHECK(counts.sp_phrases == 3);
-
     const ChordTimes no_chords;
     const ActivationsView st =
-        build_activations(best, rec, nullptr, no_chords, GameMode::StageTour, std::nullopt,
-                          settings.rules, std::nullopt, true, counts);
-    const ActivationsView count_only =
-        build_activations(best, rec, nullptr, no_chords, GameMode::StageTour, std::nullopt,
-                          settings.rules);
+        build_activations(best, rec, nullptr, no_chords, GameMode::StageTour, std::nullopt, settings.rules);
+    const ActivationsView ch =
+        build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero, std::nullopt, settings.rules);
     REQUIRE_FALSE(st.acts.empty());
-    // The activation count leads, as it did alone, and the chart's counts
-    // follow it in the mockup's words.
-    CHECK(st.summary ==
-          count_only.summary + kFactSeparator + "2 fills, 3 Stage Power phrases in the chart");
-}
+    CHECK(st.summary == ch.summary);
 
-TEST_CASE("Stage Tour Activations line: a count of 1 reads singular") {
-    CHECK(chart_counts_text(ChartCounts{1, 1}, GameMode::StageTour) ==
-          "1 fill, 1 Stage Power phrase in the chart");
-    CHECK(chart_counts_text(ChartCounts{1, 2}, GameMode::StageTour) ==
-          "1 fill, 2 Stage Power phrases in the chart");
-    CHECK(chart_counts_text(ChartCounts{0, 1}, GameMode::StageTour) ==
-          "0 fills, 1 Stage Power phrase in the chart");
-}
-
-TEST_CASE("Clone Hero's Activations line does not read the chart's counts") {
-    // The line follows the game's table (GameRules::activations_chart_counts),
-    // and Clone Hero's says no.
-    REQUIRE_FALSE(kCloneHeroRules.activations_chart_counts);
-    const Settings settings{};
-    const Song song = read_panel_song(drum_chart({kNoteFillA, kNoteFillC}), settings);
-    const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
-    REQUIRE_FALSE(rec.paths.empty());
-    const Path& best = rec.best_path();
-
-    const ChordTimes no_chords;
-    const ActivationsView with_counts =
-        build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero, std::nullopt,
-                          settings.rules, std::nullopt, true, chart_counts(song));
-    const ActivationsView without =
-        build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero, std::nullopt,
-                          settings.rules);
-    REQUIRE_FALSE(without.acts.empty());
-    CHECK(with_counts.summary == without.summary);
-    CHECK(with_counts.summary.find("fill") == std::string::npos);
+    // The count of the rows leads, then one separator and the leftover words,
+    // which hold no second separator.
+    const std::string lead = std::to_string(st.acts.size()) + kFactSeparator;
+    REQUIRE(st.summary.size() > lead.size());
+    CHECK(st.summary.substr(0, lead.size()) == lead);
+    CHECK(st.summary.find(kFactSeparator, lead.size()) == std::string::npos);
 }

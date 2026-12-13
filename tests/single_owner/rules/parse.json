@@ -318,6 +318,11 @@
           "why": "checks a report subtitle's tail, not a file format"
         },
         {
+          "file": "tests/test_stage_tour_library_list.cpp",
+          "line_text": "CHECK(hydra::ends_with(heading, game.songs_word));",
+          "why": "checks that the library heading ends with the game's word for several songs, not a file format"
+        },
+        {
           "file": "tests/test_dm_report.cpp",
           "line_text": "CHECK(hydra::ends_with(phrase, clause));",
           "why": "checks the counts phrase's last clause, not a file format"

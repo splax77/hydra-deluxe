@@ -98,25 +98,31 @@ std::vector<uint8_t> read_song_audio(const PackageIndex& index, const KeyAssets&
     return decryptor.audio(song, song_key(keys, song, song_id));
 }
 
-SongSource::SongSource(const std::string& install_folder_utf8, Decrypt decrypt) {
-    const InstallFiles files = install_files(install_folder_utf8);
-    package_ = file_byte_source(files.package);
-    index_ = read_package_index_file(files.package);
-    keys_ = read_key_assets_files(files.data_folder);
-    if (decrypt == Decrypt::PassThrough)
-        decryptor_ = std::make_unique<PassThroughDecryptor>(package_);
-    else
-        decryptor_ = std::make_unique<DllDecryptor>(files.decryptor_dll, files.package);
+namespace {
+
+// A decryptor of the kind `decrypt` names on the install's `files`. The
+// pass-through one reads `package`, which must outlive it.
+std::unique_ptr<Decryptor> open_decryptor(const InstallFiles& files, Decrypt decrypt,
+                                          const ByteSource& package) {
+    if (decrypt == Decrypt::PassThrough) return std::make_unique<PassThroughDecryptor>(package);
+    return std::make_unique<DllDecryptor>(files.decryptor_dll, files.package);
 }
 
-SongSource::~SongSource() = default;
+}  // namespace
 
-std::vector<uint8_t> SongSource::song_file(std::string_view song_id) {
-    return read_song_file(index_, keys_, *decryptor_, song_id);
+InstallIndex read_install_index(const std::string& install_folder_utf8) {
+    InstallIndex out;
+    out.files = install_files(install_folder_utf8);
+    out.index = read_package_index_file(out.files.package);
+    out.keys = read_key_assets_files(out.files.data_folder);
+    return out;
 }
 
-std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) {
-    return read_song_audio(index_, keys_, *decryptor_, song_id);
+void with_package_open(const InstallFiles& files, Decrypt decrypt,
+                       const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use) {
+    const ByteSource package = file_byte_source(files.package);
+    const std::unique_ptr<Decryptor> decryptor = open_decryptor(files, decrypt, package);
+    use(package, *decryptor);
 }
 
 }  // namespace hydra::stagetour

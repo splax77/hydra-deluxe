@@ -8,8 +8,9 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <mutex>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pb_open_util.h"  // scratch_settings, testwait
@@ -22,7 +23,7 @@
 #include "app/config.h"     // GameMode
 #include "app/game_flag.h"  // kGameFlag, kSongFlag, the games' words
 #include "app/launch.h"
-#include "app/stagetour_library.h"  // scan_stage_tour_package
+#include "app/stagetour_library.h"  // StageTourScan
 #include "app/stagetour_song.h"
 #include "core/game_rules.h"  // kStageTourRules
 #include "core/rules.h"       // RulesStamp
@@ -58,7 +59,7 @@ std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, c
 // The test's install, read undecrypted. Its build id only names the scan's
 // results stamp, which the builder does not store.
 StageTourPlace test_install(const std::string& folder) {
-    return StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"};
+    return StageTourPlace{folder, st::Decrypt::PassThrough, "1"};
 }
 
 }  // namespace
@@ -137,15 +138,16 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
     const app::BatchRun run = settings.batch_run();
     const StageTourPlace install = test_install(folder);
 
-    // The batch's route: the install's scan, a plan over the listed song, and
-    // run_batch with app::stage_tour_item_analyzer, as hydra_batch runs it.
-    // The source and the store close before the Path Builder opens the song.
+    // The batch's route: the install opened by app::open_stage_tour_songs, its
+    // scan, a plan over the listed song, and run_batch with
+    // app::stage_tour_item_analyzer, as hydra_batch runs it. The store closes
+    // before the Path Builder opens the song.
     hydra::store::RecordLookup stored;
     std::string failure;  // the batch's sentence for a failed song, shown if the check fails
     {
-        st::SongSource source(install.folder, install.decrypt);
-        const app::StageTourScan scan =
-            app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), install.build_id);
+        std::shared_ptr<app::StageTourSongs> songs =
+            app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id);
+        const app::StageTourScan scan = songs->scan();
         const app::ScanItem* listed = app::find_listed_song(scan.entries, "song_a");
         REQUIRE(listed != nullptr);
         // "song_b" is in the package, but the manifest does not list it.
@@ -155,12 +157,11 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
             folder + "/hydra_stagetour.db", hydra::core::RulesStamp::of(settings.rules), {},
             hydra::store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion, install.build_id));
         REQUIRE_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
-        std::mutex source_lock;
         app::BatchCallbacks callbacks;
         callbacks.on_error = [&](const std::string&, const std::string& sentence, const std::string&) {
             failure = sentence;
         };
-        callbacks.analyze_item = app::stage_tour_item_analyzer(source, source_lock);
+        callbacks.analyze_item = app::stage_tour_item_analyzer(std::move(songs));
         app::run_batch(app::plan_batch({*listed}, {}), run, db, 1, callbacks);
         stored = db.lookup_one("song_a", run.profile);
     }

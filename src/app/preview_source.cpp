@@ -30,7 +30,7 @@
 #include "parse/stagetour_chart.h"
 #include "stagetour/fsb5_reader.h"  // read_fsb5_streams
 #include "stagetour/fsb5_vorbis.h"  // fsb5_stream_ogg_vorbis
-#include "stagetour/song_file.h"    // SongSource
+#include "app/stagetour_song.h"     // StageTourSongs
 
 namespace hydra::app {
 
@@ -402,10 +402,10 @@ std::vector<StageTourTrack> stagetour_preview_tracks(const std::vector<uint8_t>&
     return out;
 }
 
-StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id) {
+StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& install, std::string_view song_id) {
     StageTourPreviewAudio out;
     try {
-        out.tracks = stagetour_preview_tracks(source.song_audio(song_id));
+        out.tracks = stagetour_preview_tracks(install.song_audio(song_id));
     } catch (const std::runtime_error& e) {
         // The chart still previews; the Preview names this failure.
         out.error = plain_error_line(e);

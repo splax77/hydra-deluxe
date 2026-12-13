@@ -178,7 +178,9 @@ The main session runs `hydra_tests.exe` with `-tc=` (test case) or `-sf=`
 (source file) filters. Put quotes around the whole filter, like
 `"-sf=*test_x.cpp"`, because PowerShell splits an unquoted one at its first dot
 and it runs nothing. Give one `-sf=` per command, since doctest keeps only the
-last one.
+last one. A plain run prints only the failed test cases and the totals, with a
+line naming each failed test case just above the totals; add `-r=console` to
+see every test's notes as doctest prints them.
 
 ### Libraries
 

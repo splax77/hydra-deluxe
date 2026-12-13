@@ -13,7 +13,7 @@
 
 #include <cstdint>
 #include <exception>
-#include <mutex>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,15 +25,15 @@
 
 #include "app/config.h"             // Settings, GameMode
 #include "app/launch.h"             // path_builder_args, read_path_builder_args
-#include "app/stagetour_library.h"  // scan_stage_tour_package
-#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, require_stage_tour_install, find_listed_song, stage_tour_item_analyzer
+#include "app/stagetour_library.h"  // StageTourScan
+#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, require_stage_tour_install, open_stage_tour_songs, find_listed_song, stage_tour_item_analyzer
 #include "core/game_rules.h"        // kStageTourRules
 #include "core/model.h"             // group_thousands
 #include "core/winstr.h"            // join_folder
 #include "pathbuilder/pb_state.h"   // OpenChart
 #include "stagetour/install.h"      // InstallSearch
 #include "stagetour/package.h"      // kPackageMagic, kPackageVersion
-#include "stagetour/song_file.h"    // install_files, SongSource
+#include "stagetour/song_file.h"    // install_files, Decrypt
 
 namespace pbtest {
 
@@ -64,18 +64,18 @@ void write_test_install(const std::string& folder) {
 }
 
 // The best path's total the main app stores for kSongId under `settings`:
-// the user's install (app::require_stage_tour_install), whose scan lists the
-// song, analyzed by the main app's analyzer (app::stage_tour_item_analyzer).
-// None when the scan does not list it. Throws what those throw.
+// the user's install (app::require_stage_tour_install), opened as the main
+// app opens it (app::open_stage_tour_songs), whose scan lists the song,
+// analyzed by the main app's analyzer (app::stage_tour_item_analyzer). None
+// when the scan does not list it. Throws what those throw.
 std::optional<int64_t> main_app_best_total(const app::Settings& settings) {
     const st::InstallSearch found = app::require_stage_tour_install();
-    st::SongSource source(found.folder, st::SongSource::Decrypt::PassThrough);
-    const app::StageTourScan scan =
-        app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), found.build_id);
+    const std::shared_ptr<app::StageTourSongs> songs =
+        app::open_stage_tour_songs(found.folder, st::Decrypt::PassThrough, found.build_id);
+    const app::StageTourScan scan = songs->scan();
     const auto* listed = app::find_listed_song(scan.entries, kSongId);
     if (!listed) return std::nullopt;
-    std::mutex source_lock;
-    const auto result = app::stage_tour_item_analyzer(source, source_lock)(*listed, settings.batch_run().settings, {});
+    const auto result = app::stage_tour_item_analyzer(songs)(*listed, settings.batch_run().settings, {});
     return result.record.best_path().totalscore();
 }
 
@@ -119,7 +119,7 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
     }
     IM_CHECK_RETV(expected.has_value(), );
 
-    hydra::app::set_stage_tour_decrypt_for_test(st::SongSource::Decrypt::PassThrough);
+    hydra::app::set_stage_tour_decrypt_for_test(st::Decrypt::PassThrough);
     const std::vector<std::string> line = app::path_builder_args({app::GameMode::StageTour, kSongId});
     h.app->open_command_line(app::read_path_builder_args(line));
     IM_CHECK_RETV(wait_idle(ctx), );

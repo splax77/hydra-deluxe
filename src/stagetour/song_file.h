@@ -9,6 +9,7 @@
 #define HYDRA_STAGETOUR_SONG_FILE_H
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,40 +73,35 @@ std::vector<uint8_t> read_song_file(const PackageIndex& index, const KeyAssets& 
 std::vector<uint8_t> read_song_audio(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
                                      std::string_view song_id);
 
-// An install folder opened for reading songs: its package index, its key
-// assets and a decryptor, each read once.
-class SongSource {
-public:
-    // How the source decrypts. Dll is the install's own AssetLoading.dll.
-    // PassThrough hands each blob back as the package holds it
-    // (PassThroughDecryptor): for files a test wrote, which hold plain bytes.
-    enum class Decrypt { Dll, PassThrough };
-
-    // Opens the install at `install_folder_utf8` (install_files). Throws
-    // std::runtime_error when a file cannot be read, the package is not one
-    // the game reads, or the decryptor cannot be loaded.
-    SongSource(const std::string& install_folder_utf8, Decrypt decrypt);
-    ~SongSource();
-    SongSource(const SongSource&) = delete;
-    SongSource& operator=(const SongSource&) = delete;
-
-    // read_song_file on this install.
-    std::vector<uint8_t> song_file(std::string_view song_id);
-
-    // read_song_audio on this install.
-    std::vector<uint8_t> song_audio(std::string_view song_id);
-
-    const ByteSource& package() const { return package_; }
-    const PackageIndex& index() const { return index_; }
-    const KeyAssets& keys() const { return keys_; }
-    Decryptor& decryptor() { return *decryptor_; }
-
-private:
-    ByteSource package_;  // read by the pass-through decryptor, so declared before it
-    PackageIndex index_;
-    KeyAssets keys_;
-    std::unique_ptr<Decryptor> decryptor_;
+// What an install holds that a read needs and that stays the same between
+// reads: its files' paths, its package index and its key assets. Nothing in
+// it holds a file open or a DLL loaded.
+struct InstallIndex {
+    InstallFiles files;
+    PackageIndex index;
+    KeyAssets keys;
 };
+
+// The install at `install_folder_utf8` (install_files): its package index and
+// key assets, read now, with every file closed again when this returns. Throws
+// std::runtime_error when a file cannot be read or the package is not one the
+// game reads.
+InstallIndex read_install_index(const std::string& install_folder_utf8);
+
+// How songs are decrypted. Dll is the install's own AssetLoading.dll.
+// PassThrough hands each blob back as the package holds it
+// (PassThroughDecryptor): for files a test wrote, which hold plain bytes.
+// Every reader of an install names how it decrypts with this one type; the app,
+// every tool and the tests read an install through app::open_stage_tour_songs
+// (app/stagetour_song.h).
+enum class Decrypt { Dll, PassThrough };
+
+// Runs `use` with the install's package and a decryptor of the kind `decrypt`
+// names, both opened for this one call and closed when it returns, so nothing
+// of the game's stays open or loaded between calls. Throws what opening them
+// throws, and whatever `use` throws.
+void with_package_open(const InstallFiles& files, Decrypt decrypt,
+                       const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use);
 
 }  // namespace hydra::stagetour
 
