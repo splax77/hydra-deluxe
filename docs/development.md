@@ -213,7 +213,8 @@ its own file in a `test_round` folder inside the build folder.
 Each program run, the precheck's too, gets 10 minutes. A run still going then
 is stopped, along with every process it started, such as the test processes
 `hydra_uitest --all` starts. It counts as a failed program, and the round goes
-on to the next one. Its output file keeps what it printed before it was
+on to the next one; a precheck that ran out of time names nothing to run, so
+the round ends there. Its output file keeps what it printed before it was
 stopped. `tools\test_round.ps1` holds the limit, as the default of its
 `-RunLimitSeconds` parameter, which only its self-test passes.
 
