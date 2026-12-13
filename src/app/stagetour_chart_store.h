@@ -8,8 +8,8 @@
 // Each function opens what it needs and closes it before it returns, so
 // nothing stays open between calls.
 
-#ifndef HYDRA_APP_STAGETOUR_STORE_H
-#define HYDRA_APP_STAGETOUR_STORE_H
+#ifndef HYDRA_APP_STAGETOUR_CHART_STORE_H
+#define HYDRA_APP_STAGETOUR_CHART_STORE_H
 
 #include <cstdint>
 #include <optional>
@@ -73,4 +73,4 @@ size_t remove_stale_stage_tour_charts(const std::string& folder_utf8, const std:
 
 }  // namespace hydra::app
 
-#endif  // HYDRA_APP_STAGETOUR_STORE_H
+#endif  // HYDRA_APP_STAGETOUR_CHART_STORE_H

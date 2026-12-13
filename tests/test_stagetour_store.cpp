@@ -5,7 +5,7 @@
 // that install's stamp, so a game update makes them Stale (StoreResults;
 // task S5).
 //
-// The tests at the end are for app/stagetour_store, Hydra's store of
+// The tests at the end are for app/stagetour_chart_store, Hydra's store of
 // decrypted Stage Tour charts: one .sng per chart, named by the chart's
 // fingerprint (plan 2026-12-13-stage-tour-chart-cache, task T2).
 #include "doctest.h"
@@ -24,7 +24,7 @@
 
 #include "app/config.h"  // open_store, store_results, GameMode
 #include "app/report_files.h"  // replacing_temp_path
-#include "app/stagetour_store.h"
+#include "app/stagetour_chart_store.h"
 #include "core/rules.h"  // default_stamp
 #include "core/winstr.h"  // file_byte_source, read_file_bytes, join_folder, os_path
 #include "db_file_util.h"  // scalar_on_file
@@ -270,7 +270,7 @@ TEST_CASE("stage tour: the app's store opener takes the game from the open mode,
     CHECK_THROWS_AS(app::store_results(app::GameMode::StageTour), std::invalid_argument);
 }
 
-// ---- the store of decrypted charts (app/stagetour_store) ------------------
+// ---- the store of decrypted charts (app/stagetour_chart_store) ------------
 //
 // Each test writes a made-up install (stinstall::write_install), reads its one
 // song through the real index reader and the pass-through decryptor, and keeps
