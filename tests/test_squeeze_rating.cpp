@@ -294,12 +294,15 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
             for (const Path* p : record.all_paths()) {
                 for (const Activation& act : p->all_activations()) {
                     ++acts;
-                    REQUIRE_FALSE(act.sp_end_steps.empty());
+                    CHECK_FALSE(act.sp_end_steps.empty());
+                    if (act.sp_end_steps.empty()) continue;
                     const size_t last = act.sp_end_steps.size() - 1;
-                    REQUIRE(act.transfer_post.has_value());
+                    CHECK(act.transfer_post.has_value());
+                    if (!act.transfer_post.has_value()) continue;
                     const std::optional<TransferScale> post =
                         step_transfer_scale(act, last, song.timing());
-                    REQUIRE(post.has_value());
+                    CHECK(post.has_value());
+                    if (!post.has_value()) continue;
                     const TransferScale post_want = ratio_of_step(act, last, song.timing());
                     CHECK(same(*act.transfer_post, post_want));
                     CHECK(same(*post, post_want));
@@ -308,13 +311,17 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
                         if (act.sqinouts[k].kind != SqueezeKind::SqIn) continue;
                         ++sqins;
                         const std::optional<size_t> step = act.squeeze_end_step(k);
-                        REQUIRE(step.has_value());
-                        REQUIRE(*step < act.sp_end_steps.size());
-                        REQUIRE(act.sqinouts[k].transfer.has_value());
+                        CHECK(step.has_value());
+                        if (!step.has_value()) continue;
+                        CHECK(*step < act.sp_end_steps.size());
+                        if (*step >= act.sp_end_steps.size()) continue;
+                        CHECK(act.sqinouts[k].transfer.has_value());
+                        if (!act.sqinouts[k].transfer.has_value()) continue;
                         const TransferScale want = ratio_of_step(act, *step, song.timing());
                         const std::optional<TransferScale> s =
                             step_transfer_scale(act, *step, song.timing());
-                        REQUIRE(s.has_value());
+                        CHECK(s.has_value());
+                        if (!s.has_value()) continue;
                         CHECK(same(*act.sqinouts[k].transfer, want));
                         CHECK(same(*s, want));
                     }
@@ -602,9 +609,9 @@ TEST_CASE("is_scaled: less than the tolerance from 1 is no scale") {
     for (const double closest : {closest_scaled(1.0 + kScaledMinDistance, 2.0),
                                  closest_scaled(1.0 - kScaledMinDistance, 0.0)}) {
         CAPTURE(closest);
-        REQUIRE(is_scaled(closest));
+        CHECK(is_scaled(closest));
         // One step toward 1 is no scale, so this really is the closest.
-        REQUIRE_FALSE(is_scaled(std::nextafter(closest, kIdentityScale)));
+        CHECK_FALSE(is_scaled(std::nextafter(closest, kIdentityScale)));
         CHECK(rounded(closest, kScaleIdentityDigits) != 1.0);
         CHECK(rounded(closest, kScaleIdentityDigits - 1) == 1.0);
     }
@@ -691,7 +698,8 @@ TEST_CASE("rate_activation: every row reads post, by its side of the end") {
         CHECK(n.early == want_early[i]);
         const double want_scale = want_early[i] ? post.early : post.late;
         CHECK(n.scale == want_scale);
-        REQUIRE(n.effective_ms.has_value());
+        CHECK(n.effective_ms.has_value());
+        if (!n.effective_ms.has_value()) continue;
         CHECK(*n.effective_ms ==
               doctest::Approx(figure_by_rule(offsets[i], want_scale)).epsilon(1e-12));
     }
@@ -854,11 +862,13 @@ TEST_CASE("rate_activation: each squeeze records the side squeeze_multiplier pri
             CAPTURE(offset);
             const Activation act = one_squeeze(kind, offset, sqin_scale, post);
             const std::optional<PricedScale> owner = squeeze_multiplier(act, 0);
-            REQUIRE(owner.has_value());
+            CHECK(owner.has_value());
+            if (!owner.has_value()) continue;
             const ActivationRating r = rate_activation(act);
-            REQUIRE(r.scales.has_value());
+            CHECK(r.scales.has_value());
             if (is_sqin) {
-                REQUIRE(r.sqins_read.size() == 1);
+                CHECK(r.sqins_read.size() == 1);
+                if (r.sqins_read.size() != 1) continue;
                 CHECK(reads_only(r.sqins_read[0], owner->press));
                 CHECK_FALSE(r.post_read.early);
                 CHECK_FALSE(r.post_read.late);
@@ -877,14 +887,18 @@ TEST_CASE("rate_activation: the squeezed-out row is rated by its squeeze out's m
         CAPTURE(offset);
         const Activation act = one_squeeze(SqueezeKind::SqOut, offset, TransferScale{}, post);
         const std::optional<PricedScale> owner = squeeze_multiplier(act, 0);
-        REQUIRE(owner.has_value());
+        CHECK(owner.has_value());
+        if (!owner.has_value()) continue;
         const ActivationRating r = rate_activation(act);
-        REQUIRE(r.backends.size() == 1);
-        REQUIRE(r.backends[0].squeezed_out);
+        CHECK(r.backends.size() == 1);
+        if (r.backends.size() != 1) continue;
+        CHECK(r.backends[0].squeezed_out);
+        if (!r.backends[0].squeezed_out) continue;
         // The row asks the owner and gets the squeeze's own answer back.
         const std::optional<PricedScale> row =
             row_multiplier(act, r.backends[0].row, core::default_rules().backend_leeway_ms);
-        REQUIRE(row.has_value());
+        CHECK(row.has_value());
+        if (!row.has_value()) continue;
         CHECK(row->press == owner->press);
         CHECK(row->ratio == owner->ratio);
         CHECK(row->stored == owner->stored);
@@ -915,13 +929,15 @@ TEST_CASE("row_multiplier: a plain row reads the early side exactly when the eng
         row.offset_ms = offset;
         act.backends = {row};
         const std::optional<PricedScale> owner = row_multiplier(act, row, leeway);
-        REQUIRE(owner.has_value());
+        CHECK(owner.has_value());
+        if (!owner.has_value()) continue;
         CHECK(owner->press == want);
         CHECK(owner->stored == *act.transfer_post);
         CHECK(owner->ratio == transfer_side(*act.transfer_post, want));
         // The rating reads the same answer.
         const ActivationRating r = rate_activation(act, leeway);
-        REQUIRE(r.backends.size() == 1);
+        CHECK(r.backends.size() == 1);
+        if (r.backends.size() != 1) continue;
         CHECK(r.backends[0].note.early == (want == Press::Early));
         CHECK(r.backends[0].note.scale == owner->ratio);
         CHECK(reads_only(r.post_read, want));
@@ -1019,7 +1035,8 @@ TEST_CASE("rate_note side at the SP end: a squeeze-out at 0 reads the early side
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
         const ActivationRating r = rate_activation(ca.act);
-        REQUIRE(r.scales.has_value());
+        CHECK(r.scales.has_value());
+        if (!r.scales.has_value()) continue;
         for (const BackendRating& br : r.backends) {
             if (!br.squeezed_out || br.row.offset() != 0.0) continue;
             ++at_end;
@@ -1047,7 +1064,8 @@ TEST_CASE("rate_activation: a rated row has a figure exactly when the side it re
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
         const ActivationRating r = rate_activation(ca.act);
-        REQUIRE(r.scales.has_value());
+        CHECK(r.scales.has_value());
+        if (!r.scales.has_value()) continue;
         bool any_figure = false;
         for (const BackendRating& br : r.backends) {
             CHECK(br.note.effective_ms.has_value() == is_scaled(br.note.scale));
@@ -1077,7 +1095,8 @@ TEST_CASE("timing_tiers: the ladder's edges follow the timing step") {
     REQUIRE(tiers.size() == want_cutoffs.size() + 2);
     for (size_t i = 0; i < want_cutoffs.size(); ++i) {
         CAPTURE(i);
-        REQUIRE(tiers[i].cutoff.has_value());
+        CHECK(tiers[i].cutoff.has_value());
+        if (!tiers[i].cutoff.has_value()) continue;
         CHECK(*tiers[i].cutoff == want_cutoffs[i]);
         // The edges rise up the ladder.
         if (i > 0) {
@@ -1122,7 +1141,8 @@ TEST_CASE("display_backends: the table keeps every row the search stored") {
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
         const std::vector<BackendSqueeze> kept = ca.act.display_backends();
-        REQUIRE(kept.size() == ca.act.backends.size());
+        CHECK(kept.size() == ca.act.backends.size());
+        if (kept.size() != ca.act.backends.size()) continue;
         for (size_t i = 0; i < kept.size(); ++i) {
             ++rows;
             CAPTURE(kept[i].offset());
@@ -1191,7 +1211,7 @@ TEST_CASE("is_frontend_decided: squeezed out, or not counted without a squeeze")
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
         const ActivationRating r = rate_activation(ca.act, leeway);
-        REQUIRE(r.scales.has_value());
+        CHECK(r.scales.has_value());
         for (const BackendRating& br : r.backends) {
             CAPTURE(br.row.offset());
             if (br.squeezed_out) {
@@ -1248,7 +1268,8 @@ TEST_CASE("rate_activation: a plain row inside the leeway is not a frontend sque
             // its raw offset and tagged.
             const double edge = off;
             const ActivationRating at_edge = rate_activation(ca.act, edge);
-            REQUIRE(at_edge.backends.size() == r.backends.size());
+            CHECK(at_edge.backends.size() == r.backends.size());
+            if (at_edge.backends.size() != r.backends.size()) continue;
             const BackendRating& moved = at_edge.backends[i];
             CHECK_FALSE(moved.note.early);
             CHECK(is_frontend_decided(moved, edge));
@@ -1296,7 +1317,8 @@ TEST_CASE("BackendSqueeze::summarystr: a scaled row's word follows its eff. figu
                 ++banded_on_figure;
                 // The band is the figure's; the tag after it is the raw word's.
                 const std::string raw_band = tier_for(need, tiers).first;
-                REQUIRE(raw_word.rfind(raw_band, 0) == 0);
+                CHECK(raw_word.rfind(raw_band, 0) == 0);
+                if (raw_word.rfind(raw_band, 0) != 0) continue;
                 const std::string tag = raw_word.substr(raw_band.size());
                 CHECK(word == tier_for(*br.note.effective_ms, tiers).first + tag);
             } else {
@@ -1352,12 +1374,14 @@ TEST_CASE("build_activations: the Paths tab's backend rows print rate_activation
         const app::ActivationsView view =
             app::build_activations(*path, rec, &timing, chords, app::GameMode::CloneHero,
                                    std::nullopt, rules);
-        REQUIRE(view.acts.size() == acts.size());
+        CHECK(view.acts.size() == acts.size());
+        if (view.acts.size() != acts.size()) continue;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
             const ActivationRating rate = rate_activation(acts[i], rules.backend_leeway_ms);
             const std::vector<app::BackendRowView>& rows = view.acts[i].backends;
-            REQUIRE(rows.size() == rate.backends.size());
+            CHECK(rows.size() == rate.backends.size());
+            if (rows.size() != rate.backends.size()) continue;
             for (size_t r = 0; r < rows.size(); ++r) {
                 const NoteRating& note = rate.backends[r].note;
                 CAPTURE(rows[r].rating);

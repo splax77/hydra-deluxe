@@ -388,14 +388,16 @@ TEST_CASE("single-owner: the row scan flags a copied owner line and a new answer
         std::istringstream in(edited);
         std::vector<RowHit> hits;
         scan_file(state, e.file, e.py, in, [&](const RowHit& h) { hits.push_back(h); });
-        REQUIRE(hits.size() >= 3);  // the owner line itself, the copy, the answer
+        CHECK(hits.size() >= 3);  // the owner line itself, the copy, the answer
+        if (hits.size() < 3) continue;
         for (size_t i = 0; i + 2 < hits.size(); ++i) {
             const RowHit& h = hits[i];
             INFO("line " << h.line << ": " << h.text);
             CHECK(h.rule_index == 0);
             CHECK(h.line <= e.lines);
             CHECK(h.take == Take::taken);
-            REQUIRE(h.listed_index.has_value());
+            CHECK(h.listed_index.has_value());
+            if (!h.listed_index.has_value()) continue;
             const ListedLine& l = listed[*h.listed_index];
             CHECK(l.question == rule.question);
             CHECK(l.file == e.file);
@@ -437,7 +439,8 @@ TEST_CASE("single-owner: the row scan flags a copied owner line and a new answer
             }
             without += line + "\n";
         }
-        REQUIRE(dropped);
+        CHECK(dropped);
+        if (!dropped) continue;
         ScanState after = start_scan(compiled, listed);
         std::istringstream without_in(without);
         scan_file(after, e.file, e.py, without_in, [](const RowHit&) {});
@@ -608,7 +611,8 @@ TEST_CASE("single-owner rules hold in the single files outside the walk") {
             if (s.find('/') == std::string::npos || walk_reads_for(*c.rule, s)) continue;
             std::ifstream in(sourcetree::root() / fs::u8path(s));
             INFO(c.rule->question << ": scoped to " << s << rule_suffix(c.rule->rules_file));
-            REQUIRE(in.good());
+            CHECK(in.good());
+            if (!in.good()) continue;
             scan_single_file(c, s, in, problems);
             ++files_read;
         }
@@ -693,7 +697,8 @@ TEST_CASE("single-owner: a row scoped to a file the walk does not read is read h
             if (code_line.empty()) continue;
             const std::string code = hydra::trim(code_line), commented = mark + code;
             INFO(r.question << ": scoped to " << s << rule_suffix(r.rules_file) << ", adding: " << code);
-            REQUIRE(skipped_comment_line(commented, lang));
+            CHECK(skipped_comment_line(commented, lang));
+            if (!skipped_comment_line(commented, lang)) continue;
             std::string text = hydra::read_file_text((sourcetree::root() / fs::u8path(s)).u8string());
             if (!text.empty() && text.back() != '\n') text += '\n';
             int lines = 0;
@@ -730,7 +735,8 @@ TEST_CASE("single-owner: every row's owner is still where the row says") {
     REQUIRE_FALSE(listed_rules.empty());
     for (const std::string& rel : listed_rules) {
         INFO("a file in the rules folder the loader does not read: " << rel);
-        REQUIRE(rel.rfind(rules_prefix, 0) == 0);
+        CHECK(rel.rfind(rules_prefix, 0) == 0);
+        if (rel.rfind(rules_prefix, 0) != 0) continue;
         CHECK(loaded_files.count("rules/" + rel.substr(rules_prefix.size())) == 1);
     }
     for (const auto& f : files) {
@@ -1009,7 +1015,8 @@ TEST_CASE("single-owner: the anchor guard fails when a real row's example loses 
         }
         const CompiledRule compiled = compile_rule(r);
         const std::vector<std::string> misses = anchor_misses(r);
-        REQUIRE(misses.size() == added.size());
+        CHECK(misses.size() == added.size());
+        if (misses.size() != added.size()) continue;
         for (size_t i = 0; i < added.size(); ++i) {
             INFO("added: " << added[i]);
             CHECK_FALSE(flags_line(compiled, added[i]));
