@@ -210,17 +210,25 @@ its end, whatever the ones before it did; only a failed precheck stops the
 round, because it names nothing to run. Each program's whole output goes to
 its own file in a `test_round` folder inside the build folder.
 
+Each program run, the precheck's too, gets 10 minutes. A run still going then
+is stopped, along with every process it started, such as the test processes
+`hydra_uitest --all` starts. It counts as a failed program, and the round goes
+on to the next one. Its output file keeps what it printed before it was
+stopped. `tools\test_round.ps1` holds the limit, as the default of its
+`-RunLimitSeconds` parameter, which only its self-test passes.
+
 The tool then writes `fix_brief.md` in that folder. The brief holds the
 precheck's lines, then each command with its exit code and wall time, then the
-whole output of every failed command. It also holds the build's errors-only
+whole output of every failed command. A command that ran out of time is named
+with a line saying so, above the output it printed before then. It also holds the build's errors-only
 files from `build_log` that hold an error (MSBuild leaves a file with no text
 in it for a call with no error, and that file is left out), and the whole log
 of a failed target with no such file, such as a failed Ninja target. So unit test,
 GUI test and compile failures are all in one file. A failed round goes to one
 fresh executor with that brief. The tool prints only the brief's path, its line
 count, one line per program, and a line for anything it could not run or
-record. It exits non-zero when any program failed or the precheck printed no
-line for one.
+record. It exits non-zero when any program failed or ran out of time, or the
+precheck printed no line for one.
 Read the brief and the output files with the Read tool, a slice at a time;
 `cat` or `Get-Content` would be trimmed by the shell-output hook. The tool also
 adds one line per run to `test_results.jsonl` in the git common folder, beside
