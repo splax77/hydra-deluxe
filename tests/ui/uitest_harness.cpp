@@ -551,7 +551,7 @@ void scan_library(ImGuiTestContext* ctx) {
     ctx->ItemClick("Continue");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
-    IM_CHECK(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
     if (h.app->library.rows().empty()) {
         std::string problems;
         for (const std::string& e : scan_errors) problems += "\n  " + e;
@@ -701,7 +701,7 @@ void wait_song_analyzed(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     set_panel_ref(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
     IM_CHECK(h.app->viewed.ready());
     // Only now: the headline has landed, so the tab bar stays put.
     ctx->ItemClick("##DetailsTabs/Paths");
