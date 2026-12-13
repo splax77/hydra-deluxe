@@ -74,10 +74,9 @@ DecodedAudio old_decode_with_miniaudio(const uint8_t* data, std::size_t size) {
     return out;
 }
 
-// Not the old decoder: that was stb_vorbis_decode_memory, which rounds every
-// sample to 16-bit. The reader keeps stb_vorbis's floats, so its reference is
-// the whole file decoded to floats in one pass, in blocks of a size the reader
-// never uses.
+// The Vorbis reader keeps stb_vorbis's floats, never rounded to 16-bit, so its
+// reference is the whole file decoded to floats in one pass, in blocks of a
+// size the reader never uses.
 DecodedAudio whole_decode_ogg_vorbis(const uint8_t* data, std::size_t size) {
     int err = 0;
     stb_vorbis* v = stb_vorbis_open_memory(data, static_cast<int>(size), &err, nullptr);
