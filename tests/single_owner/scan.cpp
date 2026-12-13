@@ -440,6 +440,7 @@ TEST_CASE("single-owner: the row scan flags a copied owner line and a new answer
             without += line + "\n";
         }
         CHECK(dropped);
+        if (!dropped) continue;
         ScanState after = start_scan(compiled, listed);
         std::istringstream without_in(without);
         scan_file(after, e.file, e.py, without_in, [](const RowHit&) {});
@@ -611,6 +612,7 @@ TEST_CASE("single-owner rules hold in the single files outside the walk") {
             std::ifstream in(sourcetree::root() / fs::u8path(s));
             INFO(c.rule->question << ": scoped to " << s << rule_suffix(c.rule->rules_file));
             CHECK(in.good());
+            if (!in.good()) continue;
             scan_single_file(c, s, in, problems);
             ++files_read;
         }
@@ -696,6 +698,7 @@ TEST_CASE("single-owner: a row scoped to a file the walk does not read is read h
             const std::string code = hydra::trim(code_line), commented = mark + code;
             INFO(r.question << ": scoped to " << s << rule_suffix(r.rules_file) << ", adding: " << code);
             CHECK(skipped_comment_line(commented, lang));
+            if (!skipped_comment_line(commented, lang)) continue;
             std::string text = hydra::read_file_text((sourcetree::root() / fs::u8path(s)).u8string());
             if (!text.empty() && text.back() != '\n') text += '\n';
             int lines = 0;

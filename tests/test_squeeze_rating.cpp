@@ -893,6 +893,7 @@ TEST_CASE("rate_activation: the squeezed-out row is rated by its squeeze out's m
         CHECK(r.backends.size() == 1);
         if (r.backends.size() != 1) continue;
         CHECK(r.backends[0].squeezed_out);
+        if (!r.backends[0].squeezed_out) continue;
         // The row asks the owner and gets the squeeze's own answer back.
         const std::optional<PricedScale> row =
             row_multiplier(act, r.backends[0].row, core::default_rules().backend_leeway_ms);
