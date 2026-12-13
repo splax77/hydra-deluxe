@@ -749,6 +749,17 @@ struct TreeRefused {
     std::string message;
 };
 
+// A tool body's answer: its text, and whether the step the call asked for
+// happened. add() turns a step that did not into an MCP error with the same
+// text, so a caller that reads isError stops there.
+struct Reply {
+    std::string text;
+    bool ok = true;
+};
+
+Reply done(std::string text) { return {std::move(text), true}; }
+Reply failed(std::string text) { return {std::move(text), false}; }
+
 std::optional<double> seconds_field(const json& msg, const char* key) {
     if (!msg.is_object()) return std::nullopt;
     const auto it = msg.find(key);
@@ -763,11 +774,12 @@ public:
     Helper(fs::path exe_dir, fs::path repo, mcp::Server* server)
         : exe_dir_(std::move(exe_dir)), repo_(std::move(repo)), server_(server) {}
 
-    std::string start(const std::string& mode, const std::optional<std::string>& library_dir,
-                      bool keep, const std::optional<std::string>& worktree) {
+    // Fails when it started no session; the text says why.
+    Reply start(const std::string& mode, const std::optional<std::string>& library_dir,
+                bool keep, const std::optional<std::string>& worktree) {
         std::lock_guard lock(mu_);
         if (mode != "headless" && mode != "window")
-            return "unknown mode \"" + mode + "\"; use \"headless\" or \"window\"";
+            return failed("unknown mode \"" + mode + "\"; use \"headless\" or \"window\"");
         std::vector<std::string> notes;
         if (session_) notes.push_back("stopped the running session first: " + stop_session(false));
         ever_started_ = true;
@@ -777,14 +789,14 @@ public:
             std::tie(exe_dir, repo, tree_line) = session_tree(worktree);
         } catch (const TreeRefused& e) {
             notes.push_back("refused: " + e.message);
-            return join(notes);
+            return failed(join(notes));
         }
-        const fs::path exe = exe_dir / (mode == "headless" ? kHeadlessExe : kWindowExe);
+        const fs::path exe =exe_dir / (mode == "headless" ? kHeadlessExe : kWindowExe);
         if (!fs::is_regular_file(hydra::os_path(exe))) {
             notes.push_back(path_utf8(exe.filename()) + " is not built (looked in " + path_utf8(exe_dir) +
                             "). Ask the main session to build the " +
                             (mode == "headless" ? "hydra_uitest" : "Hydra") + " target.");
-            return join(notes);
+            return failed(join(notes));
         }
         ++count_;
         const std::wstring tag = std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(count_);
@@ -802,7 +814,7 @@ public:
                 // A failed copy refuses too: no snapshot is better than a half one.
                 fs::remove_all(hydra::os_path(scratch), ec);
                 notes.push_back("refused: " + e.message);
-                return join(notes);
+                return failed(join(notes));
             }
             notes.push_back(snap.report);
             args.insert(args.end(), {L"--db", snap.get("hydra.db")->native()});
@@ -834,7 +846,7 @@ public:
         // handles it names).
         if (auto err = s->proc->start(args, stdout_path)) {
             notes.push_back(*err);
-            return join(notes);
+            return failed(join(notes));
         }
         session_ = std::move(s);
         try {
@@ -842,7 +854,7 @@ public:
         } catch (const HydraGone& e) {
             session_.reset();
             notes.push_back(e.message);
-            return join(notes);
+            return failed(join(notes));
         }
         const Session& ss = *session_;
         const json& h = ss.hello;
@@ -856,7 +868,7 @@ public:
             "  helper scratch: " + path_utf8(scratch) + (keep ? " (kept after stop)" : "")};
         if (tree_line) lines.push_back(*tree_line);
         lines.insert(lines.end(), notes.begin(), notes.end());
-        return join(lines);
+        return done(join(lines));
     }
 
     std::string stop(bool keep_window) {
@@ -886,19 +898,21 @@ public:
         if (!note.empty()) server_->log(trim(note));
     }
 
-    std::string send(const std::string& line) {
+    // Fails when Hydra refused the line, or the session is gone.
+    Reply send(const std::string& line) {
         std::lock_guard lock(mu_);
         try {
             const auto reply = command(line);
-            return cap_reply(std::get<2>(reply) + std::get<1>(reply));
+            return {cap_reply(std::get<2>(reply) + std::get<1>(reply)), std::get<0>(reply)};
         } catch (const HydraGone& e) {
-            return cap_reply(e.message);
+            return failed(cap_reply(e.message));
         }
     }
 
     // Run line under a one-off timeout, then put back the one Hydra reported
-    // before it. Hydra judges the number.
-    std::string with_timeout(const std::string& line, std::optional<double> timeout) {
+    // before it. Hydra judges the number. Fails when Hydra refused the
+    // timeout line (its reply is the text) or the line itself.
+    Reply with_timeout(const std::string& line, std::optional<double> timeout) {
         std::lock_guard lock(mu_);
         if (!timeout) return send(line);
         try {
@@ -909,9 +923,9 @@ public:
                 reply = command(line);
                 if (session_.get() == s) command("timeout " + shortest(old));
             }
-            return cap_reply(prefix + std::get<1>(reply));
+            return {cap_reply(prefix + std::get<1>(reply)), std::get<0>(reply)};
         } catch (const HydraGone& e) {
-            return cap_reply(e.message);
+            return failed(cap_reply(e.message));
         }
     }
 
@@ -920,10 +934,12 @@ public:
     // tests/ui/uitest_script.cpp), and it answers each of them. Hydra's live
     // replies carry no line number, so "stopped at line N" is the only one,
     // counting the script's own lines (ADR 0030 gives that to the helper).
-    std::string run(const std::string& script) {
+    // Fails when it stopped before its last line ran.
+    Reply run(const std::string& script) {
         std::lock_guard lock(mu_);
         const std::vector<std::string> lines = split_lines(script);
         std::vector<std::string> out;
+        bool all_ran = true;
         for (std::size_t i = 0; i < lines.size(); ++i) {
             try {
                 auto [ok, text, prefix] = command(lines[i]);
@@ -933,40 +949,43 @@ public:
                 if (!ok) {
                     out.push_back("stopped at line " + std::to_string(i + 1) + " of " +
                                   std::to_string(lines.size()));
+                    all_ran = false;
                     break;
                 }
             } catch (const HydraGone& e) {
                 out.push_back("> " + lines[i]);
                 out.push_back(e.message);
+                all_ran = false;
                 break;
             }
         }
-        return cap_reply(out.empty() ? "no lines to run" : join(out));
+        return {cap_reply(out.empty() ? "no lines to run" : join(out)), all_ran};
     }
 
     // hydra_audio_level: the peak of what the session's Hydra process, and
     // its children, send to Windows over `seconds` ("The audio level" above).
     // Unlike the command tools it never starts a session itself: it measures
-    // only a process the caller started.
-    std::string audio_level(double seconds) {
+    // only a process the caller started. Fails when it measured nothing.
+    Reply audio_level(double seconds) {
         std::lock_guard lock(mu_);
-        if (!session_) return kNoSession;
+        if (!session_) return failed(kNoSession);
         Session& s = *session_;
         // A headless run opens no sound device (audio::set_headless in
         // reset_app, tests/ui/uitest_harness.cpp).
-        if (s.mode == "headless") return "audio level: headless sessions are muted";
+        if (s.mode == "headless") return failed("audio level: headless sessions are muted");
         // A Hydra that has exited sends nothing, so its level would read 0
         // for the wrong reason: say it exited instead.
-        if (s.proc->poll()) return kill_report(s, std::nullopt);
+        if (s.proc->poll()) return failed(kill_report(s, std::nullopt));
         const DWORD pid = s.proc->pid();
         const LevelCapture level = process_tree_peak(pid, to_ms(seconds));
-        if (s.proc->poll()) return kill_report(s, std::nullopt);
+        if (s.proc->poll()) return failed(kill_report(s, std::nullopt));
         if (!level.peak)
-            return "audio level: Windows refused a per-process capture (" + hresult_text(level.refused) + ")";
+            return failed("audio level: Windows refused a per-process capture (" +
+                          hresult_text(level.refused) + ")");
         char peak[32];
         std::snprintf(peak, sizeof(peak), "%.2f", *level.peak);
-        return std::string("audio level: peak ") + peak + " over " + seconds_text(seconds) + " s (Hydra pid " +
-               std::to_string(pid) + ")";
+        return done(std::string("audio level: peak ") + peak + " over " + seconds_text(seconds) +
+                    " s (Hydra pid " + std::to_string(pid) + ")");
     }
 
 private:
@@ -1164,7 +1183,7 @@ private:
     std::pair<Session*, std::string> live_session() {
         if (session_) return {session_.get(), ""};
         if (ever_started_) throw HydraGone{kNoSession};
-        const std::string started = start("headless", std::nullopt, false, std::nullopt);
+        const std::string started = start("headless", std::nullopt, false, std::nullopt).text;
         if (!session_) throw HydraGone{started};
         return {session_.get(), "(" + started + ")\n"};
     }
@@ -1336,7 +1355,7 @@ json output_schema(const std::string& tool) {
 }
 
 void add(mcp::Server& server, const std::string& name, const std::string& description,
-         const std::vector<Param>& params, std::function<std::string(const json&)> body) {
+         const std::vector<Param>& params, std::function<Reply(const json&)> body) {
     mcp::Tool tool;
     tool.name = name;
     tool.description = description;
@@ -1344,9 +1363,12 @@ void add(mcp::Server& server, const std::string& name, const std::string& descri
     tool.output_schema = output_schema(name);
     tool.handler = [fn = std::move(body)](const json& args) {
         try {
-            std::string text = fn(args);
-            mcp::ToolResult r = mcp::ToolResult::ok(text);
-            r.structured = json{{"result", std::move(text)}};
+            Reply reply = fn(args);
+            // A step that did not happen is an error with the same text and,
+            // like a bad argument, no structured result.
+            if (!reply.ok) return mcp::ToolResult::error(std::move(reply.text));
+            mcp::ToolResult r = mcp::ToolResult::ok(reply.text);
+            r.structured = json{{"result", std::move(reply.text)}};
             return r;
         } catch (const BadArgument& e) {
             return mcp::ToolResult::error(e.message);
@@ -1460,13 +1482,16 @@ int main() {
         " keep_window=True leaves the window open for the user to look at, and the reply names the"
         " real-app record written for the session.",
         {{"keep_window", "Keep Window", "boolean", false, false}},
-        [&](const json& a) { return helper.stop(opt_bool(a, "keep_window")); });
+        // A stop always ends the session, so it has no failed step.
+        [&](const json& a) { return done(helper.stop(opt_bool(a, "keep_window"))); });
     add(server, "hydra_reset", "A fresh library in the same session (window mode: back to the snapshot).", {},
         [&](const json&) { return helper.send("reset"); });
     add(server, "hydra_open_song",
         "Open the song with exactly this title: the way to open a song. Hydra types the title into"
-        " the library search, then opens the row whose title equals it; when none does, the reply"
-        " says what the search shows.",
+        " the library search, waits until the search has applied, then opens the first row on"
+        " screen whose title equals it. When several rows share the title, the reply's first line"
+        " names the one it opened: its row number, how many matched, its artist, charter and chart"
+        " folder. When none does, the reply says what the search shows, as an error.",
         {{"title", "Title", "string", true, false}},
         [&](const json& a) { return helper.send("open " + req_string(a, "title")); });
     add(server, "hydra_click",
@@ -1564,7 +1589,9 @@ int main() {
          {"repo", "Repo", "string", true, false},
          {"target", "Target", "string", true, false}},
         [&](const json& a) {
-            return build_pass(repo, req_string(a, "preset"), req_string(a, "repo"), req_string(a, "target"));
+            // A refusal stays a plain reply: the build hooks read this one.
+            return done(
+                build_pass(repo, req_string(a, "preset"), req_string(a, "repo"), req_string(a, "target")));
         });
 
     const int code = server.run_stdio();
