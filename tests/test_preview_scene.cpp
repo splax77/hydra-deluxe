@@ -43,7 +43,8 @@ static void check_notes_follow_song(const Song& song, const PreviewScene& scene)
     size_t k = 0;
     for (const SongTimestamp& ts : song.sequence) {
         for (const ChordNote& n : ts.chord.note_list()) {
-            REQUIRE(k < scene.notes.size());
+            CHECK(k < scene.notes.size());
+            if (k >= scene.notes.size()) { ++k; continue; }
             const PreviewNote& pn = scene.notes[k++];
             CHECK(pn.tick == ts.timecode.ticks());
             CHECK(pn.ms == doctest::Approx(ts.timecode.ms()));
@@ -117,7 +118,8 @@ static void check_phrases_follow_song(const Song& song, const PreviewScene& scen
     size_t k = 0;
     for (const SongTimestamp& ts : song.sequence) {
         if (!ts.flag_sp || !ts.sp_phrase_start.has_value()) continue;
-        REQUIRE(k < scene.sp_phrases.size());
+        CHECK(k < scene.sp_phrases.size());
+        if (k >= scene.sp_phrases.size()) { ++k; continue; }
         const PreviewSpan& span = scene.sp_phrases[k++];
         CHECK(span.start_tick == *ts.sp_phrase_start);
         CHECK(span.end_tick == ts.timecode.ticks());
@@ -157,7 +159,8 @@ static void check_fill_spans_follow_song(const Song& song, const PreviewScene& s
     size_t k = 0;
     for (const SongTimestamp& ts : song.sequence) {
         if (!ts.has_activation()) continue;
-        REQUIRE(k < scene.fills.size());
+        CHECK(k < scene.fills.size());
+        if (k >= scene.fills.size()) { ++k; continue; }
         const PreviewFill& f = scene.fills[k++];
         const int64_t chord = ts.timecode.ticks();
         CHECK(f.chord_tick == chord);
@@ -533,7 +536,8 @@ TEST_CASE("parser keeps the SP-phrase start on the flagged note, on every corpus
             if (!ts.flag_sp) continue;
             ++sp_notes;
             INFO(path << " | SP-phrase end at tick " << ts.timecode.ticks());
-            REQUIRE(ts.sp_phrase_start.has_value());
+            CHECK(ts.sp_phrase_start.has_value());
+            if (!ts.sp_phrase_start.has_value()) continue;
             CHECK(*ts.sp_phrase_start <= ts.timecode.ticks());
         }
     }
@@ -582,7 +586,8 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
             CHECK(scene.notes.size() == bare.notes.size());
             const ActivationWalk acts = p->walk_activations();
-            REQUIRE(scene.activations.size() == acts.size());
+            CHECK(scene.activations.size() == acts.size());
+            if (scene.activations.size() != acts.size()) continue;
             for (size_t i = 0; i < acts.size(); ++i) {
                 INFO(chart << " | path " << p->pathstring() << " | activation " << i);
                 const Activation& a = acts[i];
@@ -591,10 +596,12 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
                 CHECK(pa.tick == a.timecode.ticks());
                 CHECK(pa.ms == doctest::Approx(a.timecode.ms()));
                 CHECK(pa.skipped_fill_ticks == a.skipped_fill_ticks);
-                REQUIRE(pa.sp_end_changes.size() == a.sp_end_steps.size());
-                for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
-                    CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
-                    CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                CHECK(pa.sp_end_changes.size() == a.sp_end_steps.size());
+                if (pa.sp_end_changes.size() == a.sp_end_steps.size()) {
+                    for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
+                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
+                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                    }
                 }
                 // The engine stamps an end on every activation it produces,
                 // so a fresh record always has one.
@@ -1049,8 +1056,8 @@ TEST_CASE("preview scene: each activation's bar arrivals are the record's stored
         for (const Path* p : rec.all_paths()) {
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
             const ActivationWalk acts = p->walk_activations();
-            REQUIRE(scene.activations.size() == acts.size());
-            for (size_t i = 0; i < acts.size(); ++i) {
+            CHECK(scene.activations.size() == acts.size());
+            for (size_t i = 0; i < acts.size() && scene.activations.size() == acts.size(); ++i) {
                 INFO(chart << " | path " << p->pathstring() << " | activation " << i);
                 CHECK(scene.activations[i].bank_rise_ticks == acts[i].bank_rise_ticks);
                 ++lists_checked;
@@ -1083,7 +1090,8 @@ TEST_CASE("preview path label: the notation and which list it came from") {
         for (const PathButtonView& b : build_path_buttons(rec, s.depth_mode, s.depth_value).buttons) {
             CAPTURE(b.notation);
             const std::string label = preview_path_label(b);
-            REQUIRE(label.size() >= b.notation.size());
+            CHECK(label.size() >= b.notation.size());
+            if (label.size() < b.notation.size()) continue;
             CHECK(label.compare(0, b.notation.size(), b.notation) == 0);
             const std::string note = label.substr(b.notation.size());
             switch (b.group) {
