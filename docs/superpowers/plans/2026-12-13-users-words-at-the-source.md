@@ -283,13 +283,13 @@ When the main session launches an agent with the Agent tool, the prompt must be 
 
 A Workflow call holds a script, so the gate cannot judge it at the call (P15). It judges each Workflow agent at its first tool call instead, as the reviewer check does (P17, P18). The text the agent was given must name exactly one built, cleared brief. If not, every call but its hand-back is refused with the reason. What a Workflow script adds around the brief's path is not judged by the hook (P34), so the claim-checker is given the script too.
 
-A claim-checker's own launch is never held, or nothing could start. Every other agent type is held, card writers included, because the approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs" with no exception by type. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
+A claim-checker is held for a built brief but not for a cleared one, or nothing could start: nothing can read a brief before a checker exists. Its own prompt is therefore the builder's sentence too, so the one agent that reads every other brief is not started on text the main session wrote by hand. Every other agent type is held, card writers included, because the approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs" with no exception by type. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
 
 **Acceptance criteria.**
 
 1. An Agent launch whose prompt names a built, cleared brief goes through. One that names a brief nobody cleared is denied. One whose brief was edited after the check is denied. One whose prompt holds any text beyond the builder's sentence is denied.
 2. A built, cleared brief holding the b1bd4715 offer marked as the user's words is still denied at launch.
-3. A claim-checker launch goes through with no brief record at all.
+3. A claim-checker launch with a built brief and no clearing goes through. One whose prompt is not a built brief is denied.
 4. A brief cleared in another session passes when the text is identical. This is the row "Work reviewed in another session, branch or worktree".
 5. The gate reads no branch and no commit, so a move of `main` between the check and the launch changes nothing. A test moves `main` in a fixture repo and launches. This is the row "`main` moving while several sessions work".
 6. A brief built with no plan can be cleared and launched. This is the row "The step the gate was built for sitting outside the plan's phase table".
