@@ -348,7 +348,7 @@ One more thing is outside what any hook here can see: what the main session type
 | P35: The planner's page already tells a planner to move an unhomed promise to an "Out of scope" list for the user to approve. | code | `C:\Users\Patrick\.claude\agents\planner.md:11` `move it to an "Out of scope" list for the user to approve` | checked 2026-12-13 |
 | P36: The hooks repo gates `gates/`, `agents/` and the session-card tools, so each hooks task needs one fresh reviewer. | code | `C:\Users\Patrick\.claude\gates\README.md:170` `So a change to any of them needs one fresh reviewer before it reaches` | checked 2026-12-13 |
 | P37: The user's screen gets only a notice's `STOPPED:` lines and the lines missing at the cap; `user_notice` owns that split. | code | `C:\Users\Patrick\.claude\gates\handback_lines.py:129-131` `The part of a notice text (RECORD_FIELD) that the user's screen gets: its STOPPED lines and the lines` | checked 2026-12-13 |
-| P38: The stamp and hand-back checks run at the `SubagentHandback` call, inside `percall.py`. | code | `C:\Users\Patrick\.claude\gates\README.md:69` `The stamp check also runs at the reviewer's `SubagentHandback` call` | checked 2026-12-13 |
+| P38: The stamp and hand-back checks run at the `SubagentHandback` call, inside `percall.py`. | code | `C:\Users\Patrick\.claude\gates\percall.py:357` `if data.get("tool_name") != "SubagentHandback":` | checked 2026-12-13 |
 
 ## Blind list
 
