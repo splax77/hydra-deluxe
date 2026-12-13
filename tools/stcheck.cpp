@@ -15,7 +15,8 @@
 // With --fresh-store, Stage Tour's database path (app::PathOverrides) is put
 // in the scratch folder, so the store (app::stage_tour_chart_folder, which
 // follows that path) starts empty there and the user's own store is not
-// touched. Without it, the scans fill the user's own store.
+// touched. Without it, the scans fill the user's own store and remove the
+// stored charts the package no longer holds, as the app's own scan does.
 //
 // With --song (app::kSongFlag), the tool checks only the songs named, each by
 // its package index id; it may be given more than once.
