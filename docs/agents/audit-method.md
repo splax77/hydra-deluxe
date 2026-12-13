@@ -4,7 +4,7 @@ An audit here means agents reading Hydra's code to find places where it breaks i
 
 This page is for the main session when it plans an audit, and for every brief it writes during one. Each rule below is here because an earlier audit broke it. "What went wrong before" at the end tells those stories. An audit of the tests also asks every test the questions in `docs/agents/test-rubric.md`, and it checks each test's own account of what should happen against the engine's record before it judges how the test is written.
 
-The short version: past audits were good at finding problems and bad at closing them. Nearly every miss happened after a finding was written, when someone decided it needed no question. So most of this page is about that step.
+The short version: past audits were good at finding problems and bad at closing them. Nearly every miss happened after a finding was written, when someone decided it needed no question, or closed it with a word instead of evidence. So most of this page is about that step.
 
 ## The words this page uses
 
@@ -74,7 +74,7 @@ This is the step where past audits leaked. For each finding, and for each split 
 - for **not a problem**, the sentence saying what each side answers;
 - for **the main session's recommendation**, the recommendation, what it changes, and why the finding was not brought to the user.
 
-Exit 3 needs a ruling that names both values. If the main session can't find one, and neither exit 1 (fixed) nor exit 4 (not a problem) holds, the finding needs a question. How many of those reach the user is the user's rule, in their words of 2026-11-26: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." (session 75aa6e2a-9bbd-496d-9cef-5c37805af1e6). It holds for every audit: chose "Every audit" to "For an audit, audit-method.md and CLAUDE.md say every split with no ruling goes to you as a question, and the main session may not bend that to keep the list short. On 2026-11-26 you wrote: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." (session 75aa6e2a-9bbd-496d-9cef-5c37805af1e6). Was that for that audit only, or every audit?" (session 0c531333-c9c0-432a-bc4c-c52578e64dde).
+Exit 3 needs a ruling that names both values. If the main session can't find one, and neither exit 1 (fixed) nor exit 4 (not a problem) holds, the finding needs a question. How many of those reach the user is the user's rule, in their words of 2026-11-26: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." (session 75aa6e2a-9bbd-496d-9cef-5c37805af1e6). It holds for every audit: chose "Every audit" to "For an audit, audit-method.md and CLAUDE.md say every split with no ruling goes to you as a question, and the main session may not bend that to keep the list short. On 2026-11-26 you wrote: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." Was that for that audit only, or every audit?" (session 0c531333-c9c0-432a-bc4c-c52578e64dde).
 
 So the questions an audit brings the user are grouped into fewer than 10. Each one holds only the highest-priority items that would change a value a user would see. Every other finding that needs a question leaves by exit 5, the main session's recommendation, with its reason written beside the finding. A short question list is the user's rule. A silent closure is still the failure this page exists to stop: every finding has an exit and written evidence, and a fresh agent checks every exit 5 like any other closure (stage 6).
 
@@ -93,6 +93,8 @@ Then the main session checks each exit 3 PASS itself: it greps the quoted words 
 Before a checker calls something "no ruling found", it searches the session cards, not just the decision log. Many rulings were typed in chat and never got a D-record: the 2026-09-24 plan decisions, the 2026-09-26 answers about the 09-25 audit, and the user's words behind finding 53 all live only in cards. Three checkers marked finding 53 "side picked without a ruling" because none of them read card `2026-10-24-a124ccd9`.
 
 ### 7. Ask the user
+
+Stage 5 limits the questions that reach the user to fewer than 10, each grouping the highest-priority items. Every item inside a grouped question still gets every point below, and the user's answer covers only what the question's text shows.
 
 Write each question so the user can rule on exactly what the code does:
 
