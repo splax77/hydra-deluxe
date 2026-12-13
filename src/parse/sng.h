@@ -1,9 +1,9 @@
-// .sng container reading: the one owner of the layout. The note loader
-// (parse/song.cpp), the Preview's audio extractor (app/preview_source.cpp)
-// and the library scan's metadata reader (app/analysis.cpp) all read through
-// here.
+// .sng container reading and writing: the one owner of the layout. The note
+// loader (parse/song.cpp), the Preview's audio extractor
+// (app/preview_source.cpp) and the library scan's metadata reader
+// (app/analysis.cpp) read through here; sng_write writes one.
 //
-//   offset 0..9    prefix (never needed for reading)
+//   offset 0..9    prefix: kSngTag, then kSngVersion (never needed for reading)
 //   offset 10..25  a 16-byte XOR mask
 //   offset 26      u64 LE: the metadata block's length
 //   offset 34      the metadata block: u64 pair count, then pairs of
@@ -19,10 +19,12 @@
 #ifndef HYDRA_PARSE_SNG_H
 #define HYDRA_PARSE_SNG_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -35,6 +37,23 @@ constexpr size_t kSngXorMaskOffset = 10;
 constexpr size_t kSngXorMaskSize = 16;
 constexpr size_t kSngMetadataLenOffset = kSngXorMaskOffset + kSngXorMaskSize;  // 26
 constexpr size_t kSngMetadataOffset = kSngMetadataLenOffset + 8;               // 34
+
+// The prefix the mask follows: the tag, then the version as a u32 LE. Their
+// source is CR-09 on docs/clone-hero/01-reading-a-chart.md. The readers skip
+// the prefix; sng_write writes it.
+constexpr std::string_view kSngTag = "SNGPKG";
+constexpr uint32_t kSngVersion = 1;
+static_assert(kSngTag.size() + sizeof(kSngVersion) == kSngXorMaskOffset,
+              "the mask starts right after the prefix");
+
+// The mask sng_write stores every file under. It is fixed, so the same input
+// always gives the same bytes. Any 16 bytes would read back the same; these
+// are not all zero, so a file's stored bytes are not its plain bytes.
+constexpr std::array<uint8_t, kSngXorMaskSize> kSngWriteMask = [] {
+    std::array<uint8_t, kSngXorMaskSize> mask{};
+    for (size_t i = 0; i < mask.size(); ++i) mask[i] = static_cast<uint8_t>(0x30 + i * 7);
+    return mask;
+}();
 
 struct SngFileEntry {
     std::string name;
@@ -86,6 +105,17 @@ struct SngNotes {
     ChartFormat format = ChartFormat::None;
 };
 SngNotes sng_read_notes(const ByteSource& src, const std::vector<uint8_t>& head);
+
+// ---- writing a .sng --------------------------------------------------------
+
+// A whole .sng holding `metadata` and `files`, each in the order given, in the
+// layout above: the prefix, kSngWriteMask, the metadata block, the file table,
+// then each file's bytes, masked, one straight after another. The same input
+// always gives the same bytes. Throws std::invalid_argument when a file name,
+// key or value is too long for its length field.
+std::vector<uint8_t> sng_write(
+    const std::vector<std::pair<std::string, std::string>>& metadata,
+    const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files);
 
 }  // namespace hydra
 

@@ -84,10 +84,6 @@ std::vector<uint8_t> manifest_bytes(const ByteSource& package, const PackageInde
 
 // ---- the pass-through decryptor ------------------------------------------------
 
-namespace {
-
-// The blob's bytes as the package holds them. Throws when the package ends
-// before the blob does.
 std::vector<uint8_t> blob_bytes(const ByteSource& package, const PackageBlob& blob, const std::string& id) {
     if (blob.position < 0 || blob.cipher_length < 0)
         throw std::runtime_error("Song " + id + ": a blob's position or length is below zero.");
@@ -97,6 +93,8 @@ std::vector<uint8_t> blob_bytes(const ByteSource& package, const PackageBlob& bl
         throw std::runtime_error("Song " + id + ": the package ends before the blob does.");
     return bytes;
 }
+
+namespace {
 
 class PassThroughStream : public AudioStream {
 public:

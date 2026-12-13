@@ -1,7 +1,7 @@
 // The test fixture builders' little-endian writer, forwarding to the one
-// writer in core/little_endian.h. The WAV writer (audio_util.h), the .sng
-// writer (sng_util.h) and the .srb writer (srb_util.h) all append their
-// numbers through here.
+// writer in core/little_endian.h. The WAV writer (audio_util.h) and the .srb
+// writer (srb_util.h) append their numbers through here. The .sng fixture
+// (sng_util.h) calls hydra::sng_write, which writes its own.
 
 #ifndef HYDRA_TESTS_BYTES_UTIL_H
 #define HYDRA_TESTS_BYTES_UTIL_H

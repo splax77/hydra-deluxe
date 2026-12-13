@@ -3,8 +3,9 @@
 // PbApp::open_command_line as the builder's main() reads it. The song comes
 // from an install the test writes into its scratch folder (stagetour_install.h),
 // found through the Stage Tour settings' chosen folder and read undecrypted
-// (app::set_stage_tour_decrypt_for_test). Nothing here comes from the
-// game. The expected score is the main app's own analysis of the same song:
+// (app::set_stage_tour_decrypt_for_test). Its scan is saved first as Stage
+// Tour's library in the harness's database, where the builder reads the
+// song's row. Nothing here comes from the game. The expected score is the main app's own analysis of the same song:
 // app::stage_tour_item_analyzer, which its batch and its click both run.
 
 // First: its Windows headers come before the test engine's, which undefine
@@ -15,6 +16,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,17 +25,22 @@
 #include "../scratch_settings.h"
 #include "../stagetour_install.h"
 
-#include "app/config.h"             // Settings, GameMode
+#include "app/analysis.h"           // save_scan_as_library
+#include "app/config.h"             // Settings, GameMode, db_path
 #include "app/launch.h"             // path_builder_args, read_path_builder_args
 #include "app/stagetour_library.h"  // StageTourScan
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, require_stage_tour_install, open_stage_tour_songs, find_listed_song, stage_tour_item_analyzer
 #include "core/game_rules.h"        // kStageTourRules
 #include "core/model.h"             // group_thousands
+#include "core/rules.h"             // RulesStamp
 #include "core/winstr.h"            // join_folder
+#include "parse/stagetour_chart.h"  // kChartVersion
 #include "pathbuilder/pb_state.h"   // OpenChart
 #include "stagetour/install.h"      // InstallSearch
 #include "stagetour/package.h"      // kPackageMagic, kPackageVersion
 #include "stagetour/song_file.h"    // install_files, Decrypt
+#include "store/record_store.h"     // RecordStore
+#include "store/stored_versions.h"  // StoreResults
 
 namespace pbtest {
 
@@ -79,6 +86,21 @@ std::optional<int64_t> main_app_best_total(const app::Settings& settings) {
     return result.record.best_path().totalscore();
 }
 
+// Saves the user's install's scan as Stage Tour's library
+// (app::save_scan_as_library) in the database at app::db_path, the harness's
+// own file, as Scan library does; the builder reads the song's row from it.
+// Throws the save's problem line, or what the open and the scan throw.
+void save_stage_tour_library(const app::Settings& settings) {
+    const st::InstallSearch found = app::require_stage_tour_install();
+    const app::StageTourScan scan =
+        app::open_stage_tour_songs(found.folder, st::Decrypt::PassThrough, found.build_id)->scan();
+    hydra::store::RecordStore store(
+        app::db_path(app::GameMode::StageTour), hydra::core::RulesStamp::of(settings.rules), {},
+        hydra::store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion, found.build_id));
+    if (const std::optional<std::string> problem = app::save_scan_as_library(store, scan.entries))
+        throw std::runtime_error(*problem);
+}
+
 // The main app launches the builder on a Stage Tour song with the line
 // app::path_builder_args writes for it. The builder opens
 // that song from the install under Stage Tour's rules, and its score is the
@@ -115,6 +137,12 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
         expected = main_app_best_total(settings);
     } catch (const std::exception& e) {
         IM_ERRORF("the main app's analysis of the song failed: %s", e.what());
+        return;
+    }
+    try {
+        save_stage_tour_library(settings);
+    } catch (const std::exception& e) {
+        IM_ERRORF("could not save the install's scan as Stage Tour's library: %s", e.what());
         return;
     }
     IM_CHECK_RETV(expected.has_value(), );

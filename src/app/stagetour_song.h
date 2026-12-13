@@ -8,7 +8,9 @@
 #ifndef HYDRA_APP_STAGETOUR_SONG_H
 #define HYDRA_APP_STAGETOUR_SONG_H
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -54,8 +56,18 @@ std::string unlisted_song_sentence(std::string_view song_id);
 // unlisted_song_sentence, and its kind (core/error_kind.h) makes
 // app::plain_error show that text as the message (kind_sentence in
 // app/user_messages.cpp says which kinds do and whether a details line goes
-// under it). The Path Builder's open throws it.
+// under it).
 KindedError unlisted_song_error(std::string_view song_id);
+
+// The sentence that refuses a song id Stage Tour's saved library has no row
+// for (app::save_scan_as_library writes the rows).
+std::string unscanned_song_sentence(std::string_view song_id);
+
+// The error that refuses a song id Stage Tour's saved library has no row for,
+// or a library with no database file. Its text is unscanned_song_sentence, and
+// its kind is unlisted_song_error's, so it shows the same way. The Path
+// Builder's open throws it.
+KindedError unscanned_song_error(std::string_view song_id);
 
 // The entry in `entries` (a Stage Tour library scan's,
 // app::scan_stage_tour_package) whose id is `song_id`, or null when the game
@@ -70,36 +82,63 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
 // A Stage Tour install read for songs, shared by every reader in the process.
 // It keeps what was read once, the package index and the key assets
 // (stagetour::read_install_index), and holds no game file open between reads:
-// each read opens the package and loads the game's decryptor for that read and
-// closes both after (stagetour::with_package_open). open_stage_tour_songs is
-// the one place it is made.
+// each read opens what it needs for that read and closes it after. A chart is
+// read from Hydra's store of decrypted charts (app/stagetour_chart_store.h, in
+// stage_tour_chart_folder()) when the store holds a current copy, and through
+// the game's decryptor (stagetour::with_package_open) otherwise.
+// open_stage_tour_songs is the one place it is made.
 class StageTourSongs {
 public:
     StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt, std::string build_id);
     StageTourSongs(const StageTourSongs&) = delete;
     StageTourSongs& operator=(const StageTourSongs&) = delete;
 
-    // The decrypted song file of `song_id` (stagetour::read_song_file), under
-    // the lock.
+    // The decrypted song file of `song_id`, under the lock. The package is
+    // opened as a plain file for the chart's encrypted bytes, which give its
+    // fingerprint (stage_tour_chart_fingerprint), and closed. When the store
+    // holds a current copy under that fingerprint, that copy is the answer and
+    // no decryptor is opened. Otherwise the chart is decrypted
+    // (stagetour::read_song_file), stored, and returned. Throws what those
+    // throw: an id the index lacks, a failed decrypt, a store that cannot be
+    // written.
     std::vector<uint8_t> song_file(std::string_view song_id);
 
     // The decrypted audio of `song_id` (stagetour::read_song_audio), on a
     // decryptor of its own, so it takes no lock, as the Preview's audio read
-    // took none before.
+    // took none before. Audio is never stored.
     std::vector<uint8_t> song_audio(std::string_view song_id) const;
 
-    // The library listing (app::scan_stage_tour_package), under the lock.
+    // The library listing (app::scan_stage_tour_package), under the lock, in
+    // one open of the package and the decryptor. In that same open, every song
+    // the package index holds, the ones the game hides included, whose chart
+    // has no current stored copy is decrypted and stored, and then every
+    // stored chart whose fingerprint no song in the index gives is removed
+    // (remove_stale_stage_tour_charts). A chart that fails to decrypt or store
+    // here is left unstored, so the listing is not lost to it; the next
+    // song_file of that song decrypts it and throws what that throws.
     StageTourScan scan();
 
     // The package index and the key assets, read when the install was opened.
     const stagetour::PackageIndex& index() const { return install_.index; }
     const stagetour::KeyAssets& keys() const { return install_.keys; }
 
+    // How many times this handle has opened the game's decryptor, and how many
+    // charts it has decrypted, since it was made. They are read to report
+    // and test what a read cost; nothing decides anything by them.
+    uint64_t decryptor_opens() const { return decryptor_opens_.load(); }
+    uint64_t charts_decrypted() const { return charts_decrypted_.load(); }
+
 private:
+    // stagetour::with_package_open, counted in decryptor_opens_.
+    void with_decryptor(
+        const std::function<void(const ByteSource& package, stagetour::Decryptor& decryptor)>& use) const;
+
     std::string build_id_;
     stagetour::Decrypt decrypt_;
     stagetour::InstallIndex install_;
     std::mutex lock_;  // one decrypting read at a time through this handle
+    mutable std::atomic<uint64_t> decryptor_opens_{0};
+    std::atomic<uint64_t> charts_decrypted_{0};
 };
 
 // The install at `folder` (InstallSearch::folder), decrypted as `decrypt` says,

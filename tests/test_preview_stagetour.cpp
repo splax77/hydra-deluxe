@@ -17,6 +17,7 @@
 #include "app/preview_source.h"
 #include "app/preview_view.h"  // PreviewNote::flam
 #include "scoped_game_mode.h"
+#include "scratch_paths.h"  // ScopedPathOverrides
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"  // StageTourPlace
 #include "wait_util.h"  // poll_until_idle
@@ -115,6 +116,10 @@ TEST_CASE("preview stagetour: with no manifest length a Stage Tour song has no e
 
 TEST_CASE("preview stagetour: audio that is not a sound bank comes back as a whole-song failure with the sound bank reader's refusal") {
     const std::string folder = testtemp::temp_dir("preview_stagetour_install");
+    // Stage Tour's database, and so the stored charts beside it, in the test's folder.
+    const ScopedPathOverrides store_here([&](app::PathOverrides& o) {
+        o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
+    });
     write_install(folder, stchart::song_file(snare_chart(16)));
     // The install as the Preview opens it (app::open_stage_tour_songs).
     const std::shared_ptr<app::StageTourSongs> install =
@@ -156,6 +161,10 @@ size_t checked_flams(const hydra::ui::PreviewController& pc, const st::StageTour
 
 TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its install, with no tracks when its audio is not a sound bank, its flams marked") {
     const std::string folder = testtemp::temp_dir("preview_stagetour_load");
+    // Stage Tour's database, and so the stored charts beside it, in the test's folder.
+    const ScopedPathOverrides store_here([&](app::PathOverrides& o) {
+        o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
+    });
     const stchart::Chart c = snare_chart(16);
     write_install(folder, stchart::song_file(c));
     const ScopedGameMode mode(app::GameMode::StageTour);

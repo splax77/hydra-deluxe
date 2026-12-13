@@ -1,9 +1,11 @@
-// Tests for parse/sng: the one reader of the .sng container layout, used by
-// the note loader, the Preview's audio extractor and the library scan.
+// Tests for parse/sng: the one reader and writer of the .sng container
+// layout. The note loader, the Preview's audio extractor and the library scan
+// read through it.
 //
-// No real .sng is checked in, so the containers here are written by make_sng
-// (sng_util.h) around a real corpus chart's notes file. What a container load
-// gives is checked against that chart's notes read straight from the file.
+// No real .sng is checked in, so the containers here are written by sng_write
+// (most through make_sng in sng_util.h) around a real corpus chart's notes
+// file. What a container load gives is checked against that chart's notes
+// read straight from the file.
 
 #include "doctest.h"
 
@@ -21,13 +23,16 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "app/analysis.h"
 #include "app/user_messages.h"
 #include "byte_source_util.h"
+#include "bytes_util.h"
 #include "core/error_kind.h"
+#include "core/little_endian.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
@@ -62,6 +67,14 @@ std::string sng_fixture_path(const char* name) {
 }
 
 using testtemp::write_bytes;
+
+// `n` bytes that differ from byte to byte, so a length of 256 or more crosses
+// the mask's key period.
+std::vector<uint8_t> payload_of(size_t n) {
+    std::vector<uint8_t> out(n);
+    for (size_t i = 0; i < n; ++i) out[i] = static_cast<uint8_t>((i * 37 + 11) ^ (i >> 3));
+    return out;
+}
 
 // The notes file of the first corpus chart with Expert notes: its path, its
 // file name (notes.mid or notes.chart, the names pick_notes_file takes) and
@@ -253,9 +266,7 @@ TEST_CASE("sng: the note loader reads the chart through the shared reader") {
 
 TEST_CASE("sng: unmasking into the caller's buffer undoes the stored masking") {
     // 1,000 bytes cross the key's 256-byte period several times and end mid-block.
-    std::vector<uint8_t> payload(1000);
-    for (size_t i = 0; i < payload.size(); ++i)
-        payload[i] = static_cast<uint8_t>((i * 37 + 11) ^ (i >> 3));
+    const std::vector<uint8_t> payload = payload_of(1000);
     const std::vector<uint8_t> buf =
         make_sng({}, {{"a.bin", {9, 8, 7}}, {"song.ogg", payload}, {"empty.bin", {}}});
     const auto table = sng_read_file_table(buf);
@@ -483,6 +494,78 @@ TEST_CASE("sng: a container without a notes file is a scan error") {
     CHECK(failed->line == no_notes_failure().line);
     CHECK(errors[0] == failed->line);
     CHECK(app::hash_chart_file(path).empty());
+}
+
+// ---- sng_write --------------------------------------------------------------
+
+namespace {
+
+using SngPairs = std::vector<std::pair<std::string, std::string>>;
+using SngFiles = std::vector<std::pair<std::string, std::vector<uint8_t>>>;
+
+}  // namespace
+
+TEST_CASE("sng: what sng_write writes reads back through the reader") {
+    const CorpusNotes notes = corpus_notes();
+    const SngPairs pairs = {{"song_id", "a1b2c3"}, {"Name", "Song"}};
+    const SngFiles files = {{notes.name, notes.bytes}, {"extra.bin", payload_of(1000)}};
+    const std::vector<uint8_t> buf = sng_write(pairs, files);
+
+    CHECK(sng_read_metadata(buf) == pairs);
+    const std::vector<SngFileEntry> table = sng_read_file_table(buf);
+    REQUIRE(table.size() == files.size());
+    for (size_t i = 0; i < files.size(); ++i) {
+        CAPTURE(i);
+        CHECK(table[i].name == files[i].first);
+        std::vector<uint8_t> got;
+        REQUIRE(sng_decode_file_into(buf, table[i], got));
+        CHECK(got == files[i].second);
+    }
+}
+
+TEST_CASE("sng: what sng_write writes reads back in pieces") {
+    // The first file is longer than the header's first piece, so the piecewise
+    // reads cannot take the second file from the head: each read goes to the
+    // offset its entry gives.
+    const CorpusNotes notes = corpus_notes();
+    const SngFiles files = {{"song.ogg", payload_of(kFirstPieceRead + 1000)},
+                            {notes.name, notes.bytes}};
+    const std::vector<uint8_t> buf = sng_write({{"song_id", "a1b2c3"}}, files);
+    const ByteSource src = memory_byte_source(buf);
+
+    const std::vector<uint8_t> head = sng_read_head(src);
+    REQUIRE(head.size() < buf.size());
+    const std::vector<SngFileEntry> table = sng_read_file_table(head);
+    REQUIRE(table.size() == files.size());
+    for (size_t i = 0; i < files.size(); ++i) {
+        CAPTURE(i);
+        CHECK(table[i].name == files[i].first);
+        const std::optional<std::vector<uint8_t>> got = sng_read_file(src, head, table[i]);
+        REQUIRE(got.has_value());
+        CHECK(*got == files[i].second);
+    }
+    // The note loader's own read of the notes entry takes the same bytes.
+    CHECK(sng_read_notes(src, head).bytes == notes.bytes);
+}
+
+TEST_CASE("sng: sng_write opens with the tag and the version, then its fixed mask") {
+    const SngPairs pairs = {{"song_id", "a1b2c3"}};
+    const SngFiles files = {{"a.bin", {1, 2, 3}}};
+    const std::vector<uint8_t> buf = sng_write(pairs, files);
+    REQUIRE(buf.size() >= kSngXorMaskOffset + kSngXorMaskSize);
+
+    const std::string_view tag(reinterpret_cast<const char*>(buf.data()), kSngTag.size());
+    CHECK(tag == kSngTag);
+    CHECK(core::read_le_u32(buf.data() + kSngTag.size()) == kSngVersion);
+    CHECK(std::equal(kSngWriteMask.begin(), kSngWriteMask.end(),
+                     buf.begin() + static_cast<std::ptrdiff_t>(kSngXorMaskOffset)));
+    // The mask is fixed, so the same input gives the same bytes.
+    CHECK(sng_write(pairs, files) == buf);
+}
+
+TEST_CASE("sng: sng_write refuses a file name too long for its one-byte length") {
+    CHECK_NOTHROW(sng_write({}, {{std::string(255, 'n'), {1}}}));
+    CHECK_THROWS_AS(sng_write({}, {{std::string(256, 'n'), {1}}}), std::invalid_argument);
 }
 
 // More chart_files cases are in test_song_parse.cpp.

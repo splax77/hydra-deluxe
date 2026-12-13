@@ -1625,6 +1625,11 @@ TEST_CASE("a stem that stops early is named once the song plays past its damage"
 TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole song's sound, with no fatal error") {
     namespace st = hydra::stagetour;
     const std::string folder = testtemp::temp_dir("prevctl_stagetour_unread");
+    // Stage Tour's database, and so the stored charts beside it, in the test's folder.
+    const ScopedPathOverrides store_here([&](hydra::app::PathOverrides& o) {
+        o.stagetour_db_path =
+            hydra::join_folder(folder, std::string(hydra::app::database_file_name(hydra::app::GameMode::StageTour)));
+    });
     stchart::Chart chart;
     for (int beat = 0; beat < 16; ++beat)
         chart.notes[3].push_back({beat * stchart::kUsPerQuarter, stchart::kSnare});

@@ -62,6 +62,7 @@
 #include "app/dynamics_breakdown.h"
 #include "app/library_query.h"
 #include "app/rules_file.h"
+#include "app/stagetour_chart_store.h"
 #include "app/stagetour_song.h"
 #include "app/user_messages.h"
 #include "core/model.h"
@@ -1766,12 +1767,24 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
 // one call of what ui::ViewJob::run does for a Stage Tour song:
 // app::open_stage_tour_songs, then app::stage_tour_item_analyzer on it. The
 // first click opens the install and the later ones reuse it, as the app's
-// clicks do, and the line says which. The phase lines come from a second pass
-// that makes the calls a first open makes, one at a time, each timed on its
-// own: the install open's (stagetour::read_install_index), then
-// read_song_file, read_stage_tour_song and analyze_chart. So the phases' sum is near the whole click's time but not
-// equal to it; both are printed, and so is any difference in what the two
-// passes read.
+// clicks do, and the line says which. The next line says whether that click's
+// chart was decrypted now or read from Hydra's store of decrypted charts, from
+// the install handle's own counts (StageTourSongs::charts_decrypted and
+// decryptor_opens).
+//
+// The phase lines come from a second pass that makes the calls a first open
+// makes, one at a time, each timed on its own: the install open's
+// (stagetour::read_install_index), then the chart's read, read_stage_tour_song
+// and analyze_chart. The chart's read follows the whole click. When the click
+// read its chart from the store, the phase is StageTourSongs::song_file
+// itself, which then reads the package's bytes for the chart, works out its
+// fingerprint and reads the stored copy, and loads no DLL. When the click
+// decrypted its chart, the phases are the decrypt's own: the package and
+// decryptor open (stagetour::with_package_open, under the app's own
+// app::stage_tour_decrypt), stagetour::read_song_file, and the close, so the
+// DLL load's cost is still shown. So the phases' sum is near the whole click's
+// time but not equal to it; both are printed, and so is any difference in what
+// the two passes read.
 static int stagetour_click_mode(const std::optional<std::string>& song_id, int clicks) {
     app::set_game_mode(app::GameMode::StageTour);
     const stagetour::InstallSearch install = app::require_stage_tour_install();
@@ -1803,16 +1816,24 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         size_t whole_keys = 0;
         size_t whole_paths = 0;
         int64_t whole_score = 0;
+        // The handle's counts on each side of the analysis, read inside the
+        // timed block because the first click makes the handle there.
+        uint64_t opens_before = 0, opens_after = 0, decrypted_before = 0, decrypted_after = 0;
         auto t = clk::now();
         {
             const std::shared_ptr<app::StageTourSongs> songs =
                 app::open_stage_tour_songs(install.folder, app::stage_tour_decrypt(), install.build_id);
+            opens_before = songs->decryptor_opens();
+            decrypted_before = songs->charts_decrypted();
             const app::AnalysisResult result = app::stage_tour_item_analyzer(songs)(item, settings, no_progress);
+            opens_after = songs->decryptor_opens();
+            decrypted_after = songs->charts_decrypted();
             whole_keys = songs->keys().assets.size();
             whole_paths = result.record.all_paths().size();
             whole_score = result.record.optimal_score().value_or(0);
         }
         const double whole_s = secs_since(t);
+        const bool decrypted_now = decrypted_after != decrypted_before;
         // The first click reads the install's index and keys
         // (app::open_stage_tour_songs); every later one finds them cached.
         const bool first_open = run == 1;
@@ -1826,6 +1847,10 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         // What the analysis found, so the time is shown to be a real analysis.
         std::printf("    the whole click found %zu path(s); best score %lld\n", whole_paths,
                     static_cast<long long>(whole_score));
+        std::printf("    the chart: %s (%llu chart(s) decrypted, the decryptor opened %llu time(s))\n",
+                    decrypted_now ? "decrypted now" : "read from the store",
+                    static_cast<unsigned long long>(decrypted_after - decrypted_before),
+                    static_cast<unsigned long long>(opens_after - opens_before));
 
         // The second pass. The two file names are the ones
         // stagetour::read_key_assets_files reads; the key count check below
@@ -1847,13 +1872,56 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         const stagetour::KeyAssets keys = stagetour::read_key_assets(manager_bytes, resources_bytes);
         const double search_s = secs_since(t);
 
-        t = clk::now();
-        auto decryptor = std::make_unique<stagetour::DllDecryptor>(files.decryptor_dll, files.package);
-        const double dll_s = secs_since(t);
-
-        t = clk::now();
-        const std::vector<uint8_t> song_file = stagetour::read_song_file(index, keys, *decryptor, *song_id);
-        const double decrypt_s = secs_since(t);
+        // The chart's read, as the whole click read it.
+        std::vector<uint8_t> song_file;
+        double fingerprint_s = 0, store_s = 0, dll_s = 0, decrypt_s = 0, close_s = 0;
+        bool store_missed = false;
+        if (!decrypted_now) {
+            // The two steps StageTourSongs::song_file makes before it would
+            // decrypt, each timed: the package's bytes for the chart and the
+            // fingerprint they give, then the stored copy under it.
+            const stagetour::PackageSong& chart_song = stagetour::find_package_song(index, *song_id);
+            const std::string folder = app::stage_tour_chart_folder();
+            t = clk::now();
+            std::string fingerprint;
+            {
+                const ByteSource chart_package = file_byte_source(files.package);
+                fingerprint = app::stage_tour_chart_fingerprint(
+                    chart_song, stagetour::kPackageVersion,
+                    stagetour::blob_bytes(chart_package, chart_song.chart, chart_song.id),
+                    app::stage_tour_decrypt());
+            }
+            fingerprint_s = secs_since(t);
+            t = clk::now();
+            std::optional<std::vector<uint8_t>> stored = app::read_stored_stage_tour_chart(folder, fingerprint);
+            store_s = secs_since(t);
+            if (stored) {
+                song_file = std::move(*stored);
+            } else {
+                // The store no longer holds a current copy: read the chart as
+                // a click does, which decrypts and stores it, so the later
+                // phases still have the song file.
+                store_missed = true;
+                song_file = app::open_stage_tour_songs(install.folder, app::stage_tour_decrypt(), install.build_id)
+                                ->song_file(*song_id);
+            }
+        } else {
+            // The decrypt the whole click made, through the one opener of the
+            // package and the decryptor, with each step timed: the open (the
+            // DLL load), the decrypt, and the close once the call returns.
+            clk::time_point opened{}, decrypted{};
+            t = clk::now();
+            stagetour::with_package_open(files, app::stage_tour_decrypt(),
+                                         [&](const ByteSource&, stagetour::Decryptor& decryptor) {
+                                             opened = clk::now();
+                                             song_file = stagetour::read_song_file(index, keys, decryptor, *song_id);
+                                             decrypted = clk::now();
+                                         });
+            const clk::time_point closed = clk::now();
+            dll_s = std::chrono::duration<double>(opened - t).count();
+            decrypt_s = std::chrono::duration<double>(decrypted - opened).count();
+            close_s = std::chrono::duration<double>(closed - decrypted).count();
+        }
 
         t = clk::now();
         const Song song = app::read_stage_tour_song(song_file, settings);
@@ -1863,23 +1931,27 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         const HydraRecord record = analyze_chart(song, settings);
         const double analyze_s = secs_since(t);
 
-        t = clk::now();
-        decryptor.reset();
-        const double close_s = secs_since(t);
-
         std::printf("    read the package index                %8.3f s\n", index_s);
         std::printf("    read the two key-asset files          %8.3f s  (resources.assets: %zu bytes)\n",
                     files_s, resources_bytes.size());
         std::printf("    search them for the keys              %8.3f s  (%zu key assets read, %zu not read)\n",
                     search_s, keys.assets.size(), keys.problems.size());
-        std::printf("    load the DLL and open the package     %8.3f s\n", dll_s);
-        std::printf("    decrypt the song file                 %8.3f s\n", decrypt_s);
+        if (!decrypted_now) {
+            std::printf("    read the chart's bytes, work out its fingerprint %8.3f s\n", fingerprint_s);
+            std::printf("    read the stored chart                 %8.3f s\n", store_s);
+            if (store_missed)
+                std::printf("    The phase pass decrypted the chart: the store no longer held a current copy.\n");
+        } else {
+            std::printf("    load the DLL and open the package     %8.3f s\n", dll_s);
+            std::printf("    decrypt the song file                 %8.3f s\n", decrypt_s);
+        }
         std::printf("    read the chart                        %8.3f s\n", read_s);
         std::printf("    analyze it                            %8.3f s  (%zu path(s) found; best score %lld)\n",
                     analyze_s, record.all_paths().size(),
                     static_cast<long long>(record.optimal_score().value_or(0)));
-        std::printf("    close the package and free the DLL    %8.3f s\n", close_s);
-        const double sum_s = index_s + files_s + search_s + dll_s + decrypt_s + read_s + analyze_s + close_s;
+        if (decrypted_now) std::printf("    close the package and free the DLL    %8.3f s\n", close_s);
+        const double sum_s =
+            index_s + files_s + search_s + fingerprint_s + store_s + dll_s + decrypt_s + read_s + analyze_s + close_s;
         std::printf("    sum of the phases                     %8.3f s  (whole click minus this: %.3f s)\n",
                     sum_s, whole_s - sum_s);
         if (keys.assets.size() != whole_keys || record.all_paths().size() != whole_paths)

@@ -497,6 +497,7 @@ add_library(hydra_app STATIC
     src/app/song_length.cpp
     src/app/stagetour_library.cpp
     src/app/stagetour_song.cpp
+    src/app/stagetour_chart_store.cpp
     src/app/fill_report.cpp
     src/app/report.cpp
     src/app/report_view.cpp

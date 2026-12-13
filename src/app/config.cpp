@@ -136,6 +136,10 @@ std::string ini_path(GameMode mode) {
     return join_folder(exe_dir(), std::string(settings_file_name(mode)));
 }
 
+std::string stage_tour_chart_folder() {
+    return join_folder(parent_folder(db_path(GameMode::StageTour)), std::string(kStageTourChartFolderName));
+}
+
 std::string db_path() { return db_path(game_mode()); }
 std::string ini_path() { return ini_path(game_mode()); }
 

@@ -425,6 +425,22 @@ Finding the install takes three steps. Stage Tour's Steam app id is 4452700 (`st
 
 From that folder Hydra reads three files: `StageTour_Data/StreamingAssets/songs.pac`, `StageTour_Data/resources.assets` with `globalgamemanagers` for the key assets, and `StageTour_Data/Plugins/x86_64/AssetLoading.dll` for decryption. The package carries its own version (26101901 today) and the game refuses other versions. So Hydra should check the magic and version and stop with a plain message when a game update changes them.
 
+## The charts Hydra stores
+
+Hydra keeps its own decrypted copy of every Stage Tour chart, so a read does not have to load `AssetLoading.dll`. The copies sit in a folder named `hydra_stagetour_charts`, beside Hydra's Stage Tour database `hydra_stagetour.db`. For the user that is the folder that holds Hydra's exe. If the database is moved, the folder moves with it.
+
+Each copy is one `.sng` file. A `.sng` is Clone Hero's one-file song container (CR-09 on `docs/clone-hero/01-reading-a-chart.md`). Each stored one holds a single file: the game's own decrypted song file (section 2, "The chart"), byte for byte as the DLL returned it. It is not converted to a `notes.chart`, so Hydra reads it under Stage Tour's rules, and Clone Hero itself cannot play it. The `.sng`'s name and value pairs hold the song's id, so a person or a tool can tell which song a file is.
+
+A file is named by its chart's fingerprint. The fingerprint is one MD5 over what the chart's decrypt call is given (section 2, "Decryption"): the song's id, the package version, the key asset's MD5, the chart's salt and its encrypted bytes. It also covers which decryptor did the work: the game's DLL, or the pass-through one Hydra's tests use. A stored chart is current when a file with its fingerprint's name exists and Hydra can read the song file out of it. A new song, or a chart whose data the game changed, has no current copy, so Hydra decrypts it. The fingerprint leaves out the chart's position in the package and the DLL's own file. So a game update that only moves a chart, or only replaces `AssetLoading.dll`, makes Hydra decrypt nothing again.
+
+The first library scan decrypts every chart in the package in one load of the DLL, including the songs the game hides from its list. A later scan decrypts only the charts with no current copy. It still loads the DLL once, to read the song list. A chart that fails to decrypt, or whose copy cannot be written, does not stop the scan. It is skipped with no message and stays unstored, and the next read of it decrypts it again. Each scan ends by deleting every file of Hydra's own in the folder whose fingerprint no chart in the package has now. That removes the copy of a song the game removed, the old copy of a chart that changed, and any half-written file a crash left. A file that is not one of Hydra's own, and any sub-folder, is left alone. A file another program holds open is skipped and tried again at the next scan. A read that finds no current copy, such as a tool run before any scan, decrypts the chart then and stores it.
+
+Audio is not stored. The Preview still reads a song's sound from the game's files, so opening a song there still loads the DLL.
+
+The stored charts are the user's own licensed game data. Like the decrypted files in "Reading the files: the tools", they stay on the user's machine, out of the repo, and are never shared. Hydra's installer ships none of them. The copies do not replace the install: Hydra works out each fingerprint from the package, so with no install it reads no chart.
+
+Deleting the folder, or any file in it, is safe. A missing or unreadable copy is the same as no copy. The next read or scan decrypts the chart again and stores it, with no error shown. A read does stop with an error when Hydra cannot make the folder or write the file.
+
 ## What Hydra's numbers can be checked against
 
 Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are the sources, best first:

@@ -76,9 +76,11 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 // calling thread, as load_open_chart opens a chart file: the song is read as
 // the Stage Tour batch reads it (app::open_stage_tour_songs, then
 // read_stagetour_chart with the settings' reading, rules and fill rule), and
-// its entry is the library scan's (app::scan_stage_tour_package), so its title
-// and artist are the manifest's. A song the game does not list is refused by
-// its id, as hydra_batch refuses one. Throws what those throw.
+// its entry is the song's row in Stage Tour's saved library
+// (store::StoreReads::list_chart_library_copies on the database at
+// app::db_path, so Stage Tour must be the open game, as open_stage_tour makes
+// it). A song with no saved row is refused by its id
+// (app::unscanned_song_error). Throws what those throw.
 std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& install,
                                                 const std::string& song_id,
                                                 const app::Settings& settings,
