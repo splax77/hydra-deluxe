@@ -339,7 +339,7 @@ The posture page gains the third rule of section C for the main session's own pr
 
 ### W9: The rescan
 
-**Repo:** Hydra, reports only. **When:** 14 days after the last of W1 to W8 merges (P25). It needs the user's go on that day.
+**Repo:** Hydra, reports only. **When:** 14 days after the last of W1 to W8, W10 and W11 merges (P25), because the chat checks are part of what the rescan measures. It needs the user's go on that day.
 
 It repeats task T6 of the critical-agents plan with the same method, case definition and cap of five scouts in one round (P26). It adds one column: for each new case, which of this plan's checks was in its path, and whether that check fired.
 
