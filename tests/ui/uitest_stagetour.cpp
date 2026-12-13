@@ -538,7 +538,19 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     // The song panel is closed: both headers and both cells are drawn.
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "Album") && on_screen(h, "Charter"); }, 5));
     IM_CHECK(on_screen(h, album));
-    IM_CHECK(on_screen(h, charter));
+    // A charter too wide for its cell is drawn cut straight to the screen,
+    // leaving no text behind (draw_cut_text, ui/widgets.h), and its full text
+    // shows only in the tooltip the cut cell carries. So, as the library
+    // test's folder_under_title does for a cut folder, the mouse rests on the
+    // row's Charter cell while the frame's text is read, and is put back after.
+    // A charter that fits is in the frame's text either way.
+    const ImGuiTestItemInfo charter_header = ctx->ItemInfo("//Hydra/**/Charter");
+    const ImGuiTestItemInfo song_row = ctx->ItemInfo(("//Hydra/**/" + escape_ref(row.title)).c_str());
+    if (ctx->IsError()) return;
+    const ImVec2 back = ImGui::GetIO().MousePos;
+    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.GetCenter().y));
+    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, charter); }, 5));
+    if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
 
     // The song panel opens: both columns make way, and the album goes under
     // the artist.
