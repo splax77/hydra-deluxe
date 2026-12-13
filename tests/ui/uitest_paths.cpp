@@ -289,64 +289,67 @@ void test_paths_list(ImGuiTestContext* ctx) {
     if (!open_burnout(ctx)) return;
     const hydra::HydraRecord& rec = *h.app->viewed.record;
     const hydra::app::PathButtonsView& list = shown_buttons(*h.app);
-    IM_CHECK(!list.buttons.empty());
+    IM_CHECK_NO_RET(!list.buttons.empty());
     if (list.buttons.empty()) return;
     // The record's best path is the first button, under Optimal.
-    IM_CHECK(list.buttons[0].path == &rec.best_path());
-    IM_CHECK(list.buttons[0].group == Group::Optimal);
+    IM_CHECK_NO_RET(list.buttons[0].path == &rec.best_path());
+    IM_CHECK_NO_RET(list.buttons[0].group == Group::Optimal);
     size_t within = list.buttons.size();
     size_t allzero = list.buttons.size();
     for (size_t i = 0; i < list.buttons.size(); ++i) {
         const hydra::app::PathButtonView& b = list.buttons[i];
-        IM_CHECK(b.path != nullptr);
+        IM_CHECK_NO_RET(b.path != nullptr);
         if (b.path == nullptr) return;
         // Each button names its own path, and shows what the view gives it.
-        IM_CHECK_STR_EQ(b.notation.c_str(), b.path->pathstring().c_str());
-        IM_CHECK(on_screen(h, b.title));
-        if (!b.timing.empty()) IM_CHECK(on_screen(h, b.timing));
-        if (!b.detail.empty()) IM_CHECK(on_screen(h, b.detail));
+        IM_CHECK_STR_EQ_NO_RET(b.notation.c_str(), b.path->pathstring().c_str());
+        IM_CHECK_NO_RET(on_screen(h, b.title));
+        if (!b.timing.empty()) IM_CHECK_NO_RET(on_screen(h, b.timing));
+        if (!b.detail.empty()) IM_CHECK_NO_RET(on_screen(h, b.detail));
         // A path in a fold has its score on the fold, not on its button.
         if (!b.fold.empty()) {
-            IM_CHECK(on_screen(h, b.fold));
-            IM_CHECK(on_screen(h, b.fold_count));
-            IM_CHECK(!on_screen(h, b.fold + hydra::app::kFactSeparator + b.notation));
+            IM_CHECK_NO_RET(on_screen(h, b.fold));
+            IM_CHECK_NO_RET(on_screen(h, b.fold_count));
+            IM_CHECK_NO_RET(!on_screen(h, b.fold + hydra::app::kFactSeparator + b.notation));
         }
         if (b.group == Group::Within && within == list.buttons.size()) within = i;
         if (b.group == Group::AllZero && allzero == list.buttons.size()) allzero = i;
     }
     // Burnout's list has all three groups, so all three headings show.
-    IM_CHECK(within < list.buttons.size());
-    IM_CHECK(allzero < list.buttons.size());
+    IM_CHECK_NO_RET(within < list.buttons.size());
+    IM_CHECK_NO_RET(allzero < list.buttons.size());
     if (within >= list.buttons.size() || allzero >= list.buttons.size()) return;
-    IM_CHECK(on_screen(h, "Optimal"));
-    IM_CHECK(on_screen(h, list.within_label));
-    IM_CHECK(on_screen(h, hydra::app::kBestAllZeroLabel));
-    IM_CHECK(!on_screen(h, "0 ms limit"));
-    IM_CHECK(!on_screen(h, "hardest squeeze"));
+    IM_CHECK_NO_RET(on_screen(h, "Optimal"));
+    IM_CHECK_NO_RET(on_screen(h, list.within_label));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::kBestAllZeroLabel));
+    IM_CHECK_NO_RET(!on_screen(h, "0 ms limit"));
+    IM_CHECK_NO_RET(!on_screen(h, "hardest squeeze"));
     // Those three are the only headings: these two never show.
-    IM_CHECK(!on_screen(h, "Optimal Path"));
-    IM_CHECK(!on_screen(h, "More Paths"));
+    IM_CHECK_NO_RET(!on_screen(h, "Optimal Path"));
+    IM_CHECK_NO_RET(!on_screen(h, "More Paths"));
 
-    IM_CHECK(h.app->details_ui.selected_path == &rec.best_path());
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == &rec.best_path());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act2");  // a row open on this path
     ctx->Yield(2);
-    IM_CHECK(only_row_open(h.app->details_ui.paths_tab.ui(), 1));
+    IM_CHECK_NO_RET(only_row_open(h.app->details_ui.paths_tab.ui(), 1));
+    if (ctx->IsError()) return;
     ctx->ItemClick(path_button_ref(within).c_str());
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.selected_path == list.buttons[within].path);
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == list.buttons[within].path);
     // A new path opens with every row closed, whatever the last one had open.
     {
         const std::vector<char>& open = h.app->details_ui.paths_tab.ui().act_open;
-        IM_CHECK(std::all_of(open.begin(), open.end(), [](char c) { return c == 0; }));
+        IM_CHECK_NO_RET(std::all_of(open.begin(), open.end(), [](char c) { return c == 0; }));
     }
+    if (ctx->IsError()) return;
     ctx->ItemClick(path_button_ref(allzero).c_str());
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.selected_path == list.buttons[allzero].path);
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == list.buttons[allzero].path);
 
     // A closed fold hides its paths and nothing else; opening it brings them
     // back. The fold is the first Within score's.
     const std::string fold = list.buttons[within].fold;
-    IM_CHECK(!fold.empty());
+    IM_CHECK_NO_RET(!fold.empty());
     if (fold.empty()) return;
     auto in_fold = [&](size_t i) {
         return list.buttons[i].group == Group::Within && list.buttons[i].fold == fold;
@@ -360,19 +363,21 @@ void test_paths_list(ImGuiTestContext* ctx) {
         return false;
     };
     const std::string fold_ref = "**/" + fold + "##fold";
+    if (ctx->IsError()) return;
     ctx->ItemClick(fold_ref.c_str());
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, fold));
+    IM_CHECK_NO_RET(on_screen(h, fold));
     for (size_t i = 0; i < list.buttons.size(); ++i) {
         if (!in_fold(i))
-            IM_CHECK(on_screen(h, list.buttons[i].title));
+            IM_CHECK_NO_RET(on_screen(h, list.buttons[i].title));
         else if (!title_elsewhere(i))
-            IM_CHECK(!on_screen(h, list.buttons[i].title));
+            IM_CHECK_NO_RET(!on_screen(h, list.buttons[i].title));
     }
+    if (ctx->IsError()) return;
     ctx->ItemClick(fold_ref.c_str());
     ctx->Yield(2);
     for (size_t i = 0; i < list.buttons.size(); ++i)
-        if (in_fold(i)) IM_CHECK(on_screen(h, list.buttons[i].title));
+        if (in_fold(i)) IM_CHECK_NO_RET(on_screen(h, list.buttons[i].title));
 }
 
 // One timeline mark as the Paths tab last drew it: where its gold bar sits,
@@ -464,7 +469,7 @@ void check_marks(ImGuiTestContext* ctx, hydra::ui::AppState& app) {
     const hydra::app::ActivationsView& view = shown_activations(app);
     const std::vector<Outline> expected = badge_outlines(view);
     const std::vector<DrawnMark> marks = drawn_marks(ctx);
-    IM_CHECK_EQ(marks.size(), expected.size());
+    IM_CHECK_EQ_NO_RET(marks.size(), expected.size());
     if (marks.size() != expected.size() || view.acts.size() != expected.size()) return;
     // Every mark is logged before any check, so a failure shows them all.
     for (size_t i = 0; i < marks.size(); ++i) {
@@ -475,8 +480,8 @@ void check_marks(ImGuiTestContext* ctx, hydra::ui::AppState& app) {
                      marks[i].x, badges.c_str(), marks[i].orange, marks[i].grey);
     }
     for (size_t i = 0; i < marks.size(); ++i) {
-        IM_CHECK_EQ(marks[i].orange, expected[i] == Outline::Orange);
-        IM_CHECK_EQ(marks[i].grey, expected[i] == Outline::Grey);
+        IM_CHECK_EQ_NO_RET(marks[i].orange, expected[i] == Outline::Orange);
+        IM_CHECK_EQ_NO_RET(marks[i].grey, expected[i] == Outline::Grey);
     }
 }
 
@@ -500,78 +505,87 @@ void test_paths_rows(ImGuiTestContext* ctx) {
     if (!open_burnout(ctx)) return;
     // Copies: a longer song length below rebuilds the view.
     const std::vector<hydra::app::ActivationRowView> acts = shown_activations(*h.app).acts;
-    IM_CHECK_GE(acts.size(), static_cast<size_t>(2));
+    IM_CHECK_GE_NO_RET(acts.size(), static_cast<size_t>(2));
     if (acts.size() < 2) return;
     const hydra::app::ActivationRowView& row1 = acts[0];
-    IM_CHECK(on_screen(h, "Activations"));
-    IM_CHECK(on_screen(h, shown_activations(*h.app).summary));
-    IM_CHECK(!on_screen(h, "bars each"));
+    IM_CHECK_NO_RET(on_screen(h, "Activations"));
+    IM_CHECK_NO_RET(on_screen(h, shown_activations(*h.app).summary));
+    IM_CHECK_NO_RET(!on_screen(h, "bars each"));
     for (const hydra::app::ActivationRowView& a : acts) {
-        IM_CHECK(on_screen(h, a.measure));
-        for (const hydra::app::ActivationBadge& b : a.badges) IM_CHECK(on_screen(h, b.text));
+        IM_CHECK_NO_RET(on_screen(h, a.measure));
+        for (const hydra::app::ActivationBadge& b : a.badges) IM_CHECK_NO_RET(on_screen(h, b.text));
     }
     // Row 1 is Burnout's squeeze out: it has a sentence to show when opened.
-    IM_CHECK(!row1.squeeze_sentences.empty());
+    IM_CHECK_NO_RET(!row1.squeeze_sentences.empty());
     if (row1.squeeze_sentences.empty()) return;
     // Every row starts closed: no chord, sentence or backend heading shows.
     // The switch is off, as a fresh app has it, so a sentence is drawn as
     // the view's text with its "(eff. ...)" left out (sentence_runs).
-    IM_CHECK(!effective_figures_on(h));
-    IM_CHECK(!on_screen(h, row1.chord));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!on_screen(h, row1.chord));
     {
         const std::string text = visible_text(h);
         for (const hydra::app::TextLine& s : row1.squeeze_sentences)
-            IM_CHECK(!runs_drawn(text, hydra::app::sentence_runs(s, false), false));
+            IM_CHECK_NO_RET(!runs_drawn(text, hydra::app::sentence_runs(s, false), false));
     }
-    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK(!on_screen(h, a.backends_label));
-    IM_CHECK(!ctx->ItemExists("**/Show in Preview >##showact1"));
+    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK_NO_RET(!on_screen(h, a.backends_label));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Show in Preview >##showact1"));
     // A click opens row 1: its chord, sentences and backend heading show; the
     // other rows stay shut.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act1");
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, row1.chord));
+    IM_CHECK_NO_RET(on_screen(h, row1.chord));
     {
         const std::string text = visible_text(h);
         for (const hydra::app::TextLine& s : row1.squeeze_sentences)
-            IM_CHECK(runs_drawn(text, hydra::app::sentence_runs(s, false), false));
+            IM_CHECK_NO_RET(runs_drawn(text, hydra::app::sentence_runs(s, false), false));
     }
-    IM_CHECK(on_screen(h, row1.backends_label));
+    IM_CHECK_NO_RET(on_screen(h, row1.backends_label));
     for (size_t i = 1; i < acts.size(); ++i)
         if (acts[i].backends_label != row1.backends_label)
-            IM_CHECK(!on_screen(h, acts[i].backends_label));
-    IM_CHECK(!on_screen(h, "SqOut: Note timing"));
-    IM_CHECK(!on_screen(h, "Frontend:"));
+            IM_CHECK_NO_RET(!on_screen(h, acts[i].backends_label));
+    IM_CHECK_NO_RET(!on_screen(h, "SqOut: Note timing"));
+    IM_CHECK_NO_RET(!on_screen(h, "Frontend:"));
     // The timeline outlines follow each row's badges; Burnout's squeeze out
     // is a warning, so an orange outline is among them. The open record gets
     // a length as an input: ten minutes, past either chart's last activation.
     h.app->viewed.song_length_ms = kMarksSongLengthMs;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(has_outline(shown_activations(*h.app), Outline::Orange));
+    IM_CHECK_NO_RET(has_outline(shown_activations(*h.app), Outline::Orange));
+    if (ctx->IsError()) return;
     check_marks(ctx, *h.app);
     // Hovering row 1's mark names the activation and every one of its badges:
     // each of them shows once more than before the hover.
+    if (ctx->IsError()) return;
     {
         const std::vector<DrawnMark> marks = drawn_marks(ctx);
-        IM_CHECK(!marks.empty());
+        IM_CHECK_NO_RET(!marks.empty());
         if (marks.empty()) return;
         std::vector<std::string> named = {row1.measure};
         for (const hydra::app::ActivationBadge& b : row1.badges) named.push_back(b.text);
         std::vector<size_t> before;
         for (const std::string& s : named) before.push_back(count_on_screen(h, s));
+        if (ctx->IsError()) return;
         ctx->MouseMoveToPos(ImVec2(marks[0].x, marks[0].y));
         ctx->Yield(2);
         for (size_t k = 0; k < named.size(); ++k)
-            IM_CHECK_GT(count_on_screen(h, named[k]), before[k]);
+            IM_CHECK_GT_NO_RET(count_on_screen(h, named[k]), before[k]);
     }
 
     // "Show in Preview" asks the Preview for activation 1 (the Preview tab
     // reads preview_jump) and switches to the Preview tab, which starts the
     // Preview.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Show in Preview >##showact1");
-    IM_CHECK(h.app->details_ui.paths_tab.ui().preview_jump == std::optional<size_t>(0));
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().preview_jump == std::optional<size_t>(0));
+    if (ctx->IsError()) return;
     IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
     h.app->details_ui.paths_tab.ui().preview_jump.reset();
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
     ctx->Yield(2);
 
@@ -581,22 +595,26 @@ void test_paths_rows(ImGuiTestContext* ctx) {
     const bool labels_differ = row2.backends_label != row1.backends_label;
     ctx->ItemClick("**/##act2");  // opens row 2, closes row 1
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, row2.backends_label));
-    if (labels_differ) IM_CHECK(!on_screen(h, row1.backends_label));
+    IM_CHECK_NO_RET(on_screen(h, row2.backends_label));
+    if (labels_differ) IM_CHECK_NO_RET(!on_screen(h, row1.backends_label));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act2");  // closes it again
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, row2.backends_label));
+    IM_CHECK_NO_RET(!on_screen(h, row2.backends_label));
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Expand all");
     ctx->Yield(2);
-    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK(on_screen(h, a.backends_label));
-    IM_CHECK(h.app->details_ui.paths_tab.ui().all_open());
+    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK_NO_RET(on_screen(h, a.backends_label));
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().all_open());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Collapse all");
     ctx->Yield(2);
-    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK(!on_screen(h, a.backends_label));
+    for (const hydra::app::ActivationRowView& a : acts) IM_CHECK_NO_RET(!on_screen(h, a.backends_label));
 
     // Beg (Evans Blue): its optimal path has timing badges that are no
     // warning, so a grey outline is among its marks.
+    if (ctx->IsError()) return;
     open_titled(ctx, "evans blue", "Beg");
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
@@ -605,10 +623,11 @@ void test_paths_rows(ImGuiTestContext* ctx) {
     h.app->viewed.song_length_ms = kMarksSongLengthMs;
     ctx->Yield(2);
     const hydra::app::ActivationsView& beg = shown_activations(*h.app);
-    IM_CHECK(has_outline(beg, Outline::Grey));
+    IM_CHECK_NO_RET(has_outline(beg, Outline::Grey));
+    if (ctx->IsError()) return;
     check_marks(ctx, *h.app);
     for (const hydra::app::ActivationRowView& a : beg.acts)
-        for (const hydra::app::ActivationBadge& b : a.badges) IM_CHECK(on_screen(h, b.text));
+        for (const hydra::app::ActivationBadge& b : a.badges) IM_CHECK_NO_RET(on_screen(h, b.text));
 }
 
 // The Rating cell of activation 1's squeezed-out row that costs points, the
@@ -629,10 +648,10 @@ std::vector<hydra::app::InkRun> costly_sqout_rating(hydra::ui::AppState& app) {
 void test_paths_backend_timings(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_burnout(ctx)) return;
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
     // Burnout's activation 1 squeezes out a row that costs points.
     const std::vector<hydra::app::InkRun> sqout = costly_sqout_rating(*h.app);
-    IM_CHECK(!sqout.empty());
+    IM_CHECK_NO_RET(!sqout.empty());
     if (sqout.empty()) return;
     // Whether that Rating is drawn, as the switch off draws it.
     auto sqout_drawn = [&] { return runs_drawn(visible_text(h), sqout, false); };
@@ -640,88 +659,102 @@ void test_paths_backend_timings(ImGuiTestContext* ctx) {
     const size_t rows_all = shown_activations(*h.app).acts[0].backends.size();
     // Row 1 opens with its backend table open; its fold closes, reopens and
     // closes it, and the table stays closed when the row is shut and reopened.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
-    IM_CHECK(on_screen(h, label_all));  // the fold's heading
-    IM_CHECK(sqout_drawn());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
+    IM_CHECK_NO_RET(on_screen(h, label_all));  // the fold's heading
+    IM_CHECK_NO_RET(sqout_drawn());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
-    IM_CHECK(!sqout_drawn());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
+    IM_CHECK_NO_RET(!sqout_drawn());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
-    IM_CHECK(sqout_drawn());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
+    IM_CHECK_NO_RET(sqout_drawn());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act1");  // shut the row, then open it again
     ctx->Yield(2);
     ctx->ItemClick("**/##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
-    IM_CHECK(!sqout_drawn());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 0);
+    IM_CHECK_NO_RET(!sqout_drawn());
     // The rest of this test reads the table, so it opens again.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Backend timings##act1");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
-    IM_CHECK(sqout_drawn());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[0] == 1);
+    IM_CHECK_NO_RET(sqout_drawn());
     // The table has no explanation paragraph above it.
-    IM_CHECK(!on_screen(h, "Timing is how far each note sits"));
+    IM_CHECK_NO_RET(!on_screen(h, "Timing is how far each note sits"));
 
     // Off by default, at the default limit Settings holds, and the number box
     // is inert until it is ticked.
-    IM_CHECK(!h.app->settings.backendlimit_enabled);
-    IM_CHECK_EQ(h.app->settings.backendlimit_value, hydra::app::Settings{}.backendlimit_value);
-    IM_CHECK((ctx->ItemInfo("**/##backendlimitvalue").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET(!h.app->settings.backendlimit_enabled);
+    IM_CHECK_EQ_NO_RET(h.app->settings.backendlimit_value, hydra::app::Settings{}.backendlimit_value);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##backendlimitvalue").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Hide backend rows beyond##backendlimit");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.backendlimit_enabled; }, 5));
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).backendlimit_enabled);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.backendlimit_enabled; }, 5));
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).backendlimit_enabled);
 
     // At 30 ms Burnout's rows far from the SP end go and the squeezed-out row
     // stays. The heading and the line under the table say what was hidden,
     // as build_activations words it from the rows it hid.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##backendlimitvalue", 30);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.backendlimit_value == 30; }, 5));
-    IM_CHECK_EQ(hydra::app::Settings::load_file(h.ini_path).backendlimit_value, 30);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.backendlimit_value == 30; }, 5));
+    IM_CHECK_EQ_NO_RET(hydra::app::Settings::load_file(h.ini_path).backendlimit_value, 30);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     std::string hidden_line;
     {
         const hydra::app::ActivationRowView& limited = shown_activations(*h.app).acts[0];
         hidden_line = limited.backends_hidden_line;
-        IM_CHECK(!hidden_line.empty());
-        IM_CHECK_LT(limited.backends.size(), rows_all);
-        IM_CHECK(on_screen(h, limited.backends_label));
-        IM_CHECK(on_screen(h, hidden_line));
+        IM_CHECK_NO_RET(!hidden_line.empty());
+        IM_CHECK_LT_NO_RET(limited.backends.size(), rows_all);
+        IM_CHECK_NO_RET(on_screen(h, limited.backends_label));
+        IM_CHECK_NO_RET(on_screen(h, hidden_line));
     }
-    IM_CHECK_STR_EQ(describe_runs(costly_sqout_rating(*h.app)).c_str(), describe_runs(sqout).c_str());
-    IM_CHECK(sqout_drawn());
+    IM_CHECK_STR_EQ_NO_RET(describe_runs(costly_sqout_rating(*h.app)).c_str(), describe_runs(sqout).c_str());
+    IM_CHECK_NO_RET(sqout_drawn());
 
     // The limit reaches the engine's whole squeeze window (kSqueezeWindowMs)
     // and no further: the box clamps a larger value as Settings::clamp does,
     // back to the window.
     const int window = static_cast<int>(hydra::kSqueezeWindowMs);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##backendlimitvalue", window);
     ctx->Yield(2);
-    IM_CHECK_EQ(h.app->settings.backendlimit_value, window);
+    IM_CHECK_EQ_NO_RET(h.app->settings.backendlimit_value, window);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##backendlimitvalue", window + 100);
     ctx->Yield(2);
-    IM_CHECK_EQ(hydra::app::Settings::clamp(&hydra::app::Settings::backendlimit_value, window + 100),
+    IM_CHECK_EQ_NO_RET(hydra::app::Settings::clamp(&hydra::app::Settings::backendlimit_value, window + 100),
                 window);
-    IM_CHECK_EQ(h.app->settings.backendlimit_value, window);
+    IM_CHECK_EQ_NO_RET(h.app->settings.backendlimit_value, window);
 
     // Display only: the record is still the analyzed one. Unticking restores
     // every row and persists too.
-    IM_CHECK(h.app->viewed.ready());
-    IM_CHECK(!h.app->view_job);  // the backend limit never re-analyzes
+    IM_CHECK_NO_RET(h.app->viewed.ready());
+    IM_CHECK_NO_RET(!h.app->view_job);  // the backend limit never re-analyzes
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Hide backend rows beyond##backendlimit");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.backendlimit_enabled; }, 5));
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).backendlimit_enabled);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.backendlimit_enabled; }, 5));
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).backendlimit_enabled);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(shown_activations(*h.app).acts[0].backends.size(), rows_all);
-    IM_CHECK(on_screen(h, label_all));
-    IM_CHECK(!on_screen(h, hidden_line));
+    IM_CHECK_EQ_NO_RET(shown_activations(*h.app).acts[0].backends.size(), rows_all);
+    IM_CHECK_NO_RET(on_screen(h, label_all));
+    IM_CHECK_NO_RET(!on_screen(h, hidden_line));
 }
 
 // The two folds under the list, and Copy path with its "Copied!" flash.
@@ -733,78 +766,88 @@ void test_paths_folds_copy(ImGuiTestContext* ctx) {
     // Both folds start open; a click closes each and another reopens it.
     // Burnout's record has a multiplier squeeze, so its fold has rows; the
     // texts are the squeeze views the tab drew (app::build_multsqueezes' form).
-    IM_CHECK(h.app->details_ui.paths_tab.ui().mult_open);
-    IM_CHECK(h.app->details_ui.paths_tab.ui().breakdown_open);
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().mult_open);
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().breakdown_open);
     const hydra::app::PathsTabCache::Details* built = h.app->details_ui.paths_tab.built_details();
-    IM_CHECK(built != nullptr && !built->squeezes.empty());
+    IM_CHECK_NO_RET(built != nullptr && !built->squeezes.empty());
     if (built == nullptr || built->squeezes.empty()) return;
     const std::vector<hydra::app::MultSqueezeView> squeezes = built->squeezes;
     // beside the Multiplier squeeze fold, which has squeezes to unfold, so it
     // is a fold and not plain text
-    IM_CHECK(on_screen(h, "\xC2\xB7 " + hydra::app::multsqueeze_summary(squeezes)));
-    IM_CHECK(ctx->ItemExists("**/Multiplier squeeze##mult"));
+    IM_CHECK_NO_RET(on_screen(h, "\xC2\xB7 " + hydra::app::multsqueeze_summary(squeezes)));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Multiplier squeeze##mult"));
     for (const hydra::app::MultSqueezeView& sq : squeezes) {
-        IM_CHECK(on_screen(h, sq.label));
-        IM_CHECK(on_screen(h, sq.howto));
+        IM_CHECK_NO_RET(on_screen(h, sq.label));
+        IM_CHECK_NO_RET(on_screen(h, sq.howto));
     }
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Multiplier squeeze##mult");
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, squeezes[0].howto));
+    IM_CHECK_NO_RET(!on_screen(h, squeezes[0].howto));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Multiplier squeeze##mult");
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, squeezes[0].howto));
+    IM_CHECK_NO_RET(on_screen(h, squeezes[0].howto));
 
-    IM_CHECK(on_screen(h, "Total Score:"));
-    IM_CHECK(on_screen(h, std::string(hydra::app::kAverageMultiplierLabel) + ":"));
+    IM_CHECK_NO_RET(on_screen(h, "Total Score:"));
+    IM_CHECK_NO_RET(on_screen(h, std::string(hydra::app::kAverageMultiplierLabel) + ":"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Score breakdown##breakdown");
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, "Total Score:"));
+    IM_CHECK_NO_RET(!on_screen(h, "Total Score:"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Score breakdown##breakdown");
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, "Total Score:"));
+    IM_CHECK_NO_RET(on_screen(h, "Total Score:"));
 
-    IM_CHECK(!on_screen(h, "Copied!"));
+    IM_CHECK_NO_RET(!on_screen(h, "Copied!"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Copy path");
     ctx->Yield(2);
     const hydra::HydraRecord& rec = *h.app->viewed.record;
-    IM_CHECK_STR_EQ(FakeClipboard::text().c_str(),
+    IM_CHECK_STR_EQ_NO_RET(FakeClipboard::text().c_str(),
                     rec.best_path().pathstring_verbose(rec.multsqueezes).c_str());
-    IM_CHECK(on_screen(h, "Copied!"));
+    IM_CHECK_NO_RET(on_screen(h, "Copied!"));
 
     // Ctrl+C goes through the same call: it copies again and still flashes.
     FakeClipboard::text().clear();
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_C);
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(FakeClipboard::text().c_str(),
+    IM_CHECK_STR_EQ_NO_RET(FakeClipboard::text().c_str(),
                     rec.best_path().pathstring_verbose(rec.multsqueezes).c_str());
-    IM_CHECK(on_screen(h, "Copied!"));
+    IM_CHECK_NO_RET(on_screen(h, "Copied!"));
 
     // The folds keep the user's last choice on the next song: closed here,
     // still closed there.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Multiplier squeeze##mult");
     ctx->ItemClick("**/Score breakdown##breakdown");
     ctx->Yield(2);
-    IM_CHECK(!h.app->details_ui.paths_tab.ui().mult_open);
-    IM_CHECK(!h.app->details_ui.paths_tab.ui().breakdown_open);
+    IM_CHECK_NO_RET(!h.app->details_ui.paths_tab.ui().mult_open);
+    IM_CHECK_NO_RET(!h.app->details_ui.paths_tab.ui().breakdown_open);
     const int burnout_generation = h.app->record_generation.n;
+    if (ctx->IsError()) return;
     open_titled(ctx, "tapestry", "Tapestry of the Starless Abstract (Shortened)");
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
     // Another song's analysis has landed: the open record is a new one.
-    IM_CHECK(h.app->record_generation.n != burnout_generation);
-    IM_CHECK(h.app->viewed.ready());
-    IM_CHECK(!h.app->details_ui.paths_tab.ui().mult_open);
-    IM_CHECK(!h.app->details_ui.paths_tab.ui().breakdown_open);
-    IM_CHECK(!on_screen(h, "Total Score:"));
+    IM_CHECK_NO_RET(h.app->record_generation.n != burnout_generation);
+    IM_CHECK_NO_RET(h.app->viewed.ready());
+    IM_CHECK_NO_RET(!h.app->details_ui.paths_tab.ui().mult_open);
+    IM_CHECK_NO_RET(!h.app->details_ui.paths_tab.ui().breakdown_open);
+    IM_CHECK_NO_RET(!on_screen(h, "Total Score:"));
     // The Multiplier squeeze heading is a fold only when the song has
     // squeezes; with none it is plain text that says "none" once.
     const hydra::app::PathsTabCache::Details* tap = h.app->details_ui.paths_tab.built_details();
-    IM_CHECK(tap != nullptr);
+    IM_CHECK_NO_RET(tap != nullptr);
     if (tap == nullptr) return;
-    IM_CHECK_EQ(ctx->ItemExists("**/Multiplier squeeze##mult"), !tap->squeezes.empty());
-    IM_CHECK(on_screen(h, "\xC2\xB7 " + hydra::app::multsqueeze_summary(tap->squeezes)));
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(ctx->ItemExists("**/Multiplier squeeze##mult"), !tap->squeezes.empty());
+    IM_CHECK_NO_RET(on_screen(h, "\xC2\xB7 " + hydra::app::multsqueeze_summary(tap->squeezes)));
 }
 
 // Every squeezed-out backend row on Tapestry's optimal path, against the
@@ -825,25 +868,26 @@ void test_paths_uncounted(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     // The switch is off, as a fresh app has it.
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Expand all");
     ctx->Yield(2);
     // With no backend limit every rated row is shown, in the engine's order.
-    IM_CHECK(!h.app->settings.backend_limit().has_value());
+    IM_CHECK_NO_RET(!h.app->settings.backend_limit().has_value());
     const hydra::Path* path = h.app->details_ui.selected_path;
-    IM_CHECK(path != nullptr);
+    IM_CHECK_NO_RET(path != nullptr);
     if (path == nullptr) return;
     const double leeway = h.app->settings.rules.backend_leeway_ms;
     const hydra::app::ActivationsView& view = shown_activations(*h.app);
     const hydra::ActivationWalk acts = path->walk_activations();
-    IM_CHECK_EQ(acts.size(), view.acts.size());
+    IM_CHECK_EQ_NO_RET(acts.size(), view.acts.size());
     if (acts.size() != view.acts.size()) return;
     // Every opened row shows its backend table with no further click.
     size_t uncounted = 0;
     for (size_t i = 0; i < acts.size(); ++i) {
         const hydra::ActivationRating rate = hydra::rate_activation(acts[i], leeway);
         const hydra::app::ActivationRowView& av = view.acts[i];
-        IM_CHECK_EQ(av.backends.size(), rate.backends.size());
+        IM_CHECK_EQ_NO_RET(av.backends.size(), rate.backends.size());
         if (av.backends.size() != rate.backends.size()) return;
         for (size_t r = 0; r < rate.backends.size(); ++r) {
             const hydra::BackendRating& br = rate.backends[r];
@@ -853,22 +897,22 @@ void test_paths_uncounted(ImGuiTestContext* ctx) {
             const std::string word = br.row.summarystr(true, br.note.effective_ms, leeway);
             ctx->LogInfo("activation %d squeezed-out row: counted %d, rating \"%s\"", av.number,
                          counted, row.rating.c_str());
-            IM_CHECK_EQ(row.rating.rfind(word, 0), static_cast<size_t>(0));
-            IM_CHECK_EQ(row.warn, counted);
+            IM_CHECK_EQ_NO_RET(row.rating.rfind(word, 0), static_cast<size_t>(0));
+            IM_CHECK_EQ_NO_RET(row.warn, counted);
             // With the switch off the Rating is drawn with its "(eff. ...)"
             // left out (rating_runs); the engine's word still starts it.
             const std::vector<hydra::app::InkRun> drawn = hydra::app::rating_runs(row, false);
-            IM_CHECK(!drawn.empty() && drawn[0].text.rfind(word, 0) == 0);
-            IM_CHECK(runs_drawn(visible_text(h), drawn, false));
+            IM_CHECK_NO_RET(!drawn.empty() && drawn[0].text.rfind(word, 0) == 0);
+            IM_CHECK_NO_RET(runs_drawn(visible_text(h), drawn, false));
             if (!counted) ++uncounted;
         }
         const std::string text = visible_text(h);
         for (const hydra::app::TextLine& s : av.squeeze_sentences)
-            IM_CHECK(runs_drawn(text, hydra::app::sentence_runs(s, false), false));
+            IM_CHECK_NO_RET(runs_drawn(text, hydra::app::sentence_runs(s, false), false));
     }
-    IM_CHECK_GT(uncounted, static_cast<size_t>(0));
-    IM_CHECK(!on_screen(h, "costs no points"));
-    IM_CHECK(!on_screen(h, "banks for later"));
+    IM_CHECK_GT_NO_RET(uncounted, static_cast<size_t>(0));
+    IM_CHECK_NO_RET(!on_screen(h, "costs no points"));
+    IM_CHECK_NO_RET(!on_screen(h, "banks for later"));
 }
 
 // At the panel's narrowest the Paths tab still fits: with every row, every
@@ -904,23 +948,24 @@ void test_paths_fit_narrow(ImGuiTestContext* ctx) {
     // it, and again with it on, when the Effective lines, the scale lines and
     // every "(eff. ...)" are drawn too. Fails if either state runs past the
     // column's edge, the switch and Expand all on the heading's line among it.
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
     for (const bool on : {false, true}) {
+        if (ctx->IsError()) return;
         if (!set_effective_switch(ctx, on)) return;
         ctx->ItemClick("**/Copy path");
         ctx->Yield(2);
         // The flash is up: Copy path started it, and it lasts kCopiedSeconds.
         const double copied_at = h.app->details_ui.copied_at;
-        IM_CHECK_GE(copied_at, 0.0);
-        IM_CHECK_LT(ImGui::GetTime() - copied_at, hydra::ui::AppState::kCopiedSeconds);
+        IM_CHECK_GE_NO_RET(copied_at, 0.0);
+        IM_CHECK_LT_NO_RET(ImGui::GetTime() - copied_at, hydra::ui::AppState::kCopiedSeconds);
         ImGuiWindow* details = window_named("##pathdetails");
         ImGuiWindow* list = window_named("##pathlist");
-        IM_CHECK(details != nullptr && list != nullptr);
+        IM_CHECK_NO_RET(details != nullptr && list != nullptr);
         if (ctx->IsError()) return;
         ctx->LogInfo("switch %s: details content %.1f in %.1f", on ? "on" : "off",
                      details->ContentSize.x, details->ContentRegionRect.GetWidth());
-        IM_CHECK_LE(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
-        IM_CHECK_GE(list->Size.x, hydra::ui::px(hydra::ui::kMinPathListW) - 0.5f);
+        IM_CHECK_LE_NO_RET(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
+        IM_CHECK_GE_NO_RET(list->Size.x, hydra::ui::px(hydra::ui::kMinPathListW) - 0.5f);
     }
 }
 
