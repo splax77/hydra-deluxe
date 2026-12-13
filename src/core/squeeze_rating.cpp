@@ -86,6 +86,8 @@ std::optional<ActTransferScales> stored_transfer_scales(const Activation& act) {
 
 bool PricedScale::shown() const { return is_scaled(ratio); }
 
+double PricedScale::counted_ratio() const { return shown() ? ratio : kIdentityScale; }
+
 const std::optional<TransferScale>& stored_scale(const Activation& act, size_t k) {
     static const std::optional<TransferScale> none;
     if (k >= act.sqinouts.size()) return none;

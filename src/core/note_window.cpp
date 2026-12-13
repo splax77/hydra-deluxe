@@ -209,8 +209,9 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
     out.ends.push_back(WindowEnd{EndRole::Frontend, *anchor_tick, *anchor});
     out.ends.push_back(WindowEnd{EndRole::Backend, *squeezed_tick, *squeezed});
     out.priced = priced;
-    out.frontend_effective_ms = scaled_anchor_ms(*anchor, priced->ratio);
-    out.safe_ms = squeeze_safe_ms(*anchor, priced->ratio, *squeezed, q.difficulty());
+    const double ratio = priced->counted_ratio();
+    out.frontend_effective_ms = scaled_anchor_ms(*anchor, ratio);
+    out.safe_ms = squeeze_safe_ms(*anchor, ratio, *squeezed, q.difficulty());
     // A short sum reads short whatever the checks say, so they are not asked.
     if (safe_is_short(out.safe_ms)) return out;
     out.overlap_chord = overlap_failure(act, k, chords, timing, sqout_rule);

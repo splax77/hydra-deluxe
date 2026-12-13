@@ -2509,7 +2509,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
                     if (ends.ends.size() != 2) return;
                     CHECK(ends.priced.has_value());
                     if (!ends.priced.has_value()) return;
-                    CHECK(ends.safe_ms == squeeze_safe_ms(ends.ends[0].side_ms, ends.priced->ratio,
+                    CHECK(ends.safe_ms == squeeze_safe_ms(ends.ends[0].side_ms, ends.priced->counted_ratio(),
                                                           ends.ends[1].side_ms, act.sqinouts[k].difficulty()));
                     const std::optional<WindowEnds> unchecked = squeeze_window_ends(act, k, chords, nullptr, core::default_rules().sqout_rule);
                     CHECK(unchecked.has_value());
