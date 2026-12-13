@@ -61,13 +61,15 @@ void test_preview(ImGuiTestContext* ctx) {
     // loaded Preview and its Play and Pause.
     start_preview(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
-    IM_CHECK_STR_EQ(h.app->preview->error().c_str(), "");
-    IM_CHECK(!h.app->preview->playing());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
+    IM_CHECK_NO_RET(!h.app->preview->playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(h.app->preview->playing());
+    IM_CHECK_NO_RET(h.app->preview->playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!h.app->preview->playing());
+    IM_CHECK_NO_RET(!h.app->preview->playing());
 }
 
 // A click's analysis that finishes while the Preview tab is visible must
@@ -78,16 +80,18 @@ void test_analyze_on_preview(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     ViewGate gate;  // the analysis finishes only once the Preview shows
     if (!open_preview(ctx)) return;
-    IM_CHECK(h.app->view_running());
+    IM_CHECK_NO_RET(h.app->view_running());
     gate.open();
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
     IM_CHECK(h.app->viewed.ready());
     IM_CHECK(!h.app->viewed.record->paths.empty());
-    IM_CHECK(h.app->view_row_status(0) == hydra::store::RecordStatus::Ready);
+    IM_CHECK_NO_RET(h.app->view_row_status(0) == hydra::store::RecordStatus::Ready);
+    if (ctx->IsError()) return;
     // Switching to Paths shows the stored result, no re-analyze.
     ctx->ItemClick("##DetailsTabs/Paths");
     std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
 }
 
 // The "Showing" list's ID. Dear ImGui's BeginCombo reports no label to the
@@ -160,30 +164,34 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     const std::string other_key = hydra::app::path_overlay_key(other);
     const std::string first_label = paths[0]->pathstring();
     const std::string other_label = other->pathstring();
-    IM_CHECK(first_key != other_key);
+    IM_CHECK_NO_RET(first_key != other_key);
     size_t first_rows = 0;
     for (const hydra::Path* p : rows)
         if (p->pathstring() == first_label) ++first_rows;
-    IM_CHECK_EQ(first_rows, (size_t)1);  // the first path's row is addressable too
+    IM_CHECK_EQ_NO_RET(first_rows, (size_t)1);  // the first path's row is addressable too
+    if (ctx->IsError()) return;
 
     // The Preview opens on the default selection: the record's first path.
     ctx->ItemClick("##DetailsTabs/Preview");
     IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
-    IM_CHECK_STR_EQ(h.app->preview->error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
     // The overlay key carries the SP cap after the path's own key, so ask
     // shows_path whose path it is, then compare whole keys against this first
     // one. The path's overlay can land a frame or two after the load itself.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->preview->shows_path(first_key); }, 10));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->shows_path(first_key); }, 10));
     const std::string first_overlay = h.app->preview->overlay_path_key();
-    IM_CHECK(h.app->preview->shows_path(first_key));
+    IM_CHECK_NO_RET(h.app->preview->shows_path(first_key));
 
     // Park the playhead mid-song: a reload would rewind it to zero.
-    IM_CHECK(h.app->preview->playback_end_ms() > 0.0);
+    IM_CHECK_NO_RET(h.app->preview->playback_end_ms() > 0.0);
     h.app->preview->seek_ms(h.app->preview->playback_end_ms() * 0.5);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     double held = h.app->preview->position_ms();
-    IM_CHECK(held > 0.0);
+    IM_CHECK_NO_RET(held > 0.0);
+    if (ctx->IsError()) return;
 
     // Pick the other path in the Preview's list, then visit Paths and come
     // back, so the Preview is re-opened on the same chart.
@@ -192,10 +200,12 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->ItemClick("##DetailsTabs/Preview");
     ctx->Yield(2);
-    IM_CHECK(!h.app->preview->loading());  // swapped in place, not reloaded
-    IM_CHECK(wait_until(ctx, [&] { return h.app->preview->shows_path(other_key); }, 10));
+    IM_CHECK_NO_RET(!h.app->preview->loading());  // swapped in place, not reloaded
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->shows_path(other_key); }, 10));
     IM_CHECK_FLOAT_NEAR_EQ(h.app->preview->position_ms(), held, 1.0);
-    IM_CHECK(h.app->preview->overlay_path_key() != first_overlay);
+    IM_CHECK_NO_RET(h.app->preview->overlay_path_key() != first_overlay);
+    if (ctx->IsError()) return;
 
     // The same chart still previews the first path when it is picked again.
     pick_preview_path(ctx, paths.front());
@@ -203,8 +213,9 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->ItemClick("##DetailsTabs/Preview");
     ctx->Yield(2);
-    IM_CHECK(!h.app->preview->loading());
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(!h.app->preview->loading());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->preview->overlay_path_key() == first_overlay;
     }, 10));
 }
@@ -219,11 +230,12 @@ void test_preview_controls(ImGuiTestContext* ctx) {
     auto& pc = *h.app->preview;
 
     // No analyzed path: no score box.
-    IM_CHECK(!pc.score_box().shown);
+    IM_CHECK_NO_RET(!pc.score_box().shown);
 
     // Let the analysis land, then visit Paths and come back so the overlay
     // (and with it the score) is rebuilt from the new record's path.
     gate.open();
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);  // lands on Paths
     if (ctx->IsError()) return;
     ctx->Yield(2);
@@ -233,17 +245,17 @@ void test_preview_controls(ImGuiTestContext* ctx) {
     IM_CHECK(wait_until(ctx, [&] { return !pc.loading() && pc.score_box().shown; }, 60));
 
     // At the song's end the box reads the selected path's total.
-    IM_CHECK(pc.playback_end_ms() > kChart0MinMs);
+    IM_CHECK_NO_RET(pc.playback_end_ms() > kChart0MinMs);
     pc.seek_ms(pc.playback_end_ms());
     hydra::app::PreviewScoreBox end = pc.score_box();
-    IM_CHECK(end.shown);
-    IM_CHECK(end.available);
+    IM_CHECK_NO_RET(end.shown);
+    IM_CHECK_NO_RET(end.available);
     const hydra::Path* shown = h.app->viewed.record->all_paths().front();
-    IM_CHECK_STR_EQ(end.score.c_str(), hydra::group_thousands(shown->totalscore()).c_str());
+    IM_CHECK_STR_EQ_NO_RET(end.score.c_str(), hydra::group_thousands(shown->totalscore()).c_str());
     // And the stars the details header shows for that path (path_stars), with
     // the next-star line gone only at the most there are.
-    IM_CHECK_EQ(end.stars, hydra::path_stars(*shown));
-    IM_CHECK_EQ(end.next_star.empty(), end.stars == hydra::kMaxStars);
+    IM_CHECK_EQ_NO_RET(end.stars, hydra::path_stars(*shown));
+    IM_CHECK_EQ_NO_RET(end.next_star.empty(), end.stars == hydra::kMaxStars);
 
     // Jumps of the panel's size (kJumpMs), clamped to 0 and to where playback
     // stops (playback_end_ms, the song's length). The audio's own length
@@ -262,14 +274,14 @@ void test_preview_controls(ImGuiTestContext* ctx) {
     // A jump while playing keeps playing.
     pc.seek_ms(kParkMs);
     pc.play();
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
     pc.jump_ms(kJumpMs);
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
 
     // A step of the panel's size (kPanelStepMs) pauses, and one step each
     // way returns to the same moment.
     pc.step_ms(0.0);  // pause and snap onto the displayed moment
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
     pc.seek_ms(kParkMs);
     pc.step_ms(kPanelStepMs);
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), kParkMs + kPanelStepMs, 0.001);
@@ -387,7 +399,7 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     ctx->ItemClick("##DetailsTabs/Preview");
     IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
     auto& pc = *h.app->preview;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.loading() && pc.score_box().shown; }, 120));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.loading() && pc.score_box().shown; }, 120));
     // The chart's solo sections as the scene read them: Levitating's
     // [ExpertDrums] has one "solo" event (tick 132480, ended at 140160).
     const std::vector<hydra::app::PreviewSoloNotes>& solos = pc.scene().solo_notes;
@@ -396,91 +408,102 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     const hydra::app::PreviewSoloNotes& solo = solos.front();
     const double start_ms = solo.steps.front().ms;
     const double last_ms = solo.steps.back().ms;
-    IM_CHECK(start_ms > 0.0);
-    IM_CHECK(last_ms > start_ms);
+    IM_CHECK_NO_RET(start_ms > 0.0);
+    IM_CHECK_NO_RET(last_ms > start_ms);
 
     // Before the solo's first chord: no solo yet.
     pc.seek_ms(0.0);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!pc.solo_box().shown);
-    IM_CHECK(ctx->ItemInfo("**/##solo_box", ImGuiTestOpFlags_NoError).ID == 0);
+    IM_CHECK_NO_RET(!pc.solo_box().shown);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("**/##solo_box", ImGuiTestOpFlags_NoError).ID == 0);
     const float scale = pc.overlay_scale();
     pc.seek_ms(start_ms - 1.0);
-    IM_CHECK(!pc.solo_box().shown);
+    IM_CHECK_NO_RET(!pc.solo_box().shown);
 
     // On the solo's first chord: the percent of its notes struck so far
     // (solo_percent, the game's rounding) and the solo's note total.
     pc.seek_ms(start_ms);
     const hydra::app::PreviewSoloBox first = pc.solo_box();
-    IM_CHECK(first.shown);
+    IM_CHECK_NO_RET(first.shown);
     const std::string first_percent =
         std::to_string(hydra::app::solo_percent(solo.steps.front().notes_hit, solo.notes)) + "%";
-    IM_CHECK_STR_EQ(first.headline.c_str(), first_percent.c_str());
-    IM_CHECK(first.detail.find(hydra::group_thousands(solo.notes)) != std::string::npos);
+    IM_CHECK_STR_EQ_NO_RET(first.headline.c_str(), first_percent.c_str());
+    IM_CHECK_NO_RET(first.detail.find(hydra::group_thousands(solo.notes)) != std::string::npos);
     std::fprintf(stderr, "first solo at %.0f ms: %s, %s\n", start_ms, first.headline.c_str(),
                  first.detail.c_str());
 
     // Mid-solo: drawn against the highway, clear of the other boxes, at the
     // scale it had before the solo.
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(ctx->ItemInfo("**/##solo_box", ImGuiTestOpFlags_NoError).ID != 0);
+    IM_CHECK_NO_RET(ctx->ItemInfo("**/##solo_box", ImGuiTestOpFlags_NoError).ID != 0);
+    if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
     check_solo_hugs_highway(ctx, pc);
-    IM_CHECK_EQ(pc.overlay_scale(), scale);
+    IM_CHECK_EQ_NO_RET(pc.overlay_scale(), scale);
+    if (ctx->IsError()) return;
     const float playing_left = ctx->ItemInfo("**/##solo_box").RectFull.Min.x;
 
     // The chart has no Star Power phrase (the scene's phrases are read from
     // its notes' SP flags), yet the gauge and the drain box show: the gauge
     // empty, the drain box in its idle form.
-    IM_CHECK(pc.scene().sp_phrases.empty());
-    IM_CHECK(pc.has_sp_gauge());
-    IM_CHECK(ctx->ItemInfo("**/##sp_gauge", ImGuiTestOpFlags_NoError).ID != 0);
-    IM_CHECK(ctx->ItemInfo("**/##drain_box", ImGuiTestOpFlags_NoError).ID != 0);
-    IM_CHECK_STR_EQ(pc.sp_meter_readout().c_str(), readout_of(0.0, pc.sp_meter_cap()).c_str());
+    IM_CHECK_NO_RET(pc.scene().sp_phrases.empty());
+    IM_CHECK_NO_RET(pc.has_sp_gauge());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("**/##sp_gauge", ImGuiTestOpFlags_NoError).ID != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("**/##drain_box", ImGuiTestOpFlags_NoError).ID != 0);
+    IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), readout_of(0.0, pc.sp_meter_cap()).c_str());
     const hydra::app::PreviewDrainBox drain = pc.drain_box();
-    IM_CHECK(drain.shown);
-    IM_CHECK(!drain.active);
-    IM_CHECK(screenshot(ctx, "solo-box-playing.png"));
+    IM_CHECK_NO_RET(drain.shown);
+    IM_CHECK_NO_RET(!drain.active);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(screenshot(ctx, "solo-box-playing.png"));
 
     // Just before the solo's last chord the running count still shows.
     pc.seek_ms(last_ms - 1.0);
     const hydra::app::PreviewSoloBox running = pc.solo_box();
-    IM_CHECK(running.shown);
-    IM_CHECK(!running.detail.empty());
+    IM_CHECK_NO_RET(running.shown);
+    IM_CHECK_NO_RET(!running.detail.empty());
 
     // On the last chord: the one-line end message, no count under it. Its
     // words are build_solo_box's literal, with no owner to read them from.
     pc.seek_ms(last_ms);
     const hydra::app::PreviewSoloBox result = pc.solo_box();
-    IM_CHECK(result.shown);
-    IM_CHECK(result.detail.empty());
-    IM_CHECK(!result.headline.empty());
-    IM_CHECK(result.headline != running.headline);
+    IM_CHECK_NO_RET(result.shown);
+    IM_CHECK_NO_RET(result.detail.empty());
+    IM_CHECK_NO_RET(!result.headline.empty());
+    IM_CHECK_NO_RET(result.headline != running.headline);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     check_overlay_boxes(ctx);
     // The one-line result keeps the left edge the two-line box had.
-    IM_CHECK_EQ(ctx->ItemInfo("**/##solo_box").RectFull.Min.x, playing_left);
-    IM_CHECK(screenshot(ctx, "solo-box-perfect.png"));
+    IM_CHECK_EQ_NO_RET(ctx->ItemInfo("**/##solo_box").RectFull.Min.x, playing_left);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(screenshot(ctx, "solo-box-perfect.png"));
 
     // kSoloResultMs after the last chord the bonus: the solo's own bonus
     // (the scene's sum of solo_bonus over its chords).
     pc.seek_ms(last_ms + hydra::app::kSoloResultMs);
     const hydra::app::PreviewSoloBox bonus = pc.solo_box();
-    IM_CHECK(bonus.shown);
-    IM_CHECK(bonus.headline != result.headline);
-    IM_CHECK(bonus.headline.find(hydra::group_thousands(solo.bonus)) != std::string::npos);
-    IM_CHECK(bonus.detail.empty());
+    IM_CHECK_NO_RET(bonus.shown);
+    IM_CHECK_NO_RET(bonus.headline != result.headline);
+    IM_CHECK_NO_RET(bonus.headline.find(hydra::group_thousands(solo.bonus)) != std::string::npos);
+    IM_CHECK_NO_RET(bonus.detail.empty());
     std::fprintf(stderr, "bonus: %s\n", bonus.headline.c_str());
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(screenshot(ctx, "solo-box-bonus.png"));
-    IM_CHECK_EQ(pc.overlay_scale(), scale);
+    IM_CHECK_NO_RET(screenshot(ctx, "solo-box-bonus.png"));
+    IM_CHECK_EQ_NO_RET(pc.overlay_scale(), scale);
 
     // kSoloTailMs after the last chord the box is gone, unless the chart's
     // next solo has begun by then.
     const double tail_ms = last_ms + hydra::app::kSoloTailMs;
     pc.seek_ms(tail_ms);
     const bool next_begun = solos.size() > 1 && solos[1].steps.front().ms <= tail_ms;
-    IM_CHECK_EQ(pc.solo_box().shown, next_begun);
+    IM_CHECK_EQ_NO_RET(pc.solo_box().shown, next_begun);
 }
 
 // The SP drain box beside the gauge. Its values are build_drain_box's, pinned
@@ -498,11 +521,12 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->ItemClick("##DetailsTabs/Preview");
     IM_CHECK(wait_until(ctx, [&] { return !pc.loading() && pc.score_box().shown; }, 60));
-    IM_CHECK(pc.has_sp_gauge());
+    IM_CHECK_NO_RET(pc.has_sp_gauge());
 
     // The drawn path is the default selection, the record's first path.
     const hydra::Path* drawn = h.app->viewed.record->all_paths().front();
-    IM_CHECK(wait_until(ctx, [&] { return pc.shows_path(hydra::app::path_overlay_key(drawn)); }, 10));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.shows_path(hydra::app::path_overlay_key(drawn)); }, 10));
     const hydra::ActivationWalk acts = drawn->walk_activations();
     const std::vector<hydra::app::PreviewActivation>& shown = pc.scene().activations;
     IM_CHECK_EQ(shown.size(), acts.size());
@@ -511,15 +535,16 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
     // Before anything is banked or spent: the idle box.
     pc.seek_ms(0.0);
     const hydra::app::PreviewDrainBox idle = pc.drain_box();
-    IM_CHECK(idle.shown);
-    IM_CHECK(!idle.active);
-    IM_CHECK(!idle.header.empty());
-    IM_CHECK(!idle.rate.empty());
+    IM_CHECK_NO_RET(idle.shown);
+    IM_CHECK_NO_RET(!idle.active);
+    IM_CHECK_NO_RET(!idle.header.empty());
+    IM_CHECK_NO_RET(!idle.rate.empty());
     // All drawn, the next-activation box under the drain box when the path
     // has an activation ahead.
-    IM_CHECK_EQ(pc.next_act_box().shown, !acts.empty());
+    IM_CHECK_EQ_NO_RET(pc.next_act_box().shown, !acts.empty());
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(check_overlay_boxes(ctx), boxes_showing(pc));
+    IM_CHECK_EQ_NO_RET(check_overlay_boxes(ctx), boxes_showing(pc));
 
     // Each activation's Star Power, at the moments the record gives: the box
     // is active from the activation's chord to the record's SP end, and idle
@@ -531,27 +556,28 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < acts.size(); ++i) {
         const hydra::Activation& rec = acts[i];
         const hydra::app::PreviewActivation& act = shown[i];
-        IM_CHECK_EQ(act.tick, rec.timecode.ticks());
+        IM_CHECK_EQ_NO_RET(act.tick, rec.timecode.ticks());
         IM_CHECK_FLOAT_NEAR_EQ(act.ms, rec.timecode.ms(), 0.5);
         const std::optional<int64_t> end = rec.window_end_tick();
-        IM_CHECK_EQ(act.has_sp_end, end.has_value());
+        IM_CHECK_EQ_NO_RET(act.has_sp_end, end.has_value());
         if (!end || !act.has_sp_end) continue;  // no window: nothing runs (checked above)
-        IM_CHECK_EQ(act.sp_end_tick, *end);
-        IM_CHECK(act.sp_end_ms > act.ms);
+        IM_CHECK_EQ_NO_RET(act.sp_end_tick, *end);
+        IM_CHECK_NO_RET(act.sp_end_ms > act.ms);
         ++walked;
         for (double at : {act.ms, (act.ms + act.sp_end_ms) / 2.0}) {
             pc.seek_ms(at);
             const hydra::app::PreviewDrainBox on = pc.drain_box();
-            IM_CHECK(on.shown);
-            IM_CHECK(on.active);
-            IM_CHECK(on.header != idle.header);
-            IM_CHECK(!on.detail.empty());
+            IM_CHECK_NO_RET(on.shown);
+            IM_CHECK_NO_RET(on.active);
+            IM_CHECK_NO_RET(on.header != idle.header);
+            IM_CHECK_NO_RET(!on.detail.empty());
         }
         if (!saved) {
             // A frame of the active box, for a person to look at.
+            if (ctx->IsError()) return;
             ctx->Yield(2);
             check_overlay_boxes(ctx);
-            IM_CHECK(screenshot(ctx, "drain-box-active.png"));
+            IM_CHECK_NO_RET(screenshot(ctx, "drain-box-active.png"));
             saved = true;
         }
         // At the SP end. The boxes read the playhead held inside the song, so
@@ -560,12 +586,12 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
         pc.seek_ms(act.sp_end_ms);
         const bool next_begun = i + 1 < shown.size() && shown[i + 1].ms <= act.sp_end_ms;
         const bool past_song = act.sp_end_ms > pc.playback_end_ms();
-        IM_CHECK_EQ(pc.drain_box().active, next_begun || past_song);
-        if (!next_begun && !past_song) IM_CHECK(pc.drain_box().header == idle.header);
+        IM_CHECK_EQ_NO_RET(pc.drain_box().active, next_begun || past_song);
+        if (!next_begun && !past_song) IM_CHECK_NO_RET(pc.drain_box().header == idle.header);
     }
     // Chart 0's path has Star Power running somewhere; a path with none would
     // pass the loop above without checking a thing.
-    IM_CHECK(walked > 0);
+    IM_CHECK_NO_RET(walked > 0);
 }
 
 // The readout under the SP gauge for a level of `bars`, in sp_meter_readout's
@@ -601,6 +627,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
     bool early_checked = false, late_checked = false;
     for (const std::string& title : titles) {
         if (early_checked && late_checked) break;
+        if (ctx->IsError()) return;
         const std::string why = open_titled_reason(ctx, title, title);
         if (ctx->IsError()) return;
         if (!why.empty()) {
@@ -609,7 +636,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         }
         set_panel_ref(ctx);
         if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, kSettleWaitSeconds));
         if (!h.app->viewed.ready() || h.app->viewed.record->paths.empty()) continue;
         const hydra::Path& best = h.app->viewed.record->best_path();
         const hydra::ActivationWalk acts = best.walk_activations();
@@ -629,14 +656,16 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         }
         if (earlies.empty() && !late) continue;
 
+        if (ctx->IsError()) return;
         ctx->ItemClick("##DetailsTabs/Preview");
         IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
         auto& pc = *h.app->preview;
-        IM_CHECK(wait_until(ctx, [&] { return !pc.loading(); }, 120));
-        IM_CHECK_STR_EQ(pc.error().c_str(), "");
-        IM_CHECK(h.app->details_ui.selected_path == &best);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.loading(); }, 120));
+        IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+        IM_CHECK_NO_RET(h.app->details_ui.selected_path == &best);
         const std::string key = hydra::app::path_overlay_key(&best);
-        IM_CHECK(wait_until(ctx, [&] { return pc.shows_path(key); }, 30));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.shows_path(key); }, 30));
         IM_CHECK(pc.scene().timing.has_value());
         if (ctx->IsError()) return;
         const hydra::SongTiming& timing = *pc.scene().timing;
@@ -654,26 +683,26 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
             std::fprintf(stderr, "early squeeze-out on \"%s\", chord %lld: readout %s, record %s\n",
                          title.c_str(), static_cast<long long>(*early->sqout_tick),
                          pc.sp_meter_readout().c_str(), want.c_str());
-            IM_CHECK_STR_EQ(pc.sp_meter_readout().c_str(), want.c_str());
+            IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), want.c_str());
             early_checked = true;
             break;
         }
         if (late) {
             const int64_t tick = *late->window_end_tick();
             const double level = *late->meter_bars_at(tick, timing, /*just_before=*/true);
-            IM_CHECK_EQ(level, 0.0);
+            IM_CHECK_EQ_NO_RET(level, 0.0);
             pc.seek_ms(timing.ms_index().at(tick));
             std::fprintf(stderr, "late squeeze-out on \"%s\", meter end %lld, chord %lld: readout %s\n",
                          title.c_str(), static_cast<long long>(tick),
                          static_cast<long long>(*late->sqout_tick), pc.sp_meter_readout().c_str());
-            IM_CHECK_EQ(pc.sp_meter_bars(), 0.0);
-            IM_CHECK_STR_EQ(pc.sp_meter_readout().c_str(), readout_of(level, cap).c_str());
+            IM_CHECK_EQ_NO_RET(pc.sp_meter_bars(), 0.0);
+            IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), readout_of(level, cap).c_str());
             late_checked = true;
         }
         if (ctx->IsError()) return;
     }
-    IM_CHECK(early_checked);
-    IM_CHECK(late_checked);
+    IM_CHECK_NO_RET(early_checked);
+    IM_CHECK_NO_RET(late_checked);
 }
 
 // Sets the harness display width for one test and puts it back however the
