@@ -167,7 +167,8 @@ TEST_CASE("candidate row: the clock, phrases, end and squeeze of a priced fill")
             const std::string clock = app::clock_str(timing.timecode(fill.chord_tick).ms());
             const std::string phrases = counted(bars_saved_at(scene, fill), "phrase", "phrases");
             const std::vector<std::string> row = split_facts(candidate_row_text(scene, *idx, &act));
-            REQUIRE(row.size() >= 3);
+            CHECK(row.size() >= 3);
+            if (row.size() < 3) continue;
             CHECK(row[0] == clock);
             CHECK(row[1] == phrases);
             // The window ends on the squeezed-out chord, not the stored end.
@@ -263,7 +264,7 @@ TEST_CASE("choice order: cheapest first, ties in chart order, pending last") {
         std::vector<int64_t> sorted_offered = offered;
         std::sort(sorted_order.begin(), sorted_order.end());
         std::sort(sorted_offered.begin(), sorted_offered.end());
-        REQUIRE(sorted_order == sorted_offered);
+        CHECK(sorted_order == sorted_offered);
         // The priced rows come first, then the pending ones.
         for (size_t i = 0; i < order.size(); ++i)
             CHECK(cost_of(order[i]).has_value() == (i < priced.size()));
@@ -483,7 +484,8 @@ int check_choice_rows(const app::PreviewScene& scene, const std::string& where) 
     for (const int64_t tick : scene.trailing_skipped_fill_ticks) {
         const std::optional<size_t> idx = app::fill_index_on_chord(scene, tick);
         INFO(where << " | passed fill " << tick);
-        REQUIRE(idx.has_value());
+        CHECK(idx.has_value());
+        if (!idx.has_value()) continue;
         ++rows;
         if (fill_refusal(scene, *idx) == FillRefusal::SpRunning)
             MESSAGE("row inside a window: " << candidate_row_text(scene, *idx, nullptr) << " | "
@@ -511,8 +513,9 @@ TEST_CASE("candidate rows: no fill the path passed sits inside a running window"
         const ScoreGraph graph = search_graph(song, default_cfg());
         const ClickResult click = start_window(graph, default_cfg(), {}, first);
         INFO(chart << " | click at " << first << " | " << click.message);
-        REQUIRE(click.message.empty());
-        REQUIRE(click.path.has_value());
+        CHECK(click.message.empty());
+        CHECK(click.path.has_value());
+        if (!click.path.has_value()) continue;
         rows_checked += check_choice_rows(scene_for(song, *click.path),
                                           chart + " | path " + click.path->pathstring());
     }
@@ -554,7 +557,7 @@ TEST_CASE("fill card: an offered fill reads the heading, three rows and two grey
             const size_t idx = fill_index(card.empty, tick);
             const PreviewFill& fill = card.empty.fills[idx];
             const SongTiming& timing = *card.empty.timing;
-            REQUIRE(fill_refusal(card.empty, idx) == FillRefusal::None);
+            CHECK(fill_refusal(card.empty, idx) == FillRefusal::None);
             // The cost is BF(0) less this fill's best finish, the two
             // searches this test ran.
             const int64_t cost = card.bf0 - card.with_total;
@@ -569,11 +572,14 @@ TEST_CASE("fill card: an offered fill reads the heading, three rows and two grey
             CHECK(hover.cost_tier == app::cost_tier(cost, card.bf0));
             // The grey lines name the best choice with BF(0), and where Hydra
             // would end the candidate's window.
-            REQUIRE(hover.grey.size() == 2);
+            CHECK(hover.grey.size() == 2);
+            if (hover.grey.size() != 2) continue;
             CHECK(has_part(hover.grey[0], n.best_fill));
             CHECK(has_part(hover.grey[0], group_thousands(card.bf0)));
-            REQUIRE(n.hydra_end != nullptr);
-            REQUIRE(n.hydra_end->window_end_tick().has_value());
+            CHECK(n.hydra_end != nullptr);
+            if (n.hydra_end == nullptr) continue;
+            CHECK(n.hydra_end->window_end_tick().has_value());
+            if (!n.hydra_end->window_end_tick().has_value()) continue;
             CHECK(has_part(hover.grey[1], measure_of(timing, *n.hydra_end->window_end_tick())));
             return;
         }
@@ -603,10 +609,13 @@ TEST_CASE("fill card: a costless fill reads best and \"This is the best choice n
                   card_row(kBestFinishHereLabel, group_thousands(card.bf0)),
                   card_row(kCostLabel, kBestFillLabel)});
         CHECK(hover.cost_tier == app::cost_tier(0, card.bf0));
-        REQUIRE(hover.grey.size() == 2);
+        CHECK(hover.grey.size() == 2);
+        if (hover.grey.size() != 2) continue;
         CHECK(hover.grey[0] == kBestChoiceNowText);
-        REQUIRE(n.hydra_end != nullptr);
-        REQUIRE(n.hydra_end->window_end_tick().has_value());
+        CHECK(n.hydra_end != nullptr);
+        if (n.hydra_end == nullptr) continue;
+        CHECK(n.hydra_end->window_end_tick().has_value());
+        if (!n.hydra_end->window_end_tick().has_value()) continue;
         CHECK(has_part(hover.grey[1], measure_of(timing, *n.hydra_end->window_end_tick())));
         return;
     }
