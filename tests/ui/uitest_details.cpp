@@ -149,6 +149,7 @@ void test_analyze(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(row0_status_at_cap(h, 8) == hydra::store::RecordStatus::NotAnalyzed);
     if (ctx->IsError()) return;
     set_sp_cap(ctx, 8);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 8; }, 5));
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
@@ -161,6 +162,7 @@ void test_analyze(ImGuiTestContext* ctx) {
     }, 5));
     if (ctx->IsError()) return;
     set_sp_cap(ctx, 4);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 4; }, 5));
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
@@ -187,6 +189,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     IM_CHECK(analyzed_with_paths(ctx));
     std::string best4 = h.app->viewed.record->best_path().pathstring();
     set_sp_cap(ctx, 6);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 6; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK(analyzed_with_paths(ctx));
@@ -196,6 +199,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     // best path, never on whatever the previous record's memory now holds.
     for (int cap : {4, 6, 4, 6, 4}) {
         set_sp_cap(ctx, cap);
+        if (ctx->IsError()) return;
         IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
         if (ctx->IsError()) return;
         IM_CHECK(analyzed_with_paths(ctx));
@@ -210,6 +214,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     // the Settings cap, the one that analysis runs at, not at 4 (D48, Q24).
     ViewGate gate;
     set_sp_cap(ctx, 5);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 5; }, 5));
     IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
     if (ctx->IsError()) return;
@@ -248,6 +253,7 @@ void test_legacy_fills(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     set_legacy_fills(ctx, true);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).legacy_fills);
     if (ctx->IsError()) return;
@@ -261,6 +267,7 @@ void test_legacy_fills(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     set_legacy_fills(ctx, false);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK(analyzed_with_paths(ctx));
@@ -866,6 +873,7 @@ void test_panel_split(ImGuiTestContext* ctx) {
     };
     auto open = [&] {
         open_details(ctx, 0);
+        if (ctx->IsError()) return;
         ctx->Yield(2);
     };
 
@@ -1546,6 +1554,7 @@ void test_view_setting_burst(ImGuiTestContext* ctx) {
         ViewGate gate;  // no step's analysis can finish before the burst ends
         for (int cap = start_cap + 1; cap <= last_cap; ++cap) {
             set_sp_cap(ctx, cap);
+            if (ctx->IsError()) return;
             IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
             IM_CHECK_NO_RET(h.app->view_running());
             if (ctx->IsError()) return;
@@ -1576,6 +1585,7 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET((ctx->ItemInfo("**/##spcap").ItemFlags & ImGuiItemFlags_Disabled) == 0);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     // A click's analysis doesn't lock the settings (D90 item 2).
     {
@@ -1598,6 +1608,7 @@ void test_settings_lock(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(!on_screen(h, "(locked)"));
         if (ctx->IsError()) return;
         close_settings_panel(ctx);
+        if (ctx->IsError()) return;
         ctx->ItemClick("**/X##closepanel");
         ctx->Yield(3);
     }
@@ -1635,6 +1646,7 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET((ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     h.app->batch_job->stop();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
