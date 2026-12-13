@@ -499,11 +499,57 @@ TEST_CASE("note window: a squeeze's row keeps the multiplier its sum used") {
         CHECK(row->priced->ratio == owner->ratio);
         const double front = row->ends[0].side_ms;
         const double back = row->ends[1].side_ms;
-        // The sum is priced by the multiplier the row keeps.
+        // These scales are shown, so the sum counts the multiplier the row
+        // keeps as it is.
+        REQUIRE(row->priced->shown());
+        CHECK(row->priced->counted_ratio() == row->priced->ratio);
         CHECK(row->safe_ms == pinned(squeeze_safe_ms(front, row->priced->ratio, back, q.difficulty())));
         // The Effective figure is the product that sum adds.
         CHECK(*row->frontend_effective_ms == pinned(scaled_anchor_ms(front, row->priced->ratio)));
         CHECK(row->safe_ms == pinned(*row->frontend_effective_ms + back - q.difficulty()));
+    }
+}
+
+TEST_CASE("note window: a hidden scale counts as exactly 1 in the safe sum, in both games") {
+    // The user's ruling of 2026-10-21: a scale less than .001 from 1 counts
+    // as no scale. 1.000899 is the hidden scale I Fought The Law's (Stage
+    // Tour) activation 2 squeeze out reads; 0.9991 hides on the other side of
+    // 1. 1.001 is the first shown scale, so its sum still counts it.
+    const GameRules* games[] = {&kCloneHeroRules, &kStageTourRules};
+    for (const GameRules* game : games) {
+        CAPTURE(game == &kStageTourRules);
+        TwoSqueezes t = two_squeezes();
+        t.song.game_rules = game;
+        const ChordTimes chords = chord_times(t.song);
+        for (const double scale : {1.000899, 0.9991, 1.001}) {
+            CAPTURE(scale);
+            t.act.transfer_post = TransferScale{scale, scale};
+            t.act.sqinouts[0].transfer = TransferScale{scale, scale};
+            for (size_t k : {size_t{0}, size_t{1}}) {
+                CAPTURE(k);
+                const SPSqueeze& q = t.act.sqinouts[k];
+                const std::optional<WindowEnds> row =
+                    squeeze_window_ends(t.act, k, chords, &t.song.timing(), core::default_rules().sqout_rule);
+                REQUIRE(row.has_value());
+                REQUIRE(row->ends.size() == 2);
+                REQUIRE(row->priced.has_value());
+                REQUIRE(row->frontend_effective_ms.has_value());
+                // The row keeps the stored scale whole; only the sum's
+                // multiplier follows the ruling.
+                CHECK(row->priced->ratio == scale);
+                const double front = row->ends[0].side_ms;
+                const double back = row->ends[1].side_ms;
+                const double counted = row->priced->shown() ? scale : 1.0;
+                CHECK(row->priced->shown() == (scale == 1.001));
+                CHECK(row->priced->counted_ratio() == counted);
+                CHECK(row->safe_ms == pinned(front * counted + back - q.difficulty()));
+                CHECK(*row->frontend_effective_ms == pinned(front * counted));
+                if (!row->priced->shown()) {
+                    // The stored scale would have moved the sum.
+                    CHECK(row->safe_ms != pinned(front * scale + back - q.difficulty()));
+                }
+            }
+        }
     }
 }
 

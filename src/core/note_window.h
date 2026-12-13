@@ -108,7 +108,8 @@ double scaled_anchor_ms(double anchor_side_ms, double ratio);
 // A squeeze's safe sum: the anchor's side moves the SP end by `ratio` per ms
 // (scaled_anchor_ms), and the squeezed note's side covers the rest of the
 // `needed_ms` it must cross (SPSqueeze::difficulty). Squeeze in and squeeze
-// out share it; squeeze_window_ends takes `ratio` from squeeze_multiplier.
+// out share it; squeeze_window_ends takes `ratio` from squeeze_multiplier, as
+// PricedScale::counted_ratio, so a hidden scale counts as exactly 1.
 double squeeze_safe_ms(double anchor_side_ms, double ratio, double squeeze_side_ms, double needed_ms);
 
 // An early fill's safe sum: the side of the note that makes Star Power ready,
@@ -168,9 +169,10 @@ struct WindowEnd {
 };
 
 // A row's ends, frontend first (one end for an early fill, two for a
-// squeeze), and the safe sum. A squeeze's row also keeps the multiplier its
-// sum used (`priced`) and the frontend's side after it
-// (`frontend_effective_ms`, scaled_anchor_ms); an early fill's row has no
+// squeeze), and the safe sum. A squeeze's row also keeps the owner's priced
+// multiplier (`priced`; its counted_ratio is the one the sum used) and the
+// frontend's side after it (`frontend_effective_ms`, scaled_anchor_ms at
+// that counted ratio); an early fill's row has no
 // multiplier and leaves both unset.
 //
 // A squeeze's row also keeps the answers of the two checks squeeze_window_ends

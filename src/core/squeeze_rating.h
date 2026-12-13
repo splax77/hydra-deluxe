@@ -190,6 +190,11 @@ struct PricedScale {
     // Whether the screen shows this multiplier: is_scaled of `ratio`. The
     // scale lines, the eff. figures and the Effective line all read it.
     bool shown() const;
+    // The multiplier a squeeze's safe sum counts (squeeze_window_ends):
+    // `ratio` when shown(), else exactly kIdentityScale. The user's ruling of
+    // 2026-10-21 counts a scale less than .001 from 1 as no scale, so a
+    // hidden one never moves the badge's figure. Both games' rows read it.
+    double counted_ratio() const;
 };
 
 // Squeeze `k`'s stored scale: Activation::transfer_post for a squeeze out,
