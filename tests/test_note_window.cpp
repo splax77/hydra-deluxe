@@ -161,7 +161,7 @@ TEST_CASE("note window: the formula's two coefficients are written in one C++ fi
         std::string digits;
         for (const char ch : mantissa)
             if (ch != '.') digits += ch;
-        REQUIRE(digits.size() == 5);
+        CHECK(digits.size() == 5);
         needles.push_back(digits);
     }
     std::set<std::string> holders;
@@ -483,13 +483,18 @@ TEST_CASE("note window: a squeeze's row keeps the multiplier its sum used") {
         CAPTURE(k);
         const SPSqueeze& q = t.act.sqinouts[k];
         const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, &t.song.timing(), core::default_rules().sqout_rule);
-        REQUIRE(row.has_value());
-        REQUIRE(row->ends.size() == 2);
-        REQUIRE(row->priced.has_value());
-        REQUIRE(row->frontend_effective_ms.has_value());
+        CHECK(row.has_value());
+        if (!row.has_value()) continue;
+        CHECK(row->ends.size() == 2);
+        if (row->ends.size() != 2) continue;
+        CHECK(row->priced.has_value());
+        if (!row->priced.has_value()) continue;
+        CHECK(row->frontend_effective_ms.has_value());
+        if (!row->frontend_effective_ms.has_value()) continue;
         // The row keeps the owner's answer for this squeeze.
         const std::optional<PricedScale> owner = squeeze_multiplier(t.act, k);
-        REQUIRE(owner.has_value());
+        CHECK(owner.has_value());
+        if (!owner.has_value()) continue;
         CHECK(row->priced->press == owner->press);
         CHECK(row->priced->ratio == owner->ratio);
         const double front = row->ends[0].side_ms;
@@ -551,7 +556,7 @@ TEST_CASE("note window: a squeeze with no same-pad chord in reach reads short by
     // The widest a window can reach on one side (window_side_ms with no
     // neighbours); two chords further apart than twice it cannot meet.
     const double widest_side = window_side_ms(std::nullopt, std::nullopt);
-    for (size_t c = 1; c < chords.ms.size(); ++c) REQUIRE(chords.ms[c] - chords.ms[c - 1] > 2 * widest_side);
+    for (size_t c = 1; c < chords.ms.size(); ++c) CHECK(chords.ms[c] - chords.ms[c - 1] > 2 * widest_side);
 
     bool seen_short = false;
     bool seen_safe = false;
@@ -560,7 +565,8 @@ TEST_CASE("note window: a squeeze with no same-pad chord in reach reads short by
         CAPTURE(t.act.sqinouts[k].offset_ms);
         for (const SongTiming* timing : {&t.song.timing(), static_cast<const SongTiming*>(nullptr)}) {
             const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, timing, core::default_rules().sqout_rule);
-            REQUIRE(row.has_value());
+            CHECK(row.has_value());
+            if (!row.has_value()) continue;
             CHECK_FALSE(row->overlap_failed());
             CHECK_FALSE(row->forces_sqout);
             CHECK(row->is_short() == safe_is_short(row->safe_ms));

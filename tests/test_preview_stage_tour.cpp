@@ -69,7 +69,7 @@ const SongTimestamp& only_fill_chord(const Song& song) {
     const SongTimestamp* found = nullptr;
     for (const SongTimestamp& ts : song.sequence)
         if (ts.activation_length.has_value()) {
-            REQUIRE(found == nullptr);
+            CHECK(found == nullptr);
             found = &ts;
         }
     REQUIRE(found != nullptr);
@@ -175,14 +175,16 @@ TEST_CASE("Clone Hero Preview: the path never moves a fill's drawn window") {
     for (int64_t ready : {test::kEfFillA / 2 + half_beat, test::kEfFillA - half_beat}) {
         CAPTURE(ready);
         const Song song = test::early_fill_song(ready);
-        REQUIRE(song.game_rules == &kCloneHeroRules);
+        CHECK(song.game_rules == &kCloneHeroRules);
         const HydraRecord record = analyze_chart(song, SearchSettings{});
-        REQUIRE_FALSE(record.paths.empty());
+        CHECK_FALSE(record.paths.empty());
+        if (record.paths.empty()) continue;
 
         const app::PreviewScene base = app::build_preview_base(song);
         const app::PreviewScene scene = app::build_preview_scene(song, &record.best_path());
-        REQUIRE(scene.fills.size() == base.fills.size());
-        REQUIRE_FALSE(scene.fills.empty());
+        CHECK(scene.fills.size() == base.fills.size());
+        if (scene.fills.size() != base.fills.size()) continue;
+        CHECK_FALSE(scene.fills.empty());
         for (size_t i = 0; i < scene.fills.size(); ++i) {
             CHECK(scene.fills[i].span.start_tick == base.fills[i].span.start_tick);
             CHECK(scene.fills[i].span.end_tick == base.fills[i].span.end_tick);
@@ -236,8 +238,9 @@ TEST_CASE("Clone Hero Preview: a ghost path's fill draws the window the scene's 
         for (const Path* drawn : {static_cast<const Path*>(nullptr), &best}) {
             const app::PreviewScene scene = app::build_preview_scene(
                 song, drawn, kCloneHeroSpCap, core::default_rules(), std::nullopt, &best);
-            REQUIRE_FALSE(scene.ghost_fills.empty());
-            REQUIRE(scene.ghost_fill_spans.size() == scene.ghost_fills.size());
+            CHECK_FALSE(scene.ghost_fills.empty());
+            CHECK(scene.ghost_fill_spans.size() == scene.ghost_fills.size());
+            if (scene.ghost_fill_spans.size() != scene.ghost_fills.size()) continue;
             for (size_t k = 0; k < scene.ghost_fills.size(); ++k) {
                 CAPTURE(k);
                 const app::PreviewSpan& own = scene.fills.at(scene.ghost_fills[k]).span;
@@ -282,7 +285,7 @@ TEST_CASE("Stage Tour Preview: a fill while Stage Power runs is hidden") {
     for (const Path* p : record.all_paths()) {
         CAPTURE(p->pathstring());
         const app::PreviewScene scene = app::build_preview_scene(chart.song, p);
-        REQUIRE(scene.fills.size() == 2);
+        CHECK(scene.fills.size() == 2);
         for (const app::PreviewActivation& act : scene.activations) {
             const std::optional<std::pair<double, double>> w = act.sp_window();
             if (!w) continue;

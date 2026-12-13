@@ -85,7 +85,8 @@ TEST_CASE("build_score_breakdown: every row reads its own field, values in one c
                 group_thousands(p->score_solo),       group_thousands(p->score_accents),
                 group_thousands(p->score_ghosts),     group_thousands(p->totalscore())};
             const std::vector<std::string> lines = build_score_breakdown(*p, GameMode::CloneHero);
-            REQUIRE(lines.size() == values.size());
+            CHECK(lines.size() == values.size());
+            if (lines.size() != values.size()) continue;
             CHECK(lines.front().rfind(std::string(kAverageMultiplierLabel) + ":", 0) == 0);
 
             // Each line is a label ending in ':', then spaces, then the value.
@@ -98,7 +99,7 @@ TEST_CASE("build_score_breakdown: every row reads its own field, values in one c
                 CHECK(blank_above == (i == 1 || i + 1 == lines.size()));
                 const std::string body = lines[i].substr(blank_above ? 1 : 0);
                 const size_t colon = body.find(':');
-                REQUIRE(colon != std::string::npos);
+                CHECK(colon != std::string::npos);
                 labels.push_back(body.substr(0, colon + 1));
                 bodies.push_back(body);
                 longest = (std::max)(longest, labels.back().size());
@@ -108,7 +109,8 @@ TEST_CASE("build_score_breakdown: every row reads its own field, values in one c
             const size_t column = longest + 2;
             for (size_t i = 0; i < bodies.size(); ++i) {
                 CAPTURE(i);
-                REQUIRE(bodies[i].size() >= column);
+                CHECK(bodies[i].size() >= column);
+                if (bodies[i].size() < column) continue;
                 CHECK(bodies[i].substr(labels[i].size(), column - labels[i].size()) ==
                       std::string(column - labels[i].size(), ' '));
                 CHECK(bodies[i].substr(column) == values[i]);
@@ -175,7 +177,7 @@ TEST_CASE("build_path_list: one group per run of equal scores, each path in exac
         // Reading the groups in order gives back the traversal, path for path.
         std::vector<const Path*> regrouped;
         for (const PathGroupView& g : list.groups) {
-            REQUIRE_FALSE(g.paths.empty());
+            CHECK_FALSE(g.paths.empty());
             for (const Path* p : g.paths) {
                 CHECK(g.score_label == group_thousands(p->totalscore()));
                 regrouped.push_back(p);
@@ -414,9 +416,11 @@ TEST_CASE("PathsTabCache: views are built once and rebuilt only when their input
         const PathsTabCache::Details& d =
             cache.details(*p, rec, 9, &timing, chords, GameMode::CloneHero, 30.0, core::default_rules());
         CHECK(d.activations.acts.size() == p->walk_activations().size());
-        REQUIRE_FALSE(d.breakdown.empty());
+        CHECK_FALSE(d.breakdown.empty());
+        if (d.breakdown.empty()) continue;
         CHECK(d.breakdown.back().find(group_thousands(p->totalscore())) != std::string::npos);
-        REQUIRE(d.squeezes.size() == rec.multsqueezes.size());
+        CHECK(d.squeezes.size() == rec.multsqueezes.size());
+        if (d.squeezes.size() != rec.multsqueezes.size()) continue;
         for (size_t i = 0; i < d.squeezes.size(); ++i)
             check_squeeze_row(d.squeezes[i], rec.multsqueezes[i], true);
     }
@@ -534,7 +538,8 @@ TEST_CASE("multiplier squeeze: the note names follow the Pro Drums setting") {
     for (const bool pro_drums : {true, false}) {
         CAPTURE(pro_drums);
         const std::vector<MultSqueezeView> rows = squeezes_of(pro_drums);
-        REQUIRE(rows.size() == rec.multsqueezes.size());
+        CHECK(rows.size() == rec.multsqueezes.size());
+        if (rows.size() != rec.multsqueezes.size()) continue;
         for (size_t i = 0; i < rows.size(); ++i) {
             const MultSqueeze& msq = rec.multsqueezes[i];
             check_squeeze_row(rows[i], msq, pro_drums);
@@ -645,7 +650,7 @@ TEST_CASE("path_item_id: each picker item has its own id and shows its label") {
         for (size_t i = 0; i < v.buttons.size(); ++i) {
             const std::string label = preview_path_label(v.buttons[i]);
             CAPTURE(label);
-            REQUIRE(label.find("##") == std::string::npos);
+            CHECK(label.find("##") == std::string::npos);
             const std::string id = path_item_id(label, i);
             CHECK(id.substr(0, id.find("##")) == label);
             // The same label at another place in the list is another item.
