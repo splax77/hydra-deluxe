@@ -702,7 +702,9 @@ the whole `hydra_tests` suite running (`pick_gui`). The second is a change to
 the runner's own code: a file in its folder that registers no test, or a
 file of the engine library both runners link (`kGuiEngineLibrary`), which
 runs both. The third is what the picker cannot read: a registration it
-cannot parse, or a mention it cannot place in a function. A change to screen
+cannot parse, a mention it cannot place in a function, or the engine
+library's file list in `CMakeLists.txt`, without which it cannot tell the
+engine's files from the others. A change to screen
 code that no GUI test names picks no GUI test. The user chose this, "Names
 only", in session 0c531333-c9c0-432a-bc4c-c52578e64dde. The cases are tested
 in `tests/test_precheck_pick_gui.cpp`.

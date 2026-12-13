@@ -287,6 +287,16 @@ TEST_CASE("precheck pick gui: what the picker cannot read runs every test of tha
     }
 }
 
+TEST_CASE("precheck pick gui: no engine library list to read runs every test of both runners") {
+    std::map<std::string, std::string> base = gui_base();
+    base["CMakeLists.txt"] = "# no GUI engine library here\n";
+    GuiRepo fx("precheck_pick_gui_no_engine", base);
+    const TestPick p = fx.pick({{"src/ui/panel.cpp", panel_changing("draw_panel")}});
+    REQUIRE_FALSE(p.whole_suite);
+    check_all(p, kUi);
+    check_all(p, kPb);
+}
+
 TEST_CASE("precheck pick gui: a changed GUI test file picks the tests whose functions it changes") {
     SUBCASE("a line inside one test's function") {
         GuiRepo fx("precheck_pick_gui_changed_fn", gui_base());
