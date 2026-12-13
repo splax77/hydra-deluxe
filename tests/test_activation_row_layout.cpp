@@ -408,7 +408,7 @@ TEST_CASE("activation row: badges with no tag get no tag place") {
         CAPTURE(count);
         CAPTURE(row_w);
         const ActivationRowLayout l = layout(mono(11), kBars12, std::vector<float>(count, w), row_w);
-        REQUIRE(l.tag_y.size() == count);
+        CHECK(l.tag_y.size() == count);
         for (const std::optional<float>& t : l.tag_y) CHECK_FALSE(t.has_value());
     });
 }
