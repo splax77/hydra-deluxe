@@ -1321,6 +1321,7 @@ void test_library_sort_scroll(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->library.sort_column() == hydra::ui::LibrarySort::Title);
     IM_CHECK_NO_RET(h.app->library.ascending());
     const size_t count = h.app->library_shown_count();
+    IM_CHECK(count > 0);
     const std::string first = h.app->library_row_at(0).title;
     const std::string last = h.app->library_row_at(count - 1).title;
     IM_CHECK_NO_RET(visible_text(h).find(first) != std::string::npos);
