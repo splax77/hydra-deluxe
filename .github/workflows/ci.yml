@@ -287,7 +287,7 @@ jobs:
       # beside the longest one (hydra_tests_rest, tests/shards.txt), which
       # then sets the step's time, so a fourth gains nothing. The GUI runner
       # keeps its own job count
-      # (tests/ui/uitest_main.cpp), as in the other jobs.
+      # (tests/ui/uitest_engine.h), as in the other jobs.
       # The cap leaves wide room over the step's usual time under coverage,
       # so an ordinary slow runner does not fail it.
       - name: Run hydra_tests
