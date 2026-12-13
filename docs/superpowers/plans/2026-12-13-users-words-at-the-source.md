@@ -70,7 +70,7 @@ The text the user said yes to is the main session's, not the user's words. It is
 
 > ## A. The two narrowings the plan put to the user are withdrawn
 >
-> The plan's question 1 asked the user to accept a quote check limited to quotes marked with a session id. The plan's question 2 asked the user to accept leaving the main session's chat text to an optional claim-checker. The user's answer: "so you're using a question box to try and narrow the scope of what I asked for". Both are withdrawn as questions.
+> The plan's question 1 asked the user to accept a quote check limited to quotes marked with a session id. The plan's question 2 asked the user to accept leaving the main session's chat text to an optional claim-checker. The user's answer: "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b). Both are withdrawn as questions.
 >
 > - The quote check is fully in scope: the approved proposal says a hook "refuses any brief, plan or question box that labels text as your words when that text isn't in the file". The plan must deliver that, by design where a hook cannot read prose. Example of a design route the main session named, unchecked: once briefs are built by script, the user's words can only appear in their own section, copied from the transcript, so an unmarked "the user said" in a brief becomes structurally impossible. The plan must cover plans and question boxes too.
 > - The main session's chat text is in scope. The plan's first step for it settles whether a hook can see what the main session types (the main session has not checked; do not assume either answer). If it truly cannot be delivered, the plan reports a blocker with the code or harness fact that blocks it and what it would take to remove it, never an "accept?" question.
@@ -91,7 +91,7 @@ The text the user said yes to is the main session's, not the user's words. It is
 
 While this revision was being written, the main session added a third root rule of the same kind for section C, found by the second blind scout. Hydra's `docs/agents/doc-review.md` line 65 makes "a question in the plan" the standard fix for a plan that narrows the user's request (P49). It is changed with the other two: the fix for a narrowing is to restore the scope, or a cited blocker, never a question that asks the user to accept less.
 
-**The rule this revision follows.** The plan delivers everything the user approved. Where a piece cannot be built, the plan names a blocker: the code or harness line that blocks it, quoted, and what would remove it. The full scope stays the default. Nothing the user approved is moved to Out of scope, and no question asks the user to accept less.
+**The rule this revision follows.** The plan delivers everything in the proposal the user answered with "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b), and every root fix the main session listed before the user chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b). Where a piece cannot be built, the plan names a blocker: the code or harness line that blocks it, quoted, and what would remove it. The full scope stays the default. Nothing in that proposal or those fixes is moved to Out of scope, and no question asks the user to accept less.
 
 ## The problem in plain words
 
