@@ -254,9 +254,11 @@ TEST_CASE("search: SP ready 70 ms before a fill's deadline marks the activation 
     for (const double w : {kTimingStepMs, kDefaultEarlyFillWindowMs}) {
         CAPTURE(w);
         const HydraRecord record = analyze_chart(song, window_settings(w));
-        REQUIRE(!record.paths.empty());
+        CHECK(!record.paths.empty());
+        if (record.paths.empty()) continue;
         CAPTURE(record.best_path().pathstring());
-        REQUIRE(test::act_ticks(record.best_path()) == std::vector<int64_t>{kEfFillA});
+        CHECK(test::act_ticks(record.best_path()) == std::vector<int64_t>{kEfFillA});
+        if (test::act_ticks(record.best_path()) != std::vector<int64_t>{kEfFillA}) continue;
         const Activation& act = record.best_path().activations.front();
         CHECK(act.e_offset == fill_e_offset(deadline, ready_ms));
         const bool wide = w == kTimingStepMs;
@@ -395,14 +397,16 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
                     CAPTURE(chart);
                     CAPTURE(p.pathstring());
                     CAPTURE(act.timecode.ticks());
-                    REQUIRE(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
+                    CHECK(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
+                    if (act.skipped_fill_e_offsets.size() != act.skipped_fill_ticks.size()) continue;
                     if (act.skipped_fill_ticks.empty()) continue;
                     ++passed;
                     if (act.skipped_fill_ticks.size() > 1) ++several;
                     CHECK(act.skipped_fill_e_offsets.front() == act.e_offset);
 
                     const std::optional<int64_t> ready = act.sp_ready_tick();
-                    REQUIRE(ready.has_value());
+                    CHECK(ready.has_value());
+                    if (!ready.has_value()) continue;
                     const double ready_ms = song.timecode(*ready).ms();
                     for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
                         const int64_t t = act.skipped_fill_ticks[k];
@@ -507,7 +511,8 @@ void check_trailing(const Song& song, const Path& p, const app::AnalysisSettings
         CHECK(t > last_act);
         if (k > 0) CHECK(t > listed[k - 1]);
         const SongTimestamp* chord = fill_chord_at(song, t);
-        REQUIRE(chord != nullptr);
+        CHECK(chord != nullptr);
+        if (chord == nullptr) continue;
         CHECK(*ready <= t);
         CHECK(fill_spawns(song, *chord, *ready, cfg));
     }
@@ -575,7 +580,8 @@ TEST_CASE("trailing fills: a full pin of a corpus path agrees with the free sear
             CAPTURE(chart);
             CAPTURE(p->pathstring());
             const TargetResult t = search_target(song, cfg, pinned_windows(*p));
-            REQUIRE(t.paths.size() == 1);
+            CHECK(t.paths.size() == 1);
+            if (t.paths.size() != 1) continue;
             ++compared;
             check_trailing(song, t.paths[0], cfg);
             CHECK(t.paths[0].trailing_skipped_fill_ticks == p->trailing_skipped_fill_ticks);
@@ -595,7 +601,8 @@ TEST_CASE("trailing fills: the path with no activation lists every fill its save
         CAPTURE(chart);
         const Song& song = song_with_notes(chart, cfg);
         const TargetResult t = search_target(song, cfg, std::vector<PinnedWindow>{});
-        REQUIRE(t.paths.size() == 1);
+        CHECK(t.paths.size() == 1);
+        if (t.paths.size() != 1) continue;
         const Path& empty = t.paths[0];
         CHECK(empty.walk_activations().size() == 0);
         check_trailing(song, empty, cfg);
@@ -729,8 +736,8 @@ TEST_CASE("passed-over fill: passing over an accented fill note leaves the base 
         CAPTURE(legacy_fills);
         const Path passes = pinned_path(x, {pf::kFillB}, legacy_fills);
         const Path takes = pinned_path(x, {pf::kFillA}, legacy_fills);
-        REQUIRE(passed_fill_a(passes));
-        REQUIRE_FALSE(passed_fill_a(takes));
+        CHECK(passed_fill_a(passes));
+        CHECK_FALSE(passed_fill_a(takes));
         CHECK(passes.chart_base_score() == takes.chart_base_score());
         CHECK(star_cutoffs(passes).cutoffs == star_cutoffs(takes).cutoffs);
     }
