@@ -73,11 +73,11 @@ KeyAssets read_key_assets(const std::vector<uint8_t>& globalgamemanagers,
     for (const std::string& name : names) is_name_length[name.size()] = true;
 
     // How many places hold each name, and the first of them.
-    struct Places {
+    struct NameHits {
         size_t count = 0;
         size_t first = 0;
     };
-    std::vector<Places> places(names.size());
+    std::vector<NameHits> places(names.size());
 
     // One walk over the file. A name counts only where its own length sits
     // just before it; the same letters inside some longer string do not. So
@@ -90,7 +90,7 @@ KeyAssets read_key_assets(const std::vector<uint8_t>& globalgamemanagers,
         if (!core::fits(text.size(), at, length)) continue;
         const auto hit = name_index.find(text.substr(at, length));
         if (hit == name_index.end()) continue;
-        Places& p = places[hit->second];
+        NameHits& p = places[hit->second];
         if (p.count == 0) p.first = at;
         ++p.count;
     }
