@@ -2165,11 +2165,6 @@
           "why": "P4: the Path Builder reads a Stage Tour song from the install with Stage Tour's settings file"
         },
         {
-          "file": "src/pathbuilder/pb_state.cpp",
-          "line_text": "const std::string db = app::db_path(app::GameMode::StageTour);",
-          "why": "P4: the Path Builder reads a Stage Tour song's saved library row from Stage Tour's database file; the song is Stage Tour's by its own function, so the call asks no which-game-is-open question"
-        },
-        {
           "file": "src/pathbuilder/pb_window.cpp",
           "line_text": "if (args.song->game == app::GameMode::StageTour) {",
           "why": "P2: the Path Builder opens the song its --game and --song flags name"

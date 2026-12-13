@@ -21,9 +21,11 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/stagetour_song.h"  // open_stage_tour_songs, stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
+#include "core/rules.h"          // RulesStamp
 #include "core/winstr.h"         // join_folder, os_path
 #include "pb_open_util.h"        // scratch_settings
 #include "pathbuilder/pb_state.h"
+#include "scoped_game_mode.h"
 #include "scoped_hook.h"
 #include "scratch_paths.h"
 #include "stagetour/install.h"
@@ -32,6 +34,7 @@
 #include "stagetour_bytes.h"
 #include "stagetour_install.h"
 #include "stagetour_install_folder.h"
+#include "store/record_store.h"  // RecordStore
 #include "temp_util.h"
 #include "ui/app_state.h"
 #include "ui/library_jobs.h"  // read_library
@@ -247,10 +250,23 @@ TEST_CASE("app stage tour: an install is opened once, and another build id opens
 TEST_CASE("app stage tour: the Path Builder hands its Preview the install it opened the song from") {
     const std::string folder = testtemp::temp_dir("pb_st_finder");
     stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
+    // The Path Builder takes the song from Stage Tour's saved library, so the
+    // install's scan is saved first, in a database of the test's own.
+    const std::string db = hydra::join_folder(folder, "hydra_stagetour.db");
+    const ScopedPathOverrides db_paths([&](hydra::app::PathOverrides& o) { o.stagetour_db_path = db; });
+    const ScopedGameMode stage_tour(GameMode::StageTour);
+    const hydra::app::Settings settings = scratch_settings();
+    {
+        const std::unique_ptr<hydra::store::RecordStore> library =
+            hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules), "1");
+        const auto scanned =
+            hydra::app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "1")->scan().entries;
+        REQUIRE_FALSE(hydra::app::save_scan_as_library(*library, scanned).has_value());
+    }
     hydra::pathbuilder::PbState s;
     CHECK_FALSE(s.stage_tour_finder());  // nothing open
     s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough, "1"},
-                           "song_a", scratch_settings());
+                           "song_a", settings);
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
     REQUIRE(s.error().empty());
     const hydra::ui::StageTourFinder finder = s.stage_tour_finder();

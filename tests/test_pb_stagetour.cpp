@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "pb_open_util.h"  // scratch_settings, testwait
+#include "scoped_game_mode.h"  // ScopedGameMode
 #include "scratch_paths.h"  // ScopedPathOverrides
 #include "stagetour_bytes.h"
 #include "stagetour_chart_bytes.h"
@@ -66,12 +67,13 @@ StageTourPlace test_install(const std::string& folder) {
     return StageTourPlace{folder, st::Decrypt::PassThrough, "1"};
 }
 
-// Points Stage Tour's database (app::db_path) at a file in `folder` for the
+// Opens Stage Tour as the game and points its database (app::db_path) at a file in `folder` for the
 // test's scope, with no file there at the start or the end. Declare it before
 // anything that opens the file, so it goes last.
 struct ScratchStageTourDb {
     std::string path;
     ScopedPathOverrides overrides;
+    ScopedGameMode stage_tour{app::GameMode::StageTour};  // the open game the Path Builder reads the database of
 
     explicit ScratchStageTourDb(const std::string& folder)
         : path(hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)))),
