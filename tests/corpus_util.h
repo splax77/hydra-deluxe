@@ -175,8 +175,8 @@ inline const hydra::Song& song(const std::string& path, const hydra::ChartReadin
     std::ostringstream key;
     key.precision(17);
     // The chart mode leaves the speed out, so the key names it too.
-    key << path << '|' << hydra::app::chartmode_key(reading, hydra::kCloneHeroRules) << '|' << reading.speed_percent
-        << '|' << rules.fingerprint();
+    key << path << '|' << hydra::app::chartmode_key(reading, hydra::kCloneHeroRules) << '|'
+        << reading.speed_percent << '|' << rules.fingerprint();
     auto [it, fresh] = cache.try_emplace(key.str());
     detail::Outcome<hydra::Song>& o = it->second;
     if (fresh) {
@@ -243,7 +243,8 @@ inline const hydra::HydraRecord& analyzed(const std::string& path,
                                           const hydra::app::AnalysisSettings& settings) {
     static std::map<std::string, detail::Outcome<hydra::HydraRecord>> cache;
     std::ostringstream key;
-    key << path << '|' << hydra::app::chartmode_key(settings.reading(), hydra::kCloneHeroRules) << '|'
+    key << path << '|'
+        << hydra::app::chartmode_key(settings.reading(), hydra::kCloneHeroRules) << '|'
         << settings.reading().speed_percent << '|' << settings_key(settings);
     auto [it, fresh] = cache.try_emplace(key.str());
     detail::Outcome<hydra::HydraRecord>& o = it->second;
