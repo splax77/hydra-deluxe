@@ -536,10 +536,39 @@ TEST_CASE("StreamMix: a stem cut short is flagged as stopped early, a whole stem
     CHECK(stopped->stopped(1));
 }
 
+// The seek lands past where the cut stem's audio runs out but inside the length
+// its header claims. A seek at or past the claimed length only ends a stem
+// (Stem::seek_to in stream_mix.cpp), which is not stopping early.
+//
+// What flags it: the reader's seek fails, because the target's audio is not in
+// the file, so MaReader::seek marks its reader at the end (ma_reader.cpp). The
+// stem then has no frames to give. If the target lies between two of the
+// converter's aligned restart frames, Stem::seek_to's decode up to the target
+// comes up short and flags the stem during the seek; if it lies on one, the
+// first read after the seek comes up short and StreamMix::read flags it.
 TEST_CASE("StreamMix: a seek past a stem's cut flags it as stopped early") {
-    StreamMix mix = make_mix({read_fixture("sine220.ogg"), flac_cut_short()}, 0);
+    const std::vector<uint8_t> cut = flac_cut_short();
+
+    // The cut stem's claimed length in the mix's frames: a mix of that stem
+    // alone is exactly that long.
+    const int64_t claimed = make_mix({cut}, 0).length_frames();
+
+    // The frames the cut stem really gives, counted at its own rate.
+    const std::unique_ptr<StemReader> cut_reader = open_bytes(cut);
+    const int64_t gives = frames_until_end(*cut_reader);
+
+    StreamMix mix = make_mix({read_fixture("sine220.ogg"), cut}, 0);
     const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
-    mix.seek(mix.length_frames() * 3 / 4);
+
+    // Those frames at the mix's rate, rounded up, and the target halfway from
+    // there to the claimed length.
+    const int64_t in_rate = cut_reader->sample_rate();
+    const int64_t gives_out = (gives * mix.sample_rate() + in_rate - 1) / in_rate;
+    const int64_t target = gives_out + (claimed - gives_out) / 2;
+    REQUIRE(target > gives_out);
+    REQUIRE(target < claimed);
+
+    mix.seek(target);
     read_frames(mix, 4800);
     CHECK_FALSE(stopped->stopped(0));
     CHECK(stopped->stopped(1));
