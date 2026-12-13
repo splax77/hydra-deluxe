@@ -53,6 +53,9 @@ $ProgramNames = @('hydra_precheck', 'hydra_tests', 'hydra_uitest', 'hydra_pathbu
 . (Join-Path $PSScriptRoot 'cmake_presets.ps1')
 # The folder spelling and the git reads the build record also uses.
 . (Join-Path $PSScriptRoot 'build_repo.ps1')
+# The build's log folder, its files' names and which errors-only files hold an
+# error. It defines functions only, so dot-sourcing it runs nothing.
+. (Join-Path $PSScriptRoot 'build_targets.ps1')
 
 # The words of one precheck line after its label. A double-quoted span is one
 # word, its quotes dropped, as the precheck prints a -sf= filter so a shell
@@ -245,43 +248,40 @@ function Add-Whole([string]$Text) {
     Add-Line $fence
 }
 
-# The last build's errors, whole, from the build_log folder build_cpp.ps1
-# writes (tools/build_targets.ps1 owns its file names). Every non-empty
-# errors-only file goes in. A failed target with no non-empty errors-only file
-# (a Ninja build writes none) gives its whole log instead. A missing folder,
-# list or log is one line, and the brief carries on.
+# The last build's errors, whole, from the log folder build_cpp.ps1 writes.
+# tools/build_targets.ps1 owns the folder's name, its files' names and which
+# errors-only files hold an error (Get-BuildErrorsFiles); each of those goes
+# in. A failed target whose own errors-only file holds no error (a Ninja build
+# writes none) gives its whole log instead. A missing folder, list or log is
+# one line, and the brief carries on.
 function Add-BuildErrors([string]$LogDir) {
     Add-Line '## Build errors'
     Add-Line
     if (-not (Test-Path -LiteralPath $LogDir -PathType Container)) {
-        Add-Line "No build_log folder at $LogDir, so no build error is shown."
+        Add-Line "No $(Split-Path -Leaf $LogDir) folder at $LogDir, so no build error is shown."
         Add-Line
         return
     }
-    $files = @(Get-ChildItem -LiteralPath $LogDir -File | Sort-Object Name -CaseSensitive)
     $shown = 0
-    $errorsOnly = @{}
-    foreach ($f in $files) {
-        if (-not $f.Name.EndsWith('.errors.log', [StringComparison]::OrdinalIgnoreCase)) { continue }
-        if ($f.Length -eq 0) { continue }
-        $errorsOnly[$f.Name.Substring(0, $f.Name.Length - '.errors.log'.Length)] = $true
+    foreach ($f in @(Get-BuildErrorsFiles $LogDir | Sort-Object Name -CaseSensitive)) {
         Add-Line "### $($f.FullName)"
         Add-Line
         Add-Whole ([IO.File]::ReadAllText($f.FullName))
         Add-Line
         $shown++
     }
-    $listPath = Join-Path $LogDir 'failed_targets.txt'
+    $listPath = Get-FailedTargetsFile $LogDir
     if (-not (Test-Path -LiteralPath $listPath -PathType Leaf)) {
-        Add-Line "No failed_targets.txt in $LogDir, so no failed target's whole log is shown."
+        Add-Line "No $(Split-Path -Leaf $listPath) in $LogDir, so no failed target's whole log is shown."
         Add-Line
     } else {
         $failedTargets = @([IO.File]::ReadAllLines($listPath) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         foreach ($t in $failedTargets) {
-            if ($errorsOnly.ContainsKey($t)) { continue }
-            $log = Join-Path $LogDir "$t.log"
+            $logs = Get-BuildLogPaths $LogDir $t
+            if (Test-BuildErrorsFile $logs.Errors) { continue }
+            $log = $logs.Whole
             if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
-                Add-Line "The failed target $t has no $t.log in $LogDir."
+                Add-Line "The failed target $t has no $(Split-Path -Leaf $log) in $LogDir."
                 Add-Line
                 continue
             }
@@ -327,7 +327,7 @@ foreach ($s in $failedSteps) {
     Add-Line
 }
 
-Add-BuildErrors (Join-Path $buildDir 'build_log')
+Add-BuildErrors (Get-BuildLogDir $buildDir)
 
 $briefPath = Join-Path $roundDir 'fix_brief.md'
 $briefText = $brief.ToString()

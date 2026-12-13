@@ -219,6 +219,37 @@ try {
     Check ($null -eq $run.Result.CompileOnly -and $script:Compiled.Count -eq 0) 'a failed Ninja build runs no compile-only pass'
     $summary = @($run.Printed | Where-Object { $_ -like 'build failed:*' })
     Check ($summary.Count -eq 1 -and $summary[0] -like 'build failed: n2 (exit code 2); whole log in *') "the Ninja summary names the failed target and its whole log (got: $($summary -join ' | '))"
+
+    # ---- Which errors-only files hold an error ----
+    # MSBuild's errors-only logger leaves the UTF-8 byte order mark alone in
+    # the file of a call with no error; the bytes below are that file's.
+    $buildDir = Join-Path $fixture 'errors'
+    New-Item -ItemType Directory -Path $buildDir | Out-Null
+    $logDir = Get-BuildLogDir ($buildDir.Replace('\', '/'))
+    Check ((Split-Path -Parent $logDir) -eq [IO.Path]::GetFullPath($buildDir) -and -not $logDir.Contains('/')) "the log folder sits in the build folder, spelled with backslashes only (got: $logDir)"
+    New-Item -ItemType Directory -Path $logDir | Out-Null
+    $bom = [byte[]](0xEF, 0xBB, 0xBF)
+    $realError = 'C:\src\one.cpp(3,1): error C2143: syntax error: missing '';'' before ''}'' [C:\build\real.vcxproj]'
+    $cases = [ordered]@{
+        bom_only     = @{ Bytes = $bom; Holds = $false }
+        bom_newline  = @{ Bytes = $bom + [Text.Encoding]::UTF8.GetBytes("`r`n"); Holds = $false }
+        empty        = @{ Bytes = [byte[]]@(); Holds = $false }
+        bom_error    = @{ Bytes = $bom + [Text.Encoding]::UTF8.GetBytes("$realError`r`n"); Holds = $true }
+        no_bom_error = @{ Bytes = [Text.Encoding]::UTF8.GetBytes("$realError`r`n"); Holds = $true }
+    }
+    foreach ($name in $cases.Keys) {
+        [IO.File]::WriteAllBytes((Get-BuildLogPaths $logDir $name).Errors, $cases[$name].Bytes)
+    }
+    # A whole log with text in it is never an errors-only file.
+    [IO.File]::WriteAllText((Get-BuildLogPaths $logDir 'whole_only').Whole, "$realError`r`n")
+    foreach ($name in $cases.Keys) {
+        $got = Test-BuildErrorsFile (Get-BuildLogPaths $logDir $name).Errors
+        Check ($got -eq $cases[$name].Holds) "the errors-only file '$name' holds an error: expected $($cases[$name].Holds), got $got"
+    }
+    Check (-not (Test-BuildErrorsFile (Get-BuildLogPaths $logDir 'never_built').Errors)) 'a missing errors-only file holds no error'
+    $holding = @(Get-BuildErrorsFiles $logDir | ForEach-Object FullName | Sort-Object)
+    $expected = @($cases.Keys | Where-Object { $cases[$_].Holds } | ForEach-Object { (Get-BuildLogPaths $logDir $_).Errors } | Sort-Object)
+    Check (($holding -join ',') -eq ($expected -join ',')) "the folder's errors-only files that hold an error are exactly those with error text (got: $($holding -join ', '))"
 } finally {
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }

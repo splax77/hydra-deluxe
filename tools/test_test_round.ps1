@@ -15,7 +15,8 @@ touched.
 The cases: a round whose second test program fails; a round where every
 program passes and two lines run a whole suite or nothing; a round whose
 precheck printed no line for one program; a build_log folder with errors-only
-files, whole logs and a failed-target list; the same folder with no list.
+files (some empty, some holding only a byte order mark), whole logs and a
+failed-target list; the same folder with no list.
 #>
 [CmdletBinding()]
 param()
@@ -284,9 +285,15 @@ C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\t
         'all.log' = "ninja: build stopped: subcommand failed.`r`nFAILED: tests/x.obj`r`n"
         'hydra_bench.log' = "passing target's whole log, not wanted`r`n"
         'hydra_bench.errors.log' = ''
-        'failed_targets.txt' = "hydra_uitest_harness`r`nHydra`r`nall`r`nno_log_target`r`n"
+        'hydra_core.log' = "hydra_core whole log line`r`n"
+        'failed_targets.txt' = "hydra_uitest_harness`r`nHydra`r`nhydra_core`r`nall`r`nno_log_target`r`n"
     }
     foreach ($name in $logFiles.Keys) { [IO.File]::WriteAllText((Join-Path $logDir $name), $logFiles[$name], $utf8) }
+    # What MSBuild's errors-only logger leaves for a call with no error: the
+    # UTF-8 byte order mark and nothing else. One belongs to a failed target,
+    # one to a passing one.
+    $bomOnly = @('hydra_core.errors.log', 'hydra_batch.errors.log')
+    foreach ($name in $bomOnly) { [IO.File]::WriteAllBytes((Join-Path $logDir $name), [byte[]](0xEF, 0xBB, 0xBF)) }
     Reset-StandIns
     Write-StandIn 'hydra_precheck' 0 (($lines2 -join "`n") + "`n")
     $r = Invoke-Round
@@ -298,6 +305,10 @@ C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\t
     }
     Check ($brief.Contains("Hydra whole log line 1`r`nHydra whole log line 2")) 'case 4: a failed target whose errors-only file is empty gives its whole log'
     Check ($brief.Contains('ninja: build stopped: subcommand failed.')) 'case 4: a failed target with no errors-only file (Ninja) gives its whole log'
+    foreach ($name in $bomOnly) {
+        Check (-not $brief.Contains($name)) "case 4: the errors-only file $name, which holds only a byte order mark, is not shown as an error"
+    }
+    Check ($brief.Contains('hydra_core whole log line')) 'case 4: a failed target whose errors-only file holds only a byte order mark gives its whole log'
     Check (-not $brief.Contains('not wanted')) 'case 4: no whole log of a target with errors shown, and none of a passing target'
     Check (@($briefLines | Where-Object { $_.Contains('no_log_target') -and $_.Contains('no_log_target.log') }).Count -eq 1) 'case 4: a failed target with no log is named in one line'
     Check ($r.Lines.Count -eq 5) "case 4: the console stays one line per program (got $($r.Lines.Count))"

@@ -16,19 +16,51 @@
 # -p:BuildProjectReferences=false builds no reference, so each project's own
 # sources get compiled even behind a broken library.
 
+# Other tools read the build's log folder (tools/test_round.ps1 writes its fix
+# brief from it), so the functions down to Get-BuildErrorsFiles are the one
+# home of the folder's name, its files' names and which errors-only files hold
+# an error.
+
+# The log folder inside a preset's build folder, as one plain Windows path for
+# MSBuild and for the console.
+function Get-BuildLogDir([string]$BuildDir) { [IO.Path]::GetFullPath((Join-Path $BuildDir 'build_log')) }
+
+# The end of an errors-only file's name. Get-BuildLogPaths names each file
+# with it, and Get-BuildErrorsFiles finds them by it.
+function Get-BuildErrorsSuffix { '.errors.log' }
+
 # The files one cmake call writes into the build's log folder. A compile-only
-# call gets its own names, so it never replaces the per-target files. Other
-# tools read these names, so this function is their one home.
+# call gets its own names, so it never replaces the per-target files.
 function Get-BuildLogPaths([string]$LogDir, [string]$Name, [switch]$CompileOnly) {
     $stem = if ($CompileOnly) { "$Name.compile_only" } else { $Name }
     [pscustomobject]@{
         Whole  = Join-Path $LogDir "$stem.log"
-        Errors = Join-Path $LogDir "$stem.errors.log"
+        Errors = Join-Path $LogDir "$stem$(Get-BuildErrorsSuffix)"
     }
 }
 
 # The file that lists the build's failed targets, one name per line.
 function Get-FailedTargetsFile([string]$LogDir) { Join-Path $LogDir 'failed_targets.txt' }
+
+# Whether an errors-only file holds an error. MSBuild's errors-only logger
+# writes its file for every call, and a call with no error leaves it holding
+# only the UTF-8 byte order mark. So a file that holds no text once the byte
+# order mark and white space are set aside holds no error, as does a missing
+# file.
+function Test-BuildErrorsFile([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    # ReadAllText reads the byte order mark as the file's encoding, not as text.
+    -not [string]::IsNullOrWhiteSpace([IO.File]::ReadAllText($Path))
+}
+
+# Every errors-only file in the log folder that holds an error
+# (Test-BuildErrorsFile), whichever call wrote it, as file items.
+function Get-BuildErrorsFiles([string]$LogDir) {
+    $suffix = Get-BuildErrorsSuffix
+    @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object {
+            $_.Name.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) -and (Test-BuildErrorsFile $_.FullName)
+        })
+}
 
 # What goes after cmake's own arguments for one target: the "--" and the
 # native build tool's switches. MSBuild writes its whole log and its own
