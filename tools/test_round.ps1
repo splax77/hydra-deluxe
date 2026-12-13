@@ -9,13 +9,17 @@
 # The steps:
 #   1. hydra_precheck --repo <folder> --tests <range>. Its lines are the round:
 #      nobody types a list. Which line runs which program is Get-RoundPlan's.
-#   2. Every program runs to its end, whatever the ones before it did. Each
-#      one's whole output, stdout and stderr in the order printed, goes to its
-#      own file in the test_round folder inside the preset's build folder. No
-#      output is filtered, shortened or shown on the console.
+#   2. Every program runs to its end, whatever the ones before it did, unless
+#      it passes the time limit (-RunLimitSeconds). Then it is stopped with
+#      every process it started, and counts as failed; Stop-RoundTree says
+#      how. Each one's whole output, stdout and stderr in the order printed,
+#      goes to its own file in the test_round folder inside the preset's
+#      build folder. No output is filtered, shortened or shown on the console.
 #   3. fix_brief.md, in that folder, holds the precheck's lines, each command
 #      with its exit code and wall time, and the whole output of every command
-#      that failed. A failed command's output is its failures: each program
+#      that failed. A command that ran out of time gets a line saying so,
+#      then the output it wrote before it was stopped. A failed command's
+#      output is its failures: each program
 #      prints only failed cases (tests/test_main.cpp) or a failed test's whole
 #      log (tests/ui/uitest_engine.cpp). It also holds the last build's
 #      errors from the build folder's build_log folder; Add-BuildErrors says
@@ -25,8 +29,8 @@
 #   5. The console gets the brief's path and line count and one line per
 #      program, and nothing else. Read the brief and the output files with the
 #      Read tool, in slices.
-# It exits 1 when any program failed, or when the precheck printed no line for
-# a program, and 0 otherwise.
+# It exits 1 when any program failed or ran out of time, or when the precheck
+# printed no line for a program, and 0 otherwise.
 #
 # The programs are the preset's own builds, in <build folder>\<config>\, the
 # folders tools/cmake_presets.ps1 names. -Programs replaces any of them with
@@ -39,7 +43,13 @@ param(
     # The build preset whose build folder holds the programs. build_cpp.ps1's
     # own default preset is the default here too.
     [string]$Preset = 'default',
-    [hashtable]$Programs = @{}
+    [hashtable]$Programs = @{},
+    # How long each program run may take, the precheck's too, before the round
+    # stops it and records it as failed. The user chose "10 minutes each
+    # (Recommended)" in a question box (session 0c531333). Only
+    # tools/test_test_round.ps1 passes it, to shorten it; a real round never
+    # does.
+    [ValidateRange(1, [int]::MaxValue)][int]$RunLimitSeconds = 600
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,10 +131,35 @@ function Format-RoundCommand([string]$Exe, [string[]]$Words) {
     (@($Exe) + $Words | ForEach-Object { '"' + $_ + '"' }) -join ' '
 }
 
+# Stops a process and every process it started, and their children in turn.
+# taskkill /T walks the tree by parent process, so it reaches the test
+# processes hydra_uitest --all and hydra_pathbuilder_uitest --all start
+# (launch_process in tests/ui/uitest_engine.cpp) while their runner still
+# runs. A process whose parent had already ended is not in the tree. Throws
+# when taskkill fails and the process still runs, so a stop that did not
+# happen is never waited on.
+function Stop-RoundTree([System.Diagnostics.Process]$Process) {
+    $info = [System.Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'taskkill.exe'))
+    $info.Arguments = "/T /F /PID $($Process.Id)"
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $kill = [System.Diagnostics.Process]::Start($info)
+    $said = $kill.StandardOutput.ReadToEnd() + $kill.StandardError.ReadToEnd()
+    $kill.WaitForExit()
+    if ($kill.ExitCode -ne 0 -and -not $Process.HasExited) {
+        throw "taskkill could not stop process $($Process.Id) (exit $($kill.ExitCode)): $($said.Trim())"
+    }
+    $Process.WaitForExit()
+}
+
 # Runs one command with its stdout and stderr both written to $OutFile, as
 # one stream in the order printed, byte for byte. cmd.exe's redirection hands
-# the program the file itself, so nothing here reads or decodes its output.
-function Invoke-RoundCommand([string]$Command, [string]$OutFile, [string]$WorkDir) {
+# the program the file itself, so nothing here reads or decodes its output,
+# and what a stopped program wrote stays in the file. A run still going after
+# $LimitSeconds is stopped with Stop-RoundTree, and TimedOut says so.
+function Invoke-RoundCommand([string]$Command, [string]$OutFile, [string]$WorkDir, [int]$LimitSeconds) {
     $info = [System.Diagnostics.ProcessStartInfo]::new($env:ComSpec)
     $info.Arguments = '/d /v:off /s /c "' + $Command + ' > "' + $OutFile + '" 2>&1"'
     $info.UseShellExecute = $false
@@ -132,9 +167,10 @@ function Invoke-RoundCommand([string]$Command, [string]$OutFile, [string]$WorkDi
     $info.WorkingDirectory = $WorkDir
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $process = [System.Diagnostics.Process]::Start($info)
-    $process.WaitForExit()
+    $timedOut = -not $process.WaitForExit([int][Math]::Min([long]$LimitSeconds * 1000, [int]::MaxValue))
+    if ($timedOut) { Stop-RoundTree $process }
     $clock.Stop()
-    [pscustomobject]@{ ExitCode = $process.ExitCode; Seconds = $clock.Elapsed.TotalSeconds }
+    [pscustomobject]@{ ExitCode = $process.ExitCode; Seconds = $clock.Elapsed.TotalSeconds; TimedOut = $timedOut }
 }
 
 # A Markdown fence longer than any run of backticks in $Text, so the text
@@ -147,6 +183,11 @@ function Get-RoundFence([string]$Text) {
 
 function Format-RoundSeconds([double]$Seconds) {
     $Seconds.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + ' s'
+}
+
+# How a run ended, in a few words: its exit code, or that it ran out of time.
+function Format-RoundEnd($Step, [int]$LimitSeconds) {
+    if ($Step.TimedOut) { "ran out of time after $LimitSeconds s" } else { "exit $($Step.ExitCode)" }
 }
 
 # What the folder holds as the round starts: its commit, its changed paths and
@@ -167,8 +208,9 @@ function Get-RoundStart([string]$Folder) {
 #   dirty     the paths git status --porcelain reported at that moment
 #   programs  each command the round ran, in order, the precheck first:
 #             { command, exit_code }
-#   failed    true when any exit code was not 0, or the precheck printed no
-#             line for a program
+#   failed    true when any exit code was not 0, a program ran out of time,
+#             or the precheck printed no line for a program. A program
+#             stopped at the time limit has the exit code it was stopped with.
 #   time      when the round ended, UTC, ISO 8601
 # Returns '' when the line was written, else one line saying why not. A
 # record that cannot be written never changes the round's result.
@@ -218,8 +260,8 @@ $ran = [System.Collections.Generic.List[object]]::new()
 function Invoke-RoundStep([string]$Name, [string[]]$Words) {
     $command = Format-RoundCommand $exe[$Name] $Words
     $out = Join-Path $roundDir ('{0:00}_{1}.txt' -f $ran.Count, $Name)
-    $result = Invoke-RoundCommand $command $out $buildDir
-    $step = [pscustomobject]@{ Command = $command; ExitCode = $result.ExitCode; Seconds = $result.Seconds; Output = $out }
+    $result = Invoke-RoundCommand $command $out $buildDir $RunLimitSeconds
+    $step = [pscustomobject]@{ Command = $command; ExitCode = $result.ExitCode; Seconds = $result.Seconds; TimedOut = $result.TimedOut; Output = $out }
     $ran.Add($step)
     $step
 }
@@ -227,13 +269,13 @@ function Invoke-RoundStep([string]$Name, [string[]]$Words) {
 $precheck = Invoke-RoundStep 'hydra_precheck' @('--repo', $folder, '--tests', $Range)
 $precheckText = [IO.File]::ReadAllText($precheck.Output)
 $problems = @()
-if ($precheck.ExitCode -eq 0) {
+if ($precheck.ExitCode -eq 0 -and -not $precheck.TimedOut) {
     $plan = Get-RoundPlan @($precheckText -split "\r?\n")
     $problems = @($plan.Problems)
     foreach ($run in $plan.Runs) { [void](Invoke-RoundStep $run.Program $run.Args) }
 }
 
-$failedSteps = @($ran | Where-Object { $_.ExitCode -ne 0 })
+$failedSteps = @($ran | Where-Object { $_.ExitCode -ne 0 -or $_.TimedOut })
 $failed = $failedSteps.Count -gt 0 -or $problems.Count -gt 0
 
 # ------------------------------------------------------------------ the brief
@@ -312,7 +354,7 @@ Add-Line
 Add-Line '## What ran'
 Add-Line
 foreach ($s in $ran) {
-    Add-Line "- exit $($s.ExitCode), $(Format-RoundSeconds $s.Seconds): ``$($s.Command)``"
+    Add-Line "- $(Format-RoundEnd $s $RunLimitSeconds), $(Format-RoundSeconds $s.Seconds): ``$($s.Command)``"
     Add-Line "  output: $($s.Output)"
 }
 foreach ($p in $problems) { Add-Line "- not run: $p" }
@@ -321,8 +363,12 @@ Add-Line '## Failures'
 Add-Line
 if ($failedSteps.Count -eq 0) { Add-Line 'No command failed.' }
 foreach ($s in $failedSteps) {
-    Add-Line "### exit $($s.ExitCode): ``$($s.Command)``"
+    Add-Line "### $(Format-RoundEnd $s $RunLimitSeconds): ``$($s.Command)``"
     Add-Line
+    if ($s.TimedOut) {
+        Add-Line "It ran out of time after $RunLimitSeconds s, so the round stopped it and every process it started. Below is the output it wrote before then."
+        Add-Line
+    }
     Add-Whole ([IO.File]::ReadAllText($s.Output))
     Add-Line
 }
@@ -337,7 +383,7 @@ $briefLines = ([regex]::Matches($briefText, "`n")).Count
 $recordProblem = Write-RoundRecord $start $folder $ran $failed
 
 Write-Output "brief: $briefPath ($briefLines lines)"
-foreach ($s in $ran) { Write-Output "exit $($s.ExitCode)  $(Format-RoundSeconds $s.Seconds)  $($s.Command)" }
+foreach ($s in $ran) { Write-Output "$(Format-RoundEnd $s $RunLimitSeconds)  $(Format-RoundSeconds $s.Seconds)  $($s.Command)" }
 foreach ($p in $problems) { Write-Output "not run: $p" }
 if ($recordProblem) { Write-Output $recordProblem }
 exit $(if ($failed) { 1 } else { 0 })

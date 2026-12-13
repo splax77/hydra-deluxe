@@ -396,7 +396,6 @@ void test_command_open_unknown(ImGuiTestContext* ctx) {
     const CommandResult r = run_command(ctx, session, "open Zzq No Such Song");
     IM_CHECK_NO_RET(!r.ok);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->IsError());
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(),
                     "no row titled \"Zzq No Such Song\" after searching \"Zzq No Such Song\": "
                     "the search shows 0 rows");
@@ -550,7 +549,6 @@ void test_command_row_click_refused(ImGuiTestContext* ctx) {
         IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
         if (ctx->IsError()) return;
     }
-    IM_CHECK_NO_RET(!ctx->IsError());
     IM_CHECK_NO_RET(!h.app->selected);
 }
 
@@ -592,7 +590,6 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!r.ok);
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->IsError());
     IM_CHECK_NO_RET(!h.app->selected);
 
     if (ctx->IsError()) return;
@@ -654,8 +651,6 @@ void test_library_scroll_guard_keys(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
     IM_CHECK_NO_RET(r.ok);
     h.app->close_path_report();
-    if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->IsError());
 }
 
 void test_command_bare_ref_retried(ImGuiTestContext* ctx) {
@@ -692,7 +687,6 @@ void test_command_bare_ref_ambiguous(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
     IM_CHECK_NO_RET(!r.ok);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->IsError());
     // How many "-" buttons there are follows the panel's number inputs, so the
     // count is not pinned here: the reply's own count must be two or more, and
     // the reply must name that many "-" widgets, each by its id.
@@ -783,8 +777,6 @@ void test_command_wait_text_reply(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!r.ok);
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(),
                     ("\"" + long_text + "\" did not appear within 0.4 s").c_str());
-    if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->IsError());
 }
 
 // ---------------------------------------------------------------------------

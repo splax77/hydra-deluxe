@@ -16,7 +16,9 @@ The cases: a round whose second test program fails; a round where every
 program passes and two lines run a whole suite or nothing; a round whose
 precheck printed no line for one program; a build_log folder with errors-only
 files (some empty, some holding only a byte order mark), whole logs and a
-failed-target list; the same folder with no list.
+failed-target list; the same folder with no list; a round with a short time
+limit where one test program outlives it, and a second one starts a child
+process that outlives it too; a precheck that outlives the limit.
 #>
 [CmdletBinding()]
 param()
@@ -67,8 +69,9 @@ function Get-ArgsFile([string]$Name) { Join-Path $standIns "$Name.args" }
 function Get-StandIn([string]$Name) { Join-Path $standIns "$Name.cmd" }
 
 # A stand-in: records each run's arguments, one per line after a '---' line,
-# prints $Out to stdout and then $Err to stderr, byte for byte, and exits $Exit.
-function Write-StandIn([string]$Name, [int]$Exit, [string]$Out, [string]$Err = '') {
+# prints $Out to stdout and then $Err to stderr, byte for byte, runs the
+# command line $Then if one is given, and exits $Exit.
+function Write-StandIn([string]$Name, [int]$Exit, [string]$Out, [string]$Err = '', [string]$Then = '') {
     $outFile = Join-Path $standIns "$Name.out"
     $errFile = Join-Path $standIns "$Name.err"
     [IO.File]::WriteAllText($outFile, $Out, $utf8)
@@ -86,6 +89,7 @@ function Write-StandIn([string]$Name, [int]$Exit, [string]$Out, [string]$Err = '
         "type `"$outFile`""
     )
     if ($Err) { $lines += "type `"$errFile`" 1>&2" }
+    if ($Then) { $lines += $Then }
     $lines += "exit /b $Exit"
     [IO.File]::WriteAllText((Get-StandIn $Name), ($lines -join "`r`n") + "`r`n", [System.Text.Encoding]::ASCII)
 }
@@ -109,9 +113,11 @@ function Reset-StandIns {
     foreach ($n in $names) { Remove-Item -LiteralPath (Get-ArgsFile $n) -Force -ErrorAction SilentlyContinue }
 }
 
-function Invoke-Round {
+# $Limit, when given, is passed as the tool's -RunLimitSeconds.
+function Invoke-Round([int]$Limit = 0) {
     $table = ($names | ForEach-Object { "$_='$(Get-StandIn $_)'" }) -join '; '
-    $command = "& '$tool' -Repo '$repo' -Range '$range' -Programs @{ $table }; exit `$LASTEXITCODE"
+    $limitArg = if ($Limit) { " -RunLimitSeconds $Limit" } else { '' }
+    $command = "& '$tool' -Repo '$repo' -Range '$range' -Programs @{ $table }$limitArg; exit `$LASTEXITCODE"
     $out = @(& pwsh -NoProfile -Command $command 2>&1 | ForEach-Object { "$_" })
     [pscustomobject]@{ Code = $LASTEXITCODE; Lines = $out }
 }
@@ -321,7 +327,119 @@ C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\t
     Check ($brief.Contains('No failed_targets.txt in')) 'case 5: a missing failed_targets.txt is one line in the brief'
     Check ($brief.Contains($line1)) 'case 5: the errors-only files are still shown'
     Check ($r.Code -eq 0) "case 5: the round still passes (got $($r.Code))"
+
+    # --- Case 6: a short time limit. hydra_tests prints a line and then
+    # outlives the limit. hydra_uitest prints a line and starts a child
+    # process, as its --all runner does, and both outlive the limit. Each is
+    # stopped with every process it started, counts as failed and is named in
+    # the brief with what it printed, and the Path Builder runner after them
+    # still runs. A sleeper is a pwsh that writes its process id to a file and
+    # sleeps $sleepSeconds; with a child file it first starts a second sleeper
+    # that writes there. Each stand-in exits 0 if it is never stopped.
+    $limit = 8
+    $sleepSeconds = 120
+    $sleeper = Join-Path $standIns 'sleeper.ps1'
+    [IO.File]::WriteAllText($sleeper, @"
+param([string]`$PidFile, [string]`$ChildPidFile = '')
+if (`$ChildPidFile) {
+    `$info = [System.Diagnostics.ProcessStartInfo]::new((Join-Path `$PSHOME 'pwsh.exe'))
+    `$info.Arguments = '-NoProfile -File "' + `$PSCommandPath + '" "' + `$ChildPidFile + '"'
+    `$info.UseShellExecute = `$false
+    `$info.CreateNoWindow = `$true
+    [void][System.Diagnostics.Process]::Start(`$info)
+}
+[IO.File]::WriteAllText(`$PidFile, "`$PID")
+Start-Sleep -Seconds $sleepSeconds
+"@, $utf8)
+    $pwshExe = Join-Path $PSHOME 'pwsh.exe'
+    function Get-SleeperLine([string]$PidFile, [string]$ChildPidFile = '') {
+        $line = "`"$pwshExe`" -NoProfile -File `"$sleeper`" `"$PidFile`""
+        if ($ChildPidFile) { $line += " `"$ChildPidFile`"" }
+        $line
+    }
+    # True when the process whose id the file holds has ended, waiting up to
+    # 5 s for one that was just stopped to finish ending.
+    function Test-Gone([string]$PidFile) {
+        $id = [int]([IO.File]::ReadAllText($PidFile).Trim())
+        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $p) { return $true }
+        return $p.WaitForExit(5000)
+    }
+    $testsPid = Join-Path $standIns 'tests.pid'
+    $uiPid = Join-Path $standIns 'uitest.pid'
+    $uiChildPid = Join-Path $standIns 'uitest_child.pid'
+    $testsPartial = "[doctest] running a slow case`n"
+    $uiPartial = "[RUN] paths-list`n"
+    $lines6 = @('tests: (none)', 'always: "-sf=*slow*"', 'uitest: --all', 'pb_uitest: --all')
+    Reset-StandIns
+    Write-StandIn 'hydra_precheck' 0 (($lines6 -join "`n") + "`n")
+    Write-StandIn 'hydra_tests' 0 $testsPartial '' (Get-SleeperLine $testsPid)
+    Write-StandIn 'hydra_uitest' 0 $uiPartial '' (Get-SleeperLine $uiPid $uiChildPid)
+    Write-StandIn 'hydra_pathbuilder_uitest' 0 $pbOut
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-Round $limit
+    $clock.Stop()
+    Check ($r.Code -eq 1) "case 6: a run that ran out of time fails the round (got $($r.Code))"
+    Check ($clock.Elapsed.TotalSeconds -lt $sleepSeconds) "case 6: the round ended before the stand-ins' $sleepSeconds s sleep did (took $([int]$clock.Elapsed.TotalSeconds) s)"
+    foreach ($f in @($testsPid, $uiPid, $uiChildPid)) {
+        $there = Test-Path -LiteralPath $f
+        Check $there "case 6: $(Split-Path -Leaf $f) was written before the limit, so its process ran"
+        if ($there) { Check (Test-Gone $f) "case 6: the process in $(Split-Path -Leaf $f) was stopped" }
+    }
+    Check ((Get-Runs 'hydra_tests').Count -eq 1) 'case 6: hydra_tests ran once'
+    Check ((Get-Runs 'hydra_uitest').Count -eq 1) 'case 6: hydra_uitest ran after hydra_tests ran out of time'
+    Check ((Get-Runs 'hydra_pathbuilder_uitest').Count -eq 1) 'case 6: the Path Builder runner ran after two runs ran out of time'
+    foreach ($pair in @(@('01_hydra_tests.txt', $testsPartial), @('02_hydra_uitest.txt', $uiPartial))) {
+        $path = Join-Path $roundDir $pair[0]
+        Check ((Test-Path -LiteralPath $path) -and [IO.File]::ReadAllText($path).StartsWith($pair[1])) "case 6: $($pair[0]) keeps what the program printed before it was stopped"
+    }
+    $brief = Read-Brief
+    $briefLines = @($brief -split "`n")
+    foreach ($n in @('hydra_tests', 'hydra_uitest')) {
+        $failHead = @($briefLines | Where-Object { $_.StartsWith("### ran out of time after $limit s: ") -and $_.Contains((Get-StandIn $n)) })
+        Check ($failHead.Count -eq 1) "case 6: the brief's failures name $n's command as out of time after $limit s"
+        $ranLine = @($briefLines | Where-Object { $_.StartsWith("- ran out of time after $limit s, ") -and $_.Contains((Get-StandIn $n)) })
+        Check ($ranLine.Count -eq 1) "case 6: the brief's list of what ran says $n ran out of time after $limit s"
+    }
+    Check (@($briefLines | Where-Object { $_.StartsWith("It ran out of time after $limit s, so the round stopped it") }).Count -eq 2) 'case 6: the brief says of each stopped run that it ran out of time'
+    Check ($brief.Contains($testsPartial) -and $brief.Contains($uiPartial)) "case 6: the brief holds each stopped run's output so far"
+    Check (-not $brief.Contains($pbOut)) 'case 6: the brief holds no passing program output'
+    Check ($r.Lines.Count -eq 5) "case 6: the console holds the brief's line and one per program (got $($r.Lines.Count))"
+    Check (@($r.Lines | Where-Object { $_.StartsWith("ran out of time after $limit s") }).Count -eq 2) "case 6: the console says two runs ran out of time (got $($r.Lines -join ' / '))"
+    $records = Get-Records
+    if ($records.Count -ge 1) {
+        $rec = $records[-1]
+        Check ($rec.failed -eq $true) 'case 6: the record says failed'
+        $codes = @(@($rec.programs) | ForEach-Object { $_.exit_code })
+        Check ($codes.Count -eq 4 -and $codes[0] -eq 0 -and $codes[1] -ne 0 -and $codes[2] -ne 0 -and $codes[3] -eq 0) "case 6: the record gives each stopped run a non-zero exit code (got $($codes -join ','))"
+    } else { Check $false 'case 6: a record line was appended' }
+
+    # --- Case 7: the precheck itself outlives the limit. It is stopped, the
+    # round fails, and nothing it printed so far is run.
+    $prePid = Join-Path $standIns 'precheck.pid'
+    Reset-StandIns
+    Write-StandIn 'hydra_precheck' 0 "always: `"-sf=*slow*`"`n" '' (Get-SleeperLine $prePid)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-Round $limit
+    $clock.Stop()
+    Check ($r.Code -eq 1) "case 7: a precheck that ran out of time fails the round (got $($r.Code))"
+    Check ($clock.Elapsed.TotalSeconds -lt $sleepSeconds) "case 7: the round ended before the precheck's $sleepSeconds s sleep did (took $([int]$clock.Elapsed.TotalSeconds) s)"
+    $there = Test-Path -LiteralPath $prePid
+    Check $there 'case 7: precheck.pid was written before the limit, so its process ran'
+    if ($there) { Check (Test-Gone $prePid) 'case 7: the precheck process was stopped' }
+    Check ((Get-Runs 'hydra_tests').Count -eq 0) 'case 7: no line of a stopped precheck runs'
+    $brief = Read-Brief
+    Check (@(@($brief -split "`n") | Where-Object { $_.StartsWith("### ran out of time after $limit s: ") -and $_.Contains((Get-StandIn 'hydra_precheck')) }).Count -eq 1) 'case 7: the brief names the precheck as out of time'
+    $records = Get-Records
+    Check ($records.Count -ge 1 -and $records[-1].failed -eq $true) 'case 7: the record says failed'
 } finally {
+    # A sleeper a failed case left running is stopped here, so none outlives
+    # the self-test.
+    foreach ($f in @(Get-ChildItem -LiteralPath $standIns -Filter '*.pid' -ErrorAction SilentlyContinue)) {
+        $id = [int]([IO.File]::ReadAllText($f.FullName).Trim())
+        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($p -and $p.ProcessName -eq 'pwsh') { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
 
