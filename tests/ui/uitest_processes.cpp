@@ -8,6 +8,7 @@
 #include "uitest_harness.h"
 
 #include "../temp_util.h"  // tests/ is not on the runner's include path
+#include "core/strutil.h"
 
 namespace uitest {
 
@@ -21,11 +22,10 @@ struct Finished {
     bool timed_out;
 };
 
-// How many times `part` appears in `text`.
-size_t count_of(const std::string& text, const std::string& part) {
-    size_t n = 0;
-    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) ++n;
-    return n;
+// True when `part` is in `text` and nowhere after its first place.
+bool appears_once(const std::string& text, const std::string& part) {
+    const size_t first = text.find(part);
+    return first != std::string::npos && text.find(part, first + 1) == std::string::npos;
 }
 
 void test_process_report(ImGuiTestContext* ctx) {
@@ -73,16 +73,15 @@ void test_process_report(ImGuiTestContext* ctx) {
     // A failed process that printed its own [FAIL] block gets no second one;
     // one that printed none (the crash, the stopped one) gets one; a passed
     // one gets none.
-    IM_CHECK_NO_RET(count_of(report, "[FAIL] hydra/second-fails\n") == 1);
-    IM_CHECK_NO_RET(count_of(report, "[FAIL] hydra/fourth-crashes\n") == 1);
-    IM_CHECK_NO_RET(count_of(report, "[FAIL] hydra/fifth-stopped\n") == 1);
-    IM_CHECK_NO_RET(count_of(report, "[FAIL] hydra/first-passes") == 0);
-    IM_CHECK_NO_RET(count_of(report, "[FAIL] hydra/third-passes") == 0);
+    IM_CHECK_NO_RET(appears_once(report, "[FAIL] hydra/second-fails\n"));
+    IM_CHECK_NO_RET(appears_once(report, "[FAIL] hydra/fourth-crashes\n"));
+    IM_CHECK_NO_RET(appears_once(report, "[FAIL] hydra/fifth-stopped\n"));
+    IM_CHECK_NO_RET(report.find("[FAIL] hydra/first-passes") == std::string::npos);
+    IM_CHECK_NO_RET(report.find("[FAIL] hydra/third-passes") == std::string::npos);
     // The last line counts the processes that exited 0 out of all of them.
     const std::string totals = std::to_string(done.size() - static_cast<size_t>(nonzero)) +
                                " of " + std::to_string(done.size()) + " passed\n";
-    IM_CHECK_NO_RET(report.size() >= totals.size() &&
-                    report.compare(report.size() - totals.size(), totals.size(), totals) == 0);
+    IM_CHECK_NO_RET(hydra::ends_with(report, totals));
 }
 
 }  // namespace
