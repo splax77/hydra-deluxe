@@ -467,7 +467,7 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
     // same job, with nothing left running.
     ctx->ItemClick("##DetailsTabs/Dynamics");
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->viewed.dynamics.has_value());
+    IM_CHECK(h.app->viewed.dynamics.has_value());
     IM_CHECK(!h.app->view_job);
     // The tab shows that count.
     if (ctx->IsError()) return;
