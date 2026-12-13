@@ -2,10 +2,15 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
-#include "parse/stagetour_chart.h"  // read_stagetour_chart
+#include "app/stagetour_chart_store.h"  // the stored charts
+#include "core/winstr.h"                // ByteSource, file_byte_source
+#include "parse/stagetour_chart.h"      // read_stagetour_chart
+#include "stagetour/package.h"          // kPackageVersion, PackageSong
 #include "search/graph.h"           // fill_rule_for
 #include "search/pather.h"          // analyze_chart
 
@@ -96,34 +101,96 @@ StageTourSongs::StageTourSongs(const std::string& folder, stagetour::Decrypt dec
                                std::string build_id)
     : build_id_(std::move(build_id)), decrypt_(decrypt), install_(stagetour::read_install_index(folder)) {}
 
+namespace {
+
+// The chart blob's bytes as `package` holds them at `song.chart`, encrypted.
+// Throws std::runtime_error naming the song when the blob's numbers are below
+// zero or the package ends before the blob does.
+std::vector<uint8_t> encrypted_chart(const ByteSource& package, const stagetour::PackageSong& song) {
+    if (song.chart.position < 0 || song.chart.cipher_length < 0)
+        throw std::runtime_error("Song " + song.id + ": its chart's position or length is below zero.");
+    std::vector<uint8_t> bytes =
+        package.read(static_cast<uint64_t>(song.chart.position), static_cast<size_t>(song.chart.cipher_length));
+    if (bytes.size() != static_cast<size_t>(song.chart.cipher_length))
+        throw std::runtime_error("Song " + song.id + ": the package ends before its chart does.");
+    return bytes;
+}
+
+// The fingerprint of `song`'s chart as `package` holds it now, read the way
+// `decrypt` says.
+std::string chart_fingerprint(const ByteSource& package, const stagetour::PackageSong& song,
+                              stagetour::Decrypt decrypt) {
+    return stage_tour_chart_fingerprint(song, stagetour::kPackageVersion, encrypted_chart(package, song), decrypt);
+}
+
+}  // namespace
+
+void StageTourSongs::with_decryptor(
+    const std::function<void(const ByteSource& package, stagetour::Decryptor& decryptor)>& use) const {
+    stagetour::with_package_open(install_.files, decrypt_,
+                                 [&](const ByteSource& package, stagetour::Decryptor& decryptor) {
+                                     ++decryptor_opens_;  // counted once the open has worked
+                                     use(package, decryptor);
+                                 });
+}
+
 std::vector<uint8_t> StageTourSongs::song_file(std::string_view song_id) {
     const std::lock_guard<std::mutex> hold(lock_);
+    const stagetour::PackageSong& song = stagetour::find_package_song(install_.index, song_id);
+    const std::string folder = stage_tour_chart_folder();
+    std::string fingerprint;
+    {
+        // The package as a plain file, closed again before anything else.
+        const ByteSource package = file_byte_source(install_.files.package);
+        fingerprint = chart_fingerprint(package, song, decrypt_);
+    }
+    if (std::optional<std::vector<uint8_t>> stored = read_stored_stage_tour_chart(folder, fingerprint))
+        return std::move(*stored);
+
+    // New, changed, or its stored copy is missing or unreadable.
     std::vector<uint8_t> out;
-    stagetour::with_package_open(install_.files, decrypt_,
-                                 [&](const ByteSource&, stagetour::Decryptor& decryptor) {
-                                     out = stagetour::read_song_file(install_.index, install_.keys, decryptor,
-                                                                     song_id);
-                                 });
+    with_decryptor([&](const ByteSource& package, stagetour::Decryptor& decryptor) {
+        out = stagetour::read_song_file(install_.index, install_.keys, decryptor, song_id);
+        ++charts_decrypted_;
+        // From the package this decrypt read, so the copy is named by the
+        // bytes it was made from.
+        fingerprint = chart_fingerprint(package, song, decrypt_);
+    });
+    store_stage_tour_chart(folder, fingerprint, song.id, out);
     return out;
 }
 
 std::vector<uint8_t> StageTourSongs::song_audio(std::string_view song_id) const {
     std::vector<uint8_t> out;
-    stagetour::with_package_open(install_.files, decrypt_,
-                                 [&](const ByteSource&, stagetour::Decryptor& decryptor) {
-                                     out = stagetour::read_song_audio(install_.index, install_.keys, decryptor,
-                                                                      song_id);
-                                 });
+    with_decryptor([&](const ByteSource&, stagetour::Decryptor& decryptor) {
+        out = stagetour::read_song_audio(install_.index, install_.keys, decryptor, song_id);
+    });
     return out;
 }
 
 StageTourScan StageTourSongs::scan() {
     const std::lock_guard<std::mutex> hold(lock_);
+    const std::string folder = stage_tour_chart_folder();
     StageTourScan out;
-    stagetour::with_package_open(install_.files, decrypt_,
-                                 [&](const ByteSource& package, stagetour::Decryptor& decryptor) {
-                                     out = scan_stage_tour_package(package, install_.keys, decryptor, build_id_);
-                                 });
+    with_decryptor([&](const ByteSource& package, stagetour::Decryptor& decryptor) {
+        out = scan_stage_tour_package(package, install_.keys, decryptor, build_id_);
+        std::set<std::string> current;
+        for (const stagetour::PackageSong& song : install_.index.songs) {
+            try {
+                const std::string fingerprint = chart_fingerprint(package, song, decrypt_);
+                current.insert(fingerprint);
+                if (read_stored_stage_tour_chart(folder, fingerprint)) continue;
+                const std::vector<uint8_t> file =
+                    stagetour::read_song_file(install_.index, install_.keys, decryptor, song.id);
+                ++charts_decrypted_;
+                store_stage_tour_chart(folder, fingerprint, song.id, file);
+            } catch (const std::exception&) {
+                // Left unstored: song_file decrypts it on its next read and
+                // throws there, as a read did before the store.
+            }
+        }
+        remove_stale_stage_tour_charts(folder, current);
+    });
     return out;
 }
 

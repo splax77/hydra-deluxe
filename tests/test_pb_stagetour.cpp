@@ -321,6 +321,36 @@ TEST_CASE("pb stagetour: the open reads no manifest, so a manifest that cannot b
     app::release_stage_tour_songs();
 }
 
+TEST_CASE("pb stagetour: after a library scan, the open of a listed song opens no decryptor") {
+    const std::string folder = testtemp::temp_dir("pb_stagetour_stored");
+    const ScratchStageTourDb db(folder);  // the stored charts go beside it, in the test's folder
+    stinstall::write_install(folder, snare_song_file(), package_with_songs);
+    const StageTourPlace install = test_install(folder);
+    const app::Settings settings = scratch_settings();
+
+    // The scan stores the charts, and its entries are saved as the library,
+    // as Scan library does.
+    app::release_stage_tour_songs();
+    const std::shared_ptr<app::StageTourSongs> songs =
+        app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id);
+    {
+        const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings, install);
+        save_rows_as_library(*store, songs->scan().entries);
+    }
+    const uint64_t opens = songs->decryptor_opens();
+
+    PbState s;
+    s.open_stage_tour_with(install, "song_a", settings);
+    testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
+    REQUIRE(s.error().empty());
+    REQUIRE(s.chart() != nullptr);
+    CHECK_FALSE(s.chart()->song.sequence.empty());
+    // The open read through the same held install, and opened no decryptor.
+    REQUIRE(app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id) == songs);
+    CHECK(songs->decryptor_opens() == opens);
+    app::release_stage_tour_songs();
+}
+
 TEST_CASE("pb stagetour: with no database file the open is refused by the song's id and makes no file") {
     const std::string folder = testtemp::temp_dir("pb_stagetour_no_db");
     const ScratchStageTourDb db(folder);

@@ -29,6 +29,7 @@
 #include "parse/stagetour_chart.h"
 #include "replay_json.h"      // paths_json
 #include "scoped_game_mode.h"
+#include "scratch_paths.h"    // ScopedPathOverrides
 #include "search/pather.h"    // analyze_chart
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -106,6 +107,10 @@ TEST_CASE("stagetour cli: a song is opened by its id, and an id the package lack
 
 TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the same file read directly") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_install");
+    // Stage Tour's database, and so the stored charts beside it, in the test's folder.
+    const ScopedPathOverrides store_here([&](app::PathOverrides& o) {
+        o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
+    });
     const std::vector<uint8_t> song = snare_song_file();
     stinstall::write_install(folder, song, package_with_song);
 
