@@ -2,8 +2,7 @@
 // folder, named by the chart's fingerprint. This is the one owner of what a
 // fingerprint covers, of the stored files' names and layout, and of which
 // files a clean-up removes. Which folder holds the store is config's
-// question; when a chart is read or stored is StageTourSongs' (both T3 of
-// docs/plans/2026-12-13-stage-tour-chart-cache.md).
+// question; when a chart is read or stored is StageTourSongs'.
 //
 // Each function opens what it needs and closes it before it returns, so
 // nothing stays open between calls.
