@@ -71,6 +71,11 @@ std::string early_fill_window_help_text();
 // Called every frame inside the "##library" child, even when the library is
 // empty: it also runs AppState::tick_library.
 void render_library(AppState& app);
+// The library table's ImGui id for the open game. Songs from the game's
+// install have a table of their own, so the column state hydra_ui.ini keeps
+// for the chart folders' table is never touched by it. The table draws under
+// this id, and the uitests find its rows by it.
+const char* library_table_id(const AppState& app);
 // The short line under the search box, before the Search tips link.
 inline constexpr const char* kSearchLineText = "Type any words, or narrow it down.";
 

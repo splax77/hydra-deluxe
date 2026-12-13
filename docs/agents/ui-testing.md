@@ -209,12 +209,14 @@ Both modes exist only in dev builds. The live code sits in the test harness and 
 
 Each tool but `hydra_audio_level` sends one command line and returns Hydra's reply text, unchanged except for the length cap below. `hydra_audio_level` sends Hydra nothing: the helper asks Windows for the sound itself. The tool list, the `add` calls in `main()` of `tools/hydra_mcp/main.cpp`, is the owner; this table is a copy of it.
 
+A step that did not happen comes back as an MCP error (`isError: true`), with the same text it would have had and no structured result. "Requests and replies" in "The protocol" below says which replies those are. Read `isError` to know a step failed, not the text.
+
 | Tool | Sends | Notes |
 |---|---|---|
 | `hydra_start(mode, library_dir=None, keep=False, worktree=None)` | launches the exe | `mode` is `headless` or `window`. Stops any running session first. `worktree` runs that worktree's build instead of the helper's own (see "A branch's check from the main checkout" below). The reply gives the pid, the engine's scratch folder, the wait cap, the log file and the helper's scratch folder, plus the snapshot list in window mode, and a `tree:` line naming the worktree and its commit when one was given. The helper's scratch folder is `hydra_live_<tag>` in the `claude` folder of the Windows temp folder. `keep=True` keeps it after `hydra_stop`. The SessionStart cleanup sweep removes a kept folder after a week with no writes |
 | `hydra_stop(keep_window=False)` | `quit` | waits for Hydra to exit, kills it if it does not, and returns the exit code. Then deletes the helper's scratch folder unless `keep` was set (see `hydra_start`). In window mode the reply adds a line naming the real-app record and its commit (see "The real-app record" below), or saying why none was written |
 | `hydra_reset()` | `reset` | a fresh library in the same process |
-| `hydra_open_song(title)` | `open <title>` | the way to open a song. Clicking a row's title with the search box empty is refused (see the first guard above) |
+| `hydra_open_song(title)` | `open <title>` | the way to open a song. Clicking a row's title with the search box empty is refused (see the first guard above). Hydra types the title into the search box and waits until that search has applied and a frame has drawn, then opens the first row in the list's order whose title equals it, by that row's own ref (`library_row_ref` in `tests/ui/uitest_harness.cpp`), never by its label. When several rows carry the title, the reply's first line names the one it opened: `opened row 1 of <matches> titled "<title>": <artist>, charted by <charter>, <chart folder>`, the artist and charter as the table shows them and the chart folder the one holding the chart's notes file. With one match the reply is empty. `open_titled_reason` there owns both |
 | `hydra_click(ref)` | `click <ref>` | widgets below the toolbar need `**/`; a bare label that finds nothing is retried as `**/<label>`, unless several widgets carry it |
 | `hydra_type(ref, text)` | `type <ref> \| <text>` | an empty `text` clears the field. The library search is `**/##search`; the same retry applies |
 | `hydra_check(ref, on)` | `check <ref>` or `uncheck <ref>` | |
@@ -287,6 +289,16 @@ Hydra writes the hello line only once its library is open, so every command find
 - On a failure, `text` is the reason on its first line, then the engine's log lines from this command. A live reply names no line number; only `hydra_run` numbers lines.
 - `timeout` is the wait cap in force after the command.
 - A failed command does not end the session. The next command runs normally.
+
+The helper turns a reply into an MCP result. Each tool body hands `add` in `tools/hydra_mcp/main.cpp` its text and whether the step happened (`Reply`), and a step that did not becomes an MCP error with the same text and no structured result. These are the errors:
+
+- Any reply with `"ok":false`, on every tool that sends a line. That includes `wait-idle` and `wait-text` running out of time, and a one-call `timeout` line Hydra refused.
+- A `hydra_run` that stopped at a line.
+- A command tool whose Hydra has died, or that has no session to send to.
+- A `hydra_start` that started nothing: an unknown mode, a refused worktree, an exe not built, a refused snapshot, a child that would not start, or a Hydra that died before its hello line.
+- A `hydra_audio_level` that measured nothing: no session, a headless session, a Hydra that has exited, or a capture Windows refused.
+
+`hydra_stop` and `hydra_build_pass` never answer with an error. A stop always ends the session, and the build hooks read the build pass's reply as it is.
 
 `tests/ui/live_protocol.h` writes these lines, and `tests/test_live_protocol.cpp` pins them.
 

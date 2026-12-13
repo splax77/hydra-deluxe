@@ -326,9 +326,12 @@ CommandResult run_command(ImGuiTestContext* ctx, CommandSession& session, const 
         // may take.
         if (rest.empty()) return refuse("open needs a song title");
         if (!h.hooks.open_song) return refuse("open has no songs to open in this program");
-        const std::string why = h.hooks.open_song(ctx, rest, timeout);
+        std::string note;
+        const std::string why = h.hooks.open_song(ctx, rest, timeout, &note);
         ctx->SetRef(h.home_ref.c_str());
         if (!why.empty()) return refuse(why);
+        // Several songs share the title: the reply names the one opened.
+        if (!note.empty()) r.text = note + "\n";
     } else if (verb == "key") {
         ImGuiKeyChord chord = 0;
         if (!parse_chord(rest, chord)) return refuse(message("unknown key \"%s\"", rest.c_str()));

@@ -289,7 +289,12 @@ std::filesystem::path scan_scratch_overrated(ImGuiTestContext* ctx, const std::s
 void set_panel_ref(ImGuiTestContext* ctx);
 // The longest the open helpers wait for the tabs to settle, in seconds.
 constexpr double kSettleWaitSeconds = 300;
-// Click row `index` of the library view, wait for the song panel, point the
+// The ref of row `row_index` of app.library.rows() in the library table: the
+// row's own ID path (its PushID in library_table.cpp), so it names that one
+// row even when other rows carry the same title. Empty when the table is not
+// drawn.
+std::string library_row_ref(const hydra::ui::AppState& app, size_t row_index);
+// Click row `index` of the library view, by library_row_ref, wait for the song panel, point the
 // ref at it, and land on its Paths tab. Waits for the tab bar to stop moving
 // first (the headline above it grows when the click's record lands and pushes
 // the tabs down; a closed ViewGate holds it), so
@@ -306,9 +311,15 @@ void open_titled(ImGuiTestContext* ctx, const std::string& search, const std::st
 // returns the plain reason (the search, how many rows it shows, a few of their
 // titles; or that the analysis is still running). Empty when the row opened,
 // or when an engine action failed instead (ctx->IsError(), its reason in the log).
+// It picks a row only once the search box's text is the applied search and a
+// frame has drawn since, so the list it reads is the one the search shows. It
+// opens the first row in view order whose title is `title`; when several rows
+// carry it and `note` is given, *note names the row it opened (one line, no
+// line break), and is left empty otherwise.
 std::string open_titled_reason(ImGuiTestContext* ctx, const std::string& search,
                                const std::string& title,
-                               double settle_seconds = kSettleWaitSeconds);
+                               double settle_seconds = kSettleWaitSeconds,
+                               std::string* note = nullptr);
 // Wait for the open song's analysis (the click, or a setting changed with the
 // song open, starts it: D87 item 1, D90 item 1) and check it is Ready. Then
 // lands the panel on its Paths tab.
