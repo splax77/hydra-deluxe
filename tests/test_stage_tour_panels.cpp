@@ -1,6 +1,5 @@
 // The Paths tab's Activations line in Stage Tour, read from the engine's own
-// values (build_activations, app/path_view.h). Also Song::fill_count, the
-// count of a chart's fills.
+// values (build_activations, app/path_view.h).
 //
 // The charts are written here with the Stage Tour chart byte builder that
 // stagetour_install.h uses, and read by the real reader
@@ -17,8 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "chart_text.h"           // testchart, the .chart text writer
-#include "load_util.h"            // load_songbytes_chart with the tests' fill rule
 #include "app/config.h"          // Settings
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
@@ -80,32 +77,6 @@ Song read_panel_song(const stchart::Chart& c, const Settings& settings) {
 }
 
 }  // namespace
-
-TEST_CASE("Song::fill_count counts only the fills that hold an activation note") {
-    const Settings settings{};
-    const Song all = read_panel_song(drum_chart({kNoteFillA, kEmptyFill, kNoteFillC}), settings);
-    const Song without_empty = read_panel_song(drum_chart({kNoteFillA, kNoteFillC}), settings);
-    const Song empty_only = read_panel_song(drum_chart({kEmptyFill}), settings);
-
-    // Each of the two fills with notes inside marks one activation note.
-    CHECK(without_empty.fill_count() == 2);
-    // The fill with no note inside marks none, so it adds nothing to the count
-    // although the chart wrote it.
-    CHECK(empty_only.fill_count() == 0);
-    CHECK(all.fill_count() == without_empty.fill_count());
-}
-
-TEST_CASE("Song::fill_count counts a Clone Hero chart's written fills") {
-    // Two written fills, each with a chord inside it, so each marks one
-    // activation chord; the chart's other chords end no fill.
-    using testchart::line;
-    const std::string drums = testchart::section(
-        "ExpertDrums", line(48, "S 64 48") + line(72, "N 1 0") + line(384, "N 2 0") +
-                           line(1000, "S 64 48") + line(1024, "N 3 0") + line(1500, "N 1 0"));
-    const Song song = load_songbytes_chart(testchart::chart_bytes(drums),
-                                           ChartReading{Difficulty::Expert});
-    CHECK(song.fill_count() == 2);
-}
 
 // The user asked for Clone Hero's form of the line in Stage Tour too: the
 // activation count, then what is left over, and nothing after it.

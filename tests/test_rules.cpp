@@ -703,7 +703,6 @@ TEST_CASE("rules: a file asking for fill_cooldown_measures = 2 still steps four 
     for (size_t i = 0; i < song.sequence.size(); ++i)
         if (song.sequence[i].has_activation()) filled.push_back(i);
     CHECK(filled == std::vector<size_t>{1, 5, 9, 13});
-    CHECK(song.fill_count() == 4);
 }
 
 // ---- the fingerprint's scope (docs/adr/0014) ------------------------------

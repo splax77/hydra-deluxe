@@ -4,6 +4,7 @@
 // analysis alone, and stay out of Stage Tour's file.
 #include "doctest.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -287,7 +288,9 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
     // The premise of every check below: the song is Stage Tour's, it holds
     // fills, and the best path activates, so the fill rule has fills to judge.
     REQUIRE(base_song.game_rules == &hydra::kStageTourRules);
-    REQUIRE(base_song.fill_count() >= 2);
+    REQUIRE(std::count_if(base_song.sequence.begin(), base_song.sequence.end(),
+                          [](const hydra::SongTimestamp& ts) { return ts.has_activation(); }) >=
+            2);
     REQUIRE_FALSE(base.paths.empty());
     REQUIRE_FALSE(base.best_path().all_activations().empty());
 
