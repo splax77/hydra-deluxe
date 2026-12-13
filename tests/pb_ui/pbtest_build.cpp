@@ -410,6 +410,7 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     // activation: each card gives fill_reason's sentence, and the path stays
     // as it was.
     refused_fill_changes_nothing(ctx, FillRefusal::UnderBars);
+    if (ctx->IsError()) return;
     refused_fill_changes_nothing(ctx, FillRefusal::BeforeLast);
     IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), two_step_score.c_str());
 

@@ -192,6 +192,7 @@ void test_difficulty(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
     IM_CHECK_STR_EQ_NO_RET(hydra::app::Settings::load_file(h.ini_path).view_difficulty.c_str(),
                     "Hard");
@@ -214,6 +215,7 @@ void test_difficulty(ImGuiTestContext* ctx) {
     // has no close button the harness can address.)
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Expert");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
@@ -222,6 +224,7 @@ void test_difficulty(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
 
     // Narrow to a chart that actually has a [HardDrums] section, so the
@@ -1684,6 +1687,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(k.has_value(), );
     const std::string title = h.app->library_row_at(*k).title;
     const ImRect before = row_rect(ctx, *k);
+    if (ctx->IsError()) return;
     const float y_before = before.Min.y - list->InnerRect.Min.y;
     const float row_h_before = table->RowMinHeight;
     // ImGui keeps a scroll offset in whole pixels (it rounds the target), so
@@ -1778,6 +1782,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     // The row came in at the bottom edge, not the middle.
     if (ctx->IsError()) return;
     const ImRect row = row_rect(ctx, *moved_at);
+    if (ctx->IsError()) return;
     const float spacing = ImGui::GetStyle().ItemSpacing.y;
     ctx->LogInfo("row bottom %.1f, list bottom %.1f, spacing %.1f", row.Max.y,
                  list->InnerRect.Max.y, spacing);

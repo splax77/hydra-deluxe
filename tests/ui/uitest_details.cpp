@@ -219,6 +219,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
     if (ctx->IsError()) return;
     set_panel_ref(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##DetailsTabs/Preview");
     IM_CHECK(wait_until(ctx, [&] {
         return h.app->preview && h.app->preview->active() && !h.app->preview->loading();
@@ -1099,6 +1100,7 @@ void test_layout_sweep(ImGuiTestContext* ctx) {
             ctx->Yield(3);
             const std::string at = std::string(c.title) + (share > 0.5f ? " narrow " : " wide ");
             set_panel_ref(ctx);
+            if (ctx->IsError()) return;
             ctx->ItemClick("**/##DetailsTabs/Paths");
             ctx->Yield(2);
             // A best path with activations draws its rows under the Expand all
@@ -1181,6 +1183,7 @@ void test_long_error_wraps(ImGuiTestContext* ctx) {
     h.app->library_ui.panel_was_open = false;
     ctx->Yield(3);
     set_panel_ref(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##DetailsTabs/Paths");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::Failed;

@@ -196,6 +196,7 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     // Pick the other path in the Preview's list, then visit Paths and come
     // back, so the Preview is re-opened on the same chart.
     pick_preview_path(ctx, other);
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
     ctx->Yield(2);
     ctx->ItemClick("##DetailsTabs/Preview");
@@ -209,6 +210,7 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
 
     // The same chart still previews the first path when it is picked again.
     pick_preview_path(ctx, paths.front());
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
     ctx->Yield(2);
     ctx->ItemClick("##DetailsTabs/Preview");
@@ -1144,6 +1146,7 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy() && pc.has_error(); }, 120));
@@ -1158,6 +1161,7 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Expert");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy() && !pc.has_error() && pc.playback_end_ms() > 0.0; },
