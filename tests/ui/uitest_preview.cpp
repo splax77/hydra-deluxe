@@ -1485,10 +1485,10 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;  // chart 0 of testdata/input, at the default speed
     auto& pc = *h.app->preview;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
-    IM_CHECK_GT(pc.playback_end_ms(), kParkMs);
-    IM_CHECK(pc.scene().timing.has_value());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
+    IM_CHECK_GT_NO_RET(pc.playback_end_ms(), kParkMs);
+    IM_CHECK_NO_RET(pc.scene().timing.has_value());
     if (ctx->IsError()) return;
 
     // Commits `percent` and waits until the reload at it has landed: the
@@ -1500,14 +1500,15 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
         h.app->settings.speed_percent = percent;
         h.app->commit_settings();
         ctx->Yield(2);
-        IM_CHECK(!pc.loading());
-        IM_CHECK(wait_until(ctx, [&] {
+        IM_CHECK_NO_RET(!pc.loading());
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(wait_until(ctx, [&] {
             return !pc.busy() && pc.scene().timing &&
                    pc.scene().timing->speed_ratio() != from;
         }, 120));
-        IM_CHECK_STR_EQ(pc.error().c_str(), "");
-        IM_CHECK_EQ(pc.full_load_count(), loads);
-        IM_CHECK_EQ(pc.has_audio(), had_audio);
+        IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+        IM_CHECK_EQ_NO_RET(pc.full_load_count(), loads);
+        IM_CHECK_EQ_NO_RET(pc.has_audio(), had_audio);
     };
 
     // Paused at kParkMs, then twice as fast.
@@ -1519,27 +1520,30 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     const double fast_ratio = pc.scene().timing->speed_ratio();
     const double fast_ms = hydra::app::chart_ms_of_audio_ms(place, pc.audio_offset_ms(), fast_ratio);
     // The clock time moved with the speed: it is not the old clock time.
-    IM_CHECK_LT(fast_ms, kParkMs);
+    IM_CHECK_LT_NO_RET(fast_ms, kParkMs);
     // A paused clock does not move, so the kept spot is checked as
     // preview-mode-reload checks its spot.
-    IM_CHECK(!pc.playing());
-    IM_CHECK_LT(std::abs(pc.position_ms() - fast_ms), 1.0);
-    IM_CHECK_LT(std::abs(pc.file_position_ms() - place), 1.0);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - fast_ms), 1.0);
+    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms() - place), 1.0);
 
     // Playing, then back to normal speed, as the other tests expect: it plays
     // on, and the clock runs only forward from the place it left.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
     const double left = pc.file_position_ms();
+    if (ctx->IsError()) return;
     change_speed(hydra::kNormalSpeedPercent, fast_ratio);
     if (ctx->IsError()) return;
     const double normal_ms = hydra::app::chart_ms_of_audio_ms(
         left, pc.audio_offset_ms(), pc.scene().timing->speed_ratio());
-    IM_CHECK(pc.playing());
-    IM_CHECK_GE(pc.position_ms(), normal_ms);
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_GE_NO_RET(pc.position_ms(), normal_ms);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
-    IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
 // A scratch copy of one corpus chart folder, scanned as the library's one song, with the test sine as its song.ogg (the way the unit
