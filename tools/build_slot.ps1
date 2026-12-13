@@ -107,16 +107,14 @@ $BuildPassHowTo = 'Agents never build: hand back, and the main session builds. A
 $BuildResultsName = 'build_results.jsonl'
 $BuildSlotScript = $PSCommandPath
 
+# The folder spelling and the git reads the build record shares with
+# tools/test_round.ps1's test record.
+. (Join-Path $PSScriptRoot 'build_repo.ps1')
+
 # The targets a -Target value names, as a list: each value split on commas,
 # blanks dropped.
 function Split-BuildTargets([string[]]$Value) {
     @($Value | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
-}
-
-# A folder as a full path with backslashes and no trailing one, so two
-# spellings of one folder read the same.
-function Get-BuildRepoPath([string]$Path) {
-    [IO.Path]::GetFullPath($Path.Replace('/', '\')).TrimEnd('\')
 }
 
 # True when two folders are the same folder. Windows ignores case in paths.
@@ -421,7 +419,7 @@ function Enter-BuildSlot([string]$What, [string]$Dir, [string]$ForPreset, [switc
 # One line per build the -Repo mode runs, in $BuildResultsName in the
 # worktree's git common dir. The line says what the build folder holds; it is
 # not a count. Its fields:
-#   repo             the worktree folder (Get-BuildRepoPath)
+#   repo             the worktree folder (Get-BuildRepoPath, tools/build_repo.ps1)
 #   commit           the commit checked out when the build started
 #   dirty            the paths git status --porcelain reported at that moment
 #   preset           the -Preset given ('' when none was)
@@ -434,36 +432,15 @@ function Enter-BuildSlot([string]$What, [string]$Dir, [string]$ForPreset, [switc
 # A record that cannot be written says why in one line, and never changes the
 # build's result.
 
-# The paths `git status --porcelain` reports in $Repo. It reads the -z form,
-# which never quotes a path; a rename or copy lists both its paths. Every
-# untracked file is named, not just its new folder, as the hooks' reader does.
-function Get-BuildDirtyPaths([string]$Repo) {
-    $raw = (& git -C $Repo status --porcelain -z --untracked-files=all 2>$null) -join "`n"
-    if ($LASTEXITCODE) { throw "git status failed in $Repo" }
-    $paths = [System.Collections.Generic.List[string]]::new()
-    $entries = @($raw -split "`0" | Where-Object { $_ -ne '' })
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        $entry = $entries[$i]
-        $paths.Add($entry.Substring(3))
-        if (($entry[0] -in 'R', 'C' -or $entry[1] -in 'R', 'C') -and $i + 1 -lt $entries.Count) {
-            $i++
-            $paths.Add($entries[$i])
-        }
-    }
-    $paths.ToArray()
-}
-
 # What the worktree holds as a build starts: its commit, its changed paths and
-# where its record goes. Throws when $Repo is not a git worktree.
+# where its record goes (tools/build_repo.ps1's Get-BuildGitState reads the
+# first three). Throws when $Repo is not a git worktree.
 function Get-BuildStart([string]$Repo) {
-    $commit = "$(& git -C $Repo rev-parse --verify HEAD 2>$null)".Trim()
-    if ($LASTEXITCODE -or -not $commit) { throw "$Repo has no git commit to record" }
-    $common = "$(& git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()
-    if ($LASTEXITCODE -or -not $common) { throw "git cannot name the common dir of $Repo" }
+    $state = Get-BuildGitState $Repo
     [pscustomobject]@{
-        Commit = $commit
-        Dirty = @(Get-BuildDirtyPaths $Repo)
-        RecordPath = Join-Path $common $BuildResultsName
+        Commit = $state.Commit
+        Dirty = @($state.Dirty)
+        RecordPath = Join-Path $state.CommonDir $BuildResultsName
     }
 }
 

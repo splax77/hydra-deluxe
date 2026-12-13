@@ -51,6 +51,8 @@ $TestResultsName = 'test_results.jsonl'
 $ProgramNames = @('hydra_precheck', 'hydra_tests', 'hydra_uitest', 'hydra_pathbuilder_uitest')
 
 . (Join-Path $PSScriptRoot 'cmake_presets.ps1')
+# The folder spelling and the git reads the build record also uses.
+. (Join-Path $PSScriptRoot 'build_repo.ps1')
 
 # The words of one precheck line after its label. A double-quoted span is one
 # word, its quotes dropped, as the precheck prints a -sf= filter so a shell
@@ -144,41 +146,20 @@ function Format-RoundSeconds([double]$Seconds) {
     $Seconds.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) + ' s'
 }
 
-# The paths `git status --porcelain` reports in $Folder, read the same way as
-# Get-BuildDirtyPaths in tools/build_slot.ps1, which cannot be dot-sourced.
-function Get-RoundDirtyPaths([string]$Folder) {
-    $raw = (& git -C $Folder status --porcelain -z --untracked-files=all 2>$null) -join "`n"
-    if ($LASTEXITCODE) { throw "git status failed in $Folder" }
-    $paths = [System.Collections.Generic.List[string]]::new()
-    $entries = @($raw -split "`0" | Where-Object { $_ -ne '' })
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        $entry = $entries[$i]
-        $paths.Add($entry.Substring(3))
-        if (($entry[0] -in 'R', 'C' -or $entry[1] -in 'R', 'C') -and $i + 1 -lt $entries.Count) {
-            $i++
-            $paths.Add($entries[$i])
-        }
-    }
-    $paths.ToArray()
-}
-
 # What the folder holds as the round starts: its commit, its changed paths and
 # where its record goes. Throws when git cannot say.
 function Get-RoundStart([string]$Folder) {
-    $commit = "$(& git -C $Folder rev-parse --verify HEAD 2>$null)".Trim()
-    if ($LASTEXITCODE -or -not $commit) { throw "$Folder has no git commit to record" }
-    $common = "$(& git -C $Folder rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()
-    if ($LASTEXITCODE -or -not $common) { throw "git cannot name the common dir of $Folder" }
+    $state = Get-BuildGitState $Folder
     [pscustomobject]@{
-        Commit = $commit
-        Dirty = @(Get-RoundDirtyPaths $Folder)
-        RecordPath = Join-Path $common $TestResultsName
+        Commit = $state.Commit
+        Dirty = @($state.Dirty)
+        RecordPath = Join-Path $state.CommonDir $TestResultsName
     }
 }
 
 # Appends the round's line to test_results.jsonl. Its fields:
 #   repo      the folder, spelled as the build record spells it
-#             (Get-BuildRepoPath in tools/build_slot.ps1)
+#             (Get-BuildRepoPath in tools/build_repo.ps1)
 #   commit    the commit checked out when the round started
 #   dirty     the paths git status --porcelain reported at that moment
 #   programs  each command the round ran, in order, the precheck first:
@@ -212,7 +193,7 @@ function Write-RoundRecord($Start, [string]$Folder, $Ran, [bool]$Failed) {
 
 # ------------------------------------------------------------------ the round
 
-$folder = [IO.Path]::GetFullPath($Repo.Replace('/', '\')).TrimEnd('\')
+$folder = Get-BuildRepoPath $Repo
 foreach ($key in $Programs.Keys) {
     if ($key -notin $ProgramNames) { throw "-Programs names '$key'; it takes only $($ProgramNames -join ', ')" }
 }
