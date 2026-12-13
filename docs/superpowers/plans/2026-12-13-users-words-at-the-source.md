@@ -35,7 +35,27 @@ The main session wrote the proposal below. The user answered it with: "that soun
 > - the exact line format `handback_lines.py` checks;
 > - how the question gate decides when a claim-checker has run, so the brief gate can reuse it.
 
-The user's earlier words in the same session set the aim. They are: "the user's words and the code are the sources of truth, not the plan", "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for", "reviews are good and they do work, they just need to go further", and "the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns".
+The user's earlier words in the same session set the aim. They are copied whole, in order, from the transcript (the user's words before the proposal, after the T6 rescan was explained):
+
+- "that idea has potential, but i think it doesn't go far enough. right now i think reviewers are too trusting, when they should be adversarial auditors. the user's words and the code are the sources of truth, not the plan. the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for. how would we approach this? what would this look like?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
+- "how can we incorporate this into our current review setup? reviews are good and they do work, they just need to go further. what else should i consider?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
+- "true, the main session is a significant weak spot. is there anything we can do to address that?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
+- "right now i think the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns. is this a common pattern you noticed? is there anything we can do to address that?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
+- "that all sounds good. so how do we incorporate this with your previous suggestions? out of everything we discussed today, what are the highest value changes we can make for the lowest cost?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
+
+Each clause of the first message, and the task that delivers it. A clause with no task would be a gap.
+
+| Clause the user asked for | Delivered by |
+|---|---|
+| Reviewers are adversarial auditors, not too trusting | W4: a code review owes an ASKED line for each thing the user's words asked for, a plan review owes NARROWS and SAID lines, and a blind-list item is never dismissed on a reason alone |
+| The user's words and the code are the sources of truth, not the plan | W1 (the words file, checked against the transcript), W3 (the built brief), W7 (the pages) |
+| Find holes and gaps | W4's ASKED line with `not delivered`, and NARROWS, which reach the user's screen |
+| Find incorrect assumptions | The ROW and BLIND lines that exist today, plus SAID for text that credits the user with words |
+| Find scope limitations the user did not ask for | W4's NARROWS line and W5's Out of scope check; W2 and W11 for a question that asks the user to give something up |
+| Add this to the current review setup, which works | Every change hangs on `handback_lines.py` and the existing review pages; no second review is added (P58) |
+| The main session is a weak spot | W10 and W11, and W3 and W6 for the briefs it writes |
+| Briefs are the biggest weak spot | W3 (built briefs), W6 (no launch without a clean check) |
+| Highest value for the lowest cost | The proposal's own order, with changes 1 to 4 on one foundation and the "Later" items left out as the user approved them; cost is measured by W9 |
 
 ### The revision of 2026-12-13
 
