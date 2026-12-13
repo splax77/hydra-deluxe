@@ -118,6 +118,25 @@ struct ModePaths {
           }) {}
 };
 
+// Points Stage Tour's database into a folder of `paths` that does not exist,
+// so its open fails, for as long as this lives.
+struct UnopenableStageTourDb {
+    ScopedPathOverrides overrides;
+    explicit UnopenableStageTourDb(const ModePaths& paths)
+        : overrides([&](hydra::app::PathOverrides& o) {
+              o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
+                                                       "hydra_stagetour.db");
+          }) {}
+};
+
+// Asks the app to switch to `mode`, lets one tick() start the switch's open,
+// and waits for that open (AppState::wait_store_open).
+void switch_and_wait(AppState& app, GameMode mode) {
+    REQUIRE(app.set_game_mode(mode));
+    app.tick(0.0);
+    app.wait_store_open();
+}
+
 // A hydra_ui.ini as a Clone Hero Hydra that has run before leaves it: its
 // [Hydra][Layout] section in format_layout's text. ImGui's shutdown writes
 // the file only once it was read from disk, so the test starts from one.
@@ -381,11 +400,7 @@ void check_back_in_clone_hero(AppState& app) {
 TEST_CASE("app mode: a Stage Tour store that fails to open goes back to Clone Hero") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_stage_tour_open_fails");
-    // Stage Tour's database in a folder that does not exist, so its open fails.
-    const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
-        o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
-                                                 "hydra_stagetour.db");
-    });
+    const UnopenableStageTourDb unopenable(paths);
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
 
@@ -442,15 +457,11 @@ TEST_CASE("app mode: the app's mode is the process-wide open mode at every start
         REQUIRE(app.store_ready());
         check_one_mode_holder(app, GameMode::CloneHero);
 
-        REQUIRE(app.set_game_mode(GameMode::StageTour));
-        app.tick(0.0);
-        app.wait_store_open();
+        switch_and_wait(app, GameMode::StageTour);
         REQUIRE(app.store_ready());
         check_one_mode_holder(app, GameMode::StageTour);
 
-        REQUIRE(app.set_game_mode(GameMode::CloneHero));
-        app.tick(0.0);
-        app.wait_store_open();
+        switch_and_wait(app, GameMode::CloneHero);
         REQUIRE(app.store_ready());
         check_one_mode_holder(app, GameMode::CloneHero);
     }
@@ -480,20 +491,14 @@ TEST_CASE("app mode: the app's mode is the process-wide open mode at every start
     }
     SUBCASE("a failed Stage Tour open, after a switch and at a start") {
         ModePaths paths("app_mode_one_holder_open_fails");
-        // Stage Tour's database in a folder that does not exist, so its open fails.
-        const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
-            o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
-                                                     "hydra_stagetour.db");
-        });
+        const UnopenableStageTourDb unopenable(paths);
         const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
         const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
         {
             AppState app;
             app.wait_store_open();
             REQUIRE(app.store_ready());
-            REQUIRE(app.set_game_mode(GameMode::StageTour));
-            app.tick(0.0);
-            app.wait_store_open();
+            switch_and_wait(app, GameMode::StageTour);
             REQUIRE(app.stage_tour_open_error() != nullptr);
             check_one_mode_holder(app, GameMode::CloneHero);
         }
@@ -640,11 +645,7 @@ TEST_CASE("app mode: a Stage Tour open that fails on a switch leaves Clone Hero'
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_switch_fails_keeps_old");
     seeded_store(paths.clone_hero.db).reset();
-    // Stage Tour's database in a folder that does not exist, so its open fails.
-    const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
-        o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
-                                                 "hydra_stagetour.db");
-    });
+    const UnopenableStageTourDb unopenable(paths);
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
 
@@ -654,9 +655,7 @@ TEST_CASE("app mode: a Stage Tour open that fails on a switch leaves Clone Hero'
     const OldMode old = old_mode_of(app);
     REQUIRE(old.rows.size() == static_cast<size_t>(kChartCount));
 
-    REQUIRE(app.set_game_mode(GameMode::StageTour));
-    app.tick(0.0);
-    app.wait_store_open();
+    switch_and_wait(app, GameMode::StageTour);
     check_still_old(app, old);
     CHECK_FALSE(app.mode_switch_pending());
     CHECK(app.stage_tour_open_error() != nullptr);
@@ -673,9 +672,7 @@ TEST_CASE("app mode: a Clone Hero open that fails on a switch back from Stage To
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
-    REQUIRE(app.set_game_mode(GameMode::StageTour));
-    app.tick(0.0);
-    app.wait_store_open();
+    switch_and_wait(app, GameMode::StageTour);
     REQUIRE(app.game_mode() == GameMode::StageTour);
     REQUIRE(app.store_ready());
 
@@ -683,9 +680,7 @@ TEST_CASE("app mode: a Clone Hero open that fails on a switch back from Stage To
     const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
         o.db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"), "hydra.db");
     });
-    REQUIRE(app.set_game_mode(GameMode::CloneHero));
-    app.tick(0.0);
-    app.wait_store_open();
+    switch_and_wait(app, GameMode::CloneHero);
     CHECK(app.store_open_failed());
     CHECK(app.stage_tour_open_error() == nullptr);
 }

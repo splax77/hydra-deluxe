@@ -930,8 +930,11 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(h.app->mode_switch_pending());
     };
 
+    // The search still narrows the table to the report's chart, so the row
+    // clicked is the first one the table shows.
     ctx->SetRef("//Hydra");
-    const std::string row = library_row_ref(*h.app, 0);
+    IM_CHECK_RETV(h.app->library_shown_count() > 0, );
+    const std::string row = library_row_ref(*h.app, h.app->library_view_order()[0]);
     IM_CHECK_RETV(!row.empty(), );
     ctx->ItemClick(row.c_str());
     nothing_got_through("a library row");

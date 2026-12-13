@@ -2201,28 +2201,38 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "const bool stage_tour = game_mode() == app::GameMode::StageTour;",
+          "line_text": "const bool stage_tour = mode == app::GameMode::StageTour;",
           "why": "P4: start_store_open, Stage Tour's store needs the install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (game_mode() == app::GameMode::StageTour) {",
-          "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
+          "line_text": "if (job->mode() == app::GameMode::StageTour) {",
+          "why": "P1: a Stage Tour store that failed to open goes back to Clone Hero; the choice reads the mode the job opened"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "remember_game_mode(app::GameMode::CloneHero);",
+          "why": "P1: a Stage Tour store that failed to open on a switch drops the switch and remembers Clone Hero again"
         },
         {
           "file": "src/ui/app_state.cpp",
           "line_text": "begin_mode_switch(app::GameMode::CloneHero);",
-          "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
+          "why": "P1: a Stage Tour store that failed to open at a start switches back to Clone Hero"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return game_mode() == app::GameMode::StageTour && !store && !store_open_job &&",
+          "line_text": "return game_mode() == app::GameMode::StageTour && !store && !stage_tour_install_.found();",
           "why": "P4: stage_tour_without_install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (mode == app::GameMode::StageTour)",
-          "why": "P4: the finished mode switch searches for the Stage Tour install"
+          "line_text": "if (mode == app::GameMode::StageTour) start.install = search_stage_tour_install();",
+          "why": "P4: start_mode_switch_open searches for the Stage Tour install"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));",
+          "why": "P4: finish_mode_switch moves in the install start_mode_switch_open found"
         },
         {
           "file": "src/ui/app_state.cpp",

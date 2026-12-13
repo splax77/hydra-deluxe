@@ -36,7 +36,7 @@
       "owner_lines": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return {chartmode_key(), cap_query(), lens()};",
+          "line_text": "return {chartmode_key(mode), cap_query(), lens()};",
           "why": "Settings::profile, the owner: the one place the three parts are put together"
         }
       ],

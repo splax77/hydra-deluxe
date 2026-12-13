@@ -171,6 +171,8 @@ public:
     StoreOpenProgress progress() const;
     // Seconds since start().
     double elapsed_s() const;
+    // The game this job opens the database of (the constructor's `mode`).
+    app::GameMode mode() const { return mode_; }
 
     // Valid once finished() && ok(); each moves its part out (call once).
     std::unique_ptr<store::RecordStore> take_store() { return std::move(store_); }

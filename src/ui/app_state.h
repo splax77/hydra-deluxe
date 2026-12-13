@@ -953,7 +953,7 @@ private:
     // failure. A waiting switch's open swaps the new mode in first
     // (finish_mode_switch), and only once nothing still reads the old store
     // (store_in_use). Which failure outcome applies reads the mode the job
-    // opened (store_open_mode_), not the open mode. tick() and
+    // opened (StoreOpenJob::mode), not the open mode. tick() and
     // wait_store_open() both collect through it.
     void collect_store_open();
     // Moves a finished, working open's store and library in, with its
@@ -1005,8 +1005,6 @@ private:
     // The pending mode's settings, rules and install, read when its open
     // starts and moved in at the swap; empty until then.
     std::optional<StartupSettings> pending_start_;
-    // The mode the last store_open_job was started for.
-    app::GameMode store_open_mode_ = app::GameMode::CloneHero;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
     // The scan the app starts on its own at open: for a library whose scan is

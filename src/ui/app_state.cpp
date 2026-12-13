@@ -103,7 +103,6 @@ void AppState::start_store_open(app::GameMode mode, const app::Settings& open_se
     // Stage Tour's store needs the install's build id (app::store_results), so
     // with no install the mode holds no store (stage_tour_without_install).
     if (stage_tour && !install.found()) return;
-    store_open_mode_ = mode;
     store_open_job = std::make_unique<StoreOpenJob>(
         app::db_path(mode), mode,
         open_rules_error.empty() ? core::RulesStamp::of(open_settings.rules) : core::RulesStamp::none(),
@@ -172,7 +171,7 @@ void AppState::collect_store_open() {
         // Clone Hero instead, which is remembered again. The choice reads
         // the mode the job opened: while a switch opens, the open mode is
         // still the old one.
-        if (store_open_mode_ == app::GameMode::StageTour) {
+        if (job->mode() == app::GameMode::StageTour) {
             stage_tour_open_error_ = job->failure();
             if (switch_open) {
                 // Clone Hero's store, settings and library never left, so
