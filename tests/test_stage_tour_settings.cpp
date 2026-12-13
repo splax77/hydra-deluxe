@@ -197,7 +197,8 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     const TempIni ini("st_fill_keys");
     ini.write(fill_lines());
     const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
-    const Settings d;
+    // The defaults a Stage Tour file starts from (Settings::load_file).
+    const Settings d = Settings::defaults(GameMode::StageTour);
     CHECK(s.legacy_fills == d.legacy_fills);
     CHECK(s.early_fill_window_ms == d.early_fill_window_ms);
 
@@ -209,10 +210,14 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     CHECK_FALSE(holds_key(saved, kLegacyFillsKey));
     CHECK_FALSE(holds_key(saved, kEarlyFillWindowKey));
 
-    // Whatever the two fields hold, a Stage Tour save leaves them out.
-    Settings changed;
+    // Whatever the two fields hold, a Stage Tour save leaves them out. The
+    // settings the first save wrote, with only the two fill fields changed, so
+    // any difference between the two files comes from those fields.
+    Settings changed = s;
     changed.legacy_fills = true;
     changed.early_fill_window_ms = hydra::kMaxEarlyFillWindowMs;
+    REQUIRE(changed.legacy_fills != s.legacy_fills);
+    REQUIRE(changed.early_fill_window_ms != s.early_fill_window_ms);
     REQUIRE(changed.save_file(ini.path, GameMode::StageTour));
     CHECK(hydra::read_file_text(ini.path) == saved);
 }

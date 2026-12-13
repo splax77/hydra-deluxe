@@ -563,6 +563,26 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     }
 }
 
+// Stage Tour on a made-up install of one song, switched to and scanned: the
+// Steam folder `steam` (write_steam_with_install) is found through the Steam
+// seam and its songs read through the pass-through decryptor, both seams set
+// while this lives. It checks the library holds that one row. A test checks
+// ctx->IsError() after making one.
+struct OneSongStageTour {
+    ScopedHook steam_seam;
+    ScopedHook decrypt_seam;
+
+    OneSongStageTour(ImGuiTestContext* ctx, const std::string& steam)
+        : steam_seam(hydra::ui::set_steam_folder_for_test, steam),
+          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough) {
+        switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+        if (ctx->IsError()) return;
+        scan_library(ctx);
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ(harness(ctx).app->library.rows().size(), size_t{1});
+    }
+};
+
 // ---- The library's Album and Charter columns ----
 
 // Stage Tour's library table draws Album and Charter, filled from the game's
@@ -577,14 +597,8 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     const std::string manifest = std::string(R"({"Songs": {")") + song.id + R"(": {"Song": {"Name": ")" + song.title +
                                  R"(", "Artist": "Test Band", "Album": "Night Tapes"},)" +
                                  R"( "Chart": {"Author": ["Pat Example", "Lee Example"]}}}})";
-    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}, manifest);
-    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
-    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
-    if (ctx->IsError()) return;
-    scan_library(ctx);
-    if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.app->library.rows().size(), size_t{1});
+    const OneSongStageTour stage_tour(ctx,
+                                      write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}, manifest));
     if (ctx->IsError()) return;
     const hydra::ui::LibraryRow& row = h.app->library.rows().front();
     const std::string album = hydra::ui::library_cell_text(row, hydra::ui::kColumnAlbum);
@@ -640,14 +654,7 @@ void test_stage_tour_row_height(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
     const MadeUpSong song{"row_song", "Row Height Song"};
-    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song});
-    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
-    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
-    if (ctx->IsError()) return;
-    scan_library(ctx);
-    if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.app->library.rows().size(), size_t{1});
+    const OneSongStageTour stage_tour(ctx, write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}));
     if (ctx->IsError()) return;
     // Copies: the rows may reload while the song opens.
     const std::string title = h.app->library.rows().front().title;
