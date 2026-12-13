@@ -145,7 +145,7 @@ uint64_t saved_installer_size(const GitHubReplay& replay) {
     std::optional<uint64_t> size;
     for (const nlohmann::json& asset : reply.at("assets")) {
         if (real_dir() + "/" + asset.at("name").get<std::string>() != installer) continue;
-        REQUIRE_MESSAGE(!size.has_value(), "the saved reply has two assets saved as " << installer);
+        CHECK_MESSAGE(!size.has_value(), "the saved reply has two assets saved as " << installer);
         size = asset.at("size").get<uint64_t>();
     }
     REQUIRE_MESSAGE(size.has_value(), "the saved reply has no asset saved as " << installer);

@@ -622,7 +622,8 @@ TEST_CASE("score graph: one backend row per chord, in chart order") {
         if (!loads_notes(song, path)) continue;
         const ScoreGraph graph(song, kCloneHeroSpCap);
         const std::vector<BackendSqueeze>& rows = graph.all_backends();
-        REQUIRE_MESSAGE(rows.size() == song.sequence.size(), path);
+        CHECK_MESSAGE(rows.size() == song.sequence.size(), path);
+        if (rows.size() != song.sequence.size()) continue;
         for (size_t i = 0; i < rows.size(); ++i) {
             const SongTimestamp& chord = song.sequence[i];
             if (rows[i].timecode.ticks() != chord.timecode.ticks() ||
@@ -742,7 +743,7 @@ TEST_CASE("a 4-bar graph built at the song's phrase count stores the same paths"
     // says which song failed.
     const auto same_paths = [](const Song& song, const std::string& name) {
         const int build_cap = graph_build_cap(kCloneHeroSpCap, song.sp_phrase_count());
-        REQUIRE_MESSAGE(build_cap < kCloneHeroSpCap, name);
+        CHECK_MESSAGE(build_cap < kCloneHeroSpCap, name);
 
         ScoreGraph g_tall(song, kCloneHeroSpCap);
         ScoreGraph g_built(song, build_cap);

@@ -215,7 +215,8 @@ void for_each_corpus_row(Visit&& visit) {
         const SongTiming& timing = song.timing();
         const std::vector<Activation> acts = path.all_activations();
         const ActivationsView view = build_activations(path, rec, &timing, chord_times(song), GameMode::CloneHero);
-        REQUIRE(view.acts.size() == acts.size());
+        CHECK(view.acts.size() == acts.size());
+        if (view.acts.size() != acts.size()) return;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
             visit(acts[i], view.acts[i]);
@@ -291,7 +292,8 @@ TEST_CASE("build_activations: on every corpus activation the scale line names th
         CAPTURE(av.scale_warning);
         const ActivationRating rate = rate_activation(act);
         // A fresh record always stores its scales (D4).
-        REQUIRE(rate.scales.has_value());
+        CHECK(rate.scales.has_value());
+        if (!rate.scales.has_value()) return;
         const bool early = rate.post_read.early && is_scaled(rate.scales->post.early);
         const bool late = rate.post_read.late && is_scaled(rate.scales->post.late);
         CHECK(names_side(av.scale_warning, "early") == early);
@@ -305,7 +307,8 @@ TEST_CASE("build_activations: on every corpus activation the scale line names th
 
         // A SqIn line needs a SqIn that read a scaled side. rate_activation
         // pairs sqins_read with scales->sqins entry for entry.
-        REQUIRE(rate.sqins_read.size() == rate.scales->sqins.size());
+        CHECK(rate.sqins_read.size() == rate.scales->sqins.size());
+        if (rate.sqins_read.size() != rate.scales->sqins.size()) return;
         bool sqin_scaled = false;
         auto read = rate.sqins_read.begin();
         for (const TransferScale& s : rate.scales->sqins) {
@@ -563,8 +566,10 @@ TEST_CASE("build_activations: on every corpus activation the overfill warning na
         const ChordTimes chords = chord_times(song);
         const ActivationsView with_timing = build_activations(path, rec, &timing, chords, GameMode::CloneHero);
         const ActivationsView without_timing = build_activations(path, rec, nullptr, chords, GameMode::CloneHero);
-        REQUIRE(with_timing.acts.size() == acts.size());
-        REQUIRE(without_timing.acts.size() == acts.size());
+        CHECK(with_timing.acts.size() == acts.size());
+        if (with_timing.acts.size() != acts.size()) return;
+        CHECK(without_timing.acts.size() == acts.size());
+        if (without_timing.acts.size() != acts.size()) return;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
             const ActivationRating rate = rate_activation(acts[i]);
@@ -993,7 +998,8 @@ std::map<TimingPart, std::string> corpus_badge_words() {
     for_each_corpus_activation([&](const Activation& act) {
         const std::vector<ActivationTiming> timings = act.badge_timings();
         const std::vector<ActivationBadge> badges = activation_badges(act);
-        REQUIRE(badges.size() == timings.size());
+        CHECK(badges.size() == timings.size());
+        if (badges.size() != timings.size()) return;
         for (size_t i = 0; i < timings.size(); ++i) {
             CAPTURE(badges[i].text);
             const std::string word = badge_word_of(badges[i], figure_of(timings[i]));
@@ -1053,8 +1059,10 @@ TEST_CASE("activation badges: one per timing, the fill first, then each squeeze"
         const std::vector<ActivationTiming> timings = act.badge_timings();
         const std::vector<ActivationBadge> badges = activation_badges(act);
         const size_t fill = act.is_e_critical() ? 1 : 0;
-        REQUIRE(timings.size() - fill == act.sqinouts.size());
-        REQUIRE(badges.size() == timings.size());
+        CHECK(timings.size() - fill == act.sqinouts.size());
+        if (timings.size() - fill != act.sqinouts.size()) return;
+        CHECK(badges.size() == timings.size());
+        if (badges.size() != timings.size()) return;
         if (fill == 1) CHECK(timings[0].part == TimingPart::EarlyFill);
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             const SPSqueeze& sq = act.sqinouts[k];
@@ -1333,7 +1341,8 @@ TEST_CASE("squeeze sentences: SqIn and SqOut are one sentence each") {
         const BackendRating* squeezed_out = nullptr;
         for (const BackendRating& br : rate.backends)
             if (br.squeezed_out) squeezed_out = &br;
-        REQUIRE(av.squeeze_sentences.size() == act.sqinouts.size());
+        CHECK(av.squeeze_sentences.size() == act.sqinouts.size());
+        if (av.squeeze_sentences.size() != act.sqinouts.size()) return;
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             const std::optional<double> eff =
                 k < rate.note_effective_ms.size() ? rate.note_effective_ms[k] : std::nullopt;
@@ -1435,7 +1444,8 @@ TEST_CASE("backend table: a counted row inside SP shows its early-scale eff. fig
     for_each_corpus_row([&](const Activation& act, const ActivationRowView& av) {
         const ActivationRating rate = rate_activation(act);
         // No backend limit is passed, so every stored row shows.
-        REQUIRE(av.backends.size() == rate.backends.size());
+        CHECK(av.backends.size() == rate.backends.size());
+        if (av.backends.size() != rate.backends.size()) return;
         for (size_t r = 0; r < rate.backends.size(); ++r) {
             const BackendRowView& row = av.backends[r];
             CAPTURE(row.rating);
@@ -1677,8 +1687,10 @@ TEST_CASE("activation rows: the chord names its notes in the Pro Drums setting's
         const ActivationsView plain = build_activations(path, rec, nullptr, chords, GameMode::CloneHero, std::nullopt,
                                                         core::default_rules(), std::nullopt,
                                                         /*pro_drums=*/false);
-        REQUIRE(pro.acts.size() == acts.size());
-        REQUIRE(plain.acts.size() == acts.size());
+        CHECK(pro.acts.size() == acts.size());
+        if (pro.acts.size() != acts.size()) return;
+        CHECK(plain.acts.size() == acts.size());
+        if (plain.acts.size() != acts.size()) return;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
             const std::vector<ChordNote> notes = acts[i].chord.notes();
@@ -2578,7 +2590,7 @@ TEST_CASE("build_activations: a scale line names a side exactly when the owner s
         CAPTURE(av.scale_warning);
         CAPTURE(av.sqin_scale_warning);
         // A fresh record always stores its scales (D4).
-        REQUIRE(stored_transfer_scales(act).has_value());
+        CHECK(stored_transfer_scales(act).has_value());
         SidesRead post;
         SidesRead sqins;
         const auto mark = [](SidesRead& read, const std::optional<PricedScale>& priced) {

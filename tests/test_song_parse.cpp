@@ -194,9 +194,11 @@ TEST_CASE("song parse holds its invariants at Hard too") {
     // note-on at a Hard pitch in the .mid's drum track.
     for (const std::string& path : corpus_sweep()) {
         const Song& song = corpus::song(path, ChartReading{Difficulty::Hard});
+        check_invariants(song, path + " [Hard]");
         const ChartFormat format = chart_format_of(path);
-        REQUIRE_MESSAGE((format == ChartFormat::Mid || format == ChartFormat::Chart),
-                        path << ": a corpus chart in a format this test cannot read by itself");
+        CHECK_MESSAGE((format == ChartFormat::Mid || format == ChartFormat::Chart),
+                      path << ": a corpus chart in a format this test cannot read by itself");
+        if (format != ChartFormat::Mid && format != ChartFormat::Chart) continue;
         const bool file_has_hard =
             format == ChartFormat::Mid
                 ? mid_track_has_notes(path, Difficulty::Hard)
@@ -205,7 +207,6 @@ TEST_CASE("song parse holds its invariants at Hard too") {
                       path << ": the file " << (file_has_hard ? "has" : "has no")
                            << " Hard notes, but the parsed song "
                            << (song.is_empty() ? "is empty" : "has notes"));
-        check_invariants(song, path + " [Hard]");
     }
 }
 
@@ -697,7 +698,8 @@ TEST_CASE("drum lanes: each corpus lane is a lane line or marker of its own file
                 ++lines;
                 const int64_t start = std::stoll(l.key);
                 const DrumLane* lane = lane_at(song, start);
-                REQUIRE_MESSAGE(lane != nullptr, "no lane from the line at tick " << start);
+                CHECK_MESSAGE(lane != nullptr, "no lane from the line at tick " << start);
+                if (lane == nullptr) continue;
                 const int64_t line_end = start + std::stoll(l.words[2]);  // the line's tick plus its length
                 CHECK(lane->end_tick == line_end);
                 CHECK(lane->double_lane == (l.words[1] == "66"));

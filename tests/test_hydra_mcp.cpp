@@ -192,10 +192,15 @@ public:
         REQUIRE_MESSAGE(!err, *err);
         const auto deadline = std::chrono::steady_clock::now() + kReplyCap;
         while (!pipe_.open(pipe)) {
-            REQUIRE_MESSAGE(!proc_.poll(), "hydra_uitest exited before opening its pipe");
-            REQUIRE_MESSAGE(std::chrono::steady_clock::now() < deadline, "hydra_uitest never opened its pipe");
+            const bool exited = proc_.poll().has_value();
+            CHECK_MESSAGE(!exited, "hydra_uitest exited before opening its pipe");
+            if (exited) break;
+            const bool in_time = std::chrono::steady_clock::now() < deadline;
+            CHECK_MESSAGE(in_time, "hydra_uitest never opened its pipe");
+            if (!in_time) break;
             Sleep(50);
         }
+        REQUIRE(pipe_.is_open());
         hello = next_line();
         REQUIRE(hello.contains("hello"));
     }

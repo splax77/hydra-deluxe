@@ -77,7 +77,8 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     for (const std::string& id : ids) {
         const auto row = std::find_if(by_name.begin(), by_name.end(),
                                       [&](const ChartLibraryEntry& e) { return e.md5 == id; });
-        REQUIRE_MESSAGE(row != by_name.end(), "no corpus row has the hash " << id);
+        CHECK_MESSAGE(row != by_name.end(), "no corpus row has the hash " << id);
+        if (row == by_name.end()) continue;
         store.save(hydra::store::prepare_record(
             id, profile, corpus::analyzed(row->notespath, OldLibrary::settings())));
     }

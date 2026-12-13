@@ -842,7 +842,7 @@ TEST_CASE("report lists only the wanted cap and names it") {
         const Settings settings = fixture_settings(cap, legacy_fills);
         const AnalysisResult result =
             analyze_chart_file(entry.notespath, settings.batch_run().settings);
-        REQUIRE_FALSE(result.record.paths.empty());
+        CHECK_FALSE(result.record.paths.empty());
         testdm::save(store, entry.md5, settings, result.record);
     };
     save_at(8, false);

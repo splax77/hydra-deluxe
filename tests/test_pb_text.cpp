@@ -293,7 +293,8 @@ TEST_CASE("step short: start, end and phrases") {
         INFO(c.path << " | activation at " << act.timecode.ticks());
         const SongTiming& timing = c.song->timing();
         const StepShort s = step_short(timing, act);
-        REQUIRE(act.window_end_tick().has_value());
+        CHECK(act.window_end_tick().has_value());
+        if (!act.window_end_tick().has_value()) return;
         CHECK(split_on(s.span, kSpanArrow) ==
               std::vector<std::string>{measure_of(timing, act.timecode.ticks()),
                                        measure_of(timing, *act.window_end_tick())});
@@ -333,7 +334,8 @@ TEST_CASE("end choice text: the end measure and the Paths tab's badge words") {
         INFO(c.path << " | activation at " << act.timecode.ticks());
         const SongTiming& timing = c.song->timing();
         const std::vector<std::string> parts = split_facts(end_choice_text(timing, act));
-        REQUIRE(act.window_end_tick().has_value());
+        CHECK(act.window_end_tick().has_value());
+        if (!act.window_end_tick().has_value()) return;
         CHECK(end_measure(parts[0]) == measure_of(timing, *act.window_end_tick()));
         CHECK(std::vector<std::string>(parts.begin() + 1, parts.end()) == badge_texts(act));
         if (const std::optional<std::string> chord = earlier_squeezed_measure(timing, act)) {
