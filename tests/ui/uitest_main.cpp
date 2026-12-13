@@ -13,12 +13,12 @@
 // file (reset_app makes the copy; the app never opens the original).
 //
 // --all, or more than one --test, runs each chosen test in its own
-// hydra_uitest process, at most --jobs at once (kDefaultJobs when not given),
-// and prints their results in registration order. Each process has its own
-// scratch folder and a fresh ImGui context, so no test sees another's
-// leftovers. A single --test, or a --script, runs in this process: a script
-// needs the engine here, and one test is the debugging case. --live runs in
-// this process too, on its own.
+// hydra_uitest process (run_in_processes in uitest_engine.h, which
+// hydra_pathbuilder_uitest shares). Each process has its own scratch folder
+// and a fresh ImGui context, so no test sees another's leftovers. A single
+// --test, or a --script, runs in this process: a script needs the engine
+// here, and one test is the debugging case. --live runs in this process too,
+// on its own.
 //
 // Prints [PASS]/[FAIL] per test and exits 0 only if everything passed.
 
@@ -30,16 +30,12 @@
 // looked up at crash time, so nothing links against dbghelp).
 #include <dbghelp.h>
 
-#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "../wait_util.h"  // tests/ is not on the runner's include path
 #include "core/winstr.h"
 #include "uitest_harness.h"
 
@@ -94,170 +90,12 @@ int usage() {
     return 2;
 }
 
-// One test's child process and the file its output goes to.
-struct Child {
-    std::string name;
-    std::string log;
-    HANDLE process = nullptr;
-    DWORD exit_code = 1;
-    ULONGLONG started_ms = 0;  // GetTickCount64 at launch
-    bool timed_out = false;    // ran past testwait::kUitestProcessCap and was killed
-};
-
-// Starts `hydra_uitest --test <name>` with its stdout and stderr in c.log.
-bool launch_child(Child& c, const std::wstring& exe, const std::vector<std::string>& passthrough) {
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};  // the child inherits the file
-    HANDLE out = CreateFileW(hydra::utf8_to_wide(c.log).c_str(), GENERIC_WRITE, FILE_SHARE_READ,
-                             &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (out == INVALID_HANDLE_VALUE) return false;
-    std::wstring cmd = L"\"" + exe + L"\" --test \"" + hydra::utf8_to_wide(c.name) + L"\"";
-    for (const std::string& p : passthrough) cmd += L" \"" + hydra::utf8_to_wide(p) + L"\"";
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = out;
-    si.hStdError = out;
-    PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                   nullptr, nullptr, &si, &pi);
-    CloseHandle(out);  // the child holds its own copy
-    if (!ok) return false;
-    CloseHandle(pi.hThread);
-    c.process = pi.hProcess;
-    c.started_ms = GetTickCount64();
-    return true;
-}
-
-// Every chosen test in its own process, at most `jobs` at once.
-int run_parallel(uitest::Harness& h, const std::vector<std::string>& wanted, int jobs,
-                 const std::vector<std::string>& passthrough) {
-    // The chosen tests in registration order, the order --all runs them in.
-    ImVector<ImGuiTest*> tests;
-    ImGuiTestEngine_GetTestList(h.engine, &tests);
-    std::vector<Child> children;
-    for (ImGuiTest* t : tests) {
-        if (std::strcmp(t->Name, "script") == 0) continue;
-        for (const std::string& w : wanted) {
-            if (uitest::selects(w, t->Name)) {
-                Child c;
-                c.name = t->Name;
-                c.log = h.temp_dir + "\\" + c.name + ".log";
-                children.push_back(c);
-                break;
-            }
-        }
-    }
-    for (const std::string& w : wanted) {
-        bool found = false;
-        for (const Child& c : children) found = found || uitest::selects(w, c.name.c_str());
-        if (!found) {
-            std::fprintf(stderr,
-                         "hydra_uitest: no test \"%s\" (a script runs only on its own; try "
-                         "--list)\n",
-                         w.c_str());
-            return 2;
-        }
-    }
-
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-
-    std::vector<size_t> running;
-    size_t next = 0, done = 0;
-    while (done < children.size()) {
-        while (running.size() < static_cast<size_t>(jobs) && next < children.size()) {
-            Child& c = children[next];
-            if (launch_child(c, exe, passthrough)) {
-                running.push_back(next);
-            } else {
-                std::fprintf(stderr, "hydra_uitest: could not start the process for %s\n",
-                             c.name.c_str());
-                ++done;
-            }
-            ++next;
-        }
-        if (running.empty()) continue;
-        // Wait no longer than the oldest running child has left of its cap.
-        const ULONGLONG cap_ms = static_cast<ULONGLONG>(testwait::kUitestProcessCap.count());
-        const ULONGLONG now = GetTickCount64();
-        ULONGLONG wait_ms = cap_ms;
-        size_t oldest = 0;
-        for (size_t j = 0; j < running.size(); ++j) {
-            const ULONGLONG ran = now - children[running[j]].started_ms;
-            const ULONGLONG left = ran >= cap_ms ? 0 : cap_ms - ran;
-            if (left < wait_ms) {
-                wait_ms = left;
-                oldest = j;
-            }
-        }
-        std::vector<HANDLE> handles;
-        for (size_t i : running) handles.push_back(children[i].process);
-        const DWORD r = WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(),
-                                               FALSE, static_cast<DWORD>(wait_ms));
-        size_t k = 0;
-        if (r == WAIT_TIMEOUT) {
-            // The oldest child ran past its cap: stop it and count it failed.
-            k = oldest;
-            Child& late = children[running[k]];
-            TerminateProcess(late.process, 1);
-            WaitForSingleObject(late.process, static_cast<DWORD>(testwait::kWaitCap.count()));
-            late.timed_out = true;
-        } else if (r < WAIT_OBJECT_0 + handles.size()) {
-            k = r - WAIT_OBJECT_0;
-        } else {
-            std::fprintf(stderr, "hydra_uitest: waiting on the test processes failed\n");
-            return 1;
-        }
-        Child& c = children[running[k]];
-        GetExitCodeProcess(c.process, &c.exit_code);
-        if (c.timed_out) c.exit_code = 1;
-        CloseHandle(c.process);
-        c.process = nullptr;
-        running.erase(running.begin() + static_cast<std::ptrdiff_t>(k));
-        ++done;
-        std::fprintf(stderr, "[%zu/%zu] %s %s\n", done, children.size(),
-                     c.exit_code == 0 ? "done" : "FAILED", c.name.c_str());
-    }
-
-    // Each child printed its own [PASS]/[FAIL] line and, on a failure, its log.
-    int failed = 0;
-    for (const Child& c : children) {
-        std::string text;
-        try {
-            text = hydra::read_file_text(c.log);
-        } catch (const std::runtime_error&) {
-        }
-        std::fputs(text.c_str(), stdout);
-        if (c.exit_code != 0) {
-            ++failed;
-            if (c.timed_out)
-                std::printf("[FAIL] hydra/%s\n---- log ----\nthe test process ran past %s and "
-                            "was stopped\n---- end ----\n",
-                            c.name.c_str(), testwait::cap_text(testwait::kUitestProcessCap).c_str());
-            // A crash prints no result line of its own.
-            else if (text.find("[FAIL]") == std::string::npos)
-                std::printf("[FAIL] hydra/%s\n---- log ----\nthe test process ended with exit "
-                            "code 0x%08lX and printed no result\n---- end ----\n",
-                            c.name.c_str(), static_cast<unsigned long>(c.exit_code));
-        }
-    }
-    std::printf("%zu of %zu passed\n", children.size() - static_cast<size_t>(failed),
-                children.size());
-    std::fflush(stdout);
-    return failed == 0 ? 0 : 1;
-}
-
 }  // namespace
-
-// How many test processes run at once when --jobs is not given. It is the CI
-// test tooling plan's recommendation (D294, question 3). CMakeLists.txt reads
-// this line to book ctest's slots for hydra_uitest, so keep its form.
-constexpr int kDefaultJobs = 4;
 
 int main() {
     bool list = false;
     bool live = false;
-    int jobs = kDefaultJobs;
+    int jobs = uitest::kDefaultJobs;
     std::vector<std::string> wanted;       // test names, "all", or a script path
     std::vector<std::string> passthrough;  // options each --jobs child gets too
     uitest::Harness h;
@@ -305,6 +143,7 @@ int main() {
 
     if (!h.init()) return 1;
     uitest::register_tests(h);
+    uitest::register_process_report_test(h);
     if (live) uitest::register_live_test(h);
 
     if (list) {
@@ -320,7 +159,7 @@ int main() {
     // ctest, CI and by hand.
     const bool in_process = live || (wanted.size() == 1 && wanted[0] != "all");
     if (!in_process) {
-        const int rc = run_parallel(h, wanted, jobs, passthrough);
+        const int rc = uitest::run_in_processes(h, wanted, jobs, passthrough, "hydra_uitest");
         h.shutdown();
         return rc;
     }

@@ -115,10 +115,6 @@ bool Harness::init_attached(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISw
     return true;
 }
 
-bool selects(const std::string& what, const char* test_name) {
-    return what == "all" || what == test_name;
-}
-
 std::string seed_problem(const std::string& flag, const std::string& path) {
     std::error_code ec;
     if (fs::is_regular_file(hydra::os_path(path), ec)) return "";
