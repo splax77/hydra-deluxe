@@ -249,6 +249,8 @@ Every `not delivered` line and every NARROWS line that names a place must reach 
 10. A claim-checker hand-back with OPTION lines for every option of a real box returns each option with its quote or its gives-up-nothing answer. A hand-back that skips one option returns that option as missing. An OPTION line whose marked quote the user never typed is refused.
 11. A CHAT line whose fingerprint no chat check recorded is refused. A `findings` line records nothing as clean.
 12. A reviewer's edit that only rewrites a path on a plan line owes no SAID line for the lines it did not change. This is the row "A reviewer's edit that only rewrites paths in rows someone else wrote".
+13. A branch whose only change is a document, with `main` since moved ahead by gated code, owes no ASKED line, and the range is the one from where the branch left `main`. This is the row "`main` moving while several sessions work, with no new code on the session's own branch".
+14. A marked quote naming another session passes in an ASKED, SAID, NARROWS or OPTION line when that session's transcript holds it, and from its card when the transcript is gone. This is the row "Work reviewed in another session, branch or worktree".
 
 ### W5: The plan checks
 
@@ -270,6 +272,8 @@ A Promise row keeps `question N` for a real choice between options the user woul
 4. A line the range did not add or change is not judged, whatever it holds. A reviewer's edit that only rewrites a path on a line with a real quote passes. This is the row "A reviewer's edit that only rewrites paths in rows someone else wrote".
 5. A plan with no Out of scope heading is not refused for lacking one.
 6. When W1's module cannot load, the stamp is recorded and the notice says the check could not run, as the plan check does today for its own failure.
+7. An Out of scope row a planner wrote and the main session committed under its own name is judged the same as one the planner committed. This is the row "A plan a planner wrote and the main session committed under its own name".
+8. A row whose marked quote names another session passes when that session's transcript holds it. A plan read from a worktree path is judged the same as from the main checkout. These are the rows "Work reviewed in another session, branch or worktree" and "A check run from a worktree, not the main checkout".
 
 ### W6: The brief gate
 
