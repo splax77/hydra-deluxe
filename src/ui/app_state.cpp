@@ -41,13 +41,6 @@ stagetour::InstallSearch search_stage_tour_install() {
     return app::find_stage_tour_install();
 }
 
-// Whether the install in `folder` at `build_id` is `install`: the same folder
-// (same_folder, core/winstr.h) at the same Steam build.
-bool same_install(const std::string& folder, const std::string& build_id,
-                  const stagetour::InstallSearch& install) {
-    return same_folder(folder, install.folder) && build_id == install.build_id;
-}
-
 // `mode` becomes the open mode (app::set_game_mode), then its settings plus
 // hydra_rules.ini are read. A bad file is not fatal: the app still opens so
 // the user can read the error, but analysis stays off. A bad settings file
@@ -173,7 +166,6 @@ void AppState::collect_store_open() {
     // a failed reload shows, over an empty library.
     if (!job->library_problem().empty()) set_problem(job->library_problem());
     startup_notice_ = job->startup_notice();
-    if (job->stage_tour_hidden()) stage_tour_hidden_ = job->stage_tour_hidden();
     // A set-aside file asks for its scan when its box closes
     // (startup_notice_closed), so it never asks here too.
     if (job->rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
@@ -337,17 +329,8 @@ std::vector<store::ChartLibraryEntry> AppState::library_matches() const {
 bool AppState::reload_after_scan() {
     if (!scan_job || scan_reloaded_ || !scan_job->snapshot().finished) return false;
     scan_reloaded_ = true;
-    if (std::optional<StageTourHiddenSongs> hidden = scan_job->stage_tour_hidden())
-        stage_tour_hidden_ = std::move(hidden);
     reload_library();
     return true;
-}
-
-const StageTourHiddenSongs* AppState::stage_tour_hidden_songs() const {
-    if (!stage_tour_hidden_ || !stage_tour_install_.found()) return nullptr;
-    return same_install(stage_tour_hidden_->folder, stage_tour_hidden_->build_id, stage_tour_install_)
-               ? &*stage_tour_hidden_
-               : nullptr;
 }
 
 void AppState::tick_library(double now) {

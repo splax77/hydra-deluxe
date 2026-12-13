@@ -131,16 +131,10 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
 
 namespace {
 
-// Scans the package of `place`'s install (app::scan_stage_tour_package): the
-// one read both the scan and the store's open make.
+// Scans the package of `place`'s install (app::scan_stage_tour_package).
 app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
     stagetour::SongSource source(place.folder, place.decrypt);
     return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);
-}
-
-// `hidden` as read from `place`'s install.
-StageTourHiddenSongs hidden_songs_of(const StageTourPlace& place, std::vector<app::HiddenSong> hidden) {
-    return StageTourHiddenSongs{place.folder, place.build_id, std::move(hidden), {}};
 }
 
 }  // namespace
@@ -252,16 +246,6 @@ void StoreOpenJob::run() {
                 }
             }
             if (library_problem_.empty()) library_problem_ = fill_problem;
-            // The install's hidden songs, for the Game folder window. A read
-            // that fails keeps its sentence there; the store still opens.
-            if (stage_tour_) {
-                hidden_ = hidden_songs_of(*stage_tour_, {});
-                try {
-                    hidden_->songs = scan_stage_tour_place(*stage_tour_).hidden;
-                } catch (const std::exception& e) {
-                    hidden_->error = app::plain_error_line(e);
-                }
-            }
             return true;
         } catch (...) {
             // Kept for main's startup box; a cancel is the app closing, so
@@ -292,11 +276,6 @@ void ScanJob::start() { spawn([this] { run(); }); }
 ScanProgress ScanJob::snapshot() const {
     std::lock_guard<std::mutex> lock(mu_);
     return progress_;
-}
-
-std::optional<StageTourHiddenSongs> ScanJob::stage_tour_hidden() const {
-    std::lock_guard<std::mutex> lock(mu_);
-    return hidden_;
 }
 
 void ScanJob::run() {
@@ -351,7 +330,6 @@ std::vector<app::ScanItem> ScanJob::scan_stage_tour() {
     // The manifest is read whole, so every song it lists is read once it is.
     const int n = static_cast<int>(found.entries.size());
     std::lock_guard<std::mutex> lock(mu_);
-    hidden_ = hidden_songs_of(*stage_tour_, std::move(found.hidden));
     progress_.phase = ScanProgress::Phase::Reading;
     progress_.charts_total = n;
     progress_.charts_done = n;
