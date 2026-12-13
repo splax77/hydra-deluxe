@@ -79,8 +79,7 @@ void render_folder_manager(AppState& app);
 // The folder picker over the main window: the folder the user picked, or
 // nothing on a cancel. When the picker could not open it also puts "The folder
 // picker could not be opened." on the problem line. The Song folders window's
-// "Add folder..." and the Game folder window's "Choose another folder..." both
-// call it.
+// "Add folder..." calls it.
 std::optional<std::string> pick_folder(AppState& app);
 void render_scan_modal(AppState& app);
 void render_dm_picker_modal(AppState& app);
@@ -93,13 +92,6 @@ std::string scan_reused_text(int64_t charts_cached);
 // The running batch strip's lead word and "N of M" count, the start of its
 // first line: the strip and the GUI tests.
 std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, int64_t total);
-
-// The Game folder window's "In the library" value, from `hidden`, the list
-// AppState keeps for the install (AppState::stage_tour_hidden_songs), with
-// `listed` songs in the library: app::library_listed_line, or the read's
-// error sentence when it failed. None while no list is kept: the window then
-// leaves the row out.
-std::optional<std::string> library_row_value(const StageTourHiddenSongs* hidden, size_t listed);
 
 // The settings lines the batch confirm lists, in the confirm's order. A game
 // with no early fill (has_early_fill, core/model.h, asked of the open mode

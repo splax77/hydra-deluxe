@@ -18,7 +18,8 @@ namespace {
 // Steam records none.
 constexpr std::string_view kGameAssembly = "GameAssembly.dll";
 
-// The chosen folder as an install: install_files' files must all be there.
+// A test's install folder as an install: install_files' files must all be
+// there.
 InstallSearch find_install_in_folder(const std::string& folder) {
     if (!is_directory_utf8(folder))
         return InstallSearch::not_found("The folder " + folder + " was not found.");
@@ -32,7 +33,6 @@ InstallSearch find_install_in_folder(const std::string& folder) {
 
     InstallSearch out;
     out.folder = folder;
-    out.found_by = InstallSource::ChosenFolder;
     out.build_id = steam_build_id_for_folder(folder);
     if (!out.build_id.empty()) return out;
     // Outside a Steam library: the fingerprint, from the folder listing's own
@@ -49,8 +49,8 @@ InstallSearch find_install_in_folder(const std::string& folder) {
 
 }  // namespace
 
-InstallSearch find_user_install(std::string_view chosen_folder) {
-    if (!chosen_folder.empty()) return find_install_in_folder(std::string(chosen_folder));
+InstallSearch find_user_install(std::string_view test_install_folder) {
+    if (!test_install_folder.empty()) return find_install_in_folder(std::string(test_install_folder));
     const SteamFolderSearch steam = steam_folder();
     if (!steam.found()) return InstallSearch::not_found(steam.reason);
     return find_install(steam.folder);

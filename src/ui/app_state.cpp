@@ -21,7 +21,7 @@
 #include "core/model.h"  // counted, has_have, group_thousands
 #include "core/winstr.h"
 #include "parse/song.h"  // display_title
-#include "stagetour/song_file.h"  // find_user_install
+#include "stagetour/install.h"  // find_install
 #include "ui/preview_controller.h"
 #include "ui/win32_dialogs.h"  // browse_for_save_file
 
@@ -32,19 +32,13 @@ namespace {
 // set_steam_folder_for_test's folder; empty = the user's own Steam folder.
 std::string g_steam_folder_for_test;
 
-// The Stage Tour install, searched for now in `chosen_folder`, the settings'
-// stage_tour_folder (empty = Steam's own install).
-stagetour::InstallSearch search_stage_tour_install(const std::string& chosen_folder) {
-    if (chosen_folder.empty() && !g_steam_folder_for_test.empty())
+// The Stage Tour install, searched for now: app::find_stage_tour_install, or
+// set_steam_folder_for_test's Steam folder when a test set one and set no
+// install folder.
+stagetour::InstallSearch search_stage_tour_install() {
+    if (app::path_overrides().stagetour_install_folder.empty() && !g_steam_folder_for_test.empty())
         return stagetour::find_install(g_steam_folder_for_test);
-    return stagetour::find_user_install(chosen_folder);
-}
-
-// Whether the install in `folder` at `build_id` is `install`: the same folder
-// (same_folder, core/winstr.h) at the same Steam build.
-bool same_install(const std::string& folder, const std::string& build_id,
-                  const stagetour::InstallSearch& install) {
-    return same_folder(folder, install.folder) && build_id == install.build_id;
+    return app::find_stage_tour_install();
 }
 
 // `mode` becomes the open mode (app::set_game_mode), then its settings plus
@@ -75,7 +69,7 @@ StartupSettings load_startup_settings() {
     const app::GameMode mode = saved_game_mode();
     StartupSettings start = load_startup_settings(mode);
     if (mode == app::GameMode::StageTour)
-        start.install = search_stage_tour_install(start.settings.stage_tour_folder);
+        start.install = search_stage_tour_install();
     return start;
 }
 
@@ -159,7 +153,7 @@ void AppState::collect_store_open() {
         // Clone Hero instead, which the switch remembers.
         if (game_mode_ == app::GameMode::StageTour) {
             stage_tour_open_error_ = job->failure();
-            begin_mode_switch(app::GameMode::CloneHero, std::nullopt);
+            begin_mode_switch(app::GameMode::CloneHero);
             return;
         }
         store_open_error_ = job->failure();
@@ -172,7 +166,6 @@ void AppState::collect_store_open() {
     // a failed reload shows, over an empty library.
     if (!job->library_problem().empty()) set_problem(job->library_problem());
     startup_notice_ = job->startup_notice();
-    if (job->stage_tour_hidden()) stage_tour_hidden_ = job->stage_tour_hidden();
     // A set-aside file asks for its scan when its box closes
     // (startup_notice_closed), so it never asks here too.
     if (job->rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
@@ -336,17 +329,8 @@ std::vector<store::ChartLibraryEntry> AppState::library_matches() const {
 bool AppState::reload_after_scan() {
     if (!scan_job || scan_reloaded_ || !scan_job->snapshot().finished) return false;
     scan_reloaded_ = true;
-    if (std::optional<StageTourHiddenSongs> hidden = scan_job->stage_tour_hidden())
-        stage_tour_hidden_ = std::move(hidden);
     reload_library();
     return true;
-}
-
-const StageTourHiddenSongs* AppState::stage_tour_hidden_songs() const {
-    if (!stage_tour_hidden_ || !stage_tour_install_.found()) return nullptr;
-    return same_install(stage_tour_hidden_->folder, stage_tour_hidden_->build_id, stage_tour_install_)
-               ? &*stage_tour_hidden_
-               : nullptr;
 }
 
 void AppState::tick_library(double now) {
@@ -691,46 +675,11 @@ bool AppState::set_game_mode(app::GameMode mode) {
     // A switch to Stage Tour goes through with no install found: the mode
     // then holds no store (stage_tour_without_install). Its install is
     // searched once its own settings are read (finish_mode_switch).
-    begin_mode_switch(mode, std::nullopt);
+    begin_mode_switch(mode);
     return true;
 }
 
-bool AppState::may_reopen_stage_tour() {
-    if (game_mode_ != app::GameMode::StageTour) return false;
-    if (!can_switch_mode()) {
-        if (batch_running()) set_status(kBatchRunningStatus);
-        return false;
-    }
-    return true;
-}
-
-bool AppState::choose_stage_tour_folder(const std::string& folder_utf8) {
-    if (!may_reopen_stage_tour()) return false;
-    settings.stage_tour_folder = folder_utf8;
-    commit_settings();
-    stagetour::InstallSearch install = search_stage_tour_install(settings.stage_tour_folder);
-    const bool found = install.found();
-    use_stage_tour_install(std::move(install));
-    return found;
-}
-
-void AppState::search_stage_tour_install_again() {
-    if (!may_reopen_stage_tour()) return;
-    use_stage_tour_install(search_stage_tour_install(settings.stage_tour_folder));
-}
-
-void AppState::use_stage_tour_install(stagetour::InstallSearch install) {
-    const bool already_open = install.found() && store != nullptr &&
-                              same_install(install.folder, install.build_id, stage_tour_install_);
-    if (already_open) {
-        set_stage_tour_install(std::move(install));
-        return;
-    }
-    begin_mode_switch(app::GameMode::StageTour, std::move(install));
-}
-
-void AppState::begin_mode_switch(app::GameMode mode,
-                                 std::optional<stagetour::InstallSearch> install) {
+void AppState::begin_mode_switch(app::GameMode mode) {
     // An edit not saved yet lands in the old mode's own file.
     flush_settings();
     // The open song closes, and nothing more is asked of the old store: the
@@ -752,7 +701,6 @@ void AppState::begin_mode_switch(app::GameMode mode,
     dm_picker_open = false;
     dm_picker_popup_pending = false;
     pending_mode_ = mode;
-    pending_install_ = std::move(install);
     finish_mode_switch();
 }
 
@@ -800,9 +748,7 @@ void AppState::finish_mode_switch() {
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
     if (mode == app::GameMode::StageTour)
-        set_stage_tour_install(pending_install_ ? std::move(*pending_install_)
-                                                : search_stage_tour_install(settings.stage_tour_folder));
-    pending_install_.reset();
+        set_stage_tour_install(search_stage_tour_install());
     start_store_open();
 }
 

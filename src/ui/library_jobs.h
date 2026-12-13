@@ -32,7 +32,6 @@
 #include "app/dynamics_breakdown.h"
 #include "app/job_base.h"
 #include "app/report.h"
-#include "app/stagetour_library.h"  // HiddenSong
 #include "app/time_left.h"
 #include "core/model.h"
 #include "store/record_store.h"
@@ -40,20 +39,6 @@
 #include "ui/preview_load_job.h"  // StageTourPlace
 
 namespace hydra::ui {
-
-// ---- Stage Tour's hidden songs --------------------------------------------
-
-// The songs a Stage Tour install's game keeps off its list, as a scan of its
-// package found them (app::StageTourScan::hidden), with the install they were
-// read from (StageTourPlace's folder and build id). A read that failed keeps
-// its plain sentence (app::plain_error_line) in `error`, with no songs.
-// StoreOpenJob and ScanJob read it; AppState keeps the last one.
-struct StageTourHiddenSongs {
-    std::string folder;
-    std::string build_id;
-    std::vector<app::HiddenSong> songs;
-    std::string error;
-};
 
 // ---- StoreOpenJob ---------------------------------------------------------
 
@@ -157,8 +142,7 @@ public:
     // summaries the library shows, as reload_library's do. The store holds
     // the open mode's results (app::store_results). `stage_tour` is the
     // Stage Tour install the store is opened for: its build id keys the
-    // results, and once the library is read the job reads the install's
-    // hidden songs (stage_tour_hidden). Clone Hero's open passes none.
+    // results. Clone Hero's open passes none.
     StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
                  std::optional<StageTourPlace> stage_tour = std::nullopt);
     ~StoreOpenJob();
@@ -188,10 +172,6 @@ public:
     // store::RecordStore::chart_library_out_of_date answered right after the
     // library read. Valid once finished() && ok().
     bool rescan_needed() const { return rescan_needed_; }
-    // The Stage Tour install's hidden songs, or none for Clone Hero's open.
-    // A read that failed is in the list's `error`, and the open still
-    // succeeds. Valid once finished() && ok().
-    const std::optional<StageTourHiddenSongs>& stage_tour_hidden() const { return hidden_; }
     // The exception that failed the job, for the startup message box. Null
     // unless finished() && !ok().
     std::exception_ptr failure() const { return failure_; }
@@ -213,7 +193,6 @@ private:
     std::string library_problem_;
     std::string startup_notice_;
     bool rescan_needed_ = false;
-    std::optional<StageTourHiddenSongs> hidden_;  // stage_tour_hidden
     std::exception_ptr failure_;
     StoreOpenGate gate_;  // the test seam's, copied at construction
 
@@ -263,9 +242,6 @@ public:
 
     void start();
     ScanProgress snapshot() const;
-    // The hidden songs a Stage Tour scan read from its package, once it has
-    // read it; none for a Clone Hero scan or a scan that failed before.
-    std::optional<StageTourHiddenSongs> stage_tour_hidden() const;
 
 private:
     void run();   // scan() with its exceptions caught
@@ -283,7 +259,6 @@ private:
 
     mutable std::mutex mu_;
     ScanProgress progress_;
-    std::optional<StageTourHiddenSongs> hidden_;  // stage_tour_hidden, under mu_
 };
 
 // Test seam: when set, every scan job built from now on calls this on its own

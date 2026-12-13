@@ -145,6 +145,10 @@ constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key,
     return false;
 }
 
+// Whether `mode` is Stage Tour: the path overrides and a key only Stage
+// Tour's file took ask it.
+constexpr bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
+
 // hydra_settings.ini's retired keys: Settings::load_file skips them, and
 // refuses any other key no setting has.
 inline constexpr RetiredKey kRetiredSettingsKeys[] = {
@@ -157,6 +161,8 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     // game with none drops the lines its earlier saves wrote.
     {kLegacyFillsKey, "3.5.2", &without_early_fill},
     {kEarlyFillWindowKey, "3.5.2", &without_early_fill},
+    // Hydra finds Stage Tour only through Steam's library list.
+    {"stage_tour_folder", "3.5.2", &is_stage_tour},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed
@@ -183,6 +189,9 @@ struct PathOverrides {
     std::string rules_path;  // hydra_rules.ini (app/rules_file.h)
     std::string stagetour_db_path;
     std::string stagetour_ini_path;
+    // A Stage Tour install folder searched in place of the one Steam's
+    // library list names. app::find_stage_tour_install is its one reader.
+    std::string stagetour_install_folder;
 };
 void set_path_overrides(PathOverrides overrides);
 const PathOverrides& path_overrides();
@@ -228,12 +237,6 @@ enum class KeyPart { ChartMode, Cap, Lens };
 struct Settings {
     std::vector<std::string> chartfolders;
     bool is_rescan = false;
-
-    // The Stage Tour install folder the user chose. Empty means Steam's own
-    // install. Only Stage Tour's settings file holds it (the key table in
-    // config.cpp says so). It is not an analysis setting: no result is keyed
-    // by it.
-    std::string stage_tour_folder;
 
     std::string view_difficulty = "Expert";
     bool view_prodrums = true;

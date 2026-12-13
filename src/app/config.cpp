@@ -79,7 +79,6 @@ namespace {
 PathOverrides g_overrides;
 std::atomic<GameMode> g_game_mode{GameMode::CloneHero};
 
-bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
 }  // namespace
 
 const GameRules& game_rules(GameMode mode) {
@@ -188,15 +187,10 @@ struct Key {
     bool free_text = false;
     // Text keys: whether the value is a difficulty name (difficulty_from_name).
     bool difficulty = false;
-    // The one game whose settings file holds this key; unset for a key every
-    // file holds. The other game's file neither writes nor takes it.
-    std::optional<GameMode> only_in;
     // The games whose file neither writes nor takes this key; null for none.
     bool (*left_out_of)(GameMode) = nullptr;
 
-    bool belongs_to(GameMode mode) const {
-        return (!only_in || *only_in == mode) && !(left_out_of && left_out_of(mode));
-    }
+    bool belongs_to(GameMode mode) const { return !(left_out_of && left_out_of(mode)); }
 };
 
 constexpr int kNoCeiling = std::numeric_limits<int>::max();
@@ -225,10 +219,6 @@ Key free_text(const char* name, std::string Settings::* m) {
 Key free_text_list(const char* name, std::vector<std::string> Settings::* m) {
     Key k{name, m};
     k.free_text = true;
-    return k;
-}
-Key only_in_file_of(GameMode mode, Key k) {
-    k.only_in = mode;
     return k;
 }
 // A key only a fill rule reads. kRetiredSettingsKeys names it for the same
@@ -272,9 +262,6 @@ const std::vector<Key>& keys() {
         word("skipped_update_version", &Settings::skipped_update_version),
         word("last_run_version", &Settings::last_run_version),
         free_text_list("chartfolder", &Settings::chartfolders),
-        // A folder path, so a # is part of it, like chartfolder's.
-        only_in_file_of(GameMode::StageTour,
-                        free_text("stage_tour_folder", &Settings::stage_tour_folder)),
     };
     return k;
 }

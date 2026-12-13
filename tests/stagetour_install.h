@@ -84,13 +84,11 @@ inline int64_t audio_ms_to_last_note(const std::vector<uint8_t>& song_file) {
 }
 
 // One song a made-up manifest lists, by its id and the Song section's Name
-// and Artist. `hidden`, when set, is written as the Chart section's Hidden
-// flag; unset, the song has no Chart section.
+// and Artist. The song has no Chart section.
 struct ListedSong {
     std::string id;
     std::string name;
     std::string artist;
-    std::optional<bool> hidden = std::nullopt;
 };
 
 // A manifest listing `songs`, each holding `song_file`. Each song's
@@ -104,8 +102,6 @@ inline std::string manifest_listing(const std::vector<ListedSong>& songs, const 
         if (i > 0) manifest += ", ";
         manifest += "\"" + songs[i].id + R"(": {"Song": {"Name": ")" + songs[i].name + R"(", "Artist": ")" +
                     songs[i].artist + R"(", "SongLength": )" + length + "}";
-        if (songs[i].hidden)
-            manifest += std::string(R"(, "Chart": {"Hidden": )") + (*songs[i].hidden ? "true" : "false") + "}";
         manifest += "}";
     }
     return manifest + "}}";

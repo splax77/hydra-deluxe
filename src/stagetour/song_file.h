@@ -34,19 +34,20 @@ struct InstallFiles {
     std::string fmod_dll;       // fmodstudio.dll
 };
 
-// The user's own install. With no `chosen_folder` (UTF-8), it is find_install
-// (stagetour/install.h) on the Steam folder steam_folder
+// The user's own install. With no `test_install_folder` (UTF-8), it is
+// find_install (stagetour/install.h) on the Steam folder steam_folder
 // (stagetour/steam_folder.h) reads; when Steam records no folder, the answer
-// is not found, with steam_folder's reason.
+// is not found, with steam_folder's reason. Only a test passes a folder,
+// through app::PathOverrides (app::find_stage_tour_install).
 //
-// With a chosen folder, the install is that folder, when it holds every file
+// With a folder, the install is that folder, when it holds every file
 // install_files names; otherwise the answer is not found, naming the folder or
 // the first file missing. Its build id is the one Steam's app manifest
 // records for it (steam_build_id_for_folder). A folder outside a Steam
 // library has none, so its build id is a fingerprint of its GameAssembly.dll
 // instead: the file's size and last-write time, which a game update changes.
 // A folder with neither is not found. It reads files only.
-InstallSearch find_user_install(std::string_view chosen_folder = {});
+InstallSearch find_user_install(std::string_view test_install_folder = {});
 
 // The files' paths under the install folder `install_folder_utf8`
 // (InstallSearch::folder). Nothing is read.

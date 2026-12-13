@@ -61,7 +61,8 @@ std::vector<uint8_t> package_listing_song_a(const std::vector<uint8_t>& song_fil
         key_md5);
 }
 
-// An app in Stage Tour mode whose chosen folder is an install the test wrote,
+// An app in Stage Tour mode whose install is one the test wrote (the
+// PathOverrides install folder),
 // read through the pass-through decryptor, with its store open.
 struct StageTourApp {
     CloneHeroAfter reset;
@@ -79,16 +80,22 @@ struct StageTourApp {
           stage_tour_paths([this](hydra::app::PathOverrides& o) {
               o.stagetour_db_path = hydra::join_folder(root, "hydra_stagetour.db");
               o.stagetour_ini_path = hydra::join_folder(root, "hydra_stagetour_settings.ini");
+              o.stagetour_install_folder = hydra::join_folder(root, "Stage Tour Copy");
           }),
-          folder(hydra::join_folder(root, "Stage Tour Copy")),
+          folder(hydra::app::path_overrides().stagetour_install_folder),
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
           decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
         stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
         app.wait_store_open();
-        REQUIRE(app.set_game_mode(GameMode::StageTour));
+        switch_to(GameMode::StageTour);
+        REQUIRE(app.stage_tour_install().folder == folder);
+    }
+
+    // Switches the app to `mode` and waits for its store to open.
+    void switch_to(GameMode mode) {
+        REQUIRE(app.set_game_mode(mode));
         app.tick(0.0);
-        REQUIRE(app.choose_stage_tour_folder(folder));
         app.wait_store_open();
         REQUIRE(app.store_ready());
     }
@@ -169,7 +176,8 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     StageTourApp t("app_st_click");
     // The Preview made before the install changes is handed the new one.
     t.app.preview = std::make_unique<hydra::ui::PreviewController>(nullptr, nullptr);
-    t.app.search_stage_tour_install_again();
+    t.switch_to(GameMode::CloneHero);
+    t.switch_to(GameMode::StageTour);
     t.scan();
     const hydra::store::ChartLibraryEntry entry = t.stored_entry();
     CHECK(entry.notespath.empty());

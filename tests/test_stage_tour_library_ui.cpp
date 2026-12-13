@@ -2,11 +2,9 @@
 // scan dialog's title (scan_modal_id), the Search tips' squeeze meanings
 // (app::search_tips), and the batch confirm's and settings button's fill
 // lines (batch_settings_summary, settings_changes_summary), the cap's name and
-// value (app::cap_name, app::cap_value_text), and the Game folder window's
-// In the library row (library_row_value, AppState::stage_tour_hidden_songs)
-// on an install the test writes (stagetour_install.h). Each Stage Tour
-// answer is checked through its owner, and each Clone Hero answer is checked
-// to be what it was.
+// value (app::cap_name, app::cap_value_text), and the Album and Charter
+// cells. Each Stage Tour answer is checked through its owner, and each Clone
+// Hero answer is checked to be what it was.
 
 #include "doctest.h"
 
@@ -14,30 +12,16 @@
 #include <string>
 #include <vector>
 
-#include <chrono>
 #include <cstdint>
-#include <optional>
-#include <thread>
 
 #include "app/config.h"         // GameMode, game_rules, cap_name, cap_value_text
 #include "app/library_query.h"  // search_tips, SearchTip
 #include "app/path_view.h"      // power_short
-#include "app/stagetour_library.h"  // scan_stage_tour_package, library_listed_line
-#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
 #include "core/model.h"         // has_early_fill, is_clone_hero_cap
-#include "core/winstr.h"        // join_folder, same_folder
 #include "scoped_game_mode.h"
-#include "scoped_hook.h"
-#include "scratch_paths.h"
-#include "stagetour/decryptor.h"   // PassThroughDecryptor
-#include "stagetour/key_assets.h"  // KeyAsset, KeyAssets
 #include "stagetour/package.h"
-#include "stagetour/song_file.h"
 #include "stagetour_bytes.h"
-#include "stagetour_install.h"
-#include "stagetour_install_folder.h"
 #include "stagetour_scan.h"
-#include "temp_util.h"
 #include "ui/app_state.h"
 #include "ui/library_model.h"  // LibraryModel, library_cell_text, kColumnAlbum
 #include "ui/library_parts.h"
@@ -171,110 +155,9 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
     CHECK(app::cap_name(GameMode::StageTour) != app::cap_name(GameMode::CloneHero));
 }
 
-TEST_CASE("stage tour library: the Game folder window's In the library row comes from the kept list") {
-    // No list kept yet: the row is left out.
-    CHECK_FALSE(detail::library_row_value(nullptr, 3).has_value());
-    // A read that failed: its sentence.
-    hydra::ui::StageTourHiddenSongs failed;
-    failed.error = "The manifest could not be read.";
-    CHECK(detail::library_row_value(&failed, 3) == failed.error);
-    // A list: the library's count and the hidden songs, worded by the scan's owner.
-    hydra::ui::StageTourHiddenSongs kept;
-    kept.songs = {{"Calibration Track", "Test Band"}};
-    CHECK(detail::library_row_value(&kept, 3) == app::library_listed_line(3, kept.songs));
-}
-
 namespace {
 
 namespace st = hydra::stagetour;
-
-// An install whose manifest lists "song_a" and hides "song_b" when `hide_b`.
-void write_test_install(const std::string& folder, bool hide_b) {
-    stinstall::write_install(
-        folder, stinstall::snare_song_file(), [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
-            const std::string manifest = stinstall::manifest_listing(
-                {{"song_a", "Snare Song", "Test Band"}, {"song_b", "Calibration Track", "Test Band", hide_b}}, song);
-            return stinstall::package_with_manifest(manifest, {"song_a", "song_b"}, song, key);
-        });
-}
-
-// The hidden songs the scan's owner reads from the install in `folder`.
-std::vector<app::HiddenSong> owner_hidden(const std::string& folder, const std::string& build_id) {
-    st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
-    return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), build_id).hidden;
-}
-
-void check_same(const std::vector<app::HiddenSong>& kept, const std::vector<app::HiddenSong>& owner) {
-    REQUIRE(kept.size() == owner.size());
-    for (size_t i = 0; i < kept.size(); ++i) {
-        CHECK(kept[i].title == owner[i].title);
-        CHECK(kept[i].artist == owner[i].artist);
-    }
-}
-
-}  // namespace
-
-TEST_CASE("stage tour library: the store's open and the scan both hand AppState the install's hidden songs") {
-    // Both modes are process-wide; Clone Hero comes back however the test ends.
-    struct CloneHeroAfter {
-        ~CloneHeroAfter() {
-            app::set_game_mode(GameMode::CloneHero);
-            hydra::ui::remember_game_mode(GameMode::CloneHero);
-        }
-    } reset;
-    ScratchPaths clone_hero("st_lib_hidden");
-    const std::string root = testtemp::temp_dir("st_lib_hidden_st");
-    ScopedPathOverrides stage_tour_paths([&](app::PathOverrides& o) {
-        o.stagetour_db_path = hydra::join_folder(root, "hydra_stagetour.db");
-        o.stagetour_ini_path = hydra::join_folder(root, "hydra_stagetour_settings.ini");
-    });
-    const std::string folder = hydra::join_folder(root, "Stage Tour Copy");
-    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam"));
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
-    stfolder::write_placeholder_install(folder);
-    write_test_install(folder, true);
-
-    {
-        hydra::ui::AppState app;
-        app.wait_store_open();
-        REQUIRE(app.set_game_mode(GameMode::StageTour));
-        app.tick(0.0);
-        // No install yet, so no list.
-        CHECK(app.stage_tour_hidden_songs() == nullptr);
-        REQUIRE(app.choose_stage_tour_folder(folder));
-        app.wait_store_open();
-        REQUIRE(app.store_ready());
-
-        // The store's open read the list for the install the app holds.
-        const st::InstallSearch& install = app.stage_tour_install();
-        const hydra::ui::StageTourHiddenSongs* kept = app.stage_tour_hidden_songs();
-        REQUIRE(kept != nullptr);
-        CHECK(kept->error.empty());
-        CHECK(hydra::same_folder(kept->folder, install.folder));
-        CHECK(kept->build_id == install.build_id);
-        const std::vector<app::HiddenSong> hidden = owner_hidden(folder, install.build_id);
-        CHECK_FALSE(hidden.empty());  // the manifest hides song_b
-        check_same(kept->songs, hidden);
-
-        // The package changes under the same install: the scan reads the list again.
-        write_test_install(folder, false);
-        app.start_scan();
-        REQUIRE(app.scan_job != nullptr);
-        for (int i = 0; i < 2000 && !app.scan_job->snapshot().finished; ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        REQUIRE(app.scan_job->snapshot().finished);
-        app.tick_library(0.0);  // collects the finished scan
-        kept = app.stage_tour_hidden_songs();
-        REQUIRE(kept != nullptr);
-        CHECK(kept->error.empty());
-        const std::vector<app::HiddenSong> after = owner_hidden(folder, install.build_id);
-        CHECK(after.size() != hidden.size());
-        check_same(kept->songs, after);
-    }
-    testtemp::remove_dir(root);
-}
-
-namespace {
 
 // Two listed songs whose album and charters the game's song list names, each
 // one apart from the song's title and artist, so a cell filled from another

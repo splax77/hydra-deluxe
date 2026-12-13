@@ -71,10 +71,10 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 
 namespace {
 
-// The user's install under `settings` (app::require_stage_tour_install),
-// decrypted as `decrypt` says.
-ui::StageTourPlace stage_tour_install_for(const app::Settings& settings, stagetour::SongSource::Decrypt decrypt) {
-    const stagetour::InstallSearch found = app::require_stage_tour_install(settings);
+// The user's install (app::require_stage_tour_install), decrypted as
+// `decrypt` says.
+ui::StageTourPlace stage_tour_install_for(stagetour::SongSource::Decrypt decrypt) {
+    const stagetour::InstallSearch found = app::require_stage_tour_install();
     return ui::StageTourPlace{found.folder, decrypt, found.build_id};
 }
 
@@ -182,7 +182,7 @@ void PbState::open_stage_tour(const std::string& song_id) {
     // Read here, so the worker never reads the seam while a test sets it.
     const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();
     start_open(song_id, settings, [song_id, settings, decrypt](const std::atomic<bool>* cancel) {
-        return load_stage_tour_song(stage_tour_install_for(settings, decrypt), song_id, settings, cancel);
+        return load_stage_tour_song(stage_tour_install_for(decrypt), song_id, settings, cancel);
     });
 }
 

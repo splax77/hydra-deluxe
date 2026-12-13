@@ -1,12 +1,11 @@
 // Tests for Stage Tour's own words on screens Clone Hero shares: the meter's
 // name (power_name, power_short), the path report's columns and empty-page
-// sentence, the opened row's hover hints, and the Game folder window's
-// "In the library" line. Each Clone Hero text is checked to be what it was;
-// each Stage Tour text is checked against what the code works out.
+// sentence and the opened row's hover hints. Each Clone Hero text is checked
+// to be what it was; each Stage Tour text is checked against what the code
+// works out.
 
 #include "doctest.h"
 
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -15,15 +14,9 @@
 #include "app/path_report_view.h"
 #include "app/path_view.h"
 #include "app/report.h"
-#include "app/stagetour_library.h"
-#include "core/model.h"     // counted
-#include "core/strutil.h"   // to_lower_ascii
-#include "core/winstr.h"
-#include "stagetour/package.h"
-#include "stagetour_bytes.h"
+#include "core/model.h"  // the game rules tables (core/game_rules.h)
 #include "ui/library_parts.h"  // shown_search_tips
 
-namespace st = hydra::stagetour;
 namespace app = hydra::app;
 
 namespace {
@@ -34,94 +27,7 @@ bool has(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
 }
 
-// Two tutorials, marked as the game marks them (Artist "Tutorial"), one other
-// hidden song, and one listed song.
-const char* kTutorialsManifest = R"({
-  "Songs": {
-    "tut_drums": {
-      "Song": { "Name": "Drums 1", "Artist": "Tutorial", "Album": "Stage Tour Tutorials - Drums" },
-      "Chart": { "Author": "T", "Hidden": true }
-    },
-    "calibration_track": {
-      "Song": { "Name": "Calibration Track", "Artist": "Someone" },
-      "Chart": { "Author": "C", "Hidden": true }
-    },
-    "song_a": {
-      "Song": { "Name": "First Song", "Artist": "Band A" },
-      "Chart": { "Author": "A" }
-    },
-    "tut_lead": {
-      "Song": { "Name": "Lead 1", "Artist": "Tutorial", "Album": "Stage Tour Tutorials - Lead" },
-      "Chart": { "Author": "T", "Hidden": true }
-    }
-  }
-})";
-
-st::PackageIndex manifest_index() {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = stbytes::bytes16(0x10);
-    p.manifest_salt = stbytes::bytes16(0x20);
-    for (const char* id : {"tut_drums", "calibration_track", "song_a", "tut_lead"})
-        p.songs.push_back({id, stbytes::bytes16(0x30), {stbytes::bytes16(0x40), 4096, 64},
-                           {stbytes::bytes16(0x50), 8192, 64}});
-    const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
-    return st::read_package_index(hydra::memory_byte_source(bytes));
-}
-
-std::vector<uint8_t> manifest_bytes() {
-    const std::string text = kTutorialsManifest;
-    return std::vector<uint8_t>(text.begin(), text.end());
-}
-
 }  // namespace
-
-TEST_CASE("stage tour words: the scan names each hidden song, and the library line counts tutorials and names the rest") {
-    const st::PackageIndex index = manifest_index();
-    const std::vector<app::HiddenSong> hidden = app::stage_tour_hidden_songs(manifest_bytes(), index);
-    const std::vector<hydra::store::ChartLibraryEntry> listed =
-        app::stage_tour_library_entries(manifest_bytes(), index);
-    // Every song is either listed or hidden, never both.
-    CHECK(listed.size() + hidden.size() == index.songs.size());
-
-    int64_t tutorials = 0;
-    std::vector<std::string> others;
-    for (const app::HiddenSong& h : hidden) {
-        if (h.artist == app::kTutorialArtist)
-            ++tutorials;
-        else
-            others.push_back(h.title);
-    }
-    REQUIRE(tutorials > 1);
-    REQUIRE(others.size() == 1);
-
-    const std::string line = app::library_listed_line(listed.size(), hidden);
-    INFO(line);
-    // The listed count leads; the tutorials are a count, the other hidden
-    // song is named in lower case, and the line says they are left out.
-    CHECK(line.rfind(hydra::counted(static_cast<int64_t>(listed.size()), "song", "songs") + "; ", 0) == 0);
-    CHECK(has(line, "the " + hydra::counted(tutorials, "tutorial", "tutorials")));
-    CHECK(has(line, "the " + hydra::to_lower_ascii(others[0])));
-    CHECK_FALSE(has(line, others[0]));  // never in the manifest's capitals
-    CHECK(line.size() > std::string(" are left out").size());
-    CHECK(line.substr(line.size() - std::string(" are left out").size()) == " are left out");
-    // No tutorial is named one by one.
-    for (const app::HiddenSong& h : hidden)
-        if (h.artist == app::kTutorialArtist) CHECK_FALSE(has(line, h.title));
-}
-
-TEST_CASE("stage tour words: a library with nothing hidden is the count alone") {
-    const std::string line = app::library_listed_line(7, {});
-    CHECK(line == hydra::counted(7, "song", "songs"));
-}
-
-TEST_CASE("stage tour words: one hidden song is left out in the singular") {
-    const std::vector<app::HiddenSong> one = {{"Calibration Track", "Someone"}};
-    const std::string line = app::library_listed_line(3, one);
-    CHECK(has(line, "the " + hydra::to_lower_ascii(one[0].title)));
-    CHECK(line.substr(line.size() - std::string(" is left out").size()) == " is left out");
-}
 
 TEST_CASE("stage tour words: the path report's Stage Tour columns drop Early fill and never say SP") {
     const auto ch = app::path_report_view::path_columns(GameMode::CloneHero);

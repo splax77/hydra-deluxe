@@ -1,23 +1,16 @@
 #include "ui/library_parts.h"
 
-#include "app/config.h"     // GameMode, database_file_name
+#include "app/config.h"     // GameMode
 #include "app/dm_report.h"  // why_not_comparable, compare_tooltip
-#include "app/stagetour_library.h"  // scan_stage_tour_package, library_listed_line
 #include "app/user_messages.h"
 #include "core/model.h"
 #include "imgui.h"
-#include "stagetour/install.h"    // InstallSearch, kStageTourAppId
-#include "stagetour/package.h"    // kPackageVersion, read_package_index_file
-#include "stagetour/song_file.h"  // install_files
-#include "ui/fonts.h"
 #include "ui/generation.h"
-#include "ui/text_role.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
 
 #include <algorithm>
 #include <cstdio>
-#include <exception>
 #include <string>
 #include <vector>
 
@@ -53,17 +46,7 @@ std::string analyze_shown_label(int64_t count) {
     return "Analyze shown (" + group_thousands(count) + ")...";
 }
 
-std::optional<std::string> library_row_value(const StageTourHiddenSongs* hidden, size_t listed) {
-    if (!hidden) return std::nullopt;
-    if (!hidden->error.empty()) return hidden->error;
-    return app::library_listed_line(listed, hidden->songs);
-}
-
 namespace {
-
-// The Game folder window's id, which its button's OpenPopup and its own
-// BeginPopupModal both name. It is the window's title.
-constexpr const char* kGameFolderModalId = "Stage Tour game folder";
 
 // The mode switch's look, from the approved mockup: the open mode's segment
 // is light with dark letters, the other is clear.
@@ -91,93 +74,12 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
         ImGui::SetTooltip("%s", AppState::kBatchRunningStatus);
 }
 
-// The Game folder window, Stage Tour's in place of Clone Hero's Song folders:
-// where the install is, how it was found, what the song package holds, how
-// many of its songs the library lists, and which database keeps the results.
-// With no install it shows the search's reason. Either way "Choose another
-// folder..." hands a folder the user picks to
-// AppState::choose_stage_tour_folder.
-void render_game_folder_window(AppState& app) {
-    if (!ImGui::BeginPopupModal(kGameFolderModalId, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-
-    ImGui::TextUnformatted(
-        "Hydra ships no Stage Tour data. It finds your own Stage Tour install and reads the songs from it.");
-    const stagetour::InstallSearch& install = app.stage_tour_install();
-    if (install.found()) {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, kFolderListBg);
-        ImGui::BeginChild("installfolder", ImVec2(px(600), ImGui::GetTextLineHeightWithSpacing() + px(8)),
-                          ImGuiChildFlags_Borders);
-        {
-            ScopedFont font(TextRole::Notation);
-            text_ellipsized(install.folder.c_str());
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-
-        // The package's song count, read from its index (S2's reader) once
-        // per install folder: the index is the package's plain start, so no
-        // song is decrypted. A package that cannot be read says why.
-        static std::string counted_folder;
-        static std::string package_songs;
-        if (counted_folder != install.folder) {
-            counted_folder = install.folder;
-            try {
-                const stagetour::PackageIndex index =
-                    stagetour::read_package_index_file(stagetour::install_files(install.folder).package);
-                package_songs = counted(static_cast<int64_t>(index.songs.size()), "song", "songs");
-            } catch (const std::exception& e) {
-                package_songs = app::plain_error_line(e);
-            }
-        }
-        const std::string found_by =
-            install.found_by == stagetour::InstallSource::ChosenFolder
-                ? std::string("The folder you chose")
-                : "Steam's library list (app " + std::string(stagetour::kStageTourAppId) + ")";
-        const std::string package =
-            "version " + std::to_string(stagetour::kPackageVersion) + ", " + package_songs;
-        // The hidden songs AppState keeps; none until they are read.
-        const std::optional<std::string> listed =
-            library_row_value(app.stage_tour_hidden_songs(), app.library.rows().size());
-        const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +
-                                    ", apart from Clone Hero's " +
-                                    std::string(app::database_file_name(app::GameMode::CloneHero));
-        if (ImGui::BeginTable("##installfacts", 2, ImGuiTableFlags_SizingFixedFit)) {
-            const auto fact = [](const char* name, const std::string& value) {
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::TextColored(kNewSongColor, "%s", name);
-                ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(value.c_str());
-            };
-            fact("Found by", found_by);
-            fact("Song package", package);
-            if (listed) fact("In the library", *listed);
-            fact("Results kept in", kept_in);
-            ImGui::EndTable();
-        }
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(600));
-        ImGui::TextUnformatted(install.reason.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::PopStyleColor();
-    }
-
-    if (ImGui::Button("Choose another folder...")) {
-        if (auto folder = pick_folder(app)) app.choose_stage_tour_folder(*folder);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
-    render_status_line(app);
-    ImGui::EndPopup();
-}
-
 }  // namespace
 
 // The toolbar: the mode switch, the open mode's library-wide actions, then
 // the analysis settings, and the last report on the right. Stage Tour's row
-// is the mockup's: Game folder..., Scan library and Analyze library..., with
-// no dmleaderboards comparison (AppState::dm_comparison_offered).
+// has Scan library and Analyze library..., with no folder button and no
+// dmleaderboards comparison (AppState::dm_comparison_offered).
 void render_actions_row(AppState& app) {
     const bool batch_busy = app.batch_running();
     auto busy_tooltip = [&] {
@@ -190,12 +92,9 @@ void render_actions_row(AppState& app) {
     ImGui::SameLine(0.0f, 0.0f);
     mode_segment(app, "Stage Tour", app::GameMode::StageTour);
     ImGui::SameLine();
-    const bool songs_from_install =
-        app::game_rules(app.game_mode()).song_source == LibraryKind::GameInstall;
-
-    if (songs_from_install) {
-        if (ImGui::Button("Game folder...")) ImGui::OpenPopup(kGameFolderModalId);
-    } else {
+    // Songs from the game's install need no folders: only a mode whose songs
+    // are chart files has the folder button.
+    if (app::game_rules(app.game_mode()).song_source != LibraryKind::GameInstall) {
         // Buttons with live counts take the width of their widest label, so the
         // row doesn't reflow under the mouse when a count changes.
         int folder_count = (int)app.settings.chartfolders.size();
@@ -206,8 +105,8 @@ void render_actions_row(AppState& app) {
         if (button_in_slot(manage_label, button_slot_width(manage_widest.c_str())))
             ImGui::OpenPopup(kFoldersModalId);
         hint("Add or remove the folders Hydra scans for charts");
+        ImGui::SameLine();
     }
-    ImGui::SameLine();
 
     const bool scan_off = !app.can_scan();
     begin_disabled_button(scan_off);
@@ -293,7 +192,6 @@ void render_actions_row(AppState& app) {
     // the toolbar for as long as analysis is off.
     analysis_off_notice(app.analysis_off_lines(), /*with_errors=*/true);
     render_folder_manager(app);
-    render_game_folder_window(app);
 }
 
 }  // namespace hydra::ui::detail
