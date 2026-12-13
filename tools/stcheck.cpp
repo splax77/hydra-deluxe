@@ -162,8 +162,9 @@ std::string hex32(uint32_t v) {
 }
 
 // Sample `i` of `pcm` (counted across its channels) in 16-bit steps. A float
-// sample of 1 is the 16-bit range's half, as the Preview's Vorbis reader makes
-// its floats (audio/vorbis_reader.cpp), so both decodes are put on that scale.
+// sample of 1 is full scale, the 16-bit range's half, in the floats the
+// Preview's Vorbis reader gives (stb_vorbis's own, audio/vorbis_reader.cpp), so
+// both decodes are put on that scale.
 constexpr double kStepsPerUnit = -static_cast<double>(std::numeric_limits<int16_t>::min());
 double fmod_sample_steps(const st::DecodedPcm& pcm, size_t i) {
     if (pcm.format == st::PcmFormat::Int16) {

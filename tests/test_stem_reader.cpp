@@ -44,7 +44,8 @@ namespace {
 const char* const kFixtures[] = {"sine220.wav", "sine220.mp3", "sine220.flac",
                                  "sine220.ogg", "sine220.opus"};
 
-// ---- the old whole-file decoders, copied verbatim as the reference --------
+// ---- the whole-file decoders the readers are pinned to ---------------------
+// The miniaudio and Opus ones are the old decoders, copied verbatim.
 
 DecodedAudio old_decode_with_miniaudio(const uint8_t* data, std::size_t size) {
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
@@ -73,17 +74,27 @@ DecodedAudio old_decode_with_miniaudio(const uint8_t* data, std::size_t size) {
     return out;
 }
 
-DecodedAudio old_decode_ogg_vorbis(const uint8_t* data, std::size_t size) {
-    int channels = 0, rate = 0;
-    short* pcm = nullptr;
-    int frames = stb_vorbis_decode_memory(data, static_cast<int>(size), &channels, &rate, &pcm);
-    if (frames < 0 || pcm == nullptr) throw std::runtime_error("old stb_vorbis failed");
+// The Vorbis reader keeps stb_vorbis's floats, never rounded to 16-bit, so its
+// reference is the whole file decoded to floats in one pass, in blocks of a
+// size the reader never uses.
+DecodedAudio whole_decode_ogg_vorbis(const uint8_t* data, std::size_t size) {
+    int err = 0;
+    stb_vorbis* v = stb_vorbis_open_memory(data, static_cast<int>(size), &err, nullptr);
+    if (v == nullptr) throw std::runtime_error("stb_vorbis could not open the fixture");
+    const stb_vorbis_info info = stb_vorbis_get_info(v);
     DecodedAudio out;
-    out.channels = channels;
-    out.sample_rate = rate;
-    out.samples.resize(static_cast<std::size_t>(frames) * channels);
-    for (std::size_t i = 0; i < out.samples.size(); ++i) out.samples[i] = pcm[i] / 32768.0f;
-    std::free(pcm);
+    out.channels = info.channels;
+    out.sample_rate = static_cast<int>(info.sample_rate);
+    const int kBlockFrames = 65536;
+    std::vector<float> block(static_cast<std::size_t>(kBlockFrames) * info.channels);
+    for (;;) {
+        const int got = stb_vorbis_get_samples_float_interleaved(v, info.channels, block.data(),
+                                                                 kBlockFrames * info.channels);
+        if (got <= 0) break;
+        out.samples.insert(out.samples.end(), block.begin(),
+                           block.begin() + static_cast<std::ptrdiff_t>(got) * info.channels);
+    }
+    stb_vorbis_close(v);
     return out;
 }
 
@@ -144,7 +155,7 @@ DecodedAudio old_decode_ogg_opus(const uint8_t* data, std::size_t size) {
 
 DecodedAudio old_full_decode(const std::vector<uint8_t>& b) {
     switch (sniff_format(b)) {
-        case AudioFormat::OggVorbis: return old_decode_ogg_vorbis(b.data(), b.size());
+        case AudioFormat::OggVorbis: return whole_decode_ogg_vorbis(b.data(), b.size());
         case AudioFormat::OggOpus: return old_decode_ogg_opus(b.data(), b.size());
         default: return old_decode_with_miniaudio(b.data(), b.size());
     }
