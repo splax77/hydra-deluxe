@@ -177,6 +177,7 @@ void test_settings_and_reports(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");  // restore
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     // Batch-analyze just the first chart (search narrows the batch), which
     // builds the path report; with auto-open off its window stays shut.
@@ -222,6 +223,7 @@ void test_report_buttons(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).auto_open_report);
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
 
     // The toolbar now offers the report, and opens its window on a click.
     ctx->SetRef("//Hydra");
@@ -285,6 +287,7 @@ void test_batch_confirm_note_shuffle(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->batch_confirm_pending);
@@ -302,6 +305,7 @@ void test_batch_confirm_note_shuffle(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->batch_confirm_pending);
@@ -622,6 +626,7 @@ void test_analyze_db_fails(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     // A second connection drops the scratch library's records table.
     IM_CHECK_NO_RET(hydra::test::run_sql_on_file(h.db_path, "DROP TABLE records"));
+    if (ctx->IsError()) return;
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Analyze library...");
@@ -722,6 +727,7 @@ void test_batch_chip_count(ImGuiTestContext* ctx) {
                                                                 done.skipped)) != std::string::npos);
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
 
     // The store's own answer: the confirm plans from one store read, and its
     // skip plan counts the rows whose chart has a result (Ready) or a stored

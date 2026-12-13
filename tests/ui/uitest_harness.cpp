@@ -552,7 +552,7 @@ void scan_library(ImGuiTestContext* ctx) {
     ctx->ItemClick("Continue");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK(h.app->scan_job == nullptr);
     if (h.app->library.rows().empty()) {
         std::string problems;
         for (const std::string& e : scan_errors) problems += "\n  " + e;
