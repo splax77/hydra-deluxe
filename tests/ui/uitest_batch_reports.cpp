@@ -87,11 +87,12 @@ bool batch_search(ImGuiTestContext* ctx, const std::string& search) {
 // uitest_report_windows.cpp, which declares it.
 void dismiss_done(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    IM_CHECK(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchdone") != nullptr; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchdone") != nullptr; }, 5));
+    if (ctx->IsError()) return;
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
     ctx->ItemClick("X##dismissdone");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
     ctx->SetRef("//Hydra");
 }
 
@@ -108,8 +109,10 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
     const int64_t rows = scanned_rows(h);
     BatchGate gate;
     start_library_batch(ctx);
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
-    IM_CHECK(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);  // auto-sized children settle a frame after their content changes
     ImGuiWindow* strip = child_window(ctx, "//Hydra/##batchstrip");
     IM_CHECK(strip != nullptr);
@@ -144,14 +147,16 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
         // put until the next allow(). The strip's drawn line names that count,
         // out of the rows the scan listed, and that chart.
         const hydra::ui::BatchJob::Snapshot s = h.app->batch_job->snapshot();
-        IM_CHECK_EQ(static_cast<int64_t>(s.total), rows);
-        IM_CHECK(!s.current_title.empty());
+        IM_CHECK_EQ_NO_RET(static_cast<int64_t>(s.total), rows);
+        IM_CHECK_NO_RET(!s.current_title.empty());
         const std::string text = visible_text(h);
-        IM_CHECK(text.find(batch_strip_progress(false, false, s.completed, rows)) != std::string::npos);
-        IM_CHECK(text.find("Now: " + s.current_title) != std::string::npos);
+        IM_CHECK_NO_RET(text.find(batch_strip_progress(false, false, s.completed, rows)) != std::string::npos);
+        IM_CHECK_NO_RET(text.find("Now: " + s.current_title) != std::string::npos);
+        if (ctx->IsError()) return;
     }
     h.app->batch_job->stop();
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
 
@@ -167,8 +172,9 @@ void test_settings_and_reports(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");
     ctx->Yield();
-    IM_CHECK(h.app->settings.view_bass2x != before);
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).view_bass2x != before);
+    IM_CHECK_NO_RET(h.app->settings.view_bass2x != before);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).view_bass2x != before);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");  // restore
     close_settings_panel(ctx);
 
@@ -176,14 +182,17 @@ void test_settings_and_reports(ImGuiTestContext* ctx) {
     // builds the path report; with auto-open off its window stays shut.
     // In quotes, so the word search matches the title as one phrase.
     const std::string title = "\"" + h.app->library_row_at(0).title + "\"";
-    IM_CHECK(batch_search(ctx, title));
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
-    IM_CHECK(!h.app->path_report.window_open);
+    IM_CHECK_NO_RET(batch_search(ctx, title));
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);
+    if (ctx->IsError()) return;
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
     ctx->ItemClick("Open report");
-    IM_CHECK(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(window_named("###pathreport") != nullptr);
+    IM_CHECK_NO_RET(window_named("###pathreport") != nullptr);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
 
@@ -197,32 +206,38 @@ void test_report_buttons(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     // Offered with nothing built: opening analyzes the library first.
-    IM_CHECK(ctx->ItemExists("**/Open path report"));
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Open path report"));
 
     // Batch just the first chart (the search narrows the batch).
     const std::string title = "\"" + h.app->library_row_at(0).title + "\"";
-    IM_CHECK(batch_search(ctx, title));
-    IM_CHECK(!h.app->path_report.window_open);  // auto-open is off
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(batch_search(ctx, title));
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);  // auto-open is off
 
     // Tick "Open automatically" in the finished strip: it persists at once.
+    if (ctx->IsError()) return;
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
     ctx->ItemClick("Open automatically");
-    IM_CHECK(h.app->settings.auto_open_report);
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    IM_CHECK_NO_RET(h.app->settings.auto_open_report);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 
     // The toolbar now offers the report, and opens its window on a click.
     ctx->SetRef("//Hydra");
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Open path report"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Open path report"); }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Open path report");
-    IM_CHECK(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(window_named("###pathreport") != nullptr);
+    IM_CHECK_NO_RET(window_named("###pathreport") != nullptr);
     h.app->close_path_report();  // the window's X, through its close callback
 
     // "Also re-analyze" re-analyzes the stored chart, and the confirm says so.
     const std::string label = hydra::ui::detail::analyze_shown_label(
         static_cast<int64_t>(h.app->library_shown_count()));
+    if (ctx->IsError()) return;
     ctx->ItemClick(label.c_str());
     ctx->Yield(2);
     ctx->SetRef("//Analyze library");
@@ -230,23 +245,28 @@ void test_report_buttons(ImGuiTestContext* ctx) {
     // name songs by the open game's word (GameRules::songs_word); the check
     // fails if the box draws some other word.
     ctx->ItemCheck("###redo");
-    IM_CHECK(h.app->batch_redo);
+    IM_CHECK_NO_RET(h.app->batch_redo);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     const std::string redo_words = std::string("Also re-analyze ") +
                                    hydra::app::game_rules(h.app->game_mode()).songs_word +
                                    " that already have a result";
-    IM_CHECK(visible_text(h).find(redo_words) != std::string::npos);
-    IM_CHECK(visible_text(h).find("re-analyzing 1 that already has a result") != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(redo_words) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find("re-analyzing 1 that already has a result") != std::string::npos);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
+    if (ctx->IsError()) return;
     IM_CHECK(batch_search(ctx, title));
-    IM_CHECK_EQ(h.app->batch_job->snapshot().skipped, 0);  // nothing skipped: redone
+    IM_CHECK_EQ_NO_RET(h.app->batch_job->snapshot().skipped, 0);  // nothing skipped: redone
 
     // With auto-open on, the new report opened its window by itself.
-    IM_CHECK(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(window_named("###pathreport") != nullptr);
+    IM_CHECK_NO_RET(window_named("###pathreport") != nullptr);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
     h.app->batch_redo = false;
 }
@@ -261,34 +281,39 @@ void test_batch_confirm_note_shuffle(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemCheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_noteshuffle; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_noteshuffle; }, 5));
 
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
-    IM_CHECK(visible_text(h).find("Expert \xC2\xB7 Pro Drums \xC2\xB7 2x Bass \xC2\xB7 Note Shuffle") !=
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(visible_text(h).find("Expert \xC2\xB7 Pro Drums \xC2\xB7 2x Bass \xC2\xB7 Note Shuffle") !=
              std::string::npos);
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
     const std::string text = visible_text(h);
-    IM_CHECK(text.find("Expert \xC2\xB7 Pro Drums \xC2\xB7 2x Bass") != std::string::npos);
+    IM_CHECK_NO_RET(text.find("Expert \xC2\xB7 Pro Drums \xC2\xB7 2x Bass") != std::string::npos);
     // The settings panel's own row still reads "Note Shuffle"; only the
     // confirm's line drops it.
-    IM_CHECK(text.find("\xC2\xB7 Note Shuffle") == std::string::npos);
+    IM_CHECK_NO_RET(text.find("\xC2\xB7 Note Shuffle") == std::string::npos);
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 }
 
 // The confirm's "Safe paths" line (Safe paths plan, S3 check C): it reads the
@@ -304,22 +329,24 @@ void test_batch_confirm_safe_paths(ImGuiTestContext* ctx) {
         ctx->SetRef("//Hydra");
         ctx->ItemClick("Analyze library...");
         ctx->Yield(2);
-        IM_CHECK(h.app->batch_confirm_pending);
+        IM_CHECK_NO_RET(h.app->batch_confirm_pending);
         const std::string word =
             hydra::app::describe_settings(h.app->settings.to_analysis_settings()).safe_paths;
-        IM_CHECK_EQ(hydra::ui::detail::batch_settings_summary(h.app->settings).safe_paths, word);
-        IM_CHECK_EQ(word, std::string(on ? "on" : "off"));
+        IM_CHECK_EQ_NO_RET(hydra::ui::detail::batch_settings_summary(h.app->settings).safe_paths, word);
+        IM_CHECK_EQ_NO_RET(word, std::string(on ? "on" : "off"));
         // ImGui's text log writes a table row's cells on one line, each after
         // a "|"; the fill card test in pbtest_coach.cpp reads its rows the
         // same way.
         const std::string row = std::string(kSafePathsName) + " | " + word;
         if (!on_screen(h, row))
             IM_ERRORF("the confirm has no row reading \"%s\"", row.c_str());
+        if (ctx->IsError()) return;
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->Yield(2);
-        IM_CHECK(!h.app->batch_confirm_pending);
+        IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
     };
-    IM_CHECK(!h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+    if (ctx->IsError()) return;
     confirm_reads(false);
     if (ctx->IsError()) return;
 
@@ -327,7 +354,8 @@ void test_batch_confirm_safe_paths(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemCheck("**/##safepaths");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.safe_paths; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.safe_paths; }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     confirm_reads(true);
 }
@@ -342,14 +370,14 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
     std::string text = visible_text(h);
     // The store is fresh, so the question is the no-result one, and it counts
     // every row the scan just listed. Its wording is batch_question's.
-    IM_CHECK_EQ(h.app->batch_scope_with_result(), 0);
+    IM_CHECK_EQ_NO_RET(h.app->batch_scope_with_result(), 0);
     const std::string question = h.app->batch_question(false);
-    IM_CHECK(text.find(question) != std::string::npos);
-    IM_CHECK(question.find(hydra::counted(scanned_rows(h), "chart", "charts")) != std::string::npos);
+    IM_CHECK_NO_RET(text.find(question) != std::string::npos);
+    IM_CHECK_NO_RET(question.find(hydra::counted(scanned_rows(h), "chart", "charts")) != std::string::npos);
     // Every setting the run will use is listed, in the words
     // batch_settings_summary gives the settings the app holds.
     const hydra::ui::detail::BatchSettingsSummary settings =
@@ -360,26 +388,32 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
         if (line->empty() || text.find(*line) == std::string::npos)
             IM_ERRORF("the confirm does not list the setting \"%s\"", line->c_str());
     }
+    if (ctx->IsError()) return;
     ctx->SetRef("//Analyze library");
     // Nothing has a result yet, so there is nothing to re-analyze.
     // The re-analyze box, by its id after ###, the same in every game.
-    IM_CHECK((ctx->ItemInfo("###redo").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("###redo").ItemFlags & ImGuiItemFlags_Disabled) != 0);
 
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!h.app->batch_confirm_pending);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    if (ctx->IsError()) return;
 
     BatchGate gate;  // hold the run open, or it can end before the strip draws
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
     ctx->KeyPress(ImGuiKey_Enter);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job != nullptr; }, 5));
-    IM_CHECK(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // no modal while it runs
-    IM_CHECK(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job != nullptr; }, 5));
+    IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // no modal while it runs
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 10));
     h.app->batch_job->stop();
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
 
@@ -396,11 +430,12 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     const int64_t rows = scanned_rows(h);
     // The words themselves, pinned as literals: the strip checks below call
     // the function, so only these fail if a lead word or the count text changes.
-    IM_CHECK_STR_EQ(batch_strip_progress(false, false, 0, 3).c_str(), "Analyzing...  0 of 3");
-    IM_CHECK_STR_EQ(batch_strip_progress(false, true, 2, 10).c_str(), "Paused  2 of 10");
-    IM_CHECK_STR_EQ(batch_strip_progress(true, false, 1234, 5678).c_str(),
+    IM_CHECK_STR_EQ_NO_RET(batch_strip_progress(false, false, 0, 3).c_str(), "Analyzing...  0 of 3");
+    IM_CHECK_STR_EQ_NO_RET(batch_strip_progress(false, true, 2, 10).c_str(), "Paused  2 of 10");
+    IM_CHECK_STR_EQ_NO_RET(batch_strip_progress(true, false, 1234, 5678).c_str(),
                     "Stopping...  1,234 of 5,678");
-    IM_CHECK_STR_EQ(batch_strip_progress(true, true, 1, 2).c_str(), "Stopping...  1 of 2");
+    IM_CHECK_STR_EQ_NO_RET(batch_strip_progress(true, true, 1, 2).c_str(), "Stopping...  1 of 2");
+    if (ctx->IsError()) return;
     constexpr int kWorkers = 3;
     BatchGate gate(kWorkers);
     start_library_batch(ctx);
@@ -417,25 +452,31 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     auto strip_text = [&] { return visible_text(h); };
     auto has = [&](const std::string& s) { return strip_text().find(s) != std::string::npos; };
 
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() == kWorkers; }, 30));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() == kWorkers; }, 30));
+    if (ctx->IsError()) return;
     settle();
-    IM_CHECK_EQ(gate.started(), kWorkers);
-    IM_CHECK(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 5));
+    IM_CHECK_EQ_NO_RET(gate.started(), kWorkers);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(has(batch_strip_progress(false, false, 0, rows)));
-    IM_CHECK(has("Now: "));
+    IM_CHECK_NO_RET(has(batch_strip_progress(false, false, 0, rows)));
+    IM_CHECK_NO_RET(has("Now: "));
+    if (ctx->IsError()) return;
     ImGuiWindow* strip = child_window(ctx, "//Hydra/##batchstrip");
-    IM_CHECK(strip != nullptr);
+    IM_CHECK_NO_RET(strip != nullptr);
+    if (ctx->IsError()) return;
     ctx->SetRef(strip);
     const ImRect stop0 = ctx->ItemInfo("Stop").RectFull;
 
     // Two charts finish. Their workers each take the next chart, so three
     // are held again and two are counted.
     gate.allow(2);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->batch_job->snapshot().completed == 2 && gate.started() == 2 + kWorkers;
     }, 60));
-    IM_CHECK(has(batch_strip_progress(false, false, 2, rows)));
+    IM_CHECK_NO_RET(has(batch_strip_progress(false, false, 2, rows)));
+    if (ctx->IsError()) return;
     const ImRect stop1 = ctx->ItemInfo("Stop").RectFull;
     IM_CHECK_FLOAT_NEAR_EQ(stop1.Min.x, stop0.Min.x, 0.01f);
     IM_CHECK_FLOAT_NEAR_EQ(stop1.Min.y, stop0.Min.y, 0.01f);
@@ -443,33 +484,40 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     // Pause with three charts running. They finish and are counted, but no
     // worker starts another.
     ctx->ItemClick("Pause");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().paused; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().paused; }, 5));
     gate.allow(2 + kWorkers);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().completed == 2 + kWorkers; }, 60));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().completed == 2 + kWorkers; }, 60));
+    if (ctx->IsError()) return;
     settle();
-    IM_CHECK_EQ(gate.started(), 2 + kWorkers);
-    IM_CHECK(has(batch_strip_progress(false, true, 2 + kWorkers, rows)));
-    IM_CHECK(!has("Now: "));
-    IM_CHECK(ctx->ItemExists("Resume"));
+    IM_CHECK_EQ_NO_RET(gate.started(), 2 + kWorkers);
+    IM_CHECK_NO_RET(has(batch_strip_progress(false, true, 2 + kWorkers, rows)));
+    IM_CHECK_NO_RET(!has("Now: "));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("Resume"));
 
     // Resume fills every worker again.
+    if (ctx->IsError()) return;
     ctx->ItemClick("Resume");
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() == 2 + 2 * kWorkers; }, 30));
-    IM_CHECK(has(batch_strip_progress(false, false, 2 + kWorkers, rows)));
-    IM_CHECK(has("Now: "));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() == 2 + 2 * kWorkers; }, 30));
+    IM_CHECK_NO_RET(has(batch_strip_progress(false, false, 2 + kWorkers, rows)));
+    IM_CHECK_NO_RET(has("Now: "));
 
     // Stop: the three held charts are dropped, not counted and not failed.
+    if (ctx->IsError()) return;
     ctx->ItemClick("Stop");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
     const hydra::ui::BatchJob::Snapshot done = h.app->batch_job->snapshot();
-    IM_CHECK_EQ(done.completed, 2 + kWorkers);
-    IM_CHECK_EQ(done.failed, 0);
-    IM_CHECK(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchdone") != nullptr; }, 5));
-    IM_CHECK(has("Stopped:"));
+    IM_CHECK_EQ_NO_RET(done.completed, 2 + kWorkers);
+    IM_CHECK_EQ_NO_RET(done.failed, 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchdone") != nullptr; }, 5));
+    IM_CHECK_NO_RET(has("Stopped:"));
     // A stopped run builds no path report. The wait above ran frames after
     // the finish, so update_background_jobs has already made that choice.
-    IM_CHECK(!h.app->report_started);
-    IM_CHECK(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->report_started);
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
 
@@ -480,49 +528,61 @@ void test_batch_done_strip(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(batch_search(ctx, "Burnout"));
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
-    IM_CHECK(!h.app->path_report.window_open);  // auto-open is off
+    IM_CHECK_NO_RET(batch_search(ctx, "Burnout"));
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);  // auto-open is off
+    if (ctx->IsError()) return;
     ImGuiWindow* done = child_window(ctx, "//Hydra/##batchdone");
-    IM_CHECK(done != nullptr);
-    IM_CHECK(visible_text(h).find("The path report is ready.") != std::string::npos);
+    IM_CHECK_NO_RET(done != nullptr);
+    IM_CHECK_NO_RET(visible_text(h).find("The path report is ready.") != std::string::npos);
+    if (ctx->IsError()) return;
     ctx->SetRef(done);
-    IM_CHECK(!ctx->ItemExists("Show in folder"));
+    IM_CHECK_NO_RET(!ctx->ItemExists("Show in folder"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Open report");
-    IM_CHECK(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(window_named("###pathreport") != nullptr);
+    IM_CHECK_NO_RET(window_named("###pathreport") != nullptr);
     // Closing the window only hides it and the report stays (D271 item 7), so
     // the strip keeps its "ready" line and its Open report button, and the
     // button opens the window again at once, with no build.
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(child_window(ctx, "//Hydra/##batchdone") != nullptr);
-    IM_CHECK(visible_text(h).find("The path report is ready.") != std::string::npos);
+    IM_CHECK_NO_RET(child_window(ctx, "//Hydra/##batchdone") != nullptr);
+    IM_CHECK_NO_RET(visible_text(h).find("The path report is ready.") != std::string::npos);
+    if (ctx->IsError()) return;
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
-    IM_CHECK(ctx->ItemExists("Open report"));
+    IM_CHECK_NO_RET(ctx->ItemExists("Open report"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Open report");
-    IM_CHECK(h.app->path_report.window_open);
-    IM_CHECK(h.app->report_job == nullptr);
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
     // "Open automatically" is a setting, and the strip is its only place, so
     // it stays after the close (D103 item 28's 2026-10-09 answer) and still
     // works.
-    IM_CHECK(ctx->ItemExists("Open automatically"));
+    IM_CHECK_NO_RET(ctx->ItemExists("Open automatically"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Open automatically");
-    IM_CHECK(h.app->settings.auto_open_report);
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    IM_CHECK_NO_RET(h.app->settings.auto_open_report);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Open automatically");
-    IM_CHECK(!h.app->settings.auto_open_report);
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    IM_CHECK_NO_RET(!h.app->settings.auto_open_report);
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).auto_open_report);
+    if (ctx->IsError()) return;
     ctx->ItemClick("X##dismissdone");
     ctx->Yield(3);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Open path report"); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Open path report"); }, 5));
 }
 
 // News fades; a problem stays until dismissed.
@@ -532,21 +592,24 @@ void test_status_line(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     h.app->set_status("Saved the thing.");
     ctx->Yield(2);
-    IM_CHECK(h.frame_text.text.find("Saved the thing.") != std::string::npos);
+    IM_CHECK_NO_RET(h.frame_text.text.find("Saved the thing.") != std::string::npos);
     // The fade in the harness's fixed frame time, plus the first frame past
     // its edge.
     const int fade_frames = static_cast<int>(std::ceil(
                                 hydra::ui::AppState::kStatusFadeSeconds / ImGui::GetIO().DeltaTime)) +
                             1;
+    if (ctx->IsError()) return;
     ctx->Yield(fade_frames);
-    IM_CHECK(h.frame_text.text.find("Saved the thing.") == std::string::npos);
+    IM_CHECK_NO_RET(h.frame_text.text.find("Saved the thing.") == std::string::npos);
 
     h.app->set_problem("The thing broke.");
+    if (ctx->IsError()) return;
     ctx->Yield(fade_frames);
-    IM_CHECK(h.frame_text.text.find("The thing broke.") != std::string::npos);
+    IM_CHECK_NO_RET(h.frame_text.text.find("The thing broke.") != std::string::npos);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/X##dismissstatus");
     ctx->Yield(2);
-    IM_CHECK(h.app->status_message.empty());
+    IM_CHECK_NO_RET(h.app->status_message.empty());
 }
 
 // D72 item 4: when the store can't say which charts already have a result,
@@ -564,13 +627,14 @@ void test_analyze_db_fails(ImGuiTestContext* ctx) {
     ctx->ItemClick("Analyze library...");
     ctx->Yield(3);
     const std::string sentence = hydra::app::database_read_sentence();
-    IM_CHECK(h.frame_text.text.find(sentence) != std::string::npos);
-    IM_CHECK(h.app->status_is_problem);
-    IM_CHECK(!h.app->batch_confirm_pending);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(h.frame_text.text.find(sentence) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->status_is_problem);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
     // Still running: the next frames draw.
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(h.frame_text.text.find(sentence) != std::string::npos);
+    IM_CHECK_NO_RET(h.frame_text.text.find(sentence) != std::string::npos);
 }
 
 // The comparison only means something at Expert; off it, the button is
@@ -587,20 +651,23 @@ void test_compare_disabled(ImGuiTestContext* ctx) {
         return (ctx->ItemInfo("Compare with dmleaderboards...").ItemFlags &
                 ImGuiItemFlags_Disabled) != 0;
     };
-    IM_CHECK(!disabled());
+    IM_CHECK_NO_RET(!disabled());
     h.app->settings.sp_cap = 6;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!disabled());
+    IM_CHECK_NO_RET(!disabled());
     h.app->settings.view_difficulty = "Hard";
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(disabled());
+    IM_CHECK_NO_RET(disabled());
     h.app->settings.view_difficulty = "Expert";
     h.app->settings.sp_cap = hydra::kCloneHeroSpCap;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!disabled());
+    IM_CHECK_NO_RET(!disabled());
 }
 
 // Escape closes Song folders; Enter continues a finished scan.
@@ -613,19 +680,22 @@ void test_dialog_keys(ImGuiTestContext* ctx) {
     const ImGuiID folders_popup = ctx->GetID("//Hydra/Song folders");
     ctx->ItemClick("Manage folders... (1)");
     ctx->Yield(2);
-    IM_CHECK(ImGui::IsPopupOpen(folders_popup, ImGuiPopupFlags_AnyPopupLevel));
+    IM_CHECK_NO_RET(ImGui::IsPopupOpen(folders_popup, ImGuiPopupFlags_AnyPopupLevel));
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!ImGui::IsPopupOpen(folders_popup, ImGuiPopupFlags_AnyPopupLevel));
+    IM_CHECK_NO_RET(!ImGui::IsPopupOpen(folders_popup, ImGuiPopupFlags_AnyPopupLevel));
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("Scan library");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->scan_job && h.app->scan_job->snapshot().finished;
     }, 60));
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Enter);
     ctx->Yield(2);
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK(!h.app->library.rows().empty());
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->library.rows().empty());
 }
 
 // After a whole-library batch, the finished strip's analyzed count and the
@@ -639,16 +709,18 @@ void test_batch_chip_count(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const int64_t rows = scanned_rows(h);
     start_library_batch(ctx);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->batch_job && h.app->batch_job->snapshot().finished;
     }, 300));
-    IM_CHECK(wait_report_landed(ctx));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_report_landed(ctx));
     const hydra::ui::BatchJob::Snapshot done = h.app->batch_job->snapshot();
     // The run went through every row the scan listed (a fresh store skips
     // none), and the finished strip draws its counts.
-    IM_CHECK_EQ(static_cast<int64_t>(done.analyzed + done.failed + done.skipped), rows);
-    IM_CHECK(visible_text(h).find(hydra::app::batch_counts_text(done.analyzed, done.failed,
+    IM_CHECK_EQ_NO_RET(static_cast<int64_t>(done.analyzed + done.failed + done.skipped), rows);
+    IM_CHECK_NO_RET(visible_text(h).find(hydra::app::batch_counts_text(done.analyzed, done.failed,
                                                                 done.skipped)) != std::string::npos);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 
     // The store's own answer: the confirm plans from one store read, and its
@@ -657,16 +729,18 @@ void test_batch_chip_count(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
     const int64_t stored = h.app->batch_plan.skipped - h.app->batch_plan.cant_analyze;
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!h.app->batch_confirm_pending);
-    IM_CHECK_EQ(static_cast<int64_t>(done.analyzed), stored);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
+    IM_CHECK_EQ_NO_RET(static_cast<int64_t>(done.analyzed), stored);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     const std::string chip =
         "**/" + hydra::ui::chip_label(hydra::ui::StatusChip::Analyzed, static_cast<size_t>(stored));
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists(chip.c_str()); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists(chip.c_str()); }, 10));
 }
 
 }  // namespace
