@@ -34,6 +34,8 @@ The main session wrote the proposal below. The user answered it with: "that soun
 > - whether a hook already checks quotes against the transcript, so nothing gets built twice;
 > - the exact line format `handback_lines.py` checks;
 > - how the question gate decides when a claim-checker has run, so the brief gate can reuse it.
+>
+> The next step is the usual route: a planner with a blind scout, carrying today's discussion as the request, then a fresh review before you see the plan. Do you want me to start that?
 
 These are the user's earlier words in the same session, copied whole, in order, from the transcript (the user's words before the proposal, after the T6 rescan was explained):
 
@@ -43,7 +45,7 @@ These are the user's earlier words in the same session, copied whole, in order, 
 - "right now i think the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns. is this a common pattern you noticed? is there anything we can do to address that?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
 - "that all sounds good. so how do we incorporate this with your previous suggestions? out of everything we discussed today, what are the highest value changes we can make for the lowest cost?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
 
-Each clause of the first message, summed up in the main session's words (the user's own words are the marked quotes in this section), and the task that delivers it. A clause with no task would be a gap.
+Each clause of the user's messages, summed up in the main session's words (the user's own words are the marked quotes in this section), and the task that delivers it. A clause with no task would be a gap.
 
 | Clause, in the main session's words | Delivered by |
 |---|---|
@@ -67,7 +69,7 @@ The first version of this plan put two questions to the user. Question 1 asked t
 - Asked whether to fold in the root fixes the main session's closing message listed (record 1348 of the session's transcript), the user chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
 - After this revised plan was written, the user chose "Start the work" to "Start the work?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
 
-The block below is the main session's write-up of the revision, written after the user chose "Yes, fold them in" and before the user chose "Start the work". It is the main session's text, not the user's words, and the user's words above do not name its items. It is copied whole as a quote block, except that its words "the approved proposal" now read "the proposal".
+The block below is the main session's write-up of the revision, written after the user chose "Yes, fold them in" and before the user chose "Start the work". It is the main session's text, not the user's words, and the user's words above do not name its items. It is copied whole as a quote block, with two edits: its words "the approved proposal" now read "the proposal", and the user's quotes in it carry their session mark. Its section C cites Hydra's `docs/agents/doc-review.md` line 65 as the page stood when the block was written; W7 (commit 9ac607766) has since removed that sentence.
 
 > ## A. The two narrowings the plan put to the user are withdrawn
 >
