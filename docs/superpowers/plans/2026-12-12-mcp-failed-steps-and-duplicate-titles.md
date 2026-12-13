@@ -27,11 +27,15 @@ An error result carries no `structuredContent`, the same as an argument error to
 
 `hydra_open_song("YYZ")` failed on 2026-12-12. The user's library has five rows titled exactly "YYZ". The reply showed the click aimed at one "YYZ" row, but that row moved up from y 323 to y 235 while the mouse travelled, so the mouse ended over another row (P12). That is four rows of 22 pixels.
 
-Reading the code points at the cause. The open types the title into the search box and then waits for any shown row whose title equals it (P13). But typed search applies at most every 0.15 seconds (P14), so the wait can end while the box's text is still only partly applied. "Y" and "YY" both show rows titled "YYZ". When the full "YYZ" applies, rows above the chosen one drop out and it moves up. The duplicates matter because the click then goes by label, `**/YYZ` (P15), which any of the five rows answers to. This cause is read from the code, not yet shown by a test (P12 is `unchecked`); task E1's first test reproduces it.
+Reading the code points at two ways the row can move. Neither is shown by a run yet (P12 is `unchecked`); E1's first test settles the first.
+
+The first: the open types the title into the search box and then waits for any shown row whose title equals it (P13). The failure log shows the whole title typed in one step, `KeyCharsReplaceEnter('YYZ')` (P12). But Hydra applies typed search only when 0.15 seconds have passed since the last apply (P14). Until then the list still shows the earlier search's rows, and the wait can end on a "YYZ" row of that stale list. When the search applies, rows above the chosen one drop out and it moves up. The duplicates matter because the click then goes by label, `**/YYZ` (P15), which any of the five rows answers to.
+
+The second: when a song is already open and the search changes, the library list holds that song's row in place or scrolls it into view, which moves every other row (P23). The 2026-12-12 log does not say whether a song was open. The fix below covers it only if the open waits for the frame after the search applied; E1 checks that with a song already open.
 
 The fix has two parts, and neither is a choice:
 
-1. The open waits until the search box's text is the search Hydra applied, with nothing pending, before it picks a row (P14).
+1. The open waits until the applied search is the typed text and no edit is pending (`app.search` and `app.library_ui.search_pending`, P22), then lets one more frame draw, before it picks a row (P14).
 2. It clicks the chosen row by the row's own ID path, not its label. Every row is drawn under an ID made from its index in the library's rows (P16), and one test already builds that path by hand (P17). That builder moves into one harness function that both use, so there is one owner of the path.
 
 Which row to open, and what the reply says, is question 2. The proposal: open the first row, in the library's order on screen, whose title equals the given title. When more than one row matched, the reply's first line names the row it opened and how many matched, such as `opened row 1 of 5 titled "YYZ": Rush, charted by <charter>, <chart folder>`. With one match the reply stays what it is now. The tool's description and `docs/agents/ui-testing.md` say this too.
@@ -50,11 +54,14 @@ One executor on Opus, in its own worktree cut from main. It owns `tools/hydra_mc
 It writes the tests first, so each one fails on main:
 
 - In `tests/test_hydra_mcp.cpp`: a `hydra_click` on a label nothing carries comes back with `isError: true` and exactly the text Hydra sent for that line, read off a `RawLive` pipe as the existing open test does (P18). A `hydra_wait_text` with a short `timeout` for text that never shows comes back with `isError: true`. A `hydra_run` that stops comes back with `isError: true`. The tests whose replies become errors under question 1 (P19) change to expect it; a successful call still has `isError: false`.
-- In `tests/ui/uitest_live.cpp`: a library of one chart copied into two folders, beside another chart, the way `test_library_twin_rows` builds one (P20). The `open` command on the shared title opens the first of the two rows in view order, the reply names row 1 of 2, and the applied search equals the title.
+- In `tests/ui/uitest_live.cpp`, two tests on a library of one chart copied into two folders, beside another chart, the way `test_library_twin_rows` builds one (P20).
+  - The stale-list test types another search with the `type` command and runs `open` on the shared title at once, so the new search is still pending (P14). It asserts only that, when `open` returns, `app.search` equals the title and the opened row is the first twin in view order. It must fail on main by those two checks, not by the reply text, which is new.
+  - The reply test: the `open` command on the shared title opens the first of the two rows in view order, and the reply names row 1 of 2.
+  - Both run once with no song open and once with a song already open (P23).
 
 Then the fix as Problems 1 and 2 describe. It updates the tool table and "The protocol" in `docs/agents/ui-testing.md`, and the `hydra_open_song` description in `main.cpp`. It runs no test that needs a build (agent rule 14).
 
-Stop: if the first `uitest_live.cpp` test passes on main without the fix, the cause in Problem 2 is wrong. The executor stops and reports what the test showed, instead of writing the fix.
+Stop: if the stale-list test passes on main with no song open and with one open, the cause in Problem 2 is wrong. The executor stops and reports what the test showed, instead of writing the fix. (The main session runs it, since it needs a build; the executor only reads it.)
 
 ### R1: one review
 
@@ -63,6 +70,8 @@ One fresh reviewer on Sonnet reads E1's branch, fixes what it finds, commits and
 ### B1: one build
 
 After the review, the main session builds E1's branch once (P21), with targets `hydra_mcp`, `hydra_uitest` and `hydra_tests`, and runs the tests `hydra_precheck` lists for the change. Then it asks the user before merging into main. Nothing is pushed.
+
+The plan has no Blind list: the main session wrote it with no planner, for a small task another session handed over.
 
 ## Promise map
 
@@ -85,9 +94,11 @@ After the review, the main session builds E1's branch once (P21), with targets `
 | P7: a one-call timeout sends a timeout line first and returns its reply when Hydra refuses it | code | `tools/hydra_mcp/main.cpp:907-912` `return cap_reply(prefix + std::get<1>(reply));` | checked 2026-12-12 |
 | P8: hydra_run stops at the first failed line | code | `tools/hydra_mcp/main.cpp:933-936` `out.push_back("stopped at line " + std::to_string(i + 1) + " of " +` | checked 2026-12-12 |
 | P9: a dead Hydra or no session reaches the command tools as a HydraGone report | code | `tools/hydra_mcp/main.cpp:1164-1169` `if (ever_started_) throw HydraGone{kNoSession};` | checked 2026-12-12 |
-| P10: hydra_start returns text on each way it starts nothing | code | `tools/hydra_mcp/main.cpp:769-787` `notes.push_back("refused: " + e.message);` | checked 2026-12-12 |
+| P10: hydra_start returns text on each way it starts nothing | code | `tools/hydra_mcp/main.cpp:769-787` `notes.push_back("refused: " + e.message);` and `tools/hydra_mcp/main.cpp:841-846` `session_.reset();` | checked 2026-12-12 |
 | P11: hydra_audio_level returns text on each way it measures nothing | code | `tools/hydra_mcp/main.cpp:953-965` `if (s.mode == "headless") return "audio level: headless sessions are muted";` | checked 2026-12-12 |
-| P12: on 2026-12-12 the YYZ row moved from y 323 to y 235 during the click, and the search's late apply moved it | unchecked | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\14c20574-b5eb-4b15-ba89-6318dbfc4043.jsonl` holds the reply; the cause is read from the code, not shown | E1 |
+| P12: on 2026-12-12 the open typed the whole title in one step and the YYZ row moved from y 323 to y 235 during the click; what moved it (a late search apply or a held row, P23) is not shown | unchecked | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\14c20574-b5eb-4b15-ba89-6318dbfc4043.jsonl` `KeyCharsReplaceEnter('YYZ')` holds the reply; the cause is read from the code, not shown | E1 |
+| P22: the applied search text is `AppState::search`, and an edit not yet applied is `library_ui.search_pending` | code | `src/ui/app_state.cpp:301-304` `library.set_query(search);` and `src/ui/app_state.h:129` `bool search_pending = false;` | checked 2026-12-12 |
+| P23: when the search changes and a song is open, the list holds that song's row in place or scrolls it into view | code | `src/ui/list_scroll.cpp:56-58` `return was_on_screen ? KeepRow::InPlace : KeepRow::IntoView;` | checked 2026-12-12 |
 | P13: the open picks the first shown row whose title equals the given one, as soon as one shows | code | `tests/ui/uitest_harness.cpp:615-620` `if (h.app->library_row_at(i).title == title) { idx = i; return true; }` | checked 2026-12-12 |
 | P14: typed search applies at most every kSearchThrottleSeconds, 0.15 s | code | `src/ui/library_table.cpp:231-235` `app.set_search(buf);` and `src/ui/app_state.h:547` `static constexpr double kSearchThrottleSeconds = 0.15;` | checked 2026-12-12 |
 | P15: the open clicks the row by its title label | code | `tests/ui/uitest_harness.cpp:593` `ctx->ItemClick(("**/" + escape_ref(title)).c_str());` | checked 2026-12-12 |
