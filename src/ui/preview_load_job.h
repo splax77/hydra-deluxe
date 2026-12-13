@@ -88,7 +88,7 @@ PreviewNotes read_preview_notes(const store::ChartLibraryEntry& entry,
 
 // read_preview_notes for a Stage Tour song, whose library entry's md5 is its
 // song id. `song_file` is that song's decrypted file
-// (stagetour::SongSource::song_file), read by
+// (StageTourSongs::song_file), read by
 // app::resolve_stagetour_preview_song, so the flam chords come along. The
 // length and the no-notes error are read_preview_notes' own.
 PreviewNotes read_stagetour_preview_notes(const store::ChartLibraryEntry& entry,
