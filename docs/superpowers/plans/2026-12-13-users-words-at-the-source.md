@@ -64,15 +64,16 @@ The first version of this plan put two questions to the user. Question 1 asked t
 - After the main session asked "Accept that the quote hook judges only quotes marked with a session id?", and asked in chat whether leaving its chat text to an optional claim-checker was acceptable: "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b).
 - Quoting the main session's line "The claim-checker didn't catch it either. It checked that my questions were accurate, not whether they asked you to give something up.": "so will our plan fix this?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
 - "so how did we end up with a disconnect between what i asked for and what the planner wrote down? why is the planner trying to narrow the scope of what i asked for?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
-- Asked whether to fold the fixes below into this plan, the user chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+- Asked whether to fold in the root fixes the main session's closing message listed (record 1348 of the session's transcript), the user chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+- After this revised plan was written, the user chose "Start the work" to "Start the work?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
 
-The text the user said yes to is the main session's, not the user's words. It is copied whole, as a quote block.
+The block below is the main session's write-up of the revision, written after the user chose "Yes, fold them in" and before the user chose "Start the work". It is the main session's text, not the user's words, and the user's words above do not name its items. It is copied whole as a quote block, except that its words "the approved proposal" now read "the proposal".
 
 > ## A. The two narrowings the plan put to the user are withdrawn
 >
 > The plan's question 1 asked the user to accept a quote check limited to quotes marked with a session id. The plan's question 2 asked the user to accept leaving the main session's chat text to an optional claim-checker. The user's answer: "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b). Both are withdrawn as questions.
 >
-> - The quote check is fully in scope: the approved proposal says a hook "refuses any brief, plan or question box that labels text as your words when that text isn't in the file". The plan must deliver that, by design where a hook cannot read prose. Example of a design route the main session named, unchecked: once briefs are built by script, the user's words can only appear in their own section, copied from the transcript, so an unmarked "the user said" in a brief becomes structurally impossible. The plan must cover plans and question boxes too.
+> - The quote check is fully in scope: the proposal says a hook "refuses any brief, plan or question box that labels text as your words when that text isn't in the file". The plan must deliver that, by design where a hook cannot read prose. Example of a design route the main session named, unchecked: once briefs are built by script, the user's words can only appear in their own section, copied from the transcript, so an unmarked "the user said" in a brief becomes structurally impossible. The plan must cover plans and question boxes too.
 > - The main session's chat text is in scope. The plan's first step for it settles whether a hook can see what the main session types (the main session has not checked; do not assume either answer). If it truly cannot be delivered, the plan reports a blocker with the code or harness fact that blocks it and what it would take to remove it, never an "accept?" question.
 >
 > ## B. A question to the user is not a route for narrowing
@@ -307,7 +308,7 @@ When the main session launches an agent with the Agent tool, the prompt must be 
 
 A Workflow call holds a script, so the gate cannot judge it at the call (P15). It judges each Workflow agent at its first tool call instead, as the reviewer check does (P17, P18). The text the agent was given must name exactly one built, cleared brief. If not, every call but its hand-back is refused with the reason. What a Workflow script adds around the brief's path is not judged by the hook (P34), so the claim-checker is given the script too.
 
-A claim-checker is held for a built brief but not for a cleared one, or nothing could start: nothing can read a brief before a checker exists. Its own prompt is therefore the builder's sentence too, so the one agent that reads every other brief is not started on text the main session wrote by hand. Every other agent type is held, card writers included, because the approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs" with no exception by type. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
+A claim-checker is held for a built brief but not for a cleared one, or nothing could start: nothing can read a brief before a checker exists. Its own prompt is therefore the builder's sentence too, so the one agent that reads every other brief is not started on text the main session wrote by hand. Every other agent type is held, card writers included, because the proposal says "Before a wave of agents starts, one claim-checker reads all its briefs" with no exception by type. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
 
 **Acceptance criteria.**
 
@@ -410,7 +411,7 @@ The end-of-turn pass of W10 gains one test: the turn's last message must have a 
 
 A turn that ends with no text owes nothing. Every other turn of the main session owes a read, with no exception by kind, because any rule that picked which messages matter would be a hook guessing at prose. This costs one claim-checker for each message the main session sends the user; "Questions" says so to the user, and W9 measures it.
 
-A next-step box of the turn is part of the turn's last message. The end-of-turn pass reads the box call's `recap`, `ask` and `actions` from the transcript record that holds it (P47), and the checker owes an OPTION line for each button, whatever LS4 finds about the call-time hook. So the question that narrowed the user's request, sent through that box, is read at the end of the turn even if W2's fourth part cannot refuse it at the call.
+A next-step box of the turn is part of the turn's last message. The end-of-turn pass reads the box call's `recap`, `ask` and `actions` from the transcript record that holds it (P47), and the checker owes an OPTION line for each button, whatever LS4 finds about the call-time hook. So the question the user said narrowed the scope of what they asked for, sent through that box, is read at the end of the turn even if W2's fourth part cannot refuse it at the call.
 
 **Acceptance criteria.**
 
@@ -491,7 +492,7 @@ None. The first version's two questions are withdrawn, and the one the revision 
 
 W9 counts how many messages and briefs were read, so the cost is a measured number. If the delay is more than you want, say so; the plan does not offer to build less.
 
-(Which agents wait for the brief check is not a question. The approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs", with no exception by type, so every type but the claim-checker waits, card writers included; W3 gives a card writer its own built form. A brief the checker faults is not a question either. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
+(Which agents wait for the brief check is not a question. The proposal the user answered with "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) says "Before a wave of agents starts, one claim-checker reads all its briefs", with no exception by type, so every type but the claim-checker waits, card writers included; W3 gives a card writer its own built form. A brief the checker faults is not a question either. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
 
 ## Promise map
 
