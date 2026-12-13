@@ -2070,7 +2070,8 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
     // Fails if the switch starts on.
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
     const std::vector<std::string> titles = library_titles(h);
@@ -2078,21 +2079,21 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     if (!found) return;
     if (!open_shown_squeeze(ctx, *found)) return;
     // Opening songs, a path and a row leaves it off.
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
 
     const hydra::app::PathsTabCache& cache = h.app->details_ui.paths_tab;
     const hydra::app::PathsTabCache::Details* d = cache.built_details();
-    IM_CHECK(d != nullptr && found->act < d->activations.acts.size());
+    IM_CHECK_NO_RET(d != nullptr && found->act < d->activations.acts.size());
     if (ctx->IsError()) return;
     const hydra::app::ActivationRowView av = d->activations.acts[found->act];
     // The activation has something to hide, so the checks below cannot pass
     // on an activation with nothing to hide: an Effective line, a scale line
     // and an "(eff. ...)" in a sentence or a Rating. Its backend table is
     // open, so its Ratings are drawn.
-    IM_CHECK(holds_effective_line(av));
-    IM_CHECK(!held_scale_lines(av).empty());
-    IM_CHECK(!span_texts(av).empty());
-    IM_CHECK(h.app->details_ui.paths_tab.ui().backends_open[found->act] != 0);
+    IM_CHECK_NO_RET(holds_effective_line(av));
+    IM_CHECK_NO_RET(!held_scale_lines(av).empty());
+    IM_CHECK_NO_RET(!span_texts(av).empty());
+    IM_CHECK_NO_RET(h.app->details_ui.paths_tab.ui().backends_open[found->act] != 0);
     if (ctx->IsError()) return;
 
     check_effective_off(ctx, h, av);
@@ -2101,39 +2102,41 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     // One click turns it on and draws every figure; a second turns it off and
     // hides them again, the Rating words unmoved.
     if (!click_effective_switch(ctx)) return;
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
     check_effective_on(ctx, h, av);
+    if (ctx->IsError()) return;
     if (!click_effective_switch(ctx)) return;
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
     check_effective_off(ctx, h, av);
     // Fails if a click rebuilt the details: the switch only chooses what is
     // drawn from the view already built.
-    IM_CHECK_EQ(cache.details_builds(), builds);
+    IM_CHECK_EQ_NO_RET(cache.details_builds(), builds);
     if (ctx->IsError()) return;
 
     // On again, then another path: the switch keeps the choice.
     if (!click_effective_switch(ctx)) return;
-    IM_CHECK_EQ(cache.details_builds(), builds);
+    IM_CHECK_EQ_NO_RET(cache.details_builds(), builds);
     {
         const hydra::app::PathButtonsView& list = shown_buttons(*h.app);
-        IM_CHECK_GE(list.buttons.size(), static_cast<size_t>(2));
+        IM_CHECK_GE_NO_RET(list.buttons.size(), static_cast<size_t>(2));
         if (ctx->IsError()) return;
         const size_t other = found->button == 0 ? 1 : 0;
         const hydra::Path* other_path = list.buttons[other].path;
         ctx->ItemClick(path_button_ref(other).c_str());
         ctx->Yield(2);
-        IM_CHECK(h.app->details_ui.selected_path == other_path);
+        IM_CHECK_NO_RET(h.app->details_ui.selected_path == other_path);
     }
     // Fails if a path change turns the switch off.
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
+    if (ctx->IsError()) return;
     check_first_holding_drawn(ctx);
     if (ctx->IsError()) return;
     // Back on the found path, its figures are drawn with no click.
     if (!open_shown_squeeze(ctx, *found)) return;
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
     {
         const hydra::app::PathsTabCache::Details* back = cache.built_details();
-        IM_CHECK(back != nullptr && found->act < back->activations.acts.size());
+        IM_CHECK_NO_RET(back != nullptr && found->act < back->activations.acts.size());
         if (ctx->IsError()) return;
         check_effective_on(ctx, h, back->activations.acts[found->act]);
     }
@@ -2142,16 +2145,17 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     // Another song: the switch keeps the choice.
     const auto other_title = std::find_if(titles.begin(), titles.end(),
                                           [&](const std::string& t) { return t != found->title; });
-    IM_CHECK(other_title != titles.end());
+    IM_CHECK_NO_RET(other_title != titles.end());
     if (ctx->IsError()) return;
     open_titled(ctx, *other_title, *other_title);
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(h.app->selected && h.app->selected->title == *other_title);
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == *other_title);
     // Fails if a song change turns the switch off.
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
+    if (ctx->IsError()) return;
     check_first_holding_drawn(ctx);
     if (ctx->IsError()) return;
     // Back on the found song, the found activation draws its figures with no
@@ -2161,12 +2165,13 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
+    if (ctx->IsError()) return;
     if (!open_shown_squeeze(ctx, *found)) return;
     const hydra::app::PathsTabCache::Details* again = cache.built_details();
-    IM_CHECK(again != nullptr && found->act < again->activations.acts.size());
+    IM_CHECK_NO_RET(again != nullptr && found->act < again->activations.acts.size());
     if (ctx->IsError()) return;
-    IM_CHECK(holds_effective_figure(again->activations.acts[found->act]));
+    IM_CHECK_NO_RET(holds_effective_figure(again->activations.acts[found->act]));
     check_effective_on(ctx, h, again->activations.acts[found->act]);
 }
 
