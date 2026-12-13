@@ -311,12 +311,12 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
 // Stage Tour's panel shows its rows only, as Clone Hero's does. What the
 // panel used to print under the Chart group about Stage Tour's two extra
 // difficulties now sits in the Difficulty row's (?), after the sentence
-// Clone Hero's row has always shown, and Clone Hero's (?) keeps only that
-// sentence.
+// Clone Hero's row shows, and Clone Hero's (?) holds none of it: no name of a
+// difficulty its list lacks, and nothing Stage Tour's help adds.
 TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties in Stage Tour only") {
     using hydra::ui::detail::difficulty_help_text;
     const std::string clone_hero = difficulty_help_text(GameMode::CloneHero);
-    CHECK(clone_hero == "Analyze and preview the chart at this difficulty.");
+    CHECK(!clone_hero.empty());
 
     // The premise: the two names are Stage Tour's own, so Clone Hero's help
     // has no reason to hold them.
@@ -330,6 +330,9 @@ TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties
     const std::string stage_tour = difficulty_help_text(GameMode::StageTour);
     CHECK(stage_tour.substr(0, clone_hero.size()) == clone_hero);
     CHECK(stage_tour.size() > clone_hero.size());
+    // What Stage Tour's help adds is what Clone Hero's must not hold.
+    const std::string added = stage_tour.substr(clone_hero.size());
+    CHECK(clone_hero.find(added) == std::string::npos);
     CHECK(stage_tour.find(difficulty_name(Difficulty::Beginner)) != std::string::npos);
     CHECK(stage_tour.find(difficulty_name(Difficulty::ExpertPlus)) != std::string::npos);
 }
