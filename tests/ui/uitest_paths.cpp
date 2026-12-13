@@ -1242,7 +1242,8 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     const float pill_text_w = figure_w(longest);
 
     // Leaves the layout in `l`, so a caller can see where the badges went
-    // (IM_CHECK returns early, so the lambda can't return it).
+    // (the lambda returns nothing: its _NO_RET comparison checks hold a plain
+    // `return;`, so a value cannot come back through it).
     hydra::ui::ActivationRowLayout l;
     // `tags` runs entry for entry with `badges`: each badge's tag text, unset
     // when it has none.
