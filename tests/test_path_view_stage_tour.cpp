@@ -314,7 +314,7 @@ int check_squeeze_tags(const Path& path, const ActivationsView& view, const Chor
             REQUIRE(tag.has_value());
             CHECK(tag->is_short == row->is_short());
             const std::string figure = format_ms(std::fabs(row->safe_ms));
-            CHECK(tag->text.compare(0, figure.size(), figure) == 0);
+            CHECK(tag->text.substr(0, figure.size()) == figure);
             if (window_rows) {
                 REQUIRE(av.squeeze_windows[k].has_value());
                 CHECK(av.squeeze_windows[k]->tag == tag->text);

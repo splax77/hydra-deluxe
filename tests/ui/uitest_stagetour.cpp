@@ -569,7 +569,7 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
         if (ctx->IsError()) return;
         IM_CHECK_EQ(tag->is_short, row->is_short());
         const std::string figure = hydra::format_ms(std::fabs(row->safe_ms));
-        IM_CHECK(tag->text.compare(0, figure.size(), figure) == 0);
+        IM_CHECK(tag->text.substr(0, figure.size()) == figure);
         IM_CHECK(on_screen(h, tag->text));
         IM_CHECK(!on_screen(h, hydra::app::kDynamicHitWindowLabel));
     }
