@@ -4,7 +4,9 @@ This page says where the tools live on the user's Windows machine, and how to lo
 
 ## Python
 
-Run Python as `py`. It starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4). The hooks' `publish.ps1` calls that same file by its full path.
+Agents start no Python: a hook refuses every shell command of theirs that starts it. A main session starts only two kinds: the hooks' own test command, in the form "Running the tests" in `C:\Users\Patrick\.claude\gates\README.md` gives, and a Python file git lists in Hydra, its side repos or the hooks repo. Inline code (`-c`) and code on stdin are neither, so they are refused too. `_python_refusal` in `C:\Users\Patrick\.claude\gates\percall.py` owns which commands pass, with `_is_hook_test` and `_starts_listed` beside it.
+
+When the main session runs a listed Python file, it runs it as `py`. That starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4). The hooks' `publish.ps1` calls that same file by its full path.
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
@@ -20,7 +22,7 @@ Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is bui
 
 The repo is `splax77/hydra-deluxe`. Text never goes to GitHub through a hand-typed `gh` command. It goes through `C:\Users\Patrick\.claude\gates\publish.ps1`, as the project CLAUDE.md's "Doc review" section says.
 
-How a release is built, signed and uploaded is in `docs/development.md`, in its "Every release" sections. A release's tag and title are both `v` plus the version, such as `v3.0.0`, and it carries two files: the installer and its `.sig` signature. The version number is set in one place, the project line of `CMakeLists.txt`, which reads VERSION 3.4.0 today.
+How a release is built, signed and uploaded is in `docs/development.md`, in its "Every release" sections. A release's tag and title are both `v` plus the version, such as `v3.0.0`, and it carries two files: the installer and its `.sig` signature. The version number is set in one place, the project line of `CMakeLists.txt`; read the version there.
 
 The hooks folder is `C:\Users\Patrick\.claude\gates`, outside this checkout, inside the git repo at `C:\Users\Patrick\.claude`. The Python half of the mutation tool takes it as its `--target` (`docs/development.md`, "Mutation testing").
 
@@ -92,7 +94,7 @@ Hydra keeps its library in `hydra.db`, next to the program that opened it (`db_p
 
 Copy the database to your scratch folder and read the copy. The store runs SQLite in WAL mode (write-ahead logging: recent writes sit in a side file until SQLite folds them into the main one). So copy `hydra.db-wal` and `hydra.db-shm` along with `hydra.db` whenever they are there. The bare `hydra.db` alone can miss the newest writes.
 
-Read the copy with `py` and its `sqlite3` module. If Python ever breaks, Windows has its own SQLite in `C:\Windows\System32\winsqlite3.dll`, which PowerShell can call through `Add-Type`. There is no `sqlite3` command-line tool here.
+Read the copy from PowerShell, with Windows' own SQLite in `C:\Windows\System32\winsqlite3.dll`, which PowerShell calls through `Add-Type`. Python is not the way: an agent starts none, and a query typed inline is not a file git lists, so the main session's call is refused too (see "Python" above). There is no `sqlite3` command-line tool here.
 
 The tables today are `charts`, `meta`, `profiles`, `records` and `record_paths` (read from a copy of the development build's file). Their columns are defined once, in `src/store/record_store.cpp`: the `charts` and `meta` tables in `RecordStore::set_up_schema`, and the result tables in `record_tables_sql()`. Read the columns there, not from an old note. The record layout has changed more than once. One join has held through it: a result row's `song_id` is the chart's `md5` (the hyhash, the chart's id; `docs/adr/0028-a-chart-id-is-clone-heros-song-id.md`). A join on those two columns works on a copy of the development build's file.
 

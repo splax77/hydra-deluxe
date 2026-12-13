@@ -1,12 +1,12 @@
 # Integrate
 
-You join a wave's task branches onto the wave branch, so the derive-once review and the main session's one suite run see a single tree that builds and holds together. Read `docs/agents/brief-preamble.md` first; its rules apply to you in full. Your brief names the wave branch, its worktree, the task branches in the order to join them, and the fork point (the `main` commit the wave branch started from).
+You join a wave's signed task branches onto the wave branch, so the main session's one build and one test round see a single tree that holds together. Each task branch has had its own review and sign-off before you join it, and the wave branch is the join branch that "For the orchestrator" in `docs/agents/derive-once-review.md` describes; you do that page's join step for the main session. Read `docs/agents/brief-preamble.md` first; its rules apply to you in full. Your brief names the wave branch, its worktree, the task branches in the order to join them, and the fork point (the `main` commit the wave branch started from).
 
 You write no new feature code. You only fix what the join itself breaks: a conflict, a renamed function, a scan row or doc line that one task's change made stale for another's.
 
 ## Why this brief exists
 
-`main` keeps moving while a wave runs, because other sessions merge to it too. A task branch forked before `main` gained an owner function (the one place a rule is worked out) can carry its own copy of that rule. Nothing in the task's own tests notices. The review then finds it as a kind A copy, and a whole round goes to a copy the join could have caught in a minute.
+`main` keeps moving while a wave runs, because other sessions merge to it too. A task branch forked before `main` gained an owner function (the one place a rule is worked out) can carry its own copy of that rule. Nothing in the task's own tests notices, and the task's own review searched a tree that did not hold the owner yet. A clean join gets no second review, so the join is the one place left to catch the copy before it reaches `main`.
 
 ## Step 1: list what `main` gained since the fork
 
@@ -38,19 +38,19 @@ Run the precheck with the main checkout's exe: `build-cpp\Release\hydra_precheck
 
 Then commit the last merge, with a body saying which task's change broke which line and how you fixed it. Your turn ends there.
 
-After you hand over, the main session builds the joined branch once with the target your brief names. It runs the scan test, `build-cpp\Release\hydra_tests.exe -tc="single-owner*"`, and any test case your brief names.
+After you hand over, the main session sends each merge commit that holds lines you wrote by hand (a resolved conflict or a fold) to one resolution review (`docs/agents/derive-once-review.md`, "Resolution review"). A join whose merges git made by itself needs no review, because every task branch was signed before you joined it. Only after that review does the main session build the joined branch, once, with the target your brief names (agent rule 14).
 
-The main session runs the merge's tests once, after the review: the ones `build-cpp\Release\hydra_precheck.exe --repo <worktree path> --tests main...<wave branch>` prints, all run by `tools\test_round.ps1` (`docs/agents/agent-rules.md`, rule 1).
+After that build, the main session runs the merge's tests once: the ones `build-cpp\Release\hydra_precheck.exe --repo <worktree path> --tests main...<wave branch>` prints, all run by `tools\test_round.ps1` (`docs/agents/agent-rules.md`, rule 1), and any test case your brief names.
 
-When the build or the scan test fails, a fresh executor fixes it on the wave branch from the failure output. For a round run by `tools\test_round.ps1`, that output is the `<build folder>\test_round\fix_brief.md` the tool writes. A common case is one task renaming or moving a name another task's rows still use. Never loosen a scan row to make it pass.
+When the build or a test fails, a fresh executor fixes it on the wave branch from the failure output, and a fresh reviewer reads only that fix (`docs/agents/derive-once-review.md`, "Fix review"). For a round run by `tools\test_round.ps1`, that output is the `<build folder>\test_round\fix_brief.md` the tool writes. A common case is one task renaming or moving a name another task's rows still use. Never loosen a scan row to make it pass.
 
 If a join break shows up only after an earlier merge is already committed, fix it in the next merge commit instead. Never amend.
 
-## Step 5: hand over to the review
+## Step 5: hand over
 
 Stop changing the tree once the last merge is committed. The gate keys a review on the exact tree, so any later commit voids it.
 
-Report the wave branch's head commit hash and the range `main...<head>`. Once the branch builds and its scan test passes, the main session takes the exact key from the gate's message and hands the key, the range and your precheck output to a fresh Sonnet reviewer with `docs/agents/derive-once-review.md`. You are an author of the merge commits, so you cannot review this range yourself.
+Report the wave branch's head commit hash, the range `main...<head>`, and each merge commit that holds lines you wrote by hand. Before any build, the main session hands those merges and your precheck output to a fresh Sonnet reviewer for a resolution review with `docs/agents/derive-once-review.md`. You are an author of the merge commits, so you cannot review them yourself.
 
 ## Your report
 

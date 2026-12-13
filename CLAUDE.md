@@ -4,7 +4,7 @@ Ask questions if something is unclear. How to explain things lives in the user's
 
 ### Clone Hero reference
 
-Read `docs/clone-hero/README.md` before any Clone Hero question, and before any plan, test or probe that touches the game. A session or agent that learns a Clone Hero fact updates its page in the same commit as the work that found it, never in a memory note.
+Read `docs/clone-hero/README.md` before any Clone Hero question, and before any plan, test or probe that touches the game. A Clone Hero fact goes on its page, never in a memory note. A session, or an agent whose brief owns the page, updates it in the same commit as the work that found it; any other agent puts the fact in its report, and the main session adds it.
 
 ### Issue tracker
 
@@ -32,7 +32,7 @@ A start-of-session hook asks the main session to write cards for finished sessio
 
 ### Audits
 
-Before you plan an audit, brief an audit agent, or close any audit finding, read `docs/agents/audit-method.md`. It says how an audit runs and why past audits lost findings. Every finding leaves by one of four exits. A split goes to the user unless a ruling quoted in the user's own words names both of its sides, and a fresh agent checks every closure.
+Before you plan an audit, brief an audit agent, or close any audit finding, read `docs/agents/audit-method.md`. It says how an audit runs and why past audits lost findings. Every finding leaves by one of five exits. A split closes on a ruling only when the ruling, quoted in the user's own words, names both of its sides. Otherwise it needs a question, but the questions that reach the user are grouped into fewer than 10, each holding only the highest-priority items that would change a value a user would see. Every other finding that needs a question leaves by the main session's recommendation, with its reason recorded beside the finding. The page's stage 5 quotes the user's words behind this. A fresh agent checks every closure.
 
 ### GUI testing
 
