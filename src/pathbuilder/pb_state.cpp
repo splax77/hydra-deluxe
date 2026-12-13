@@ -80,13 +80,13 @@ ui::StageTourPlace stage_tour_install_for(stagetour::Decrypt decrypt) {
 }
 
 // The song's row in Stage Tour's saved library (app::save_scan_as_library),
-// read from the database at app::db_path as hydra_batch opens it
-// (app::open_store), so the song list costs no decrypt. Throws
+// read from the open game's database (app::db_path; load_game_settings has
+// made Stage Tour the open game) as hydra_batch opens it (app::open_store), so the song list costs no decrypt. Throws
 // app::unscanned_song_error when the database file is not there, which opens
 // nothing and so makes no file, and when it holds no row for `song_id`.
 app::ScanItem saved_library_row(const ui::StageTourPlace& install, const std::string& song_id,
                                 const app::AnalysisSettings& run) {
-    const std::string db = app::db_path(app::GameMode::StageTour);
+    const std::string db = app::db_path();
     if (!file_exists_utf8(db)) throw app::unscanned_song_error(song_id);
     std::vector<app::ScanItem> rows;
     {
