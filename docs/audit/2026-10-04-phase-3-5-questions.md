@@ -8,7 +8,7 @@ Each question says what you see today, what you would see after, and what I reco
 
 Code-only work (refactors, scan rows, ADR and comment fixes, dev-tool output such as hydra_replay, hydra_bench and hydra_uitest) is not listed. It goes ahead on my recommendation and I'll report what changed.
 
-All 49 display findings and 41 of the 45 docs findings are still open at main (50e4b0b). Four docs findings were already fixed by steps 1 and 2.
+All 49 display findings and 41 of the 45 docs findings are still open at main (24978378). Four docs findings were already fixed by steps 1 and 2.
 
 ## A. Paths tab and squeeze numbers
 

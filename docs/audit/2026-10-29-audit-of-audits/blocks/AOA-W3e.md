@@ -1,6 +1,6 @@
 # AOA-W3e: concept audit verifier side notes (V5, V6, V7, V8, V9)
 
-Code today = main 76ffb2a8 in `.claude/worktrees/aoa-w3`. Paths are relative to it. "V6.md:187" means `docs/audit/2026-10-11-concept-audit/findings/V6.md` line 187.
+Code today = main 99c732cd in `.claude/worktrees/aoa-w3`. Paths are relative to it. "V6.md:187" means `docs/audit/2026-10-11-concept-audit/findings/V6.md` line 187.
 
 Checked first: card 2026-10-11-8eb32145 covers only five other side notes (Playhead return value, audio header wording, stem sharing mode, prev_tick, the progress hook). None of my ids are in it. The decisions file has nothing on the V6 to V9 notes by name (searched `note_in_span`, `ByteRateClock`, `write_report_file`, `CountedLength`, `restarts the measure`).
 

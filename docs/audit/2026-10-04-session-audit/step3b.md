@@ -1,6 +1,6 @@
 # Draft: step 3b (display format, second half)
 
-Checked at main head 50e4b0b, 2026-10-04. Read-only. 25 findings: 2, 306, 333, 34, 94, 67, 35, 111, 8, 19, 9, 123, 136, 16, 218, 13, R7.4, 87, 15, 318, R7.1, 3, R7.20, R7.33, 33.
+Checked at main 24978378, 2026-10-04. Read-only. 25 findings: 2, 306, 333, 34, 94, 67, 35, 111, 8, 19, 9, 123, 136, 16, 218, 13, R7.4, 87, 15, 318, R7.1, 3, R7.20, R7.33, 33.
 
 Short version: none of the 25 is fixed. Steps 1 and 2 never touched these screens. I proved each one by reading the function at head (file and line below), and `git log --since=2026-10-02` has no commit naming any of these numbers. Finding 9 is the only one that moved: the Preview's length now comes from StreamMix's promised length (R7.48), but it is still "max(last note, audio end)" against the Paths tab's "last note", so the drift is the same.
 

@@ -83,7 +83,7 @@ The audit stopped after two waves of scouts. These were not reached, or needed a
 
 ## Wave 3 (2026-10-31)
 
-Five scouts read the open list above at main 76ffb2a8, and two fresh checkers checked every PASS and GONE they wrote. Of 68 items, 53 left as PASS or GONE and 52 of those held. The other 15, and the one that did not hold, need a fix or went to the user.
+Five scouts read the open list above at main 99c732cd, and two fresh checkers checked every PASS and GONE they wrote. Of 68 items, 53 left as PASS or GONE and 52 of those held. The other 15, and the one that did not hold, need a fix or went to the user.
 
 Two labels in the open list were wrong. V8.md:151 sits in M73's block, not M72's, and V8.md:195 sits in M75's block; the real M74 left the concept audit as question Q20. The `Playhead` class is not gone (`src/audio/player.cpp`), but its side note is fixed (15f2e917). The `prev_tick = 0` note needs no live run: the game's code proves it, now NL-72 on `docs/clone-hero/02-note-list.md`.
 

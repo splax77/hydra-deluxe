@@ -1,6 +1,6 @@
 # AOA-W3d: concept audit verifier side notes
 
-Code today = main 76ffb2a8 in `.claude/worktrees/aoa-w3`. Paths below are relative to it. "V1.md:330" means `docs/audit/2026-10-11-concept-audit/findings/V1.md` line 330, and so on.
+Code today = main 99c732cd in `.claude/worktrees/aoa-w3`. Paths below are relative to it. "V1.md:330" means `docs/audit/2026-10-11-concept-audit/findings/V1.md` line 330, and so on.
 
 ### V1-SN1: the path report's Timing column sorts on the tier's name
 
