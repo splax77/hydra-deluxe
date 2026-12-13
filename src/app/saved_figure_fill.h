@@ -64,9 +64,17 @@ using SavedFigureProgress = std::function<bool(uint64_t charts_done, uint64_t ch
 // on the workers, so it must be safe to call from several threads at once.
 // The app passes no `worker_count` either and gets the batch's own count; a
 // test passes one to compare counts.
+//
+// `mode` is the game whose store this is: the profile and the reading are
+// `settings`' in that game (Settings::profile, Settings::to_analysis_settings).
+// With no mode, the open mode's.
 using PathReplay =
     std::function<Path(const Song& song, const ScoreGraph& graph, const std::string& text)>;
 bool fill_saved_hardest(store::RecordStore& store, const Settings& settings,
+                        const SavedFigureProgress& progress,
+                        const PathReplay& replay = paths_from_pathstring_on_graph,
+                        int worker_count = batch_worker_count());
+bool fill_saved_hardest(store::RecordStore& store, const Settings& settings, GameMode mode,
                         const SavedFigureProgress& progress,
                         const PathReplay& replay = paths_from_pathstring_on_graph,
                         int worker_count = batch_worker_count());

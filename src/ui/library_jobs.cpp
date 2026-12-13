@@ -56,6 +56,12 @@ uint64_t row_count(int64_t rows) { return rows > 0 ? static_cast<uint64_t>(rows)
 
 std::string read_library(store::RecordStore& store, const app::Settings& settings,
                          LibraryModel& library, const LibraryReadFn& progress) {
+    return read_library(store, settings, app::game_mode(), library, progress);
+}
+
+std::string read_library(store::RecordStore& store, const app::Settings& settings,
+                         app::GameMode mode, LibraryModel& library,
+                         const LibraryReadFn& progress) {
     using Step = StoreOpenProgress::Step;
     // Both steps count out of this one number.
     uint64_t charts_total = 0;
@@ -91,7 +97,7 @@ std::string read_library(store::RecordStore& store, const app::Settings& setting
         // The chart list above stays on the store's own connection, where its
         // threaded read runs (RecordStore::list_chart_library). The results go
         // through the store's reader, so they never wait for a save group.
-        read_library_summaries(store.reader(), settings, library, on_slice);
+        read_library_summaries(store.reader(), settings, mode, library, on_slice);
         library.sort_if_out_of_date();
     } catch (const Cancelled&) {
         throw;  // a stop, not a failed read
@@ -104,6 +110,13 @@ std::string read_library(store::RecordStore& store, const app::Settings& setting
 void read_library_summaries(store::StoreReads& store, const app::Settings& settings,
                             LibraryModel& library, const RowsAnsweredFn& on_slice,
                             size_t slice_charts) {
+    read_library_summaries(store, settings, app::game_mode(), library, on_slice, slice_charts);
+}
+
+void read_library_summaries(store::StoreReads& store, const app::Settings& settings,
+                            app::GameMode mode, LibraryModel& library,
+                            const RowsAnsweredFn& on_slice, size_t slice_charts) {
+    const store::Profile profile = settings.profile(mode);
     const std::vector<std::string> hashes = library.hashes();
     // The slices are cut in hash order, the order the results tables are kept
     // in, so each slice reads one stretch of them and the slices together read
@@ -121,7 +134,7 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
         const size_t to = std::min(by_hash.size(), from + slice);
         part.clear();
         for (size_t i = from; i < to; ++i) part.push_back(hashes[by_hash[i]]);
-        std::vector<store::RecordLookup> found = store.lookup(part, settings.profile());
+        std::vector<store::RecordLookup> found = store.lookup(part, profile);
         // lookup gives one answer per id asked, in the order asked.
         for (size_t i = from; i < to; ++i) answers[by_hash[i]] = std::move(found[i - from]);
         if (on_slice && !on_slice(static_cast<uint64_t>(to))) throw JobCancelled{};
@@ -139,9 +152,10 @@ app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
 
 }  // namespace
 
-StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
-                           std::optional<StageTourPlace> stage_tour)
+StoreOpenJob::StoreOpenJob(std::string db_path, app::GameMode mode, core::RulesStamp rules,
+                           app::Settings settings, std::optional<StageTourPlace> stage_tour)
     : db_path_(std::move(db_path)),
+      mode_(mode),
       rules_(std::move(rules)),
       settings_(std::move(settings)),
       stage_tour_(std::move(stage_tour)),
@@ -212,7 +226,7 @@ void StoreOpenJob::run() {
                               row_count(p.rows_total));
             };
             store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
-                app::store_results(app::game_mode(), stage_tour_ ? stage_tour_->build_id : std::string()));
+                app::store_results(mode_, stage_tour_ ? stage_tour_->build_id : std::string()));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill
@@ -222,7 +236,7 @@ void StoreOpenJob::run() {
             std::string fill_problem;
             try {
                 filled = app::fill_saved_hardest(
-                    *store_, settings_, [this](uint64_t charts_done, uint64_t charts_total) {
+                    *store_, settings_, mode_, [this](uint64_t charts_done, uint64_t charts_total) {
                         return report(Step::ReadingSavedPaths, charts_done, charts_total);
                     });
             } catch (const std::exception& e) {
@@ -232,7 +246,7 @@ void StoreOpenJob::run() {
             // The library read counts its own two steps; a stop inside it
             // comes out as Cancelled, not as the read's problem.
             library_problem_ = read_library(
-                *store_, settings_, library_,
+                *store_, settings_, mode_, library_,
                 [this](Step step, uint64_t rows_done, uint64_t rows_total) {
                     return report(step, rows_done, rows_total);
                 });

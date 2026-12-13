@@ -112,7 +112,13 @@ ChartFigures chart_figures(size_t chart, const AnalysisSettings& settings,
 bool fill_saved_hardest(store::RecordStore& store, const Settings& settings,
                         const SavedFigureProgress& progress, const PathReplay& replay,
                         int worker_count) {
-    const store::Profile profile = settings.profile();
+    return fill_saved_hardest(store, settings, game_mode(), progress, replay, worker_count);
+}
+
+bool fill_saved_hardest(store::RecordStore& store, const Settings& settings, GameMode mode,
+                        const SavedFigureProgress& progress, const PathReplay& replay,
+                        int worker_count) {
+    const store::Profile profile = settings.profile(mode);
     if (store.hardest_figure_filled(profile)) return true;
 
     const std::vector<MissingHardestRow> rows = store.rows_missing_hardest(profile);
@@ -123,7 +129,7 @@ bool fill_saved_hardest(store::RecordStore& store, const Settings& settings,
     starts.push_back(rows.size());
     const auto row_at = [&](size_t i) { return rows.begin() + static_cast<std::ptrdiff_t>(i); };
 
-    const AnalysisSettings analysis = settings.to_analysis_settings();
+    const AnalysisSettings analysis = settings.to_analysis_settings(mode);
     const uint64_t charts = starts.size() - 1;
     if (charts > 0 && progress && !progress(0, charts)) return false;
 

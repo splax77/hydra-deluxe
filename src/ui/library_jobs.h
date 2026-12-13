@@ -99,8 +99,15 @@ using LibraryReadFn = std::function<bool(StoreOpenProgress::Step step, uint64_t 
 // throws Cancelled (core/error_kind.h), which this lets through instead of
 // returning it as a sentence. Empty for a caller with nothing to show: then
 // the read asks for no count and reads the results in one call.
+//
+// `mode` is the game whose store this is: the summaries are the ones filed
+// under `settings`' profile in that game (Settings::profile). With no mode,
+// the open mode's.
 std::string read_library(store::RecordStore& store, const app::Settings& settings,
                          LibraryModel& library, const LibraryReadFn& progress = {});
+std::string read_library(store::RecordStore& store, const app::Settings& settings,
+                         app::GameMode mode, LibraryModel& library,
+                         const LibraryReadFn& progress = {});
 
 // How many library rows one slice of the counted results read asks the store
 // about: the user's answer of 2026-11-12, "500 charts".
@@ -118,9 +125,14 @@ using RowsAnsweredFn = std::function<bool(uint64_t rows_answered)>;
 // to its own row, and the answers go to the model in one call, so the table is
 // filtered once. Throws when the read fails, and Cancelled when `on_slice`
 // returns false. `store` is the connection asked: a RecordStore, or the
-// reader() the window reads through.
+// reader() the window reads through. `mode` is the game whose store this is,
+// as for read_library; with no mode, the open mode's.
 void read_library_summaries(store::StoreReads& store, const app::Settings& settings,
                             LibraryModel& library, const RowsAnsweredFn& on_slice = {},
+                            size_t slice_charts = kResultsSliceCharts);
+void read_library_summaries(store::StoreReads& store, const app::Settings& settings,
+                            app::GameMode mode, LibraryModel& library,
+                            const RowsAnsweredFn& on_slice = {},
                             size_t slice_charts = kResultsSliceCharts);
 
 // The startup open's test gate (set_store_open_gate_for_test below).
@@ -138,13 +150,16 @@ using StoreOpenGate =
 // progress report) and joins the thread.
 class StoreOpenJob : public ResultJobBase {
 public:
+    // `mode` is the game whose database `db_path` is. The store's results
+    // stamp (app::store_results), the fill and the library read take it, not
+    // the open mode (app::game_mode), so the open finds `mode`'s results
+    // whichever mode is open while it runs.
     // `settings` is copied: its chart mode, SP cap and lens pick the
-    // summaries the library shows, as reload_library's do. The store holds
-    // the open mode's results (app::store_results). `stage_tour` is the
-    // Stage Tour install the store is opened for: its build id keys the
+    // summaries the library shows, as reload_library's do. `stage_tour` is
+    // the Stage Tour install the store is opened for: its build id keys the
     // results. Clone Hero's open passes none.
-    StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
-                 std::optional<StageTourPlace> stage_tour = std::nullopt);
+    StoreOpenJob(std::string db_path, app::GameMode mode, core::RulesStamp rules,
+                 app::Settings settings, std::optional<StageTourPlace> stage_tour = std::nullopt);
     ~StoreOpenJob();
 
     void start();
@@ -185,6 +200,7 @@ private:
     StoreOpenProgress snapshot() const;
 
     std::string db_path_;
+    app::GameMode mode_;
     core::RulesStamp rules_;
     app::Settings settings_;
     std::optional<StageTourPlace> stage_tour_;

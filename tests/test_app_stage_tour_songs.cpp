@@ -117,6 +117,18 @@ struct StageTourApp {
         CHECK(app.scan_job->snapshot().errors.empty());
     }
 
+    // Starts the library's analysis and waits for it to finish, at most 20 s;
+    // a batch still running then fails the test.
+    hydra::ui::BatchJob::Snapshot analyze() {
+        app.start_batch(false);
+        REQUIRE(app.batch_job != nullptr);
+        for (int i = 0; i < 4000 && !app.batch_job->snapshot().finished; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const hydra::ui::BatchJob::Snapshot snap = app.batch_job->snapshot();
+        REQUIRE(snap.finished);
+        return snap;
+    }
+
     // The library the store holds now.
     hydra::ui::LibraryModel library() {
         hydra::ui::LibraryModel model;
@@ -152,12 +164,7 @@ TEST_CASE("app stage tour: Scan library lists the songs the install's manifest l
 TEST_CASE("app stage tour: the app's analysis stores the record the batch owner makes for the song") {
     StageTourApp t("app_st_batch");
     t.scan();
-    t.app.start_batch(false);
-    REQUIRE(t.app.batch_job != nullptr);
-    for (int i = 0; i < 4000 && !t.app.batch_job->snapshot().finished; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    const hydra::ui::BatchJob::Snapshot snap = t.app.batch_job->snapshot();
-    REQUIRE(snap.finished);
+    const hydra::ui::BatchJob::Snapshot snap = t.analyze();
     CHECK(snap.run_error.empty());
     CHECK(snap.failed == 0);
     CHECK(snap.analyzed == 1);
@@ -174,6 +181,52 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     CHECK(saved.answers[0].first == "song_a");
     CHECK(saved.answers[0].second.status == hydra::store::RecordStatus::Ready);
     CHECK(saved.answers[0].second.record == hydra::store::record_of("song_a", expected.record));
+}
+
+TEST_CASE("app stage tour: Stage Tour's open reads the same library whichever mode is open while it runs") {
+    StageTourApp t("app_st_any_mode");
+    t.scan();
+    // The library's one song, analysed by the app's own analysis and saved
+    // under Stage Tour's profile for these settings.
+    const hydra::ui::BatchJob::Snapshot snap = t.analyze();
+    REQUIRE(snap.analyzed == 1);
+    const hydra::app::Settings settings = t.app.settings;
+    // A wrong mode would look for another profile: the two games file these
+    // settings' results under different profiles.
+    REQUIRE_FALSE(settings.profile(GameMode::StageTour) == settings.profile(GameMode::CloneHero));
+    const std::string db = hydra::app::db_path(GameMode::StageTour);
+    const hydra::ui::StageTourPlace place{t.folder, hydra::app::stage_tour_decrypt(),
+                                          t.app.stage_tour_install().build_id};
+    // The app lets go of Stage Tour's store, so the opens below are the only
+    // ones on its file.
+    t.switch_to(GameMode::CloneHero);
+
+    // Opens the file as Stage Tour's while `open` is the process-wide mode,
+    // and returns its library.
+    const auto open_while = [&](GameMode open) {
+        const ScopedGameMode scoped(open);
+        hydra::ui::StoreOpenJob job(db, GameMode::StageTour,
+                                    hydra::core::RulesStamp::of(settings.rules), settings, place);
+        job.start();
+        job.wait();
+        REQUIRE(job.ok());
+        CHECK(job.library_problem().empty());
+        return job.take_library();
+    };
+    const hydra::ui::LibraryModel under_clone_hero = open_while(GameMode::CloneHero);
+    const hydra::ui::LibraryModel under_stage_tour = open_while(GameMode::StageTour);
+
+    REQUIRE(under_stage_tour.rows().size() == 1);
+    REQUIRE(under_clone_hero.rows().size() == under_stage_tour.rows().size());
+    for (size_t i = 0; i < under_stage_tour.rows().size(); ++i) {
+        const hydra::ui::LibraryRow& want = under_stage_tour.rows()[i];
+        const hydra::ui::LibraryRow& got = under_clone_hero.rows()[i];
+        CHECK(want.status == hydra::store::RecordStatus::Ready);
+        CHECK(got.entry.md5 == want.entry.md5);
+        CHECK(got.status == want.status);
+        CHECK(got.bestpath == want.bestpath);
+        CHECK(got.summary == want.summary);
+    }
 }
 
 TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and the Preview gets the install") {

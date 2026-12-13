@@ -2201,12 +2201,12 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "const bool stage_tour = game_mode_ == app::GameMode::StageTour;",
+          "line_text": "const bool stage_tour = game_mode() == app::GameMode::StageTour;",
           "why": "P4: start_store_open, Stage Tour's store needs the install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (game_mode_ == app::GameMode::StageTour) {",
+          "line_text": "if (game_mode() == app::GameMode::StageTour) {",
           "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
         },
         {
@@ -2216,7 +2216,7 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return game_mode_ == app::GameMode::StageTour && !store && !store_open_job &&",
+          "line_text": "return game_mode() == app::GameMode::StageTour && !store && !store_open_job &&",
           "why": "P4: stage_tour_without_install"
         },
         {
@@ -2226,23 +2226,13 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return game_mode_ == app::GameMode::CloneHero && !pending_mode_;",
+          "line_text": "return game_mode() == app::GameMode::CloneHero && !pending_mode_;",
           "why": "P5: dm_comparison_offered, the dmleaderboards comparison is Clone Hero's"
         },
         {
           "file": "src/ui/app_state.h",
-          "line_text": "app::GameMode mode = app::GameMode::CloneHero;",
-          "why": "P1: StartupSettings, the mode Hydra starts in"
-        },
-        {
-          "file": "src/ui/app_state.h",
-          "line_text": "bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }",
+          "line_text": "bool stage_tour_mode() const { return game_mode() == app::GameMode::StageTour; }",
           "why": "P4 and P5: asked only by AppState's install, song source and menu checks"
-        },
-        {
-          "file": "src/ui/app_state.h",
-          "line_text": "app::GameMode game_mode_ = app::GameMode::CloneHero;",
-          "why": "P1: AppState's open mode"
         },
         {
           "file": "src/ui/library_toolbar.cpp",

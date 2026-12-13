@@ -8,12 +8,16 @@
 
 #include "doctest.h"
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include "app/config.h"
+#include "app_state_fixtures.h"    // seeded_store, kChartCount
 #include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"          // replace_all
 #include "core/winstr.h"           // join_folder, os_path
@@ -408,6 +412,102 @@ TEST_CASE("app mode: a Stage Tour store that fails to open goes back to Clone He
     }
 }
 
+namespace {
+
+// The app keeps no mode of its own: its game_mode() is the process-wide open
+// mode. So the two agree, and when the open mode changes, the app's answer
+// changes with it; a copy kept by the app would stay behind. Called only
+// while no job runs, since a job may read the open mode.
+void check_one_mode_holder(const AppState& app, GameMode expected) {
+    CHECK(app.game_mode() == expected);
+    CHECK(app.game_mode() == hydra::app::game_mode());
+    const GameMode other = expected == GameMode::CloneHero ? GameMode::StageTour : GameMode::CloneHero;
+    hydra::app::set_game_mode(other);
+    CHECK(app.game_mode() == other);
+    hydra::app::set_game_mode(expected);
+    CHECK(app.game_mode() == hydra::app::game_mode());
+}
+
+}  // namespace
+
+TEST_CASE("app mode: the app's mode is the process-wide open mode at every start and switch") {
+    const CloneHeroAfter reset;
+
+    SUBCASE("a start in Clone Hero, then a switch each way") {
+        ModePaths paths("app_mode_one_holder_switch");
+        const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+        const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        check_one_mode_holder(app, GameMode::CloneHero);
+
+        REQUIRE(app.set_game_mode(GameMode::StageTour));
+        app.tick(0.0);
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        check_one_mode_holder(app, GameMode::StageTour);
+
+        REQUIRE(app.set_game_mode(GameMode::CloneHero));
+        app.tick(0.0);
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        check_one_mode_holder(app, GameMode::CloneHero);
+    }
+    SUBCASE("a start in Stage Tour") {
+        ModePaths paths("app_mode_one_holder_start_st");
+        const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+        const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        hydra::ui::remember_game_mode(GameMode::StageTour);
+        // A new process opens with the open mode at its default.
+        hydra::app::set_game_mode(GameMode::CloneHero);
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        check_one_mode_holder(app, GameMode::StageTour);
+    }
+    SUBCASE("a switch to Stage Tour with no install") {
+        ModePaths paths("app_mode_one_holder_no_install");
+        const std::string steam = write_steam_without_stage_tour(paths.folder.path);
+        const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        REQUIRE(app.set_game_mode(GameMode::StageTour));
+        app.tick(0.0);
+        REQUIRE(app.stage_tour_without_install());
+        check_one_mode_holder(app, GameMode::StageTour);
+    }
+    SUBCASE("a failed Stage Tour open, after a switch and at a start") {
+        ModePaths paths("app_mode_one_holder_open_fails");
+        // Stage Tour's database in a folder that does not exist, so its open fails.
+        const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
+            o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
+                                                     "hydra_stagetour.db");
+        });
+        const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+        const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        {
+            AppState app;
+            app.wait_store_open();
+            REQUIRE(app.store_ready());
+            REQUIRE(app.set_game_mode(GameMode::StageTour));
+            app.tick(0.0);
+            app.wait_store_open();
+            REQUIRE(app.stage_tour_open_error() != nullptr);
+            check_one_mode_holder(app, GameMode::CloneHero);
+        }
+        hydra::ui::remember_game_mode(GameMode::StageTour);
+        hydra::app::set_game_mode(GameMode::CloneHero);
+        {
+            AppState app;
+            app.wait_store_open();
+            REQUIRE(app.stage_tour_open_error() != nullptr);
+            check_one_mode_holder(app, GameMode::CloneHero);
+        }
+    }
+}
+
 TEST_CASE("app mode: a Clone Hero store that fails to open still closes Hydra") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_clone_hero_open_fails");
@@ -421,4 +521,205 @@ TEST_CASE("app mode: a Clone Hero store that fails to open still closes Hydra") 
     CHECK(app.store_open_failed());
     CHECK(app.stage_tour_open_error() == nullptr);
     CHECK_FALSE(app.store_ready());
+}
+
+// ---- a switch keeps the old mode until the new one is ready ----------------
+
+namespace {
+
+// Holds every store open built while it lives, at the open's first report,
+// for as long as hold() is in force; a closing app's cancel lets it go too.
+// Declare it before the app: a held job reads it until the app has gone.
+struct HeldOpens {
+    std::atomic<bool> holding{false};
+    ScopedHook gate;
+    HeldOpens()
+        : gate(hydra::ui::set_store_open_gate_for_test,
+               [this](const hydra::ui::StoreOpenProgress&, const std::function<bool()>& cancelled) {
+                   testwait::wait_until([&] { return !holding.load() || cancelled(); },
+                                        "the test to let the open go on");
+               }) {}
+    void hold() { holding = true; }
+    void release() { holding = false; }
+};
+
+// Each library row's chart hash, in the model's order.
+std::vector<std::string> row_hashes(const AppState& app) {
+    std::vector<std::string> hashes;
+    for (const hydra::ui::LibraryRow& row : app.library.rows()) hashes.push_back(row.entry.md5);
+    return hashes;
+}
+
+// What the open mode shows before a switch, to check it is still there.
+struct OldMode {
+    GameMode mode;
+    const hydra::store::RecordStore* store;
+    std::vector<std::string> chartfolders;
+    std::string view_difficulty;
+    std::vector<std::string> rows;
+};
+
+OldMode old_mode_of(const AppState& app) {
+    return {app.game_mode(), app.store.get(), app.settings.chartfolders,
+            app.settings.view_difficulty, row_hashes(app)};
+}
+
+// The mode, the database object, the settings and the library are all still
+// the ones `old` saw.
+void check_still_old(const AppState& app, const OldMode& old) {
+    CHECK(app.game_mode() == old.mode);
+    CHECK(hydra::app::game_mode() == old.mode);
+    CHECK(app.store.get() == old.store);
+    CHECK(app.settings.chartfolders == old.chartfolders);
+    CHECK(app.settings.view_difficulty == old.view_difficulty);
+    CHECK(row_hashes(app) == old.rows);
+}
+
+// Frames ticked while an open is held. Nothing moves until the open is let
+// go, so any count shows the same; several show it is not one lucky frame.
+constexpr int kHeldTicks = 5;
+
+}  // namespace
+
+TEST_CASE("app mode: a switch keeps the old mode's store, settings and library until the new open is collected") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_switch_keeps_old");
+    seeded_store(paths.clone_hero.db).reset();
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    // Stage Tour's settings name a chart folder Clone Hero's do not, so the
+    // two modes' settings differ.
+    const std::string st_folder = hydra::join_folder(paths.folder.path, "Stage Tour charts");
+    {
+        std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::StageTour)));
+        ini << "chartfolder=" << st_folder << "\n";
+    }
+    const std::vector<std::string> st_folders{st_folder};
+    HeldOpens held;
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    const OldMode old = old_mode_of(app);
+    REQUIRE(old.rows.size() == static_cast<size_t>(kChartCount));
+    REQUIRE(old.chartfolders != st_folders);
+
+    held.hold();
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    // The click changes none of them, and starts no open.
+    check_still_old(app, old);
+    CHECK(app.mode_switch_pending());
+    CHECK(app.store_open_job == nullptr);
+
+    for (int i = 0; i < kHeldTicks; ++i) {
+        app.tick(0.0);
+        check_still_old(app, old);
+        CHECK(app.mode_switch_pending());
+        REQUIRE(app.store_open_job != nullptr);
+        // The mode to start in is saved once the new open has started,
+        // before it finishes.
+        CHECK(hydra::ui::saved_game_mode() == GameMode::StageTour);
+    }
+
+    held.release();
+    testwait::wait_until([&] { return app.store_open_job->finished(); },
+                         "the Stage Tour open to finish");
+    app.tick(0.0);
+    // All four are the new mode's together.
+    CHECK_FALSE(app.mode_switch_pending());
+    CHECK(app.game_mode() == GameMode::StageTour);
+    CHECK(hydra::app::game_mode() == GameMode::StageTour);
+    CHECK(app.store_ready());
+    CHECK(app.store_open_job == nullptr);
+    CHECK(app.settings.chartfolders == st_folders);
+    // Stage Tour's database is new, so it holds none of Clone Hero's charts.
+    CHECK(app.library.rows().empty());
+}
+
+TEST_CASE("app mode: a Stage Tour open that fails on a switch leaves Clone Hero's store and library in place") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_switch_fails_keeps_old");
+    seeded_store(paths.clone_hero.db).reset();
+    // Stage Tour's database in a folder that does not exist, so its open fails.
+    const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
+        o.stagetour_db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"),
+                                                 "hydra_stagetour.db");
+    });
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    const OldMode old = old_mode_of(app);
+    REQUIRE(old.rows.size() == static_cast<size_t>(kChartCount));
+
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    app.wait_store_open();
+    check_still_old(app, old);
+    CHECK_FALSE(app.mode_switch_pending());
+    CHECK(app.stage_tour_open_error() != nullptr);
+    CHECK(hydra::ui::saved_game_mode() == GameMode::CloneHero);
+    CHECK_FALSE(app.store_open_failed());
+}
+
+TEST_CASE("app mode: a Clone Hero open that fails on a switch back from Stage Tour still closes Hydra") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_switch_back_fails");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    app.wait_store_open();
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    REQUIRE(app.store_ready());
+
+    // Clone Hero's database now in a folder that does not exist.
+    const ScopedPathOverrides unopenable([&](hydra::app::PathOverrides& o) {
+        o.db_path = hydra::join_folder(hydra::join_folder(paths.folder.path, "missing"), "hydra.db");
+    });
+    REQUIRE(app.set_game_mode(GameMode::CloneHero));
+    app.tick(0.0);
+    app.wait_store_open();
+    CHECK(app.store_open_failed());
+    CHECK(app.stage_tour_open_error() == nullptr);
+}
+
+TEST_CASE("app mode: a switch away from Stage Tour with no install keeps the main window up while Clone Hero opens") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_no_install_switch_back");
+    const std::string steam = write_steam_without_stage_tour(paths.folder.path);
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    HeldOpens held;
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    REQUIRE(app.stage_tour_without_install());
+
+    held.hold();
+    REQUIRE(app.set_game_mode(GameMode::CloneHero));
+    for (int i = 0; i < kHeldTicks; ++i) {
+        app.tick(0.0);
+        REQUIRE(app.store_open_job != nullptr);
+        CHECK(app.main_window_ready());
+        CHECK(app.game_mode() == GameMode::StageTour);
+        CHECK(app.mode_switch_pending());
+    }
+
+    held.release();
+    testwait::wait_until([&] { return app.store_open_job->finished(); },
+                         "the Clone Hero open to finish");
+    app.tick(0.0);
+    CHECK(app.game_mode() == GameMode::CloneHero);
+    CHECK(app.store_ready());
+    CHECK(app.main_window_ready());
+    CHECK_FALSE(app.mode_switch_pending());
 }
