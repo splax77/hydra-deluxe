@@ -250,3 +250,52 @@ TEST_CASE("stagetour key assets: a song naming an MD5 no asset has refuses the p
     CHECK(message.find("\"song 1\"") != std::string::npos);
     CHECK(message.find("\"song 0\"") == std::string::npos);
 }
+
+TEST_CASE("stagetour key assets: a name that starts a longer listed name is read apart from it") {
+    // "key" is the first three letters of "key-long". The longer one is
+    // written first, so "key" appears inside it before its own stored name.
+    const std::vector<stbytes::TextAsset> wrote = {
+        {"key-long", {1, 2, 3, 4, 5, 6}},
+        {"key", {9, 8}},
+    };
+    const st::KeyAssets read = st::read_key_assets(
+        stbytes::globalgamemanagers_bytes({"key-long", "key"}, {}), stbytes::resources_assets_bytes(wrote, 6));
+
+    CHECK(read.problems.empty());
+    REQUIRE(read.assets.size() == 2);
+    // The assets come in name order: "key" before "key-long".
+    CHECK(read.assets[0].name == "key");
+    CHECK(read.assets[0].data == wrote[1].data);
+    CHECK(read.assets[1].name == "key-long");
+    CHECK(read.assets[1].data == wrote[0].data);
+}
+
+TEST_CASE("stagetour key assets: a name stored twice is named as a problem and gives no asset") {
+    const std::vector<stbytes::TextAsset> wrote = {
+        {"twice", {1, 1, 1}},
+        {"once", {2, 2}},
+        {"twice", {3, 3, 3, 3}},
+    };
+    const st::KeyAssets read = st::read_key_assets(
+        stbytes::globalgamemanagers_bytes({"twice", "once"}, {}), stbytes::resources_assets_bytes(wrote, 9));
+
+    REQUIRE(read.assets.size() == 1);
+    CHECK(read.assets[0].name == "once");
+    CHECK(read.assets[0].data == wrote[1].data);
+    REQUIRE(read.problems.size() == 1);
+    CHECK(read.problems[0].find("\"twice\"") != std::string::npos);
+    CHECK(read.problems[0].find(" 2 times") != std::string::npos);
+}
+
+TEST_CASE("stagetour key assets: a listed name the file lacks is named as a problem") {
+    const std::vector<stbytes::TextAsset> wrote = {{"here", {4, 5, 6}}};
+    const st::KeyAssets read = st::read_key_assets(
+        stbytes::globalgamemanagers_bytes({"here", "gone"}, {}), stbytes::resources_assets_bytes(wrote, 3));
+
+    REQUIRE(read.assets.size() == 1);
+    CHECK(read.assets[0].name == "here");
+    CHECK(read.assets[0].data == wrote[0].data);
+    REQUIRE(read.problems.size() == 1);
+    CHECK(read.problems[0].find("\"gone\"") != std::string::npos);
+    CHECK(read.problems[0].find(" 0 times") != std::string::npos);
+}
