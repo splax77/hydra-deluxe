@@ -1,6 +1,6 @@
 # Session index
 
-20 sessions are kept locally and have no line here.
+21 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -681,6 +681,7 @@
 - 2026-12-12 14c20574 Stage tour build handoff (2026-12-12) | agents, review, preview, library, disco-flip, tests | Ended with the Stage Tour work merged into main at eb6bfaf47, not pushed, and the main checkout's release folder rebuilt; a follow-up session was still waiting on the user's answer for a live check when this session stopped.
 - 2026-12-13 bf2591c0 Helper: report failed steps as errors, open duplicates (2026-12-13) | library-row, library-search, agents, tests | Merged into main as 8dd2334d3 after a window check opened the YYZ row on a copy of the user's library; nothing was pushed.
 - 2026-12-13 b1bd4715 Stage tour song analysis questions (2026-12-13) | clone-hero, performance, analysis-settings, tests, planning | The Stage Tour fixes were merged to main as 156e61167, and the session ended at the user's stop with a handoff for the chart cache plan.
+- 2026-12-13 3c3ea730 Stage tour chart cache handoff (2026-12-13) | planning, agents, chart, scan, tests, review | The Stage Tour chart store was merged into main and main was pushed, and the copy on disk was rebuilt, after the session also fixed the handoff citations the user had objected to.
 
 ## Proposed tags
 
