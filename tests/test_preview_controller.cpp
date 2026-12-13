@@ -28,6 +28,7 @@
 #include "chart_text.h"
 #include "app/preview_view.h"
 #include "app/song_length.h"  // kSongEndPadMs
+#include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "app/user_messages.h"  // plain_error: the asset failure's sentence
 #include "audio/device.h"
 #include "audio/frames.h"  // frames_of_ms: the reopen tests' frame counts
@@ -40,7 +41,7 @@
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
 #include "scratch_paths.h"  // ScopedPathOverrides
-#include "stagetour/song_file.h"  // SongSource
+#include "stagetour/song_file.h"  // SongSource::Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
 #include "stagetour_install.h"      // stinstall::write_install
 #include "store/record_store.h"
@@ -1630,18 +1631,15 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     // The install's audio blob holds the song file, which is no sound bank.
     stinstall::write_install(folder, stchart::song_file(chart));
     // The reason the Preview must show: the audio half's own, on the same
-    // install.
-    std::string reason;
-    {
-        st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
-        reason = hydra::app::resolve_stagetour_preview_stems(source, "song_a").error;
-    }
+    // install, opened as the Preview opens it (open_stage_tour_songs).
+    const hydra::ui::StageTourPlace place{folder, st::SongSource::Decrypt::PassThrough};
+    const std::string reason = hydra::app::resolve_stagetour_preview_stems(
+        *hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id), "song_a").error;
     REQUIRE_FALSE(reason.empty());
 
     const ScopedGameMode mode(hydra::app::GameMode::StageTour);
     PreviewController pc(nullptr, nullptr);
-    pc.set_stage_tour_finder(
-        [folder] { return hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough}; });
+    pc.set_stage_tour_finder([place] { return place; });
     ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
     entry.md5 = "song_a";
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);

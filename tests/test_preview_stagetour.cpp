@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -20,6 +21,7 @@
 #include "ui/preview_load_job.h"  // StageTourPlace
 #include "wait_util.h"  // poll_until_idle
 #include "app/song_length.h"
+#include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "app/user_messages.h"  // plain_error_line
 #include "core/game_rules.h"  // kStageTourRules
 #include "core/rules.h"
@@ -114,22 +116,24 @@ TEST_CASE("preview stagetour: with no manifest length a Stage Tour song has no e
 TEST_CASE("preview stagetour: audio that is not a sound bank comes back as a whole-song failure with the sound bank reader's refusal") {
     const std::string folder = testtemp::temp_dir("preview_stagetour_install");
     write_install(folder, stchart::song_file(snare_chart(16)));
-    st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
+    // The install as the Preview opens it (app::open_stage_tour_songs).
+    const std::shared_ptr<app::StageTourSongs> install =
+        app::open_stage_tour_songs(folder, st::SongSource::Decrypt::PassThrough, "");
     // The song's audio blob holds a song file, which is no sound bank. The
     // reader's own refusal of those bytes, as its one plain line:
     std::string refusal;
     try {
-        st::read_fsb5_streams(source.song_audio("song_a"));
+        st::read_fsb5_streams(install->song_audio("song_a"));
     } catch (const std::runtime_error& e) {
         refusal = app::plain_error_line(e);
     }
     REQUIRE_FALSE(refusal.empty());
 
-    const app::StageTourPreviewAudio audio = app::resolve_stagetour_preview_stems(source, "song_a");
+    const app::StageTourPreviewAudio audio = app::resolve_stagetour_preview_stems(*install, "song_a");
     CHECK(audio.tracks.empty());
     CHECK(audio.error == refusal);
-    // The same source still reads the song's notes afterwards.
-    CHECK_FALSE(source.song_file("song_a").empty());
+    // The same install still reads the song's notes afterwards.
+    CHECK_FALSE(install->song_file("song_a").empty());
 }
 
 namespace {

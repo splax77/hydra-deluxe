@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,7 +20,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/stagetour_song.h"  // stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
+#include "app/stagetour_song.h"  // open_stage_tour_songs, stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
 #include "core/winstr.h"         // join_folder, os_path
 #include "pb_open_util.h"        // scratch_settings
 #include "pathbuilder/pb_state.h"
@@ -157,13 +156,12 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     CHECK(snap.failed == 0);
     CHECK(snap.analyzed == 1);
 
-    // The batch owner's analysis of the same song, on the same install.
-    st::SongSource source(t.folder, st::SongSource::Decrypt::PassThrough);
-    std::mutex lock;
+    // The batch owner's analysis of the same song, on the same install, opened
+    // as hydra_batch opens it (open_stage_tour_songs).
     const hydra::app::BatchRun run = t.app.settings.batch_run();
     const hydra::app::ScanItem item = t.stored_entry();
-    const hydra::app::AnalysisResult expected =
-        hydra::app::stage_tour_item_analyzer(source, lock)(item, run.settings, {});
+    const hydra::app::AnalysisResult expected = hydra::app::stage_tour_item_analyzer(hydra::app::open_stage_tour_songs(
+        t.folder, st::SongSource::Decrypt::PassThrough, t.app.stage_tour_install().build_id))(item, run.settings, {});
 
     const hydra::ui::BatchJob::SavedRows saved = t.app.batch_job->take_saved_rows();
     REQUIRE(saved.answers.size() == 1);

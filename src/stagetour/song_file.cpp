@@ -110,35 +110,22 @@ std::unique_ptr<Decryptor> open_decryptor(const InstallFiles& files, SongSource:
 
 }  // namespace
 
-SongSource::SongSource(const std::string& install_folder_utf8, Decrypt decrypt)
-    : files_(install_files(install_folder_utf8)), decrypt_(decrypt) {
-    package_ = file_byte_source(files_.package);
-    index_ = read_package_index_file(files_.package);
-    keys_ = read_key_assets_files(files_.data_folder);
-    decryptor_ = open_decryptor(files_, decrypt_, package_);
-}
-
-SongSource::~SongSource() = default;
-
-std::vector<uint8_t> SongSource::song_file(std::string_view song_id) {
-    return read_song_file(index_, keys_, *decryptor_, song_id);
-}
-
-std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) const {
-    // The read gets its own open of the package and its own decryptor, so
-    // nothing of it is shared with song_file's.
-    std::vector<uint8_t> out;
-    with_package_open(files_, decrypt_, [&](const ByteSource&, Decryptor& decryptor) {
-        out = read_song_audio(index_, keys_, decryptor, song_id);
-    });
-    return out;
-}
-
 InstallIndex read_install_index(const std::string& install_folder_utf8) {
     InstallIndex out;
     out.files = install_files(install_folder_utf8);
     out.index = read_package_index_file(out.files.package);
     out.keys = read_key_assets_files(out.files.data_folder);
+    return out;
+}
+
+SongSource::SongSource(const std::string& install_folder_utf8, Decrypt decrypt)
+    : install_(read_install_index(install_folder_utf8)), decrypt_(decrypt) {}
+
+std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) const {
+    std::vector<uint8_t> out;
+    with_package_open(install_.files, decrypt_, [&](const ByteSource&, Decryptor& decryptor) {
+        out = read_song_audio(install_.index, install_.keys, decryptor, song_id);
+    });
     return out;
 }
 

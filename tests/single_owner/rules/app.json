@@ -24,8 +24,21 @@
       "exempt": [
         {
           "file": "tools/bench.cpp",
-          "why": "--stagetour-click's phase pass times, one at a time, each call the SongSource constructor makes, so it makes them itself; its whole-click line goes through open_stage_tour_songs"
+          "why": "--stagetour-click's phase pass times, one at a time, each file read and the decryptor load a first click makes through open_stage_tour_songs, so it makes them itself; its whole-click line goes through open_stage_tour_songs"
+        },
+        {
+          "file": "tests/test_stagetour_package.cpp",
+          "why": "tests the package index and key-asset file readers themselves, which open_stage_tour_songs calls"
+        },
+        {
+          "file": "tests/ui/uitest_stagetour.cpp",
+          "why": "its Preview check still builds its own stagetour::SongSource for the audio half's reason; moving it onto open_stage_tour_songs is that file's own change"
         }
+      ],
+      "scope": [
+        "src",
+        "tools",
+        "tests"
       ],
       "must_match": [
         "stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);",
@@ -41,7 +54,7 @@
         "Decryptor& decryptor() { return *decryptor_; }",
         "StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);"
       ],
-      "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its index and key files are read once while the process runs, and the package and DLL are open only during a read. Tests build their own SongSource and are outside the scan."
+      "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its index and key files are read once while the process runs, and the package and DLL are open only during a read. Tests open the install through open_stage_tour_songs too, so the scan reads them."
     },
     {
       "question": "Which code launches the Windows shell?",

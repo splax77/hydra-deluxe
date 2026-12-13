@@ -1,5 +1,5 @@
 // Writes made-up Stage Tour install folders for the tests to open through
-// stagetour::SongSource: a package the test builds, or one holding one song,
+// app::open_stage_tour_songs: a package the test builds, or one holding one song,
 // and the two game files its key comes from (stagetour_bytes.h and
 // stagetour_chart_bytes.h build the bytes). Nothing here comes from the game
 // (GC4).
