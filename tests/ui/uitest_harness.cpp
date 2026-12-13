@@ -89,6 +89,10 @@ Harness::Harness() {
     hooks.draw_frame = [this] {
         if (app && !app_hidden) hydra::ui::run_frame(*app);
     };
+    hooks.frame_drawn = [this] {
+        if (recording && app && !app_hidden)
+            recording->push_back({frame_text.text, app->game_mode(), app->mode_switch_pending()});
+    };
     hooks.jobs_busy = [this] { return uitest::jobs_busy(*this); };
     hooks.state_text = [this] { return uitest::state_text(*this); };
     hooks.reset = [this] { reset_app(*this); };
@@ -451,6 +455,13 @@ void OpenGate::open() { g_open_gate_open = true; }
 int OpenGate::started() const { return g_open_gate_started.load(); }
 
 void OpenGate::note_startup_drawn() { g_open_gate_startup_drawn = true; }
+
+FrameRecorder::FrameRecorder(Harness& h) : h_(h) {
+    IM_ASSERT(h_.recording == nullptr && "only one FrameRecorder at a time");
+    h_.recording = &frames_;
+}
+
+FrameRecorder::~FrameRecorder() { h_.recording = nullptr; }
 
 size_t count_on_screen(Harness& h, const std::string& s) {
     const std::string all = visible_text(h);

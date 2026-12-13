@@ -142,6 +142,9 @@ std::vector<std::optional<std::vector<uint8_t>>> database_files(const Harness& h
     return out;
 }
 
+// The longest a test waits for a switch's open, in seconds.
+constexpr double kSwitchWaitSeconds = 30;
+
 // Clicks the toolbar's mode segment `label` and waits until the app is in
 // `mode` with that mode's store open.
 void switch_mode(ImGuiTestContext* ctx, const char* label, GameMode mode) {
@@ -150,7 +153,7 @@ void switch_mode(ImGuiTestContext* ctx, const char* label, GameMode mode) {
     ctx->ItemClick(label);
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->game_mode() == mode && !h.app->mode_switch_pending() && h.app->store_ready();
-    }, 30));
+    }, kSwitchWaitSeconds));
 }
 
 // Whether the open settings panel's checkbox `ref` is ticked.
@@ -796,6 +799,250 @@ void test_stage_tour_bad_settings_file(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(h.app->settings.view_difficulty.c_str(), stage_tour_defaults.view_difficulty.c_str());
 }
 
+// ---- Every frame of a switch between Clone Hero and Stage Tour ----
+
+// The toolbar's scan button label (render_actions_row). The startup screen
+// draws no toolbar, so a frame without it is not the main window.
+constexpr const char* kToolbarScanLabel = "Scan library";
+
+// A mode's library as a switch's frames must show it: strings any one of
+// which, in a frame's text, says that mode's library is drawn.
+struct ShownLibrary {
+    GameMode mode = GameMode::CloneHero;
+    std::vector<std::string> marks;
+};
+
+// The first frame of a recording that breaks a rule of first_broken_frame.
+struct BrokenFrame {
+    size_t frame = 0;  // its index in the recording
+    int rule = 0;      // the rule it breaks; 0 when nothing was recorded
+    std::string reason;
+};
+
+bool holds_any(const std::string& text, const std::vector<std::string>& marks) {
+    for (const std::string& mark : marks)
+        if (text.find(mark) != std::string::npos) return true;
+    return false;
+}
+
+// The first frame of `frames`, a recording of a switch from `from` to `to`,
+// that breaks one of these rules, or nullopt when none does:
+//  1. The frame draws the toolbar (kToolbarScanLabel). A startup-screen frame
+//     breaks this.
+//  2. The frame draws a mark of the library of the mode the app says it is in
+//     on that frame. A blank frame, a frame with an empty library and a frame
+//     whose mode and library disagree break this.
+//  3. Once a frame has drawn a mark of `to`, no later frame draws a mark of
+//     `from`. It holds only for a switch between two modes.
+// An empty recording is broken as rule 0, so a recorder that kept nothing
+// can never pass.
+std::optional<BrokenFrame> first_broken_frame(const std::vector<RecordedFrame>& frames, const ShownLibrary& from,
+                                              const ShownLibrary& to) {
+    if (frames.empty()) return BrokenFrame{0, 0, "no frame was recorded"};
+    bool to_drawn = false;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        const RecordedFrame& f = frames[i];
+        const auto broken = [&](int rule, const std::string& why) {
+            return BrokenFrame{i, rule,
+                               "frame " + std::to_string(i + 1) + " of " + std::to_string(frames.size()) + " (" +
+                                   hydra::app::game_name(f.mode) + (f.switch_pending ? ", switch waiting" : "") +
+                                   "): " + why + ". The frame drew: \"" + f.text + "\""};
+        };
+        if (f.text.find(kToolbarScanLabel) == std::string::npos)
+            return broken(1, std::string("no \"") + kToolbarScanLabel + "\": the main window was not drawn");
+        const ShownLibrary* own = f.mode == to.mode ? &to : f.mode == from.mode ? &from : nullptr;
+        if (own == nullptr || !holds_any(f.text, own->marks))
+            return broken(2, "nothing from the library of the mode the app is in");
+        if (from.mode == to.mode) continue;
+        if (to_drawn && holds_any(f.text, from.marks))
+            return broken(3, "the old mode's library came back after the new one was drawn");
+        if (holds_any(f.text, to.marks)) to_drawn = true;
+    }
+    return std::nullopt;
+}
+
+// Fails the test with first_broken_frame's reason when `frames` breaks a rule.
+// `what` names the switch.
+void expect_every_frame_shown(const std::vector<RecordedFrame>& frames, const ShownLibrary& from,
+                              const ShownLibrary& to, const std::string& what) {
+    if (const std::optional<BrokenFrame> broken = first_broken_frame(frames, from, to))
+        IM_ERRORF("%s: rule %d: %s", what.c_str(), broken->rule, broken->reason.c_str());
+}
+
+// The Title cells of the open mode's library, as the table draws them.
+std::vector<std::string> drawn_titles(const hydra::ui::AppState& app) {
+    std::vector<std::string> out;
+    for (const hydra::ui::LibraryRow& row : app.library.rows())
+        out.push_back(hydra::ui::library_cell_text(row, hydra::ui::kColumnTitle));
+    return out;
+}
+
+// The titles of `titles` that `other`, a settled frame of the other mode's
+// screen, does not hold. A title the other screen holds anyway, as part of
+// some other text, says nothing about which library is drawn.
+std::vector<std::string> titles_absent_from(const std::vector<std::string>& titles, const std::string& other) {
+    std::vector<std::string> out;
+    for (const std::string& title : titles)
+        if (!title.empty() && other.find(title) == std::string::npos) out.push_back(title);
+    return out;
+}
+
+// Whether the app is in `mode` with nothing left of a switch: that mode's
+// store open, or for Stage Tour with no install, no store to open.
+bool switched_to(const Harness& h, GameMode mode) {
+    return h.app->game_mode() == mode && !h.app->mode_switch_pending() &&
+           (h.app->store_ready() || h.app->stage_tour_without_install());
+}
+
+// Every frame from just before a click on the mode segment `label` until the
+// app has switched to `mode` (switched_to), and the one frame wait_until draws
+// after that. With `hold`, an OpenGate holds the switch's open at the library
+// read until at least one frame has been drawn while it is held, so every run
+// has a wait to draw through, not only a slow machine's. A test checks
+// ctx->IsError() after it.
+std::vector<RecordedFrame> record_switch(ImGuiTestContext* ctx, const char* label, GameMode mode, bool hold) {
+    Harness& h = harness(ctx);
+    std::optional<OpenGate> gate;
+    if (hold) gate.emplace(OpenHold::LibraryRead);
+    FrameRecorder recorder(h);
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick(label);
+    if (hold) {
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate->started() > 0; }, kSwitchWaitSeconds), recorder.frames());
+        const size_t held_at = recorder.frames().size();
+        ctx->Yield();
+        IM_CHECK_RETV(recorder.frames().size() > held_at, recorder.frames());
+        gate->open();
+    }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return switched_to(h, mode); }, kSwitchWaitSeconds), recorder.frames());
+    return recorder.frames();
+}
+
+// No frame of a switch between Clone Hero and Stage Tour draws the startup
+// screen or an empty library: every frame draws the toolbar and the library
+// of the mode the app is in on that frame, and once the new mode's library is
+// drawn the old one never comes back (first_broken_frame). The frames are
+// every frame the app draws (FrameRecorder), the click's own included.
+//
+// It records the four switches of the user's video (to Stage Tour, back, to
+// Stage Tour, back) as fast as the opens run, the same four with each open
+// held, and a switch to Stage Tour with no install and back, the way back
+// held. Stage Tour with no install has no store to open, so its library is
+// empty and the sentence it draws there is true: that sentence is its mark.
+//
+// The checker is first shown to catch both bad kinds of frame on real code
+// that draws them: a start with its open held draws the startup screen (rule
+// 1), and a start on an empty Clone Hero library draws the empty-library
+// sentence (rule 2). Without them a checker that never fails would pass.
+//
+// It fails if a click finishes the switch inside its own frame (that frame
+// draws the empty library), or if any frame of a switch draws the startup
+// screen.
+void test_mode_switch_every_frame(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+
+    // ---- Two real bad frames: a held start, then an empty library ----
+    std::vector<RecordedFrame> held_start;
+    std::vector<RecordedFrame> empty_start;
+    {
+        OpenGate gate(OpenHold::LibraryRead);  // before reset_app: the open starts in AppState's constructor
+        reset_app(h, "", /*wait_store=*/false);
+        {
+            FrameRecorder recorder(h);
+            IM_CHECK(wait_until(ctx, [&] { return gate.started() > 0; }, kSwitchWaitSeconds));
+            const size_t held_at = recorder.frames().size();
+            ctx->Yield();
+            IM_CHECK(recorder.frames().size() > held_at);
+            held_start = recorder.frames();
+        }
+        gate.open();
+        IM_CHECK(wait_until(ctx, [&] { return h.app->store_ready(); }, kSwitchWaitSeconds));
+        IM_CHECK(h.app->library.rows().empty());
+        FrameRecorder recorder(h);
+        ctx->Yield();
+        empty_start = recorder.frames();
+    }
+
+    // ---- Clone Hero's library, scanned from the test charts ----
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const std::vector<std::string> clone_hero_titles = drawn_titles(*h.app);
+    {
+        const ShownLibrary clone_hero{GameMode::CloneHero, clone_hero_titles};
+        const std::optional<BrokenFrame> startup = first_broken_frame(held_start, clone_hero, clone_hero);
+        IM_CHECK_NO_RET(startup.has_value() && startup->rule == 1);
+        const std::optional<BrokenFrame> empty = first_broken_frame(empty_start, clone_hero, clone_hero);
+        IM_CHECK_NO_RET(empty.has_value() && empty->rule == 2);
+        if (ctx->IsError()) return;
+    }
+
+    // ---- Stage Tour's library, scanned from a made-up install ----
+    {
+        const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                           std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+        ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+        switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+        if (ctx->IsError()) return;
+        scan_library(ctx);
+        if (ctx->IsError()) return;
+        const std::vector<std::string> stage_tour_titles = drawn_titles(*h.app);
+        const std::string stage_tour_screen = h.frame_text.text;
+        switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+        if (ctx->IsError()) return;
+        const std::string clone_hero_screen = h.frame_text.text;
+        const ShownLibrary clone_hero{GameMode::CloneHero, titles_absent_from(clone_hero_titles, stage_tour_screen)};
+        const ShownLibrary stage_tour{GameMode::StageTour, titles_absent_from(stage_tour_titles, clone_hero_screen)};
+        IM_CHECK(!clone_hero.marks.empty());
+        IM_CHECK(!stage_tour.marks.empty());
+
+        // ---- The video's four switches, then the same four held ----
+        struct Switch {
+            const char* label;
+            const ShownLibrary* from;
+            const ShownLibrary* to;
+        };
+        const Switch video[] = {{"Stage Tour", &clone_hero, &stage_tour},
+                                {"Clone Hero", &stage_tour, &clone_hero},
+                                {"Stage Tour", &clone_hero, &stage_tour},
+                                {"Clone Hero", &stage_tour, &clone_hero}};
+        for (const bool hold : {false, true}) {
+            int n = 0;
+            for (const Switch& s : video) {
+                ++n;
+                const std::vector<RecordedFrame> frames = record_switch(ctx, s.label, s.to->mode, hold);
+                if (ctx->IsError()) return;
+                expect_every_frame_shown(frames, *s.from, *s.to,
+                                         "switch " + std::to_string(n) + " of the video's, to " + s.label +
+                                             (hold ? ", its open held" : ""));
+                if (ctx->IsError()) return;
+            }
+        }
+    }
+
+    // ---- Stage Tour with no install, and back ----
+    const std::string no_install = hydra::join_folder(hydra::join_folder(h.stagetour_dir, "no install"), "Steam");
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(no_install), ec);
+    IM_CHECK(!st::find_install(no_install).found());
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, no_install);
+    const std::vector<RecordedFrame> to_stage_tour = record_switch(ctx, "Stage Tour", GameMode::StageTour, false);
+    if (ctx->IsError()) return;
+    IM_CHECK(h.app->stage_tour_without_install());
+    // The sentence Stage Tour's empty library draws, read while Stage Tour is
+    // the open mode, because empty_library_message reads the open mode.
+    const ShownLibrary empty_stage_tour{GameMode::StageTour,
+                                        {hydra::ui::detail::empty_library_message(h.app->settings)}};
+    const ShownLibrary clone_hero{GameMode::CloneHero, titles_absent_from(clone_hero_titles, h.frame_text.text)};
+    IM_CHECK(!clone_hero.marks.empty());
+    expect_every_frame_shown(to_stage_tour, clone_hero, empty_stage_tour, "switch to Stage Tour with no install");
+    if (ctx->IsError()) return;
+    const std::vector<RecordedFrame> back = record_switch(ctx, "Clone Hero", GameMode::CloneHero, true);
+    if (ctx->IsError()) return;
+    expect_every_frame_shown(back, empty_stage_tour, clone_hero,
+                             "switch from Stage Tour with no install to Clone Hero, its open held");
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -806,6 +1053,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
+        {"mode-switch-every-frame", test_mode_switch_every_frame},
     };
     return tests;
 }
