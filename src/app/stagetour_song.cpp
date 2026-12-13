@@ -58,6 +58,15 @@ KindedError unlisted_song_error(std::string_view song_id) {
     return KindedError(ErrorKind::AlreadyPlain, unlisted_song_sentence(song_id));
 }
 
+std::string unscanned_song_sentence(std::string_view song_id) {
+    return "Hydra's Stage Tour library has no song with the id \"" + std::string(song_id) +
+           "\" yet. Scan the library in Hydra to add it.";
+}
+
+KindedError unscanned_song_error(std::string_view song_id) {
+    return KindedError(ErrorKind::AlreadyPlain, unscanned_song_sentence(song_id));
+}
+
 const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::string_view song_id) {
     const auto it = std::find_if(entries.begin(), entries.end(),
                                  [&](const ScanItem& e) { return e.md5 == song_id; });

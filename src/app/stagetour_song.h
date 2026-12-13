@@ -54,8 +54,18 @@ std::string unlisted_song_sentence(std::string_view song_id);
 // unlisted_song_sentence, and its kind (core/error_kind.h) makes
 // app::plain_error show that text as the message (kind_sentence in
 // app/user_messages.cpp says which kinds do and whether a details line goes
-// under it). The Path Builder's open throws it.
+// under it).
 KindedError unlisted_song_error(std::string_view song_id);
+
+// The sentence that refuses a song id Stage Tour's saved library has no row
+// for (app::save_scan_as_library writes the rows).
+std::string unscanned_song_sentence(std::string_view song_id);
+
+// The error that refuses a song id Stage Tour's saved library has no row for,
+// or a library with no database file. Its text is unscanned_song_sentence, and
+// its kind is unlisted_song_error's, so it shows the same way. The Path
+// Builder's open throws it.
+KindedError unscanned_song_error(std::string_view song_id);
 
 // The entry in `entries` (a Stage Tour library scan's,
 // app::scan_stage_tour_package) whose id is `song_id`, or null when the game
