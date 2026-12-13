@@ -2,7 +2,7 @@
 // activation-row layout uses them (ui/activation_row_layout.h): every pill on
 // every row is sized for the longest badge, side by side and stacked, and its
 // text sits centred in it (D262). Also the one shared pill width
-// (shared_pill_width), the Dynamic Hit Window tag's colours (its text, fill
+// (shared_pill_width), the safe or short tag's colours (its text, fill
 // and outline) and the shared pill colours every other badge keeps.
 //
 // Widths are in the GUI harness's mono font, 9.6 px a character, on a 16 px

@@ -1,9 +1,9 @@
 // The badge pill: the rounded box a badge sits in on a Paths-tab activation
-// row, both a timing badge and the Dynamic Hit Window tag under it. This
+// row, both a timing badge and the safe or short tag under it. This
 // header owns its look
 // (fill, border, corner radius, padding), its size (shared_pill_width, one
 // width for every pill, D262) and where the text sits in it (centred). It also
-// owns the Dynamic Hit Window tag's own colours (window_tag_pill), the one
+// owns the safe or short tag's own colours (window_tag_pill), the one
 // badge whose pill is not painted in the shared fill and border.
 // draw_badge is the one function that draws a badge: the pill, then its text.
 // The rectangle and centring arithmetic is pure, so tests/test_badge_pill.cpp
@@ -93,7 +93,7 @@ inline void draw_badge(ImDrawList* dl, float pill_x, float text_y, float pill_w,
     ImGui::TextColored(color, "%s", text);
 }
 
-// The text colour of a Dynamic Hit Window row's tag ("5.4 ms safe", "65.9 ms
+// The text colour of a safe or short tag ("5.4 ms safe", "65.9 ms
 // short"), which is a badge drawn by draw_badge: the mockup's yellow when the
 // tag is safe, the theme's warning orange (kWarningColor) when it is short.
 // Whether a tag is short is app::WindowRowView's. The colours here and in
@@ -104,13 +104,13 @@ inline ImVec4 window_tag_ink(bool is_short) {
     return is_short ? kWarningColor : pill_vec4(PillRgb{242, 195, 0});
 }
 
-// The fill of a Dynamic Hit Window row's tag: dark gold when it is safe, dark
+// The fill of a safe or short tag: dark gold when it is safe, dark
 // brown when it is short.
 inline ImVec4 window_tag_fill(bool is_short) {
     return pill_vec4(is_short ? PillRgb{46, 26, 8} : PillRgb{42, 36, 16});
 }
 
-// The colours draw_badge paints a Dynamic Hit Window tag's pill in: its own
+// The colours draw_badge paints a safe or short tag's pill in: its own
 // fill (window_tag_fill), outlined in its text colour (window_tag_ink).
 inline PillColors window_tag_pill(bool is_short) {
     return {ImGui::ColorConvertFloat4ToU32(window_tag_fill(is_short)),

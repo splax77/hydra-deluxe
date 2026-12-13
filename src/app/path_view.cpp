@@ -244,8 +244,9 @@ std::string overfill_hint(GameMode game) {
 namespace {
 
 // One window row's text from the owner's ends, in the owner's order: the
-// Dynamic Hit Window row's pieces and the tag under the timing's badge. Each end's word is role_word's, and each end names its note by the
-// chord on its tick. An end with no word starts at its window. The tag
+// Dynamic Hit Window row's pieces and the tag under the timing's badge. Each
+// end's word is role_word's, and each end names its note by the chord on its
+// tick. An end with no word starts at its window. The tag
 // prints the safe sum's size; is_short says which side of zero it is on
 // (safe_is_short). The overlap note names the chord the owner recorded
 // (WindowEnds::overlap_chord); `timing` places it, and the owner records one

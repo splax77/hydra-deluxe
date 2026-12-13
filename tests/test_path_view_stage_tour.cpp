@@ -23,7 +23,7 @@
 #include "core/note_window.h"  // ChordTimes, chord_times, squeeze_window_ends
 #include "core/rules.h"
 #include "core/stars.h"        // score_without_solo
-#include "core/timing.h"       // kSpActivationBars, sp_bars_to_measures
+#include "core/timing.h"       // SongTiming
 #include "corpus_util.h"       // corpus::chart_paths, song, analyzed
 #include "parse/stagetour_chart.h"
 #include "search/graph.h"      // fill_rule_for
@@ -237,36 +237,6 @@ TEST_CASE("Stage Tour activation rows hold no early fill and no Dynamic Hit Wind
 
 namespace {
 
-// A Stage Tour chart whose best path squeezes a phrase chord in or out at its
-// last activation's Stage Power end. It is song_with_late_rich_fills in
-// tests/ui/uitest_stagetour.cpp, built here the same way, because the GUI
-// test's file is not part of hydra_tests; that function says why the chart
-// holds the squeeze.
-stchart::Chart late_rich_fills_chart() {
-    const int64_t beat = stchart::kUsPerQuarter;
-    constexpr int64_t kFills = 7;
-    constexpr int64_t kFirstFillEnd = 32;  // in beats
-    constexpr int64_t kFillGap = 32;       // eight measures of 4/4
-    constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
-    const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
-                          stchart::kGreenPad;
-    stchart::Chart chart;
-    const int64_t beats_per_measure = chart.sigs.front().numerator;
-    const int64_t sp_beats = sp_bars_to_measures(kSpActivationBars) * beats_per_measure;
-    const int64_t last_fill_end = kFirstFillEnd + (kFills - 1) * kFillGap;
-    const int64_t squeeze_beat = last_fill_end + sp_beats;
-    const int64_t beats = squeeze_beat + sp_bars_to_measures(1) * beats_per_measure;
-    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
-    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}, {squeeze_beat * beat, (squeeze_beat + 1) * beat}};
-    for (int64_t i = 0; i < kFills; ++i) {
-        const int64_t end = kFirstFillEnd + i * kFillGap;
-        chart.fills.push_back({(end - 4) * beat, end * beat});
-        for (int64_t k = 1; k <= i * kChordsPerFill; ++k) lanes[static_cast<size_t>(end + k)] = chord;
-    }
-    for (int64_t n = 0; n < beats; ++n) chart.notes[3].push_back({n * beat, lanes[static_cast<size_t>(n)]});
-    return chart;
-}
-
 // The badge of squeeze `k` of `act`: the badges run one per
 // Activation::badge_timings entry, and that list keeps the squeezes in
 // sqinouts order. Unset when the list has no squeeze `k`.
@@ -337,7 +307,7 @@ TEST_CASE("Every squeeze badge carries its row's safe or short tag: Stage Tour w
     SUBCASE("Stage Tour") {
         REQUIRE_FALSE(has_per_note_window(kStageTourRules));
         const Settings settings{};
-        const Song song = stagetour::read_stagetour_chart(stchart::song_file(late_rich_fills_chart()),
+        const Song song = stagetour::read_stagetour_chart(stchart::song_file(stinstall::late_rich_fills_chart()),
                                                           settings.reading(), settings.rules,
                                                           fill_rule_for(settings.legacy_fills))
                               .song;

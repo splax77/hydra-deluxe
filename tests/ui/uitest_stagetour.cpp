@@ -372,65 +372,9 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
 
 // ---- The Paths and Stars tabs, drawn as Clone Hero draws them ----
 
-// A song whose best all-0 path is far down the list. A snare on every beat,
-// two Stage Power phrases at the start, then seven fills eight measures apart.
-// After the first fill's activation note come only snares; after each later
-// fill, more five-lane chords (kick and the four pads) than after the one
-// before. Stage Tour pays every lane the same (GameRules::cymbal_bonus_points,
-// dynamics_pay), so the more lanes Stage Power doubles, the higher the score,
-// and the two phrases pay for one activation. Activating at the first fill,
-// the all-0 path, scores lowest, below six paths that each pass fills over,
-// so the default score range (kDefaultDepthValue) leaves it out of the list
-// and the "Best all-0 path" section draws it (build_path_list).
-//
-// A third phrase, on the beat where the last fill's Stage Power ends, gives
-// the best path a timing to show. A path shows a timing only when one of its
-// activations holds a squeeze that needs hitting (Path::difficulty and
-// Activation::hardest in core/model.cpp). The search adds a squeeze only where
-// core::offered_phrase (core/sqout_chord.h) offers a phrase chord inside the
-// squeeze window around an SP end (Engine::deactivation_type in
-// search/engine.cpp). Where that end falls:
-//  - The activation note is the last fill's last padded chord, the one on the
-//    fill's end (GameRules::fill_landing, LastPaddedChordInside).
-//  - Two phrases run Stage Power two SP bars from that note
-//    (kSpActivationBars), counted in measures (sp_bars_to_measures in
-//    core/timing.h, ScoreGraph::add_act_edge). Stage Tour drains by no other
-//    rule in Hydra: GameRules holds no drain field.
-// The third phrase holds only the chord on that end's beat. The graph collects
-// it inside Stage Power and keeps the end as one the phrase can be squeezed
-// out at (ScoreGraph::build in search/graph.cpp), so the activation squeezes
-// it in or out at 0 ms: a timing that still needs hitting
-// (timing_needs_hitting) and fits the default Path limit. Every earlier
-// activation's Stage Power ends a fill gap or more before that chord, so the
-// phrase is in no other end's window, and it comes after every fill, so it
-// pays for no extra activation. The chart runs one more SP bar past it, so
-// squeezing it in scores more than squeezing it out.
-std::vector<uint8_t> song_with_late_rich_fills() {
-    const int64_t beat = stchart::kUsPerQuarter;
-    constexpr int64_t kFills = 7;
-    constexpr int64_t kFirstFillEnd = 32;  // in beats
-    constexpr int64_t kFillGap = 32;       // eight measures of 4/4
-    constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
-    const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
-                          stchart::kGreenPad;
-    stchart::Chart chart;
-    // The chart's one time signature has quarter-note beats, so a measure is
-    // its numerator in beats.
-    const int64_t beats_per_measure = chart.sigs.front().numerator;
-    const int64_t sp_beats = hydra::sp_bars_to_measures(hydra::kSpActivationBars) * beats_per_measure;
-    const int64_t last_fill_end = kFirstFillEnd + (kFills - 1) * kFillGap;
-    const int64_t squeeze_beat = last_fill_end + sp_beats;
-    const int64_t beats = squeeze_beat + hydra::sp_bars_to_measures(1) * beats_per_measure;
-    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
-    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}, {squeeze_beat * beat, (squeeze_beat + 1) * beat}};
-    for (int64_t i = 0; i < kFills; ++i) {
-        const int64_t end = kFirstFillEnd + i * kFillGap;
-        chart.fills.push_back({(end - 4) * beat, end * beat});
-        for (int64_t k = 1; k <= i * kChordsPerFill; ++k) lanes[static_cast<size_t>(end + k)] = chord;
-    }
-    for (int64_t n = 0; n < beats; ++n) chart.notes[3].push_back({n * beat, lanes[static_cast<size_t>(n)]});
-    return stchart::song_file(chart);
-}
+// The Stage Tour song the Paths tab cases open: stinstall::late_rich_fills_chart
+// says what it holds and why its best path squeezes a phrase chord.
+std::vector<uint8_t> song_with_late_rich_fills() { return stchart::song_file(stinstall::late_rich_fills_chart()); }
 
 // Whether any gold is drawn in the Paths tab's details column above its first
 // activation row: the timeline strip's marks (render_timeline in
