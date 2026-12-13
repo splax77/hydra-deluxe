@@ -43,9 +43,9 @@ These are the user's earlier words in the same session, copied whole, in order, 
 - "right now i think the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns. is this a common pattern you noticed? is there anything we can do to address that?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
 - "that all sounds good. so how do we incorporate this with your previous suggestions? out of everything we discussed today, what are the highest value changes we can make for the lowest cost?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
 
-Each clause of the first message, and the task that delivers it. A clause with no task would be a gap.
+Each clause of the first message, summed up in the main session's words (the user's own words are the marked quotes in this section), and the task that delivers it. A clause with no task would be a gap.
 
-| Clause the user asked for | Delivered by |
+| Clause, in the main session's words | Delivered by |
 |---|---|
 | Reviewers are adversarial auditors, not too trusting | W4: a code review owes an ASKED line for each thing the user's words asked for, a plan review owes NARROWS and SAID lines, and a blind-list item is never dismissed on a reason alone |
 | The user's words and the code are the sources of truth, not the plan | W1 (the words file, checked against the transcript), W3 (the built brief), W7 (the pages) |
