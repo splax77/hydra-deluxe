@@ -328,7 +328,7 @@ TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties
     }
 
     const std::string stage_tour = difficulty_help_text(GameMode::StageTour);
-    CHECK(stage_tour.rfind(clone_hero, 0) == 0);
+    CHECK(stage_tour.substr(0, clone_hero.size()) == clone_hero);
     CHECK(stage_tour.size() > clone_hero.size());
     CHECK(stage_tour.find(difficulty_name(Difficulty::Beginner)) != std::string::npos);
     CHECK(stage_tour.find(difficulty_name(Difficulty::ExpertPlus)) != std::string::npos);
