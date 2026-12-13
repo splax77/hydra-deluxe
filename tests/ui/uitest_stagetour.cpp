@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>  // strstr
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -583,6 +584,51 @@ struct OneSongStageTour {
     }
 };
 
+// ---- The library scan fills Hydra's chart store ----
+
+// The app's Stage Tour library scan stores a current copy of every chart the
+// package holds, the song the game does not list included. So after the scan,
+// a read of each song in the package index through the install the app holds
+// (StageTourSongs::song_file) is served from the store: the install's
+// charts-decrypted and decryptor-opens counts stay where the scan left them,
+// and each read gives the song file the install holds. The store starts
+// absent, so nothing an earlier test stored can answer for the scan. The
+// hidden song is read by nothing but the scan, so it pins the scan even if
+// something after it reads the listed song. It fails if the scan job stops
+// going through the filling StageTourSongs::scan, or if that scan skips a song
+// the game hides.
+void test_stage_tour_scan_fills_store(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong listed{"store_listed", "Stored Listed Song"};
+    const MadeUpSong hidden{"store_hidden", "Stored Hidden Song"};
+    const std::vector<uint8_t> song_file = song_with_fill();
+    // The manifest lists the first song only; the package holds both.
+    const std::string manifest = stinstall::manifest_listing({{listed.id, listed.title, "Test Band"}}, song_file);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_file, {listed, hidden}, manifest);
+    const std::string store_folder = hydra::app::stage_tour_chart_folder();
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::u8path(store_folder), ec);
+    IM_CHECK(!hydra::is_directory_utf8(store_folder));
+    if (ctx->IsError()) return;
+
+    const OneSongStageTour stage_tour(ctx, steam);  // the listed song's one row
+    if (ctx->IsError()) return;
+    // The install the scan read: the place the app hands its jobs
+    // (AppState::stage_tour_finder), opened through the one install opener
+    // under that same key, so this is the app's held install.
+    const hydra::ui::StageTourPlace place = h.app->stage_tour_finder()();
+    const std::shared_ptr<hydra::app::StageTourSongs> songs =
+        hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
+    IM_CHECK_EQ(songs->index().songs.size(), size_t{2});
+    if (ctx->IsError()) return;
+    const uint64_t opens = songs->decryptor_opens();
+    const uint64_t decrypted = songs->charts_decrypted();
+    for (const st::PackageSong& s : songs->index().songs) IM_CHECK(songs->song_file(s.id) == song_file);
+    IM_CHECK_EQ(songs->charts_decrypted(), decrypted);
+    IM_CHECK_EQ(songs->decryptor_opens(), opens);
+}
+
 // ---- The library's Album and Charter columns ----
 
 // Stage Tour's library table draws Album and Charter, filled from the game's
@@ -725,6 +771,7 @@ const std::vector<TestEntry>& stagetour_tests() {
     static const std::vector<TestEntry> tests = {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
+        {"stage-tour-scan-fills-store", test_stage_tour_scan_fills_store},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
