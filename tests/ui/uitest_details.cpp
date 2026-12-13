@@ -1098,13 +1098,14 @@ void test_layout_sweep(ImGuiTestContext* ctx) {
             // them; neither toggle there means the rows were never drawn. A
             // best path with none (Themata's) draws no toggle at all.
             if (!h.app->viewed.record->best_path().has_activations()) {
-                IM_CHECK(!ctx->ItemExists("**/Expand all"));
-                IM_CHECK(!ctx->ItemExists("**/Collapse all"));
+                IM_CHECK_NO_RET(!ctx->ItemExists("**/Expand all"));
+                if (ctx->IsError()) return;
+                IM_CHECK_NO_RET(!ctx->ItemExists("**/Collapse all"));
             } else {
                 ++swept_with_rows;
                 if (ctx->ItemExists("**/Expand all")) ctx->ItemClick("**/Expand all");
                 ctx->Yield(2);
-                IM_CHECK(ctx->ItemExists("**/Collapse all"));
+                IM_CHECK_NO_RET(ctx->ItemExists("**/Collapse all"));
             }
             if (ctx->IsError()) return;
             open_paths_folds(ctx);  // the backend tables and the two folds under the rows
@@ -1122,10 +1123,11 @@ void test_layout_sweep(ImGuiTestContext* ctx) {
             // Themata is a MIDI chart without [ENABLE_CHART_DYNAMICS]; its
             // enabled line is the longest the right box draws.
             const hydra::app::DynamicsBreakdown& bd = *h.app->viewed.dynamics;
-            if (std::strcmp(c.title, "Themata") == 0) IM_CHECK(!bd.dynamics_enabled);
-            IM_CHECK(visible_text(h).find(hydra::ui::detail::dynamics_enabled_text(bd)) !=
+            if (std::strcmp(c.title, "Themata") == 0) IM_CHECK_NO_RET(!bd.dynamics_enabled);
+            IM_CHECK_NO_RET(visible_text(h).find(hydra::ui::detail::dynamics_enabled_text(bd)) !=
                      std::string::npos);
             overflowing_windows(at + "Dynamics", found);
+            if (ctx->IsError()) return;
             ctx->ItemClick("**/##DetailsTabs/Stars");
             ctx->Yield(3);
             overflowing_windows(at + "Stars", found);
@@ -1134,9 +1136,9 @@ void test_layout_sweep(ImGuiTestContext* ctx) {
     }
     // The sweep must have opened real activation rows on some chart, or the
     // Paths checks above measured nothing.
-    IM_CHECK(swept_with_rows > 0);
+    IM_CHECK_NO_RET(swept_with_rows > 0);
     for (const std::string& f : found) std::fprintf(stderr, "OVERFLOW %s\n", f.c_str());
-    IM_CHECK_EQ(found.size(), (size_t)0);
+    IM_CHECK_EQ_NO_RET(found.size(), (size_t)0);
 }
 
 // The click's analysis fails with a long path in its error, through the
@@ -1172,19 +1174,21 @@ void test_long_error_wraps(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     set_panel_ref(ctx);
     ctx->ItemClick("**/##DetailsTabs/Paths");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::Failed;
     }, 30));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     // The sentence leads; the long path is on the dimmed details line under it.
-    IM_CHECK(!h.app->viewed.message.empty());
-    IM_CHECK(visible_text(h).find(h.app->viewed.message) != std::string::npos);
+    IM_CHECK_NO_RET(!h.app->viewed.message.empty());
+    IM_CHECK_NO_RET(visible_text(h).find(h.app->viewed.message) != std::string::npos);
     const std::string line = h.app->viewed.error;
-    IM_CHECK(line.find(long_path) != std::string::npos);
-    IM_CHECK(visible_text(h).find(line) != std::string::npos);
-    IM_CHECK(ctx->ItemExists("**/Continue"));
+    IM_CHECK_NO_RET(line.find(long_path) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(line) != std::string::npos);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Continue"));
     // Unwrapped, the line would be wider than the whole screen.
-    IM_CHECK_GT(ImGui::CalcTextSize(line.c_str()).x, ImGui::GetIO().DisplaySize.x);
+    IM_CHECK_GT_NO_RET(ImGui::CalcTextSize(line.c_str()).x, ImGui::GetIO().DisplaySize.x);
 
     // Only the song panel and its children: the rest of the window is
     // another task's (layout-sweep covers it).
@@ -1193,7 +1197,7 @@ void test_long_error_wraps(ImGuiTestContext* ctx) {
     for (const std::string& f : all)
         if (f.find("##songpanel") != std::string::npos) found.push_back(f);
     for (const std::string& f : found) std::fprintf(stderr, "OVERFLOW %s\n", f.c_str());
-    IM_CHECK_EQ(found.size(), (size_t)0);
+    IM_CHECK_EQ_NO_RET(found.size(), (size_t)0);
 }
 
 // Previous / next step through the library's rows and stop at the ends.
@@ -1204,14 +1208,16 @@ void test_panel_prev_next(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
-    IM_CHECK((ctx->ItemInfo("<##prevsong").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("<##prevsong").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
     ctx->ItemClick(">##nextsong");
     ctx->Yield(2);
-    IM_CHECK(h.app->selected->notespath == h.app->view_row(1).notespath);
-    IM_CHECK(h.app->details_open());
+    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(1).notespath);
+    IM_CHECK_NO_RET(h.app->details_open());
+    if (ctx->IsError()) return;
     ctx->ItemClick("<##prevsong");
     ctx->Yield(2);
-    IM_CHECK(h.app->selected->notespath == h.app->view_row(0).notespath);
+    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(0).notespath);
 
     // The other end: at the last row ">" is greyed and "<" is not.
     const size_t rows = h.app->view_row_count();
@@ -1219,10 +1225,12 @@ void test_panel_prev_next(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     h.app->select(h.app->view_row(rows - 1), hydra::ui::SelectionSource::Click);
     ctx->Yield(3);
-    IM_CHECK(h.app->details_open());
-    IM_CHECK(h.app->selected->notespath == h.app->view_row(rows - 1).notespath);
-    IM_CHECK((ctx->ItemInfo(">##nextsong").ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((ctx->ItemInfo("<##prevsong").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET(h.app->details_open());
+    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(rows - 1).notespath);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo(">##nextsong").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("<##prevsong").ItemFlags & ImGuiItemFlags_Disabled) == 0);
 }
 
 // The panel's top on Burnout (Green Day, charted by Hoph2o), before and after
@@ -1238,27 +1246,30 @@ void test_panel_headline(ImGuiTestContext* ctx) {
         ViewGate gate;  // holds the click's analysis: the top before it lands
         open_titled(ctx, "Burnout", "Burnout");
         if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
         text = visible_text(h);
-        IM_CHECK(text.find("Green Day \xC2\xB7 charted by Hoph2o") != std::string::npos);
+        IM_CHECK_NO_RET(text.find("Green Day \xC2\xB7 charted by Hoph2o") != std::string::npos);
         // No headline yet: the click holds no record, so nothing draws one.
-        IM_CHECK(!h.app->viewed.record.has_value());
-        IM_CHECK(text.find("Optimal path") == std::string::npos);
+        IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
+        IM_CHECK_NO_RET(text.find("Optimal path") == std::string::npos);
+        if (ctx->IsError()) return;
         // An artist made only of Clone Hero tags reads "(unknown)", as a
         // title does (D50 item 5).
         h.app->selected->artist = "<color=#FF8000></color><b></b>";
         ctx->Yield(2);
-        IM_CHECK(visible_text(h).find("(unknown) \xC2\xB7 charted by Hoph2o") !=
+        IM_CHECK_NO_RET(visible_text(h).find("(unknown) \xC2\xB7 charted by Hoph2o") !=
                  std::string::npos);
         h.app->selected->artist = "Green Day";
+        if (ctx->IsError()) return;
         // A missing charter reads "(unknown)" and the line keeps its
         // "charted by" (D266 item 2), for the scan's placeholder and for
         // empty text alike.
         for (const char* missing : {"<unknown charter>", ""}) {
             h.app->selected->charter = missing;
             ctx->Yield(2);
-            IM_CHECK(visible_text(h).find("Green Day \xC2\xB7 charted by (unknown)") !=
+            IM_CHECK_NO_RET(visible_text(h).find("Green Day \xC2\xB7 charted by (unknown)") !=
                      std::string::npos);
+            if (ctx->IsError()) return;
         }
         h.app->selected->charter = "Hoph2o";
         ctx->Yield(2);
@@ -1274,27 +1285,27 @@ void test_panel_headline(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const hydra::Path& best = record.best_path();
     const std::string score = hydra::group_thousands(*record.optimal_score());
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return visible_text(h).find(score) != std::string::npos;
     }, 5));
     text = visible_text(h);
-    IM_CHECK(text.find(best.pathstring()) != std::string::npos);
-    IM_CHECK(h.app->viewed.summary.has_scored_best_path());
-    IM_CHECK(h.app->viewed.summary.stars == std::optional<int>(hydra::path_stars(best)));
+    IM_CHECK_NO_RET(text.find(best.pathstring()) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->viewed.summary.has_scored_best_path());
+    IM_CHECK_NO_RET(h.app->viewed.summary.stars == std::optional<int>(hydra::path_stars(best)));
     const std::string facts = std::string("Optimal path") + hydra::app::kFactSeparator +
                               hydra::counted(hydra::path_stars(best), "star", "stars");
-    IM_CHECK(text.find(facts) != std::string::npos);
+    IM_CHECK_NO_RET(text.find(facts) != std::string::npos);
     // The 2x kick fact follows the stars only when the chart has 2x kicks;
     // Burnout's count has none, so nothing follows them. The count itself is
     // there, so the empty fact is the chart's, not a missing count's.
     IM_CHECK(h.app->viewed.dynamics.has_value());
     if (ctx->IsError()) return;
-    IM_CHECK(hydra::app::dynamics_kick2x_fact(*h.app->viewed.dynamics).empty());
-    IM_CHECK(text.find(hydra::app::TwoPartLine{facts, hydra::app::fact_separator_dot()}.whole()) ==
+    IM_CHECK_NO_RET(hydra::app::dynamics_kick2x_fact(*h.app->viewed.dynamics).empty());
+    IM_CHECK_NO_RET(text.find(hydra::app::TwoPartLine{facts, hydra::app::fact_separator_dot()}.whole()) ==
              std::string::npos);
     // The hardest timing sits beside each path in the list (the best path's
     // button, build_path_buttons), not in the headline.
-    IM_CHECK(text.find("hardest squeeze") == std::string::npos);
+    IM_CHECK_NO_RET(text.find("hardest squeeze") == std::string::npos);
     const hydra::app::PathButtonsView list = hydra::app::build_path_buttons(
         record, h.app->settings.depth_mode, h.app->settings.depth_value);
     const hydra::app::PathButtonView* best_button = nullptr;
@@ -1307,10 +1318,10 @@ void test_panel_headline(ImGuiTestContext* ctx) {
     bool timing_shown = false;
     for (const hydra::app::PathButtonView& b : list.buttons)
         if (!b.timing.empty() && text.find(b.timing) != std::string::npos) timing_shown = true;
-    IM_CHECK(timing_shown);
+    IM_CHECK_NO_RET(timing_shown);
     // The click's record is the engine's own, so the panel never calls it out
     // of date; only the library's tooltip can (D87 item 6).
-    IM_CHECK(text.find("Out of date") == std::string::npos);
+    IM_CHECK_NO_RET(text.find("Out of date") == std::string::npos);
 }
 
 // Closing the panel mid-analysis cancels it, and nothing is saved for the
@@ -1323,14 +1334,16 @@ void test_panel_close_cancels(ImGuiTestContext* ctx) {
     ViewGate gate;  // the analysis is provably still running at the close
     open_details(ctx, 0);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+    if (ctx->IsError()) return;
     ctx->ItemClick("X##closepanel");
     ctx->Yield(2);
-    IM_CHECK(!h.app->details_open());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, 30));
-    IM_CHECK(h.app->viewed.state == hydra::ui::ViewedSong::State::None);
-    IM_CHECK(h.app->view_row_status(0) == hydra::store::RecordStatus::NotAnalyzed);
-    IM_CHECK(h.app->store->record_count() == 0);
+    IM_CHECK_NO_RET(!h.app->details_open());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 30));
+    IM_CHECK_NO_RET(h.app->viewed.state == hydra::ui::ViewedSong::State::None);
+    IM_CHECK_NO_RET(h.app->view_row_status(0) == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 0);
 }
 
 // Cancel shows "Analysis cancelled." and "Try again", and saves nothing; Try
@@ -1347,28 +1360,32 @@ void test_view_cancel_try_again(ImGuiTestContext* ctx) {
     // song_word); it fails if the box draws some other word.
     const std::string analyzing =
         std::string("Analyzing ") + hydra::app::game_rules(h.app->game_mode()).song_word;
-    IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return visible_text(h).find(analyzing) != std::string::npos;
     }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Cancel");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::Cancelled;
     }, 30));
-    IM_CHECK(visible_text(h).find("Analysis cancelled.") != std::string::npos);
-    IM_CHECK(visible_text(h).find(analyzing) == std::string::npos);
-    IM_CHECK(ctx->ItemExists("**/Try again"));
-    IM_CHECK(h.app->view_row_status(0) == hydra::store::RecordStatus::NotAnalyzed);
-    IM_CHECK(h.app->store->record_count() == 0);
+    IM_CHECK_NO_RET(visible_text(h).find("Analysis cancelled.") != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(analyzing) == std::string::npos);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Try again"));
+    IM_CHECK_NO_RET(h.app->view_row_status(0) == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 0);
+    if (ctx->IsError()) return;
 
     gate.open();
     ctx->ItemClick("**/Try again");
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     const std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
-    IM_CHECK(visible_text(h).find("Analysis cancelled.") == std::string::npos);
-    IM_CHECK(h.app->view_row_status(0) == hydra::store::RecordStatus::Ready);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    IM_CHECK_NO_RET(visible_text(h).find("Analysis cancelled.") == std::string::npos);
+    IM_CHECK_NO_RET(h.app->view_row_status(0) == hydra::store::RecordStatus::Ready);
 }
 
 // With a bad hydra_rules.ini, the click shows only today's "Analysis is
