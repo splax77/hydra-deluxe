@@ -2241,16 +2241,6 @@
         },
         {
           "file": "src/ui/library_toolbar.cpp",
-          "line_text": "const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +",
-          "why": "P3: names each game's database file"
-        },
-        {
-          "file": "src/ui/library_toolbar.cpp",
-          "line_text": "std::string(app::database_file_name(app::GameMode::CloneHero));",
-          "why": "P3: names each game's database file"
-        },
-        {
-          "file": "src/ui/library_toolbar.cpp",
           "line_text": "mode_segment(app, \"Clone Hero\", app::GameMode::CloneHero);",
           "why": "P1: the mode buttons"
         },
