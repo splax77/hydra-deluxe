@@ -1136,7 +1136,10 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
             CHECK(j["multiplier_shown"].get<int>() == c.multiplier_shown);
             const nlohmann::json& by = j["paid_by"];
             CHECK(by.size() == c.paid_by.size());
-            if (by.size() != c.paid_by.size()) continue;
+            if (by.size() != c.paid_by.size()) {
+                if (!c.paid_by.empty()) ++paid;
+                continue;
+            }
             for (size_t k = 0; k < c.paid_by.size(); ++k) {
                 CHECK(by[k]["act_tick"].get<int64_t>() == c.paid_by[k].act_tick);
                 CHECK(by[k]["deact_tick"].get<int64_t>() == c.paid_by[k].deact_tick);

@@ -1369,8 +1369,7 @@ TEST_CASE("activation jumps: nearest activation before or after the playhead") {
         const std::optional<double> prev = activation_jump_ms(pd.scene, acts[i].ms, -1);
         if (i + 1 < acts.size()) {
             CHECK(next.has_value());
-            if (!next.has_value()) continue;
-            CHECK(*next == doctest::Approx(want[i + 1]));
+            if (next.has_value()) CHECK(*next == doctest::Approx(want[i + 1]));
             // Between activation i and the next, each way lands on one of the two.
             const double mid = (acts[i].ms + acts[i + 1].ms) / 2.0;
             CHECK(activation_jump_ms(pd.scene, mid, +1) == doctest::Approx(want[i + 1]));
