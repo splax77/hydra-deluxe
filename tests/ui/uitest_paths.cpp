@@ -1485,9 +1485,9 @@ bool open_tapped_out(ImGuiTestContext* ctx) {
 // no wider than the box (the box's ##sq<act>_<k> child, its one squeeze).
 void check_tapped_out_box_fits() {
     ImGuiWindow* box = window_named("##sq4_0");
-    IM_CHECK(box != nullptr);
+    IM_CHECK_NO_RET(box != nullptr);
     if (!box) return;
-    IM_CHECK_LE(box->ContentSize.x, box->ContentRegionRect.GetWidth() + 0.5f);
+    IM_CHECK_LE_NO_RET(box->ContentSize.x, box->ContentRegionRect.GetWidth() + 0.5f);
 }
 
 // The pieces a Dynamic Hit Window row draws, from the row view the tab drew
@@ -1615,12 +1615,12 @@ bool has_window_row(const hydra::app::ActivationRowView& a) {
 // squeeze word (core::role_word) before its window, since its one note is
 // neither end of a squeeze.
 void check_early_fill_window(Harness& h, const hydra::app::WindowRowView& w) {
-    for (const std::string& piece : window_pieces(w)) IM_CHECK(on_screen(h, piece));
+    for (const std::string& piece : window_pieces(w)) IM_CHECK_NO_RET(on_screen(h, piece));
     const std::string front = hydra::role_word(hydra::EndRole::Frontend);
     const std::string back = hydra::role_word(hydra::EndRole::Backend);
     for (const hydra::app::WindowFigure& f : w.figures) {
-        IM_CHECK(!on_screen(h, front + " " + f.figure));
-        IM_CHECK(!on_screen(h, back + " " + f.figure));
+        IM_CHECK_NO_RET(!on_screen(h, front + " " + f.figure));
+        IM_CHECK_NO_RET(!on_screen(h, back + " " + f.figure));
     }
 }
 
@@ -1632,84 +1632,91 @@ void check_early_fill_window(Harness& h, const hydra::app::WindowRowView& w) {
 void test_paths_hit_window(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_burnout(ctx)) return;
-    IM_CHECK(!on_screen(h, hydra::app::kDynamicHitWindowLabel));  // every row starts closed
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kDynamicHitWindowLabel));  // every row starts closed
     {
         // With every row closed, row 1 has a tag in the view but draws none,
         // and is as tall as a row with no tags.
         const hydra::app::ActivationsView& closed = shown_activations(*h.app);
-        IM_CHECK(!closed.acts.empty());
+        IM_CHECK_NO_RET(!closed.acts.empty());
         if (closed.acts.empty()) return;
-        IM_CHECK_GE(check_closed_row_untagged(ctx, h, closed, closed.acts[0]), 1);
+        if (ctx->IsError()) return;
+        IM_CHECK_GE_NO_RET(check_closed_row_untagged(ctx, h, closed, closed.acts[0]), 1);
     }
 
     // Burnout's activation 1 has a squeeze with a window row.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act1");
     ctx->Yield(2);
     const hydra::app::ActivationsView& burnout = shown_activations(*h.app);
-    IM_CHECK_GE(burnout.acts.size(), static_cast<size_t>(2));
+    IM_CHECK_GE_NO_RET(burnout.acts.size(), static_cast<size_t>(2));
     if (burnout.acts.size() < 2) return;
     size_t k1 = burnout.acts[0].squeeze_windows.size();
     for (size_t k = 0; k < burnout.acts[0].squeeze_windows.size(); ++k)
         if (burnout.acts[0].squeeze_windows[k] && k1 == burnout.acts[0].squeeze_windows.size()) k1 = k;
-    IM_CHECK(k1 < burnout.acts[0].squeeze_windows.size());
+    IM_CHECK_NO_RET(k1 < burnout.acts[0].squeeze_windows.size());
     if (k1 >= burnout.acts[0].squeeze_windows.size()) return;
     const hydra::app::WindowRowView w1 = *burnout.acts[0].squeeze_windows[k1];
-    for (const std::string& piece : window_pieces(w1)) IM_CHECK(on_screen(h, piece));
+    for (const std::string& piece : window_pieces(w1)) IM_CHECK_NO_RET(on_screen(h, piece));
     // The opened row keeps its tag under its badge, and the squeeze's box
     // draws no pill: nothing below the box's own background is in the shared
     // fill or in the row's tag fill (window_tag_pill).
-    IM_CHECK_GE(check_row_tags(ctx, h, burnout.acts[0]), 1);
+    if (ctx->IsError()) return;
+    IM_CHECK_GE_NO_RET(check_row_tags(ctx, h, burnout.acts[0]), 1);
     {
         const std::string box_id = "##sq1_" + std::to_string(k1);
         ImGuiWindow* box = window_named(box_id.c_str());
-        IM_CHECK(box != nullptr);
+        IM_CHECK_NO_RET(box != nullptr);
         if (!box) return;
         // The box's own background, in the shared fill, starts at its top.
         int shared_below_top = 0;
         for (const ImRect& p : drawn_pills(box->Rect(), box_id.c_str()))
             if (p.Min.y > box->Pos.y + 2.0f) ++shared_below_top;
-        IM_CHECK_EQ(shared_below_top, 0);
+        IM_CHECK_EQ_NO_RET(shared_below_top, 0);
         // Fails if the box still draws the tag.
-        IM_CHECK(drawn_pills(box->Rect(), box_id.c_str(), hydra::ui::window_tag_pill(w1.is_short).fill)
+        IM_CHECK_NO_RET(drawn_pills(box->Rect(), box_id.c_str(), hydra::ui::window_tag_pill(w1.is_short).fill)
                      .empty());
     }
 
     // Activation 2 has no window row in the view, and none shows.
-    IM_CHECK(!has_window_row(burnout.acts[1]));
+    IM_CHECK_NO_RET(!has_window_row(burnout.acts[1]));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act2");  // opens row 2, closes row 1
     ctx->Yield(2);
-    IM_CHECK(only_row_open(h.app->details_ui.paths_tab.ui(), 1));
-    IM_CHECK(!on_screen(h, hydra::app::kDynamicHitWindowLabel));
+    IM_CHECK_NO_RET(only_row_open(h.app->details_ui.paths_tab.ui(), 1));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kDynamicHitWindowLabel));
     // Closed again, row 1 drops its tag and its extra height.
-    IM_CHECK_GE(check_closed_row_untagged(ctx, h, burnout, burnout.acts[0]), 1);
+    if (ctx->IsError()) return;
+    IM_CHECK_GE_NO_RET(check_closed_row_untagged(ctx, h, burnout, burnout.acts[0]), 1);
 
     // Tapped Out's activation 4 has a squeeze with a window row and an early
     // fill with its own box and row; activation 3 has an early fill with its
     // own box and row.
+    if (ctx->IsError()) return;
     if (!open_tapped_out(ctx)) return;
     const std::vector<hydra::app::ActivationRowView> tapped = shown_activations(*h.app).acts;
-    IM_CHECK_GE(tapped.size(), static_cast<size_t>(4));
+    IM_CHECK_GE_NO_RET(tapped.size(), static_cast<size_t>(4));
     if (tapped.size() < 4) return;
     const hydra::app::ActivationRowView& act4 = tapped[3];
     const hydra::app::ActivationRowView& act3 = tapped[2];
-    IM_CHECK(!act4.squeeze_windows.empty() && act4.squeeze_windows[0].has_value());
-    IM_CHECK(!act4.early_fill.empty() && act4.early_fill_window.has_value());
-    IM_CHECK(!act3.early_fill.empty() && act3.early_fill_window.has_value());
+    IM_CHECK_NO_RET(!act4.squeeze_windows.empty() && act4.squeeze_windows[0].has_value());
+    IM_CHECK_NO_RET(!act4.early_fill.empty() && act4.early_fill_window.has_value());
+    IM_CHECK_NO_RET(!act3.early_fill.empty() && act3.early_fill_window.has_value());
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##act4");
     ctx->Yield(2);
     for (const std::string& piece : window_pieces(*act4.squeeze_windows[0]))
-        IM_CHECK(on_screen(h, piece));
-    IM_CHECK(on_screen(h, act4.early_fill));
-    IM_CHECK(window_named("##ef4") != nullptr);
+        IM_CHECK_NO_RET(on_screen(h, piece));
+    IM_CHECK_NO_RET(on_screen(h, act4.early_fill));
+    IM_CHECK_NO_RET(window_named("##ef4") != nullptr);
     check_early_fill_window(h, *act4.early_fill_window);
     // Its timings' tags, the squeeze's and the early fill's among them, sit
     // under their own badges.
     {
         int tagged = 0;
         for (const hydra::app::ActivationBadge& b : act4.badges) tagged += b.tag ? 1 : 0;
-        IM_CHECK_GE(tagged, 2);
-        IM_CHECK_EQ(check_row_tags(ctx, h, act4), tagged);
+        IM_CHECK_GE_NO_RET(tagged, 2);
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ_NO_RET(check_row_tags(ctx, h, act4), tagged);
     }
     if (ctx->IsError()) return;
     check_tapped_out_box_fits();
@@ -1717,8 +1724,8 @@ void test_paths_hit_window(ImGuiTestContext* ctx) {
 
     ctx->ItemClick("**/##act3");  // opens row 3, closes row 4
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, act3.early_fill));
-    IM_CHECK(window_named("##ef3") != nullptr);
+    IM_CHECK_NO_RET(on_screen(h, act3.early_fill));
+    IM_CHECK_NO_RET(window_named("##ef3") != nullptr);
     check_early_fill_window(h, *act3.early_fill_window);
 }
 
@@ -1738,23 +1745,24 @@ void test_paths_hit_window_narrow(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/##act4");
     ctx->Yield(3);
     const std::vector<hydra::app::ActivationRowView> tapped = shown_activations(*h.app).acts;
-    IM_CHECK_GE(tapped.size(), static_cast<size_t>(4));
+    IM_CHECK_GE_NO_RET(tapped.size(), static_cast<size_t>(4));
     if (tapped.size() < 4) return;
     const hydra::app::ActivationRowView& act4 = tapped[3];
-    IM_CHECK(!act4.squeeze_windows.empty() && act4.squeeze_windows[0].has_value());
+    IM_CHECK_NO_RET(!act4.squeeze_windows.empty() && act4.squeeze_windows[0].has_value());
     if (ctx->IsError()) return;
     const hydra::app::WindowRowView& w = *act4.squeeze_windows[0];
     // Logged, so a run shows whether the switch changes this box at all.
     ctx->LogInfo("the box's view holds an Effective line: %d", w.effective.has_value());
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
     for (const bool on : {false, true}) {
+        if (ctx->IsError()) return;
         if (!set_effective_switch(ctx, on)) return;
         ctx->Yield(3);
         ctx->LogInfo("switch %s", on ? "on" : "off");
-        for (const std::string& piece : window_pieces(w)) IM_CHECK(on_screen(h, piece));
+        for (const std::string& piece : window_pieces(w)) IM_CHECK_NO_RET(on_screen(h, piece));
         // Fails if the switch on hides the box's Effective line, so the fit
         // below was measured without it.
-        if (on && w.effective) IM_CHECK(effective_line_drawn_under(visible_text(h), w));
+        if (on && w.effective) IM_CHECK_NO_RET(effective_line_drawn_under(visible_text(h), w));
         check_tapped_out_box_fits();
         if (ctx->IsError()) return;
     }
@@ -1864,20 +1872,20 @@ bool open_shown_squeeze(ImGuiTestContext* ctx, const ShownSqueeze& found) {
 void check_effective_off(ImGuiTestContext* ctx, Harness& h, const hydra::app::ActivationRowView& a) {
     const std::string text = visible_text(h);
     // Fails if the Effective line is drawn with the switch off.
-    IM_CHECK(text.find(hydra::app::kEffectiveLabel) == std::string::npos);
+    IM_CHECK_NO_RET(text.find(hydra::app::kEffectiveLabel) == std::string::npos);
     // Fails if a scale line is drawn with the switch off.
     for (const hydra::app::InkRun& line : held_scale_lines(a)) {
         ctx->LogInfo("scale line \"%s\"", line.text.c_str());
-        IM_CHECK(text.find(line.text) == std::string::npos);
+        IM_CHECK_NO_RET(text.find(line.text) == std::string::npos);
     }
     // Fails if the switch off still hides a line it must not, the
     // unknown-scale guard: what the view gives for the switch off is drawn.
     for (const hydra::app::InkRun& line : hydra::app::scale_lines(a, false))
-        IM_CHECK(text.find(line.text) != std::string::npos);
+        IM_CHECK_NO_RET(text.find(line.text) != std::string::npos);
     // Fails if an "(eff. ...)" is drawn in a sentence or a Rating.
     for (const std::string& s : span_texts(a)) {
         ctx->LogInfo("figure \"%s\"", s.c_str());
-        IM_CHECK(text.find(s) == std::string::npos);
+        IM_CHECK_NO_RET(text.find(s) == std::string::npos);
     }
     // Fails if hiding the figure lost, moved or cut the words around it: each
     // sentence and each Rating is drawn whole with only its figure left out.
@@ -1885,12 +1893,12 @@ void check_effective_off(ImGuiTestContext* ctx, Harness& h, const hydra::app::Ac
     for (const hydra::app::TextLine& s : a.squeeze_sentences) {
         const std::vector<hydra::app::InkRun> runs = hydra::app::sentence_runs(s, false);
         ctx->LogInfo("sentence %s", describe_runs(runs).c_str());
-        IM_CHECK(runs_drawn(text, runs, false));
+        IM_CHECK_NO_RET(runs_drawn(text, runs, false));
     }
     for (const hydra::app::BackendRowView& r : a.backends) {
         const std::vector<hydra::app::InkRun> runs = hydra::app::rating_runs(r, false);
         ctx->LogInfo("rating %s", describe_runs(runs).c_str());
-        IM_CHECK(runs_drawn(text, runs, false));
+        IM_CHECK_NO_RET(runs_drawn(text, runs, false));
     }
 }
 
@@ -1905,22 +1913,22 @@ void check_effective_on(ImGuiTestContext* ctx, Harness& h, const hydra::app::Act
         const bool under = effective_line_drawn_under(text, *w);
         ctx->LogInfo("Effective line \"%s %s\" under its window line: %d",
                      w->effective->word.c_str(), w->effective->figure.c_str(), under);
-        IM_CHECK(under);
+        IM_CHECK_NO_RET(under);
     }
     // Fails if a scale line the view gives for the switch on is not drawn.
     for (const hydra::app::InkRun& line : hydra::app::scale_lines(a, true)) {
         ctx->LogInfo("scale line \"%s\"", line.text.c_str());
-        IM_CHECK(text.find(line.text) != std::string::npos);
+        IM_CHECK_NO_RET(text.find(line.text) != std::string::npos);
     }
     // Fails if a sentence or a Rating is not drawn as its runs for the switch
     // on, in order: its "(eff. ...)" still hidden, or drawn away from its words.
     for (const hydra::app::TextLine& s : a.squeeze_sentences) {
         ctx->LogInfo("sentence \"%s\"", s.text.c_str());
-        IM_CHECK(runs_drawn(text, hydra::app::sentence_runs(s, true), true));
+        IM_CHECK_NO_RET(runs_drawn(text, hydra::app::sentence_runs(s, true), true));
     }
     for (const hydra::app::BackendRowView& r : a.backends) {
         ctx->LogInfo("rating \"%s\"", r.rating.c_str());
-        IM_CHECK(runs_drawn(text, hydra::app::rating_runs(r, true), true));
+        IM_CHECK_NO_RET(runs_drawn(text, hydra::app::rating_runs(r, true), true));
     }
 }
 
@@ -1973,7 +1981,7 @@ void test_paths_effective_line(ImGuiTestContext* ctx) {
     const hydra::Path* path = h.app->details_ui.selected_path;
     const hydra::ActivationWalk acts = path->walk_activations();
     const std::vector<hydra::app::ActivationRowView> view = shown_activations(*h.app).acts;
-    IM_CHECK_EQ(acts.size(), view.size());
+    IM_CHECK_EQ_NO_RET(acts.size(), view.size());
     if (ctx->IsError()) return;
     const hydra::Activation& act = acts[found->act];
     const hydra::app::ActivationRowView& av = view[found->act];
@@ -1987,22 +1995,22 @@ void test_paths_effective_line(ImGuiTestContext* ctx) {
         hydra::squeeze_window_ends(act, found->k, *h.app->viewed.chords,
                                    h.app->viewed.timing ? &*h.app->viewed.timing : nullptr,
                                    h.app->settings.rules.sqout_rule);
-    IM_CHECK(ends && ends->frontend_effective_ms);
-    IM_CHECK_EQ(av.squeeze_windows.size(), act.sqinouts.size());
+    IM_CHECK_NO_RET(ends && ends->frontend_effective_ms);
+    IM_CHECK_EQ_NO_RET(av.squeeze_windows.size(), act.sqinouts.size());
     if (ctx->IsError()) return;
     const std::optional<hydra::app::WindowRowView>& w = av.squeeze_windows[found->k];
-    IM_CHECK(w && w->effective);
+    IM_CHECK_NO_RET(w && w->effective);
     if (ctx->IsError()) return;
     const std::string word = hydra::role_word(hydra::EndRole::Frontend);
     const std::string figure = hydra::format_ms(*ends->frontend_effective_ms);
-    IM_CHECK_STR_EQ(w->effective->word.c_str(), word.c_str());
-    IM_CHECK_STR_EQ(w->effective->figure.c_str(), figure.c_str());
+    IM_CHECK_STR_EQ_NO_RET(w->effective->word.c_str(), word.c_str());
+    IM_CHECK_STR_EQ_NO_RET(w->effective->figure.c_str(), figure.c_str());
     {
         const std::string text = visible_text(h);
         const std::vector<size_t> line_ends = window_line_ends(text, *w);
-        IM_CHECK(!line_ends.empty());
+        IM_CHECK_NO_RET(!line_ends.empty());
         for (const size_t end : line_ends)
-            IM_CHECK(run_at(text, {hydra::app::kEffectiveLabel, word, figure}, end) !=
+            IM_CHECK_NO_RET(run_at(text, {hydra::app::kEffectiveLabel, word, figure}, end) !=
                      std::string::npos);
     }
 
@@ -2018,31 +2026,33 @@ void test_paths_effective_line(ImGuiTestContext* ctx) {
                                            h.app->settings.rules.sqout_rule);
             const bool shown = e && e->priced && e->priced->shown();
             const std::vector<size_t> line_ends = window_line_ends(text, *av.squeeze_windows[k]);
-            IM_CHECK(!line_ends.empty());
-            for (const size_t end : line_ends) IM_CHECK(effective_label_follows(text, end) == shown);
+            IM_CHECK_NO_RET(!line_ends.empty());
+            for (const size_t end : line_ends) IM_CHECK_NO_RET(effective_label_follows(text, end) == shown);
         }
     }
 
     // An early fill's box: Tapped Out's activation 3. The switch is still on,
     // so a missing Effective line there is the early fill having none, not
     // the switch hiding it.
+    if (ctx->IsError()) return;
     if (!open_tapped_out(ctx)) return;
-    IM_CHECK(effective_figures_on(h));
+    IM_CHECK_NO_RET(effective_figures_on(h));
     const std::vector<hydra::app::ActivationRowView> tapped = shown_activations(*h.app).acts;
-    IM_CHECK_GE(tapped.size(), static_cast<size_t>(3));
+    IM_CHECK_GE_NO_RET(tapped.size(), static_cast<size_t>(3));
     if (tapped.size() < 3) return;
     const hydra::app::ActivationRowView& act3 = tapped[2];
-    IM_CHECK(!act3.early_fill.empty() && act3.early_fill_window.has_value());
+    IM_CHECK_NO_RET(!act3.early_fill.empty() && act3.early_fill_window.has_value());
     if (ctx->IsError()) return;
-    IM_CHECK(!act3.early_fill_window->effective.has_value());
+    IM_CHECK_NO_RET(!act3.early_fill_window->effective.has_value());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##act3");
     ctx->Yield(2);
-    IM_CHECK(window_named("##ef3") != nullptr);
+    IM_CHECK_NO_RET(window_named("##ef3") != nullptr);
     {
         const std::string text = visible_text(h);
         const std::vector<size_t> line_ends = window_line_ends(text, *act3.early_fill_window);
-        IM_CHECK(!line_ends.empty());
-        for (const size_t end : line_ends) IM_CHECK(!effective_label_follows(text, end));
+        IM_CHECK_NO_RET(!line_ends.empty());
+        for (const size_t end : line_ends) IM_CHECK_NO_RET(!effective_label_follows(text, end));
     }
 }
 
