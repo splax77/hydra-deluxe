@@ -573,12 +573,16 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     // shows only in the tooltip the cut cell carries. So, as the library
     // test's folder_under_title does for a cut folder, the mouse rests on the
     // row's Charter cell while the frame's text is read, and is put back after.
-    // A charter that fits is in the frame's text either way.
+    // A charter that fits is in the frame's text either way. The install's
+    // table has two-line rows (render_table in ui/library_table.cpp) and the
+    // cell's text and tooltip sit on the first line only, so the mouse rests
+    // half a line below the row's top, not at its middle, which falls in the
+    // gap between the lines.
     const ImGuiTestItemInfo charter_header = ctx->ItemInfo("//Hydra/**/Charter");
     const ImGuiTestItemInfo song_row = ctx->ItemInfo(("//Hydra/**/" + escape_ref(row.title)).c_str());
     if (ctx->IsError()) return;
     const ImVec2 back = ImGui::GetIO().MousePos;
-    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.GetCenter().y));
+    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.Min.y + ImGui::GetTextLineHeight() * 0.5f));
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, charter); }, 5));
     if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
 
