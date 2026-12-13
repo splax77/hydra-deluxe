@@ -361,6 +361,7 @@ void test_batch_confirm_safe_paths(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.safe_paths; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     confirm_reads(true);
 }
 

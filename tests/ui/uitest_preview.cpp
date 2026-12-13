@@ -441,6 +441,7 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(ctx->ItemInfo("**/##solo_box", ImGuiTestOpFlags_NoError).ID != 0);
     if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
+    if (ctx->IsError()) return;
     check_solo_hugs_highway(ctx, pc);
     IM_CHECK_EQ_NO_RET(pc.overlay_scale(), scale);
     if (ctx->IsError()) return;
@@ -479,6 +480,7 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->Yield(2);
     check_overlay_boxes(ctx);
+    if (ctx->IsError()) return;
     // The one-line result keeps the left edge the two-line box had.
     IM_CHECK_EQ_NO_RET(ctx->ItemInfo("**/##solo_box").RectFull.Min.x, playing_left);
     if (ctx->IsError()) return;
@@ -577,6 +579,7 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
             if (ctx->IsError()) return;
             ctx->Yield(2);
             check_overlay_boxes(ctx);
+            if (ctx->IsError()) return;
             IM_CHECK_NO_RET(screenshot(ctx, "drain-box-active.png"));
             saved = true;
         }
@@ -740,6 +743,7 @@ void test_preview_overlay_fit(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(pc.overlay_scale(), 1.0f);  // a wide panel: full size
     if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(screenshot(ctx, "overlay-fit-wide.png"));
 
     DisplayWidth narrow(h, 640);
@@ -749,6 +753,7 @@ void test_preview_overlay_fit(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(pc.overlay_scale() >= hydra::render::kOverlayMinScale);
     if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(screenshot(ctx, "overlay-fit-narrow.png"));
 }
 
@@ -1185,6 +1190,7 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->settings.view_prodrums);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     pc.pause();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
 }
@@ -1372,6 +1378,7 @@ void test_preview_activation_jumps(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_LeftBracket);
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), checked_activation(ctx, best, count >= 2 ? count - 2 : 0).ms, 0.5);
+    if (ctx->IsError()) return;
     // Nothing before the first activation: the playhead stays.
     pc.seek_ms(act1);
     ctx->ItemClick("**/< Act##prevact");

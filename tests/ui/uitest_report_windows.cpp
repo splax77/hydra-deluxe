@@ -254,6 +254,7 @@ bool real_path_fixture(ImGuiTestContext* ctx,
                        bool (*batch)(ImGuiTestContext*) = batch_first_chart) {
     Harness& h = harness(ctx);
     if (!batch(ctx)) return false;
+    if (ctx->IsError()) return false;
     IM_CHECK_RETV(wait_until(ctx, [&] {
         return h.app->report_job == nullptr && h.app->path_report.result != nullptr;
     }, 60), false);
@@ -1511,6 +1512,7 @@ void test_open_path(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(path_window() == nullptr);
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
 
     // The toolbar's Open path report. The Esc above only hid the window
     // (D271 item 7), so it shows the same rows at once, with no build.
@@ -1660,6 +1662,7 @@ void test_row_click(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(batch_search(ctx, title));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
 
     // Optimal paths only leaves the one row of the current mode.
     h.app->show_path_report();
@@ -1696,6 +1699,7 @@ std::string shown_count(Harness& h) {
 bool open_batch_report(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!batch_first_chart(ctx)) return false;
+    if (ctx->IsError()) return false;
     h.app->show_path_report();
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, false);
@@ -1944,6 +1948,7 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(h.app->path_report.batch_finished.has_value(), );
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
 
     // Each strip sentence as its owner writes it for this report.
     namespace frame = hydra::ui::report_frame;
