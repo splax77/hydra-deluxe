@@ -40,6 +40,8 @@ class SongSource;
 
 namespace hydra::app {
 
+class StageTourSongs;  // app/stagetour_song.h
+
 // One audio track for the Preview. A loose track names a file on disk (`path`
 // set, `bytes` empty); a container track carries its extracted, decompressed
 // bytes (`bytes` set, `path` empty). `label` is a short stem name for display
@@ -207,11 +209,15 @@ struct StageTourPreviewAudio {
 };
 
 // The audio half for a Stage Tour song: the song `song_id`'s sound bank,
-// decrypted through `source`, and its tracks (stagetour_preview_tracks). It
-// throws nothing for a failure of the sound itself: that comes back in the
-// result, and the chart still previews. `source` must not be in use on another
-// thread during the call.
-StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id);
+// decrypted by `source`'s song_audio, on a decryptor opened for that one read,
+// and its tracks (stagetour_preview_tracks). It throws nothing for a failure of
+// the sound itself: that comes back in the result, and the chart still
+// previews.
+StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);
+
+// The same, for the install the process holds open (open_stage_tour_songs,
+// app/stagetour_song.h), through StageTourSongs::song_audio.
+StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& install, std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 

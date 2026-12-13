@@ -73,7 +73,9 @@ std::vector<uint8_t> read_song_audio(const PackageIndex& index, const KeyAssets&
                                      std::string_view song_id);
 
 // An install folder opened for reading songs: its package index, its key
-// assets and a decryptor, each read once.
+// assets and a decryptor, each read once. The app and every tool hold one per
+// install through app::open_stage_tour_songs (app/stagetour_song.h); only a
+// test builds its own.
 class SongSource {
 public:
     // How the source decrypts. Dll is the install's own AssetLoading.dll.
@@ -92,8 +94,12 @@ public:
     // read_song_file on this install.
     std::vector<uint8_t> song_file(std::string_view song_id);
 
-    // read_song_audio on this install.
-    std::vector<uint8_t> song_audio(std::string_view song_id);
+    // read_song_audio on this install, through a decryptor of the same kind
+    // opened for this one read and closed after it, with this source's index
+    // and keys. A whole audio read is many decryptor calls, so it never runs
+    // on the source's own decryptor, which song_file uses. It may run on
+    // another thread while song_file runs.
+    std::vector<uint8_t> song_audio(std::string_view song_id) const;
 
     const ByteSource& package() const { return package_; }
     const PackageIndex& index() const { return index_; }
@@ -101,6 +107,8 @@ public:
     Decryptor& decryptor() { return *decryptor_; }
 
 private:
+    InstallFiles files_;
+    Decrypt decrypt_;
     ByteSource package_;  // read by the pass-through decryptor, so declared before it
     PackageIndex index_;
     KeyAssets keys_;

@@ -15,9 +15,28 @@ namespace {
 
 stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Decrypt::Dll;
 
+// The install open_stage_tour_songs holds, with the three values it was opened
+// with. Guarded by its own lock, which an open holds while it reads, so two
+// readers asking at once share one open.
+struct HeldInstall {
+    std::mutex lock;
+    std::string folder;
+    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+    std::string build_id;
+    std::shared_ptr<StageTourSongs> songs;
+};
+
+HeldInstall& held_install() {
+    static HeldInstall held;
+    return held;
+}
+
 }  // namespace
 
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) { g_stage_tour_decrypt = decrypt; }
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) {
+    g_stage_tour_decrypt = decrypt;
+    release_stage_tour_songs();
+}
 
 stagetour::SongSource::Decrypt stage_tour_decrypt() { return g_stage_tour_decrypt; }
 
@@ -63,6 +82,54 @@ ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex&
         HydraRecord record = analyze_chart(song, settings, on_progress);
         return AnalysisResult{std::move(record), std::move(song)};
     };
+}
+
+StageTourSongs::StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt,
+                               std::string build_id)
+    : build_id_(std::move(build_id)), source_(folder, decrypt) {}
+
+std::vector<uint8_t> StageTourSongs::song_file(std::string_view song_id) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    return source_.song_file(song_id);
+}
+
+std::vector<uint8_t> StageTourSongs::song_audio(std::string_view song_id) const {
+    return source_.song_audio(song_id);
+}
+
+StageTourScan StageTourSongs::scan() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    return scan_stage_tour_package(source_.package(), source_.keys(), source_.decryptor(), build_id_);
+}
+
+std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
+                                                      stagetour::SongSource::Decrypt decrypt,
+                                                      const std::string& build_id) {
+    HeldInstall& held = held_install();
+    const std::lock_guard<std::mutex> hold(held.lock);
+    if (held.songs && held.folder == folder && held.decrypt == decrypt && held.build_id == build_id)
+        return held.songs;
+    // Another install: the old one goes once its last holder drops it.
+    held.songs.reset();
+    auto songs = std::make_shared<StageTourSongs>(folder, decrypt, build_id);
+    held.folder = folder;
+    held.decrypt = decrypt;
+    held.build_id = build_id;
+    held.songs = songs;
+    return songs;
+}
+
+void release_stage_tour_songs() {
+    HeldInstall& held = held_install();
+    const std::lock_guard<std::mutex> hold(held.lock);
+    held.songs.reset();
+}
+
+ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs) {
+    StageTourSongs& open = *songs;
+    return [songs = std::move(songs), inner = stage_tour_item_analyzer(open.source_, open.lock_)](
+               const ScanItem& item, const AnalysisSettings& settings,
+               const std::function<void(float)>& on_progress) { return inner(item, settings, on_progress); };
 }
 
 }  // namespace hydra::app
