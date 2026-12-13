@@ -466,7 +466,7 @@ Nothing the user approved is out of this plan, and no blocker is established yet
 
 No task asks for a Hydra build. The main session runs each hooks task's own test file on its branch, then the whole hook suite once on the join, because W2, W6 and W11 change `percall.py`, which every call runs through. Those three edit that file one after another, W2 first, then W6, then W11, each on the tip the one before left. W10 and W11 share `chat_check.py` and `wake.py` the same way. W7 needs only the pointer check.
 
-The next section's five items are the ones the user's approved proposal put under "Later, or only if those fall short". The source is `C:\Users\Patrick\AppData\Local\Temp\claude\s\832435677980\scratchpad\approved-proposal-2026-12-13.md`, copied whole above. That section holds only its table, because the hook reads every other line under it as an exclusion. The first version of this plan also left the main session's chat text out and asked the user about it; that is withdrawn, and chat text is in the plan as W10 and W11.
+The next section's five items are the ones the main session's proposal put under "Later, or only if those fall short". The user answered that proposal with "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b). The proposal's text is `C:\Users\Patrick\AppData\Local\Temp\claude\s\832435677980\scratchpad\approved-proposal-2026-12-13.md`, copied whole above. That section holds only its table, because the hook reads every other line under it as an exclusion. The first version of this plan also left the main session's chat text out and asked the user about it; that is withdrawn, and chat text is in the plan as W10 and W11.
 
 ## Out of scope
 
