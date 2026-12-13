@@ -59,7 +59,8 @@ TEST_CASE("stage tour library: the search tips name early fills only in a game t
         const std::vector<app::SearchTip>& tips = app::search_tips(game);
         const bool early_fills = hydra::has_early_fill(app::game_rules(game));
         // Every game has the same keys, with the same examples, in the same order.
-        REQUIRE(tips.size() == clone_hero.size());
+        CHECK(tips.size() == clone_hero.size());
+        if (tips.size() != clone_hero.size()) continue;
         bool names_early_fill = false;
         for (size_t i = 0; i < tips.size(); ++i) {
             INFO(tips[i].example << ": " << tips[i].meaning);
@@ -222,11 +223,12 @@ TEST_CASE("stage tour library: the Album and Charter cells are what the game's s
         const hydra::store::ChartLibraryEntry* listed = nullptr;
         for (const hydra::store::ChartLibraryEntry& e : entries)
             if (e.md5 == row.entry.md5) listed = &e;
-        REQUIRE(listed != nullptr);
+        CHECK(listed != nullptr);
+        if (listed == nullptr) continue;
         INFO(listed->md5);
         // The song list names both, so an empty cell is a miss, not a match.
-        REQUIRE_FALSE(listed->album.empty());
-        REQUIRE_FALSE(listed->charter.empty());
+        CHECK_FALSE(listed->album.empty());
+        CHECK_FALSE(listed->charter.empty());
         CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnAlbum) == listed->album);
         CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnCharter) == listed->charter);
         // And the song list's own words, not only what the scan returned.

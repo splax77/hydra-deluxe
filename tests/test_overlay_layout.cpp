@@ -147,7 +147,8 @@ TEST_CASE("image_to_floor_time inverts project_to_image on the floor") {
                         project_to_image(cfg, w, h, floor_point(cfg, x, now_s, t, speed));
                     const std::optional<double> back =
                         image_to_floor_time(cfg, w, h, p, now_s, speed);
-                    REQUIRE(back.has_value());
+                    CHECK(back.has_value());
+                    if (!back.has_value()) continue;
                     CHECK(std::fabs(*back - t) <= 0.001);
                 }
             }
@@ -499,7 +500,7 @@ TEST_CASE("overlay_tops: the solo box from the middle row, under the next box's 
     for (const bool drain_drawn : {false, true}) {
         CAPTURE(drain_drawn);
         const OverlayTops t = overlay_tops(s, drain_drawn, true);
-        REQUIRE(t.next > s.mid_row);
+        CHECK(t.next > s.mid_row);
         CHECK(t.solo == doctest::Approx(t.next));
     }
 }
@@ -692,10 +693,11 @@ TEST_CASE("wrap_right_box: one line a piece when it fits") {
             text_h += piece.line_h;
             text_w = (std::max)(text_w, piece.width_of(piece.text));
         }
-        REQUIRE(text_w + p.inset * 2.0f <=
-                right_room(cfg, w, h, edge, top + text_h + p.inset * 2.0f, p.gap));
+        CHECK(text_w + p.inset * 2.0f <=
+              right_room(cfg, w, h, edge, top + text_h + p.inset * 2.0f, p.gap));
         const WrappedText t = wrap_right_box(cfg, w, h, edge, top, p.inset, p.gap, pieces);
-        REQUIRE(t.lines.size() == pieces.size());
+        CHECK(t.lines.size() == pieces.size());
+        if (t.lines.size() != pieces.size()) continue;
         for (size_t i = 0; i < pieces.size(); ++i)
             CHECK(t.lines[i] == std::vector<std::string>{pieces[i].text});
         CHECK(t.text_h == doctest::Approx(text_h));
@@ -734,7 +736,8 @@ TEST_CASE("wrap_right_box: off the lane at its lowest row, one scale for the who
             CHECK(t.text_w + p.inset * 2.0f * s <=
                   right_room(cfg, w, h, boxes.right_edge, top + box_h, p.gap) + 0.01f);
             CHECK(box_h <= boxes.next_h * s + 0.01f);
-            REQUIRE(t.lines.size() == 3);
+            CHECK(t.lines.size() == 3);
+            if (t.lines.size() != 3) continue;
             // The notation stays one line.
             CHECK(t.lines[1] == std::vector<std::string>{n.notation});
             if (t.lines[2].size() > 1) saw_wrap = true;

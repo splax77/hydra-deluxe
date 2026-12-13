@@ -127,7 +127,8 @@ TEST_CASE("mutate rewrite: with every switch off a copy reads as its original, a
         if (p.plan.copy.empty()) continue;
         CAPTURE(p.file->rel);
         const std::string& text = p.file->text;
-        REQUIRE(p.plan.include_at.has_value());
+        CHECK(p.plan.include_at.has_value());
+        if (!p.plan.include_at.has_value()) continue;
         const mutate::ReadBack rb = mutate::check_copy(p.plan.copy, text, p.plan.planted, *p.plan.include_at);
         CHECK(mutate::take_sides(rb.pieces) == text);
         for (const mutate::Numbered& n : p.plan.planted) {
@@ -137,7 +138,8 @@ TEST_CASE("mutate rewrite: with every switch off a copy reads as its original, a
             const mutate::Change c = mutate::changed_span(text, n.number, n.spot);
             // The span holds the change, and putting the original's text back
             // in its place gives the original: nothing else changed.
-            REQUIRE(on.size() >= c.start + c.text.size());
+            CHECK(on.size() >= c.start + c.text.size());
+            if (on.size() < c.start + c.text.size()) continue;
             CHECK(on.compare(c.start, c.text.size(), c.text) == 0);
             std::string back = on;
             back.replace(c.start, c.text.size(), text.substr(c.start, c.end - c.start));
@@ -187,7 +189,8 @@ TEST_CASE("mutate rewrite: a code view keeps every byte of code at its offset an
         const SourceFile& f = *p.file;
         CAPTURE(f.rel);
         const std::string view = mutate::code_view(f.text);
-        REQUIRE(view.size() == f.text.size());
+        CHECK(view.size() == f.text.size());
+        if (view.size() != f.text.size()) continue;
         for (const codelex::Piece& piece : codelex::split(f.text, codelex::Lang::Cpp)) {
             for (size_t i = piece.begin; i < piece.end; ++i) {
                 const bool edge = piece.kind == codelex::Kind::String && (i == piece.begin || i + 1 == piece.end);
@@ -258,9 +261,10 @@ TEST_CASE("mutate rewrite: a compare switch calls a helper hydra_mutant.h define
             // The call names a helper in the switch header's namespace.
             const std::string ns = "::hydra_mutant::";
             const size_t at_ns = c.text.find(ns);
-            REQUIRE(at_ns != std::string::npos);
+            CHECK(at_ns != std::string::npos);
+            if (at_ns == std::string::npos) continue;
             const size_t angle = c.text.find('<', at_ns + ns.size());
-            REQUIRE(angle != std::string::npos);
+            CHECK(angle != std::string::npos);
             const std::string helper = c.text.substr(at_ns + ns.size(), angle - at_ns - ns.size());
             CHECK(header.find("inline bool " + helper + "(") != std::string::npos);
             const std::string lhs = p.file->text.substr(*n.spot.lhs_start, *n.spot.lhs_end - *n.spot.lhs_start);

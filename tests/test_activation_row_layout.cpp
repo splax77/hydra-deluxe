@@ -114,7 +114,8 @@ void check_twice(const ActivationRowLayout& one, const ActivationRowLayout& two)
         CHECK(two.pill_x[k] == doctest::Approx(2.0f * one.pill_x[k]));
         CHECK(two.badge_y[k] == doctest::Approx(2.0f * one.badge_y[k]));
         CHECK(two.badge_line[k] == one.badge_line[k]);
-        REQUIRE(two.tag_y[k].has_value() == one.tag_y[k].has_value());
+        CHECK(two.tag_y[k].has_value() == one.tag_y[k].has_value());
+        if (two.tag_y[k].has_value() != one.tag_y[k].has_value()) continue;
         if (one.tag_y[k]) CHECK(*two.tag_y[k] == doctest::Approx(2.0f * *one.tag_y[k]));
     }
 }
@@ -353,7 +354,8 @@ TEST_CASE("activation row: pills never overlap, on one line or between lines") {
                                             widths.begin() + static_cast<std::ptrdiff_t>(count));
             const ActivationRowLayout l =
                 layout(mono(11), kBars12, scaled(badges, scale), row_w, scale);
-            REQUIRE(l.pill_x.size() == count);
+            CHECK(l.pill_x.size() == count);
+            if (l.pill_x.size() != count) return;
             const float line = kLine * scale;
             for (size_t a = 0; a < count; ++a) {
                 for (size_t b = a + 1; b < count; ++b) {
@@ -420,8 +422,9 @@ TEST_CASE("activation row: a tag beside the bars sits under its badge and grows 
             layout(mono(7), kBars3, {longest_badge_w() * scale}, kNarrowRow, scale);
         const ActivationRowLayout l = layout(mono(7), kBars3, {longest_badge_w() * scale},
                                              kNarrowRow, scale, -1.0f, {kTagW * scale});
-        REQUIRE(l.badge_lines == 0);
-        REQUIRE(l.tag_y[0].has_value());
+        CHECK(l.badge_lines == 0);
+        CHECK(l.tag_y[0].has_value());
+        if (!l.tag_y[0].has_value()) continue;
         // The badge stays where it was, flush right on the row's own line.
         CHECK(l.pill_x[0] == doctest::Approx(plain.pill_x[0]));
         CHECK(l.badge_y[0] == doctest::Approx(l.text_y));

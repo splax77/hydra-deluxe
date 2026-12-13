@@ -111,11 +111,13 @@ TEST_CASE("mutate map: a bug run's failed checks and exceptions belong to tests 
         const mutate::ListenerFile p = mutate::parse_listener(run_file(bug));
         CHECK_FALSE((p.checks.empty() && p.exceptions.empty()));
         for (const auto& checked : p.checks) {
-            REQUIRE(p.tests.count(checked.first) == 1);
+            CHECK(p.tests.count(checked.first) == 1);
+            if (p.tests.count(checked.first) != 1) continue;
             CHECK_FALSE(p.tests.at(checked.first).passed);
         }
         for (const auto& thrown : p.exceptions) {
-            REQUIRE(p.tests.count(thrown.first) == 1);
+            CHECK(p.tests.count(thrown.first) == 1);
+            if (p.tests.count(thrown.first) != 1) continue;
             CHECK_FALSE(p.tests.at(thrown.first).passed);
         }
     }
@@ -142,7 +144,8 @@ TEST_CASE("mutate map: each switch reaches exactly the tests whose record names 
     const mutate::TestMap& m = test_map();
     for (const std::string& id : m.order)
         for (const int n : m.tests.at(id).switches) {
-            REQUIRE(m.reach.count(n) == 1);
+            CHECK(m.reach.count(n) == 1);
+            if (m.reach.count(n) != 1) continue;
             CHECK(std::count(m.reach.at(n).begin(), m.reach.at(n).end(), id) == 1);
         }
     for (const auto& reached : m.reach)
@@ -172,7 +175,8 @@ TEST_CASE("mutate map: a bug run takes exactly the files of the tests that reach
     for (const int n : mutate::reached_switches(m)) {
         CAPTURE(n);
         const mutate::TestFiles files = mutate::files_for(n, m, given);
-        REQUIRE(files.has_value());
+        CHECK(files.has_value());
+        if (!files.has_value()) continue;
         CHECK(std::is_sorted(files->begin(), files->end()));
         CHECK(std::adjacent_find(files->begin(), files->end()) == files->end());
         std::set<std::string> reaching;
@@ -218,7 +222,8 @@ TEST_CASE("mutate map: every test of the mapping run gets its own time from the 
     const double run_seconds = nlohmann::json::parse(run_file("map.json")).at("seconds").get<double>();
     double own = 0;
     for (const std::string& id : m.order) {
-        REQUIRE(m.tests.at(id).seconds.has_value());
+        CHECK(m.tests.at(id).seconds.has_value());
+        if (!m.tests.at(id).seconds.has_value()) continue;
         CHECK(*m.tests.at(id).seconds >= 0);
         own += *m.tests.at(id).seconds;
     }

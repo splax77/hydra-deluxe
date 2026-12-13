@@ -197,8 +197,9 @@ TEST_CASE("generated fills: the 1.0 deadline of a 0 or negative length fill depe
     for (int64_t chord : {line, line - 100}) {
         INFO("chord tick " << chord);
         const Song song = song_with_chords({chord});
-        REQUIRE(song.sequence[0].has_activation());
-        REQUIRE(fill_start_tick(chord, *song.sequence[0].activation_length) == line);
+        CHECK(song.sequence[0].has_activation());
+        if (!song.sequence[0].has_activation()) continue;
+        CHECK(fill_start_tick(chord, *song.sequence[0].activation_length) == line);
         line_ms = song.timing().timecode(line).ms();
         deadlines.push_back(activation_fill_deadline_ms(
             song.timing(), chord, *song.sequence[0].activation_length, FillDeadlineRule::Ch10));
@@ -432,8 +433,8 @@ TEST_CASE("1.0 measure lines: the walk's last beat is the file's resolution time
     for (int percent : {kHalfSpeed, kDoubleSpeed}) {
         CAPTURE(percent);
         const Song song = ch10_at_speed(path, percent);
-        REQUIRE(song.generated_fills == FillDeadlineRule::Ch10);
-        REQUIRE(song.last_note_end_tick == normal.last_note_end_tick);
+        CHECK(song.generated_fills == FillDeadlineRule::Ch10);
+        CHECK(song.last_note_end_tick == normal.last_note_end_tick);
         const int64_t beat = ch10_last_line_tick(song) - end;
         // Half the file's beat at 50%, twice it at 200%.
         CHECK(beat * kNormalSpeedPercent == normal_beat * percent);
@@ -467,7 +468,7 @@ TEST_CASE("1.0 measure lines: the lines sit on the file's ticks at 50% and 200%,
         const Song song = ch10_at_speed(path, percent);
         const int64_t last = ch10_last_line_tick(song);
         const std::vector<int64_t> lines = ch10_lines(song, last);
-        REQUIRE_FALSE(lines.empty());
+        CHECK_FALSE(lines.empty());
         // The same ticks the 100% grid gives up to this speed's last tick.
         CHECK(lines == ch10_lines(normal, last));
         for (int64_t line : lines) {
@@ -491,7 +492,7 @@ TEST_CASE("1.0 Star Power: a bar lasts the same measures of file ticks at 50% an
     for (int percent : {kHalfSpeed, kDoubleSpeed}) {
         CAPTURE(percent);
         const Song song = ch10_at_speed(path, percent);
-        REQUIRE(song.sequence.size() == normal.sequence.size());
+        CHECK(song.sequence.size() == normal.sequence.size());
         for (const SongTimestamp& ts : song.sequence) {
             const int64_t tick = ts.timecode.ticks();
             CAPTURE(tick);

@@ -362,7 +362,8 @@ TEST_CASE("build_track_state: the sp_active field reads sp_running_in") {
         // the one window() synthesizes at t.
         const double t_s = w.t_ms / 1000.0;
         const TrackWindow win = st.window(t_s - 0.1, t_s + 0.1);
-        REQUIRE(win.size() == 1);
+        CHECK(win.size() == 1);
+        if (win.size() != 1) continue;
         CHECK(win[0].t == doctest::Approx(t_s));
         CHECK(win[0].sp_active == w.state);
     }
@@ -498,7 +499,8 @@ TEST_CASE("build_track_state: the ghost sweep holds the ghost fills and nothing 
     // the same line in the ghosted one (instant_line leaves fill_ghost out).
     for (const TrackInstant& i : none.instants()) {
         const TrackInstant* g = find(st.instants(), i.t);
-        REQUIRE(g);
+        CHECK(g);
+        if (!g) continue;
         CHECK(instant_line(*g) == instant_line(i));
     }
 }
@@ -623,8 +625,9 @@ TEST_CASE("make_lane_bounds: one taken fill equals the fill_lane toggle bounds a
              st.make_toggle_bounds(win, w.first, w.second, &TrackInstant::fill_lane))
             if (s.on) lit.push_back(s);
         std::vector<LaneSpan> lanes = st.make_lane_bounds(win, w.first, w.second);
-        REQUIRE(lanes.size() == lit.size());
-        REQUIRE(lanes.size() == 1);
+        CHECK(lanes.size() == lit.size());
+        if (lanes.size() != lit.size()) continue;
+        CHECK(lanes.size() == 1);
         for (size_t i = 0; i < lanes.size(); ++i) {
             CHECK(lanes[i].t1 == lit[i].t1);
             CHECK(lanes[i].t2 == lit[i].t2);

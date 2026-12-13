@@ -66,7 +66,7 @@ TEST_CASE("stage tour settings: every difficulty Stage Tour offers round-trips t
         CAPTURE(difficulty_name(d));
         Settings s;
         s.view_difficulty = difficulty_name(d);
-        REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+        CHECK(s.save_file(ini.path, GameMode::StageTour));
         const Settings r = Settings::load_file(ini.path);
         CHECK(r.view_difficulty == difficulty_name(d));
         CHECK(r.difficulty() == d);
@@ -80,8 +80,8 @@ TEST_CASE("stage tour settings: Beginner and Expert+ load in any case, and only 
         CAPTURE(difficulty_name(d));
         // Stage Tour offers it and Clone Hero does not, the premise of the
         // checks below.
-        REQUIRE(offered(GameMode::StageTour, d));
-        REQUIRE(!offered(GameMode::CloneHero, d));
+        CHECK(offered(GameMode::StageTour, d));
+        CHECK(!offered(GameMode::CloneHero, d));
         // The name in upper case, so a match that is not case-blind fails.
         std::string shouted = difficulty_name(d);
         for (char& c : shouted) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -330,8 +330,8 @@ TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties
     // has no reason to hold them.
     for (Difficulty d : {Difficulty::Beginner, Difficulty::ExpertPlus}) {
         CAPTURE(difficulty_name(d));
-        REQUIRE(offered(GameMode::StageTour, d));
-        REQUIRE(!offered(GameMode::CloneHero, d));
+        CHECK(offered(GameMode::StageTour, d));
+        CHECK(!offered(GameMode::CloneHero, d));
         CHECK(clone_hero.find(difficulty_name(d)) == std::string::npos);
     }
 
@@ -369,7 +369,7 @@ TEST_CASE("stage tour settings: the settings button's default label is the open 
         const ScopedGameMode open(mode);
         // What "Reset to defaults" leaves behind, the panel's own defaults.
         const Settings reset = Settings{}.with_analysis_defaults();
-        REQUIRE(settings_at_defaults(reset));
+        CHECK(settings_at_defaults(reset));
         CHECK(default_settings_button_label() == settings_button_label(reset, false));
     }
     // The premise of the Stage Tour pass: a default-built Settings is not

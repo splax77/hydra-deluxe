@@ -40,10 +40,12 @@ void for_each_best_path_squeeze(int speed_percent, Visit&& visit) {
     for (const std::string& name : split_charts()) {
         const std::string chart = corpus::chart_named(name);
         CAPTURE(name);
-        REQUIRE_FALSE(chart.empty());
+        CHECK_FALSE(chart.empty());
+        if (chart.empty()) continue;
         const Song& song = corpus::song(chart, cfg.reading(), cfg.rules);
         const HydraRecord& rec = corpus::analyzed(chart, cfg);
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         const ChordTimes chords = chord_times(song);
         const SongTiming& timing = song.timing();
         for (const Activation& act : rec.best_path().all_activations()) {
@@ -87,12 +89,14 @@ TEST_CASE("squeeze_judge_times: the lead is never below zero and each hit lands 
             ++timed;
             const SqueezeJudgeTimes t = squeeze_judge_times(*g);
             CHECK(t.lead_ms >= 0.0);
-            REQUIRE(act.squeeze_anchor_tick(k).has_value());
-            REQUIRE(act.squeeze_chord_tick(k).has_value());
+            CHECK(act.squeeze_anchor_tick(k).has_value());
+            CHECK(act.squeeze_chord_tick(k).has_value());
+            if (!act.squeeze_anchor_tick(k).has_value() || !act.squeeze_chord_tick(k).has_value()) return;
             CHECK(chords.at(*act.squeeze_anchor_tick(k)) == std::optional<int>(t.anchor_chord));
             CHECK(chords.at(*act.squeeze_chord_tick(k)) == std::optional<int>(t.squeeze_chord));
             const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, g->timing, core::default_rules().sqout_rule);
-            REQUIRE(ends.has_value());
+            CHECK(ends.has_value());
+            if (!ends.has_value()) return;
             if (safe_is_short(ends->safe_ms)) return;
             CHECK(inside_window(chords, t.anchor_chord, t.anchor_judge_ms));
             CHECK(inside_window(chords, t.squeeze_chord, t.squeeze_judge_ms));
