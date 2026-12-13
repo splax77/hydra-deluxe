@@ -1450,6 +1450,37 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
+// A scratch copy of one corpus chart folder, scanned as the library's one song, with the test sine as its song.ogg (the way the unit
+// tests' audiochart::chart_with_audio does) and, when `file_name` is not
+// empty, `stem` written beside it as that file. The corpus is never touched.
+// The song panel is opened on it, and its Preview tab is not clicked yet.
+// Returns the panel's Preview controller, or null when a step failed (the
+// check already failed).
+hydra::ui::PreviewController* open_sine_chart_details(ImGuiTestContext* ctx, const char* tag,
+                                                      const std::string& file_name,
+                                                      const std::vector<uint8_t>& stem) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    const fs::path chart = scan_scratch_overrated(ctx, tag);
+    if (ctx->IsError()) return nullptr;
+    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg", chart / "song.ogg");
+    if (!file_name.empty()) {
+        std::ofstream out(chart / fs::u8path(file_name), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(stem.data()), static_cast<std::streamsize>(stem.size()));
+        IM_CHECK_NO_RET(out.good());
+        if (ctx->IsError()) return nullptr;
+    }
+    const size_t shown = h.app->library_shown_count();
+    IM_CHECK_NO_RET(shown == (size_t)1);
+    if (shown != (size_t)1) IM_ERRORF("library shows %zu rows, expected 1", shown);
+    if (ctx->IsError()) return nullptr;
+    open_details(ctx, 0);
+    if (ctx->IsError()) return nullptr;
+    hydra::ui::PreviewController* made = h.app->preview_controller();
+    IM_CHECK_NO_RET(made != nullptr);
+    return made;
+}
+
 // The devices a test's audio device factory built: how many, and the newest.
 // `newest` is the controller's to free, so it is used only while
 // has_audio_device() says the controller still holds it.
@@ -1472,23 +1503,12 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
 
-    // The test library has no audio, so a scratch copy of one corpus chart
-    // folder gets the test sine as its song.ogg, the way the unit tests'
-    // audiochart::chart_with_audio does. The corpus is never touched.
-    const fs::path chart = scan_scratch_overrated(ctx, "audio_loss");
-    if (ctx->IsError()) return;
-    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
-                  chart / "song.ogg");
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
-    open_details(ctx, 0);
-    if (ctx->IsError()) return;
-
+    // The test library has no audio, so the song gets the test sine.
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "audio_loss", "", {});
+    if (made == nullptr) return;
     // The factory goes on this test's controller before the Preview tab first
     // draws, so the first load opens its device through it. reset_app makes a
     // fresh app, and so a fresh controller, for the next test.
-    hydra::ui::PreviewController* made = h.app->preview_controller();
-    IM_CHECK(made != nullptr);
-    if (made == nullptr) return;
     hydra::ui::PreviewController& pc = *made;
     auto devices = std::make_shared<DeviceLog>();
     pc.set_audio_device_factory(
@@ -1603,18 +1623,8 @@ void test_preview_headless_mute(ImGuiTestContext* ctx) {
     // The rest needs a muted run: in the real window a device really plays.
     if (h.attached) return;
 
-    // A scratch copy of one corpus chart folder gets the test sine as its
-    // song.ogg, as test_preview_audio_loss does, so the Preview has audio.
-    const fs::path chart = scan_scratch_overrated(ctx, "headless_mute");
-    if (ctx->IsError()) return;
-    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
-                  chart / "song.ogg");
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
-    open_details(ctx, 0);
-    if (ctx->IsError()) return;
-
-    hydra::ui::PreviewController* made = h.app->preview_controller();
-    IM_CHECK(made != nullptr);
+    // The test sine is the song's audio, so the Preview has audio.
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "headless_mute", "", {});
     if (made == nullptr) return;
     hydra::ui::PreviewController& pc = *made;
     // The factory builds through PreviewAudioDevice's own constructor, the one
@@ -1681,26 +1691,8 @@ hydra::ui::PreviewController* open_preview_with_stem(ImGuiTestContext* ctx, cons
                                                      const std::string& file_name,
                                                      const std::vector<uint8_t>& stem,
                                                      const std::shared_ptr<SourceLog>& log) {
-    namespace fs = std::filesystem;
-    Harness& h = harness(ctx);
-    reset_app(h);
-    const fs::path chart = scan_scratch_overrated(ctx, tag);
-    if (ctx->IsError()) return nullptr;
-    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg", chart / "song.ogg");
-    if (!file_name.empty()) {
-        std::ofstream out(chart / fs::u8path(file_name), std::ios::binary);
-        out.write(reinterpret_cast<const char*>(stem.data()), static_cast<std::streamsize>(stem.size()));
-        IM_CHECK_NO_RET(out.good());
-        if (ctx->IsError()) return nullptr;
-    }
-    const size_t shown = h.app->library_shown_count();
-    IM_CHECK_NO_RET(shown == (size_t)1);
-    if (shown != (size_t)1) IM_ERRORF("library shows %zu rows, expected 1", shown);
-    if (ctx->IsError()) return nullptr;
-    open_details(ctx, 0);
-    if (ctx->IsError()) return nullptr;
-    hydra::ui::PreviewController* made = h.app->preview_controller();
-    IM_CHECK_NO_RET(made != nullptr);
+    reset_app(harness(ctx));
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, tag, file_name, stem);
     if (made == nullptr) return nullptr;
     made->set_audio_device_factory(
         [log](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {

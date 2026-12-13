@@ -36,6 +36,7 @@
 #include "stagetour_bytes.h"
 #include "stagetour_install.h"
 #include "stagetour_install_folder.h"
+#include "stagetour_scan.h"
 #include "temp_util.h"
 #include "ui/app_state.h"
 #include "ui/library_model.h"  // LibraryModel, library_cell_text, kColumnAlbum
@@ -299,16 +300,7 @@ std::vector<hydra::store::ChartLibraryEntry> album_charter_entries() {
     p.manifest.assign(manifest.begin(), manifest.end());
     p.songs.push_back({"song_a", stbytes::bytes16(0x30), {stbytes::bytes16(0x40), 4096, 64}, {stbytes::bytes16(0x50), 8192, 64}});
     p.songs.push_back({"song_b", stbytes::bytes16(0x30), {stbytes::bytes16(0x41), 12288, 64}, {stbytes::bytes16(0x51), 16384, 64}});
-    const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
-    const hydra::ByteSource src = hydra::memory_byte_source(bytes);
-    st::KeyAsset key;
-    key.name = "manifest key";
-    key.data = {1, 2, 3};
-    key.md5 = p.manifest_key_asset_md5;
-    st::KeyAssets keys;
-    keys.assets.push_back(key);
-    st::PassThroughDecryptor decryptor(src);
-    return app::scan_stage_tour_package(src, keys, decryptor, "27266962").entries;
+    return stscan::scan_test_package(p);
 }
 
 }  // namespace
