@@ -55,7 +55,7 @@ Each clause of the first message, and the task that delivers it. A clause with n
 | Add this to the current review setup, which works | Every change hangs on `handback_lines.py` and the existing review pages; no second review is added (P58) |
 | The main session is a weak spot | W10 and W11, and W3 and W6 for the briefs it writes |
 | Briefs are the biggest weak spot | W3 (built briefs), W6 (no launch without a clean check) |
-| Highest value for the lowest cost | The proposal's own order, with changes 1 to 4 on one foundation and the "Later" items left out as the user approved them; cost is measured by W9 |
+| Highest value for the lowest cost | The proposal's own order, with changes 1 to 4 on one foundation. The proposal put five items under its heading "Later, or only if those fall short", and the user answered the proposal with "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b); those words do not name the items. Cost is measured by W9 |
 
 ### The revision of 2026-12-13
 
