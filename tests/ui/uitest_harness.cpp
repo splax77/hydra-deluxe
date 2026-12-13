@@ -586,19 +586,21 @@ bool tabs_placed_within(ImGuiTestContext* ctx, double seconds) {
 }
 }  // namespace
 
-// The table sits in the library's child window, and each row's Selectable
-// under a PushID of its index in the library's rows, labelled with its title
-// cell (library_table.cpp). The child window is named in full, its '/'
-// escaped, because its ID hashes its whole name.
+// The table, under the open game's id (detail::library_table_id), sits in the
+// library's child window, and each row's Selectable under a PushID of its
+// index in the library's rows, labelled with its title cell
+// (library_table.cpp). The child window is named in full, its '/' escaped,
+// because its ID hashes its whole name.
 std::string library_row_ref(const hydra::ui::AppState& app, size_t row_index) {
     const std::vector<hydra::ui::LibraryRow>& rows = app.library.rows();
     if (row_index >= rows.size()) return "";
-    const ImGuiWindow* list = window_named("##librarytable");
+    const std::string table_id = hydra::ui::detail::library_table_id(app);
+    const ImGuiWindow* list = window_named(table_id.c_str());
     if (list == nullptr || list->ParentWindow == nullptr) return "";
     std::string library_window;
     for (const char* c = list->ParentWindow->Name; *c; ++c)
         library_window += *c == '/' ? std::string("\\/") : std::string(1, *c);
-    return "//" + library_window + "/##librarytable/$$" + std::to_string(row_index) + "/" +
+    return "//" + library_window + "/" + table_id + "/$$" + std::to_string(row_index) + "/" +
            escape_ref(hydra::ui::library_cell_text(rows[row_index], hydra::ui::kColumnTitle));
 }
 

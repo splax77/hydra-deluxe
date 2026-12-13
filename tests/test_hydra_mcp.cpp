@@ -277,42 +277,54 @@ std::pair<json, std::size_t> last_record(const std::string& repo) {
     return {rec, lines};
 }
 
+// Hydra's reply to `line` in the test's own session, which must succeed. A
+// failed line's text carries the test engine's log, whose frame numbers
+// differ from one session to another, so it could not be compared.
+json raw_ok(RawLive& raw, const std::string& line) {
+    const json r = raw.send(line);
+    REQUIRE_MESSAGE(r["ok"].get<bool>(), r.dump());
+    return r;
+}
+
+// Start the helper's headless session, then scan the corpus in it and in
+// `raw`. A headless session starts on an empty database, and an empty library
+// draws no search box and no rows, so both sessions scan first, the way
+// docs/agents/ui-testing.md's command file does. A refused start or step
+// fails the test (McpClient::call).
+void start_and_scan(McpClient& mcp, RawLive& raw) {
+    mcp.call("hydra_start", {{"mode", "headless"}});
+    raw_ok(raw, "click Scan library");
+    raw_ok(raw, "wait-idle");
+    raw_ok(raw, "click //Scanning charts/Continue");
+    mcp.call("hydra_click", {{"ref", "Scan library"}});
+    mcp.call("hydra_wait_idle");
+    mcp.call("hydra_click", {{"ref", "//Scanning charts/Continue"}});
+}
+
+// A failed step's reason: the first line of its text. The live channel puts
+// the reason on a line of its own and the engine's log after it
+// (live::fail_line, tests/ui/live_protocol.h); the log's frame numbers differ
+// from one session to another, so two sessions' failures compare by this.
+std::string reason_line(const std::string& text) { return text.substr(0, text.find('\n')); }
+
 }  // namespace
 
 TEST_CASE("hydra_mcp returns Hydra's text for open, text and stop as Hydra sent it") {
     McpClient mcp;
     RawLive raw("text");
-    // A refused start would come back as plain text; the replies compared
-    // below to the raw session's would then differ and fail.
-    mcp.call("hydra_start", {{"mode", "headless"}});
+    // Every step here succeeds, so each reply is compared whole.
+    start_and_scan(mcp, raw);
 
-    // A headless session starts on an empty database, and an empty library
-    // draws no search box for open to type into, so both sessions scan the
-    // corpus first, the way docs/agents/ui-testing.md's command file does.
-    // Every step must succeed: a failed line's text carries the test
-    // engine's log, whose frame numbers differ from one session to another.
-    const auto raw_ok = [&](const std::string& line) {
-        const json r = raw.send(line);
-        REQUIRE_MESSAGE(r["ok"].get<bool>(), r.dump());
-        return r;
-    };
-    raw_ok("click Scan library");
-    raw_ok("wait-idle");
-    raw_ok("click //Scanning charts/Continue");
-    mcp.call("hydra_click", {{"ref", "Scan library"}});
-    mcp.call("hydra_wait_idle");
-    mcp.call("hydra_click", {{"ref", "//Scanning charts/Continue"}});
-
-    const json raw_open = raw_ok(std::string("open ") + kSong);
+    const json raw_open = raw_ok(raw, std::string("open ") + kSong);
     CHECK(mcp.call("hydra_open_song", {{"title", kSong}}) == raw_open["text"].get<std::string>());
 
     // Both screens settle before they are read.
-    raw_ok("wait-idle");
+    raw_ok(raw, "wait-idle");
     mcp.call("hydra_wait_idle");
-    const json raw_text = raw_ok("text");
+    const json raw_text = raw_ok(raw, "text");
     CHECK(mcp.call("hydra_text") == raw_text["text"].get<std::string>());
 
-    const json raw_filtered = raw_ok(std::string("text | ") + kSong);
+    const json raw_filtered = raw_ok(raw, std::string("text | ") + kSong);
     CHECK(mcp.call("hydra_text", {{"contains", kSong}}) == raw_filtered["text"].get<std::string>());
 
     // A plain stop of a headless session is a clean exit.
@@ -322,43 +334,35 @@ TEST_CASE("hydra_mcp returns Hydra's text for open, text and stop as Hydra sent 
 
 // A step Hydra refused, or that ran out of time, comes back as an MCP error
 // whose text is what Hydra sent; a hydra_run that stopped is an error too. A
-// step that happened is still a success.
+// step that happened is still a success. A failure's text carries the
+// engine's log after its reason, so two sessions' failures compare by their
+// reasons (reason_line).
 TEST_CASE("hydra_mcp marks a step that did not happen as an error, with Hydra's text") {
     McpClient mcp;
     RawLive raw("refused");
-    mcp.call("hydra_start", {{"mode", "headless"}});
-    const auto raw_ok = [&](const std::string& line) {
-        const json r = raw.send(line);
-        REQUIRE_MESSAGE(r["ok"].get<bool>(), r.dump());
-        return r;
-    };
-    // Both sessions scan the corpus, as in the test above, so the library
-    // has rows for the click guard to refuse.
-    raw_ok("click Scan library");
-    raw_ok("wait-idle");
-    raw_ok("click //Scanning charts/Continue");
-    mcp.call("hydra_click", {{"ref", "Scan library"}});
-    mcp.call("hydra_wait_idle");
-    mcp.call("hydra_click", {{"ref", "//Scanning charts/Continue"}});
+    // The library needs rows for the click guard to refuse.
+    start_and_scan(mcp, raw);
 
-    // A click Hydra refuses: a row's title with the search box empty. Its
-    // text holds no engine log, so the two sessions' replies are the same.
+    // A click Hydra refuses: a row's title with the search box empty.
     const json raw_click = raw.send(std::string("click ") + kSong);
     REQUIRE_MESSAGE(!raw_click["ok"].get<bool>(), raw_click.dump());
-    CHECK(mcp.call_failed("hydra_click", {{"ref", kSong}}) == raw_click["text"].get<std::string>());
+    const std::string click_reason = reason_line(raw_click["text"].get<std::string>());
+    REQUIRE_FALSE(click_reason.empty());
+    CHECK(reason_line(mcp.call_failed("hydra_click", {{"ref", kSong}})) == click_reason);
 
     // A click on a label nothing carries: the engine's own lookup fails it.
-    // Its text carries the engine's log, whose frame numbers differ from one
-    // session to another, so only the error mark is compared.
+    // The raw session is not asked, so only the error mark is checked.
     CHECK_FALSE(mcp.call_failed("hydra_click", {{"ref", "hydra_mcp test: a label no widget carries"}}).empty());
 
     // A wait that runs out of its own timeout.
     const std::string never = "hydra_mcp test: text no screen holds";
-    raw_ok("timeout 0.5");
+    raw_ok(raw, "timeout 0.5");
     const json raw_wait = raw.send("wait-text " + never);
     REQUIRE_MESSAGE(!raw_wait["ok"].get<bool>(), raw_wait.dump());
-    CHECK(mcp.call_failed("hydra_wait_text", {{"text", never}, {"timeout", 0.5}}) ==
-          raw_wait["text"].get<std::string>());
+    const std::string wait_reason = reason_line(raw_wait["text"].get<std::string>());
+    REQUIRE_FALSE(wait_reason.empty());
+    CHECK(reason_line(mcp.call_failed("hydra_wait_text", {{"text", never}, {"timeout", 0.5}})) ==
+          wait_reason);
 
     // A run that stops at its second line never runs its third.
     const std::string ran =

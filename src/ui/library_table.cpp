@@ -128,6 +128,10 @@ std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
     return out;
 }
 
+const char* library_table_id(const AppState& app) {
+    return songs_from_install(app) ? "##stagetourtable" : "##librarytable";
+}
+
 namespace {
 
 // The "Search tips" link after the line under the search box, and the popup
@@ -409,11 +413,10 @@ void render_table(AppState& app, ImVec2 size) {
     LibraryViewState::ColumnWidths& widths = app.library_ui.column_widths;
     const std::vector<ColumnSpec>& columns = widths.specs;
     // A library of songs from the game's install has every column but Folder,
-    // with each song's length under its title. Its table has its own id, so
-    // the column state hydra_ui.ini keeps for the chart folders' table is
-    // never touched by it.
+    // with each song's length under its title, in a table of its own
+    // (library_table_id).
     const bool from_install = songs_from_install(app);
-    const char* table_id = from_install ? "##stagetourtable" : "##librarytable";
+    const char* table_id = library_table_id(app);
     // A dragged column holds until the rows reload or the search changes.
     // Both counters only ever go up, so their sum moves whenever either does.
     const std::uint64_t reset_key = app.library.rows_version() + app.library.query_version();
