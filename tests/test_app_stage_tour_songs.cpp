@@ -403,7 +403,7 @@ struct StoreInstall {
     }
 };
 
-bool exists(const std::string& path) { return std::filesystem::exists(hydra::os_path(path)); }
+bool stored_file_exists(const std::string& path) { return std::filesystem::exists(hydra::os_path(path)); }
 
 }  // namespace
 
@@ -415,7 +415,7 @@ TEST_CASE("app stage tour store: a chart read once is stored, and a later run re
     const auto first = t.reopen();
     CHECK(first->song_file("song_a") == chart);
     CHECK(first->charts_decrypted() == 1);
-    CHECK(exists(t.stored_path(*first, "song_a", chart)));
+    CHECK(stored_file_exists(t.stored_path(*first, "song_a", chart)));
 
     const auto later = t.reopen();
     REQUIRE(later != first);
@@ -522,21 +522,21 @@ TEST_CASE("app stage tour store: a scan removes the stored charts the package no
     both->scan();
     const std::string a_path = t.stored_path(*both, "song_a", snares(16));
     const std::string b_path = t.stored_path(*both, "song_b", snares(20));
-    REQUIRE(exists(a_path));
-    REQUIRE(exists(b_path));
+    REQUIRE(stored_file_exists(a_path));
+    REQUIRE(stored_file_exists(b_path));
 
     // The game drops song_b.
     t.write({{"song_a", snares(16)}});
     t.reopen()->scan();
-    CHECK(exists(a_path));
-    CHECK_FALSE(exists(b_path));
+    CHECK(stored_file_exists(a_path));
+    CHECK_FALSE(stored_file_exists(b_path));
 
     // song_a's chart changes: its old copy goes, and the new one is stored.
     t.write({{"song_a", snares(24)}});
     const auto changed = t.reopen();
     changed->scan();
-    CHECK_FALSE(exists(a_path));
-    CHECK(exists(t.stored_path(*changed, "song_a", snares(24))));
+    CHECK_FALSE(stored_file_exists(a_path));
+    CHECK(stored_file_exists(t.stored_path(*changed, "song_a", snares(24))));
 }
 
 TEST_CASE("app stage tour store: a missing or cut-short stored chart is decrypted and stored again") {
@@ -547,7 +547,7 @@ TEST_CASE("app stage tour store: a missing or cut-short stored chart is decrypte
     const std::string fingerprint = StoreInstall::fingerprint(*opened, "song_a", chart);
     const std::string path = t.stored_path(*opened, "song_a", chart);
     REQUIRE(opened->song_file("song_a") == chart);
-    REQUIRE(exists(path));
+    REQUIRE(stored_file_exists(path));
 
     // The whole folder deleted.
     std::filesystem::remove_all(hydra::os_path(t.store));
