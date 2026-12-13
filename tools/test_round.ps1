@@ -17,7 +17,9 @@
 #      with its exit code and wall time, and the whole output of every command
 #      that failed. A failed command's output is its failures: each program
 #      prints only failed cases (tests/test_main.cpp) or a failed test's whole
-#      log (tests/ui/uitest_engine.cpp).
+#      log (tests/ui/uitest_engine.cpp). It also holds the last build's
+#      errors from the build folder's build_log folder; Add-BuildErrors says
+#      which files.
 #   4. One line is appended to test_results.jsonl in the folder's git common
 #      dir. Write-RoundRecord owns the file's name and fields.
 #   5. The console gets the brief's path and line count and one line per
@@ -262,6 +264,59 @@ function Add-Whole([string]$Text) {
     Add-Line $fence
 }
 
+# The last build's errors, whole, from the build_log folder build_cpp.ps1
+# writes (tools/build_targets.ps1 owns its file names). Every non-empty
+# errors-only file goes in. A failed target with no non-empty errors-only file
+# (a Ninja build writes none) gives its whole log instead. A missing folder,
+# list or log is one line, and the brief carries on.
+function Add-BuildErrors([string]$LogDir) {
+    Add-Line '## Build errors'
+    Add-Line
+    if (-not (Test-Path -LiteralPath $LogDir -PathType Container)) {
+        Add-Line "No build_log folder at $LogDir, so no build error is shown."
+        Add-Line
+        return
+    }
+    $files = @(Get-ChildItem -LiteralPath $LogDir -File | Sort-Object Name -CaseSensitive)
+    $shown = 0
+    $errorsOnly = @{}
+    foreach ($f in $files) {
+        if (-not $f.Name.EndsWith('.errors.log', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($f.Length -eq 0) { continue }
+        $errorsOnly[$f.Name.Substring(0, $f.Name.Length - '.errors.log'.Length)] = $true
+        Add-Line "### $($f.FullName)"
+        Add-Line
+        Add-Whole ([IO.File]::ReadAllText($f.FullName))
+        Add-Line
+        $shown++
+    }
+    $listPath = Join-Path $LogDir 'failed_targets.txt'
+    if (-not (Test-Path -LiteralPath $listPath -PathType Leaf)) {
+        Add-Line "No failed_targets.txt in $LogDir, so no failed target's whole log is shown."
+        Add-Line
+    } else {
+        $failedTargets = @([IO.File]::ReadAllLines($listPath) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        foreach ($t in $failedTargets) {
+            if ($errorsOnly.ContainsKey($t)) { continue }
+            $log = Join-Path $LogDir "$t.log"
+            if (-not (Test-Path -LiteralPath $log -PathType Leaf)) {
+                Add-Line "The failed target $t has no $t.log in $LogDir."
+                Add-Line
+                continue
+            }
+            Add-Line "### $log"
+            Add-Line
+            Add-Whole ([IO.File]::ReadAllText($log))
+            Add-Line
+            $shown++
+        }
+    }
+    if ($shown -eq 0) {
+        Add-Line 'No build error.'
+        Add-Line
+    }
+}
+
 Add-Line '# Test round fix brief'
 Add-Line
 Add-Line "Folder: $folder"
@@ -290,6 +345,8 @@ foreach ($s in $failedSteps) {
     Add-Whole ([IO.File]::ReadAllText($s.Output))
     Add-Line
 }
+
+Add-BuildErrors (Join-Path $buildDir 'build_log')
 
 $briefPath = Join-Path $roundDir 'fix_brief.md'
 $briefText = $brief.ToString()

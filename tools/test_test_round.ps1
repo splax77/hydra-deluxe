@@ -14,7 +14,8 @@ touched.
 
 The cases: a round whose second test program fails; a round where every
 program passes and two lines run a whole suite or nothing; a round whose
-precheck printed no line for one program.
+precheck printed no line for one program; a build_log folder with errors-only
+files, whole logs and a failed-target list; the same folder with no list.
 #>
 [CmdletBinding()]
 param()
@@ -259,6 +260,56 @@ try {
     Check ((Read-Brief).Contains("no 'pb_uitest:' line")) 'case 3: the brief says the pb_uitest: line is missing'
     $records = Get-Records
     Check ($records.Count -eq 3 -and $records[2].failed -eq $true) 'case 3: the record says failed'
+    Check ((Read-Brief).Contains('No build_log folder at')) 'case 3: with no build_log folder the brief says so in one line'
+
+    # --- Case 4: the build folder's build_log, under the names
+    # tools/build_targets.ps1 writes. The three error lines are real MSBuild
+    # lines from st-fx-join's rounds 1 and 3, quoted in the plan (task B2).
+    $line1 = @'
+C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\ui\uitest_preview.cpp(1693,9): error C2561: 'uitest::`anonymous-namespace'::open_preview_with_stem': function must return a value [C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\build-cpp\hydra_uitest_harness.vcxproj]
+'@
+    $line23 = @'
+C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\single_owner\game_fields.cpp(213,5): error C2678: binary '+': no operator found which takes a left-hand operand of type 'doctest::detail::MessageBuilder' (or there is no acceptable conversion) [C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\build-cpp\hydra_tests.vcxproj]
+C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\tests\test_stage_tour_words.cpp(39,13): error C2374: '`anonymous-namespace'::kManifest': redefinition; multiple initialization [C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\st-fx-join\build-cpp\hydra_tests.vcxproj]
+'@
+    $logDir = Join-Path $repo 'build-cpp\build_log'
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    $logFiles = [ordered]@{
+        'hydra_uitest_harness.errors.log' = $line1 + "`r`n"
+        'hydra_uitest_harness.log' = "harness whole log, not wanted: its errors-only file is shown`r`n"
+        'hydra_tests.compile_only.errors.log' = $line23 + "`r`n"
+        'hydra_tests.compile_only.log' = "compile-only whole log, not wanted`r`n"
+        'Hydra.errors.log' = ''
+        'Hydra.log' = "Hydra whole log line 1`r`nHydra whole log line 2`r`n"
+        'all.log' = "ninja: build stopped: subcommand failed.`r`nFAILED: tests/x.obj`r`n"
+        'hydra_bench.log' = "passing target's whole log, not wanted`r`n"
+        'hydra_bench.errors.log' = ''
+        'failed_targets.txt' = "hydra_uitest_harness`r`nHydra`r`nall`r`nno_log_target`r`n"
+    }
+    foreach ($name in $logFiles.Keys) { [IO.File]::WriteAllText((Join-Path $logDir $name), $logFiles[$name], $utf8) }
+    Reset-StandIns
+    Write-StandIn 'hydra_precheck' 0 (($lines2 -join "`n") + "`n")
+    $r = Invoke-Round
+    $brief = Read-Brief
+    $briefLines = @($brief -split "\r?\n")
+    Check ($r.Code -eq 0) "case 4: build errors in the brief never change the round's exit code (got $($r.Code))"
+    foreach ($l in @(($line1 + "`n" + $line23) -split "\r?\n")) {
+        Check ($briefLines -ccontains $l) "case 4: the brief holds the real MSBuild line '$($l.Substring(0, 80))...' whole"
+    }
+    Check ($brief.Contains("Hydra whole log line 1`r`nHydra whole log line 2")) 'case 4: a failed target whose errors-only file is empty gives its whole log'
+    Check ($brief.Contains('ninja: build stopped: subcommand failed.')) 'case 4: a failed target with no errors-only file (Ninja) gives its whole log'
+    Check (-not $brief.Contains('not wanted')) 'case 4: no whole log of a target with errors shown, and none of a passing target'
+    Check (@($briefLines | Where-Object { $_.Contains('no_log_target') -and $_.Contains('no_log_target.log') }).Count -eq 1) 'case 4: a failed target with no log is named in one line'
+    Check ($r.Lines.Count -eq 5) "case 4: the console stays one line per program (got $($r.Lines.Count))"
+
+    # --- Case 5: build_log holds no failed_targets.txt.
+    Remove-Item -LiteralPath (Join-Path $logDir 'failed_targets.txt') -Force
+    Reset-StandIns
+    $r = Invoke-Round
+    $brief = Read-Brief
+    Check ($brief.Contains('No failed_targets.txt in')) 'case 5: a missing failed_targets.txt is one line in the brief'
+    Check ($brief.Contains($line1)) 'case 5: the errors-only files are still shown'
+    Check ($r.Code -eq 0) "case 5: the round still passes (got $($r.Code))"
 } finally {
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
