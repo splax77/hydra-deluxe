@@ -35,7 +35,7 @@ The main session wrote the proposal below. The user answered it with: "that soun
 > - the exact line format `handback_lines.py` checks;
 > - how the question gate decides when a claim-checker has run, so the brief gate can reuse it.
 
-The user's earlier words in the same session set the aim. They are copied whole, in order, from the transcript (the user's words before the proposal, after the T6 rescan was explained):
+These are the user's earlier words in the same session, copied whole, in order, from the transcript (the user's words before the proposal, after the T6 rescan was explained):
 
 - "that idea has potential, but i think it doesn't go far enough. right now i think reviewers are too trusting, when they should be adversarial auditors. the user's words and the code are the sources of truth, not the plan. the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for. how would we approach this? what would this look like?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
 - "how can we incorporate this into our current review setup? reviews are good and they do work, they just need to go further. what else should i consider?" (session ba89accf-659e-45ca-8086-f323c2b2955b)
