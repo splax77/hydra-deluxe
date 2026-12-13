@@ -735,18 +735,20 @@ void test_library_state_per_app(ImGuiTestContext* ctx) {
     const size_t all = h.app->library_shown_count();
     ctx->SetRef("//Hydra");
     ctx->ItemInputValue("**/##search", "zzqx");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "zzqx"; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "zzqx"; }, 5));
     // The search narrowed the table, so a leftover one would show.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->library_shown_count() < all; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->library_shown_count() < all; }, 5));
 
     // A fresh app: the box starts empty. ImGui's text log shows an input
     // box's contents, so leftover text would be on screen.
     reset_app(h);
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->search.empty());
     IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), all);
-    IM_CHECK(visible_text(h).find("zzqx") == std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find("zzqx") == std::string::npos);
 }
 
 // The View row and the library's own controls: Pro Drums, backing out of
@@ -757,7 +759,8 @@ void test_view_settings(ImGuiTestContext* ctx) {
     scan_library(ctx);
     if (ctx->IsError()) return;
     // Pro Drums off is a different chart mode: persisted at once.
-    IM_CHECK(h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
@@ -771,9 +774,11 @@ void test_view_settings(ImGuiTestContext* ctx) {
     plain_drums.noteshuffle = false;
     IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(),
                 hydra::app::chartmode_key(plain_drums, hydra::kCloneHeroRules));
-    IM_CHECK(h.app->settings.chartmode_key() != drums_key(hydra::Difficulty::Expert, true));
+    IM_CHECK_NO_RET(h.app->settings.chartmode_key() != drums_key(hydra::Difficulty::Expert, true));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
-    IM_CHECK(h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     // "Analyze library..." asks first; Cancel starts nothing.
@@ -781,23 +786,27 @@ void test_view_settings(ImGuiTestContext* ctx) {
     ctx->SetRef("//Analyze library");
     // The confirm asks its owner's question for the plan it counted.
     IM_CHECK_NO_RET(h.app->batch_confirm_pending);
-    IM_CHECK(on_screen(h, h.app->batch_question(h.app->batch_redo)));
+    IM_CHECK_NO_RET(on_screen(h, h.app->batch_question(h.app->batch_redo)));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->batch_job == nullptr);
-    IM_CHECK(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 
     // Removing a song folder goes through a confirm. Cancel keeps it;
     // Remove drops it, persists that, and turns the scan button off.
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
-    IM_CHECK_EQ(h.app->settings.chartfolders.size(), (size_t)1);
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartfolders.size(), (size_t)1);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Manage folders... (1)");
     ctx->SetRef("//Song folders");
     ctx->ItemClick("**/X");
     ctx->SetRef("//Remove folder?");
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK_EQ(h.app->settings.chartfolders.size(), (size_t)1);
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartfolders.size(), (size_t)1);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Song folders");
     ctx->ItemClick("**/X");
     ctx->SetRef("//Remove folder?");
@@ -805,12 +814,13 @@ void test_view_settings(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->settings.chartfolders.empty());
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).chartfolders.empty());
-    IM_CHECK(!h.app->settings.is_rescan);
+    IM_CHECK_NO_RET(!h.app->settings.is_rescan);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Song folders");
     ctx->ItemClick("Close");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
-    IM_CHECK((ctx->ItemInfo("Scan library").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("Scan library").ItemFlags & ImGuiItemFlags_Disabled) != 0);
 }
 
 ImGuiTable* library_table();  // below, beside the column tests
@@ -868,7 +878,7 @@ void test_library_search(ImGuiTestContext* ctx) {
     ctx->ItemInputValue("**/##search", "\"tier 4\"");
     IM_CHECK(wait_until(ctx, [&] { return h.app->search == "\"tier 4\""; }, 5));
     IM_CHECK(wait_until(ctx, [&] { return shown_paths_sorted(h) == tier4; }, 5));
-    IM_CHECK_NO_RET(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
+    IM_CHECK(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
     std::string text = visible_text(h);
     for (size_t i = 0; i < shown(); ++i)
         IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
