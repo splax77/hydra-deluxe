@@ -191,6 +191,24 @@ PbApp::PbApp(ID3D11Device* device, ID3D11DeviceContext* context)
 PbApp::~PbApp() { close_preview(); }
 
 void PbApp::open(const std::string& notespath) {
+    open_by([&] { state.open(notespath); });
+}
+
+void PbApp::open_command_line(const app::PathBuilderArgs& args) {
+    if (!args.error.empty()) {
+        set_refusal(args.error, {});
+        return;
+    }
+    if (!args.song) return;
+    if (args.song->game == app::GameMode::StageTour) {
+        const std::string song_id = args.song->chart;
+        open_by([&] { state.open_stage_tour(song_id); });
+        return;
+    }
+    open(args.song->chart);
+}
+
+void PbApp::open_by(const std::function<void()>& start) {
     // The player never sees a path built on settings or rules they didn't
     // choose (D304 items 8 and 13). Nothing has started, and any song open
     // stays.
@@ -198,7 +216,7 @@ void PbApp::open(const std::string& notespath) {
         set_refusal(app::plain_error(e), app::plain_error_detail(e));
     };
     try {
-        state.open(notespath);
+        start();
     } catch (const app::SettingsFileError& e) {
         refuse(e);
         return;
@@ -279,7 +297,7 @@ void PbApp::act_on_menu() {
     // Copy and Save path read the player's own path, never the empty one.
     const std::optional<Path>& mine = h.current().path;
     // Paste and Open path... place windows on the chart's fills, so they need
-    // a chart with Star Power (kNothingToBuildText says why there is none).
+    // a chart with Star Power (nothing_to_build_text says why there is none).
     const bool can_build = chart != nullptr && chart->has_star_power();
     MenuFlags flags;
     flags.can_undo = chart != nullptr && h.can_undo();
@@ -395,6 +413,9 @@ bool PbApp::open_preview(const OpenChart& chart, const Path* shown) {
     }
     const app::AnalysisSettings& s = chart.settings;
     preview_->set_volume(volume_pct_);  // before the audio exists too, as Hydra's tab does
+    // A Stage Tour song has no chart file: the Preview reads it from the install
+    // the builder opened it from (empty for a chart file).
+    preview_->set_stage_tour_finder(state.stage_tour_finder());
     preview_->open(chart.entry, s.reading(), fill_rule_for(s.legacy_fills), shown, overlay_key_,
                    s.sp_cap, s.rules);
     // Hydra's best path as faint outlines, when the player asks for it; the
@@ -410,7 +431,7 @@ void PbApp::draw_body(const OpenChart& chart) {
     const Path* shown = shown_path();
     if (!chart.has_star_power()) {
         draw_head(chart);
-        ImGui::TextWrapped("%s", kNothingToBuildText);
+        ImGui::TextWrapped("%s", nothing_to_build_text(app::game_mode()).c_str());
         open_preview(chart, shown);
         draw_preview(chart);
         return;

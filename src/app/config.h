@@ -57,6 +57,12 @@ enum class GameMode { CloneHero, StageTour };
 // The game's rules a mode analyzes under (core/game_rules.h).
 const GameRules& game_rules(GameMode mode);
 
+// The difficulties a mode's settings offer, in the order the Analysis
+// settings panel lists them. The mode's game names its list
+// (GameRules::difficulty_list); the lists themselves are in parse/song.h.
+// The mode's settings file takes only these names.
+const std::vector<Difficulty>& offered_difficulties(GameMode mode);
+
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
 // saves it; the app keeps which mode it opens in. Every function in this
 // file that takes no mode and reads a mode's file or limits reads this one,
@@ -100,6 +106,22 @@ struct SettingsFileError : KindedError {
 // Every tool that takes it compares against this one spelling.
 inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 
+// The one line a tool prints when given kLegacyFillsFlag for `game`, a game
+// with no fill rule (has_early_fill, core/model.h), and so refuses the run
+// before it opens anything. Empty for a game that takes the flag.
+std::string legacy_fills_flag_error(GameMode game);
+
+// Whether `mode`'s game has no early fill (has_early_fill, core/model.h). Its
+// settings file neither takes nor writes the two fill settings, which only a
+// fill rule reads.
+bool without_early_fill(GameMode mode);
+
+// The two fill settings' keys in hydra_settings.ini: Settings::legacy_fills
+// and Settings::early_fill_window_ms. The key table in config.cpp and
+// kRetiredSettingsKeys both name them.
+inline constexpr char kLegacyFillsKey[] = "legacy_fills";
+inline constexpr char kEarlyFillWindowKey[] = "early_fill_window_ms";
+
 // A key a released Hydra stopped reading. A file that still sets one keeps
 // loading, its value is ignored, and the next save leaves it out (D270 call
 // 7). Each file reader keeps its own list:
@@ -108,15 +130,24 @@ inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 struct RetiredKey {
     std::string_view name;
     std::string_view retired_in;  // the first release that no longer read it
+    // The games whose file no longer takes it; null for every game.
+    bool (*retired_for)(GameMode) = nullptr;
 };
 
-// Whether `key` is on a reader's retired list.
+// Whether `key` is on a reader's retired list for `game`'s file. A reader
+// whose file belongs to no game names none, and then only a key retired in
+// every game counts.
 template <size_t N>
-constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key) {
+constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key,
+                              std::optional<GameMode> game = std::nullopt) {
     for (const RetiredKey& r : list)
-        if (r.name == key) return true;
+        if (r.name == key && (!r.retired_for || (game && r.retired_for(*game)))) return true;
     return false;
 }
+
+// Whether `mode` is Stage Tour: the path overrides and a key only Stage
+// Tour's file took ask it.
+constexpr bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
 
 // hydra_settings.ini's retired keys: Settings::load_file skips them, and
 // refuses any other key no setting has.
@@ -126,6 +157,12 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     {"check_updates", "2.12.0"},      // every installed start checks (D260)
     {"last_update_check", "2.12.0"},  // every installed start checks (D260)
     {"hit_window_ms", "2.14.0"},      // one fixed timing step, kTimingStepMs (D270 call 8)
+    // Live in a game with an early fill (the key table in config.cpp), so a
+    // game with none drops the lines its earlier saves wrote.
+    {kLegacyFillsKey, "3.5.2", &without_early_fill},
+    {kEarlyFillWindowKey, "3.5.2", &without_early_fill},
+    // Hydra finds Stage Tour only through Steam's library list.
+    {"stage_tour_folder", "3.5.2", &is_stage_tour},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed
@@ -152,6 +189,9 @@ struct PathOverrides {
     std::string rules_path;  // hydra_rules.ini (app/rules_file.h)
     std::string stagetour_db_path;
     std::string stagetour_ini_path;
+    // A Stage Tour install folder searched in place of the one Steam's
+    // library list names. app::find_stage_tour_install is its one reader.
+    std::string stagetour_install_folder;
 };
 void set_path_overrides(PathOverrides overrides);
 const PathOverrides& path_overrides();
@@ -165,6 +205,11 @@ const PathOverrides& path_overrides();
 // Bass". With Note Shuffle on it gains an ending (D104); with it off it has
 // none.
 std::string chartmode_key(const ChartReading& reading);
+
+// The instrument a reading plays, in the words chartmode_key stores and the
+// Stage Tour Stars tab prints: "Pro Drums" with Pro Drums on, "Drums" with it
+// off. The one place both are spelled.
+const char* drums_name(bool prodrums);
 
 // The settings the Analysis settings panel shows, in the panel's order.
 // kAnalysisFields says which Settings fields make up each one.
@@ -300,11 +345,14 @@ struct Settings {
     // loads the defaults. A line the file can't hold throws
     // SettingsFileError naming the file, the key and the value (D270 call 4);
     // a retired key (kRetiredSettingsKeys) is skipped. `mode` is the game
-    // whose limits the numbers are held to (clamp); with no mode, the open
-    // mode's.
+    // whose file it is: its limits hold the numbers (clamp), its difficulties
+    // (offered_difficulties) are the ones the file takes, and a key that
+    // belongs to the other game's file is refused or left out as unknown.
+    // With no mode, the open mode's.
     static Settings load_file(const std::string& path);
     static Settings load_file(const std::string& path, GameMode mode);
     bool save_file(const std::string& path) const;
+    bool save_file(const std::string& path, GameMode mode) const;
 
     // A number setting pulled into its allowed range: the one the key table
     // in config.cpp keeps, which its box reads too. A value outside the range
@@ -324,9 +372,10 @@ struct Settings {
     // preview_volume key in config.cpp. The one percent-to-gain rule.
     static float volume_gain(int percent);
 
-    // view_difficulty as the parsers' enum. The name matches in any case
-    // ("hard" reads as Hard). An unrecognized string, which only a caller
-    // setting the field can leave (load_file refuses one), reads as Expert.
+    // view_difficulty as the parsers' enum, among the open mode's
+    // offered_difficulties. The name matches in any case ("hard" reads as
+    // Hard). An unrecognized string, which only a caller setting the field
+    // can leave (load_file refuses one), reads as Expert.
     // chartmode_key() names the difficulty through here, so a junk word never
     // reaches a key.
     Difficulty difficulty() const;
@@ -451,6 +500,20 @@ inline const std::array<AnalysisField, 13> kAnalysisFields{{
 // A count of Star Power bars in words, "4 bars" or "1 bar": the SP cap and
 // the meter both read it.
 std::string bars_text(int bars);
+
+// A mode's game by its own name (GameRules::game_name).
+const char* game_name(GameMode game);
+
+// The SP cap's name in a mode's words: the meter's short name (power_short,
+// app/path_view.h) and "cap", as the path report names it.
+std::string cap_name(GameMode game);
+
+// The SP cap's value with whose rule it is, as the batch confirm shows it:
+// the cap in bars (bars_text), then the game's rule (game_name) at the game's
+// own cap, or a what-if at any other. Stage Tour's meter holds the same bars
+// as Clone Hero's (docs/stage-tour/README.md, "Meter cap"), so both games ask
+// is_clone_hero_cap (core/model.h).
+std::string cap_value_text(int sp_cap, GameMode game);
 
 // A score range in words, the number before its unit: "4 scores", "1 point",
 // "2,000 points".

@@ -162,11 +162,14 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
     // number, kSpActivationBars, as the saved row draws them.
     const std::string mine_key = std::string(hydra::pathbuilder::kLegendMineText) + IM_NEWLINE;
     const std::string needed = std::to_string(hydra::kSpActivationBars) + hydra::ui::kTimelineActivateLabelTail;
+    // The harness opens the builder in Clone Hero (reset_app), so the phrases
+    // line is Clone Hero's.
+    const std::string phrases = hydra::ui::timeline_phrases_label(hydra::app::GameMode::CloneHero);
     const std::vector<const char*> fill_keys = {
         hydra::pathbuilder::kLegendBestText,      hydra::pathbuilder::kLegendUnderOnePercentText,
         hydra::pathbuilder::kLegendCostsMoreText, mine_key.c_str(),
         hydra::pathbuilder::kLegendCantText,      hydra::pathbuilder::kLegendLockedText};
-    const std::vector<const char*> saved_words = {hydra::ui::kTimelinePhrasesLabel, needed.c_str(),
+    const std::vector<const char*> saved_words = {phrases.c_str(), needed.c_str(),
                                                   hydra::ui::kTimelineEnoughLabel};
     const auto all_on_screen = [&](const std::vector<const char*>& words) {
         return std::all_of(words.begin(), words.end(), [&](const char* w) { return on_screen(h, w); });
@@ -591,7 +594,10 @@ void test_no_star_power(ImGuiTestContext* ctx) {
     IM_CHECK(wait_idle(ctx));
     ctx->Yield(2);
     IM_CHECK(h.app->state.chart() != nullptr);
-    IM_CHECK(on_screen(h, hydra::pathbuilder::kNothingToBuildText));
+    // The harness opens the builder in Clone Hero (reset_app). It fails if
+    // the window does not show Clone Hero's sentence for a chart with no
+    // phrase.
+    IM_CHECK(on_screen(h, hydra::pathbuilder::nothing_to_build_text(hydra::app::GameMode::CloneHero)));
     // No song.ini, so no name: the title line is the file path.
     IM_CHECK(on_screen(h, notes));
 }

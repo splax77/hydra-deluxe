@@ -37,7 +37,7 @@ namespace {
 // Author comes in both of the game's forms: a list of names, as the real
 // manifest gives its listed songs, and a lone name as text, as it gives its
 // hidden ones.
-const char* kManifest = R"({
+const char* kScanManifest = R"({
   "Source": "Base",
   "Songs": {
     "song_b": {
@@ -108,7 +108,7 @@ private:
 }  // namespace
 
 TEST_CASE("stagetour library: a scan files one entry per listed song, in index order, with the manifest's fields") {
-    const stbytes::Package p = library_package(kManifest);
+    const stbytes::Package p = library_package(kScanManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
@@ -139,7 +139,7 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
 }
 
 TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no chart, on every scan") {
-    const stbytes::Package p = library_package(kManifest);
+    const stbytes::Package p = library_package(kScanManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
@@ -157,7 +157,7 @@ TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no cha
 }
 
 TEST_CASE("stagetour library: the results stamp holds the package version, the chart version and the build id") {
-    const stbytes::Package p = library_package(kManifest);
+    const stbytes::Package p = library_package(kScanManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
@@ -179,7 +179,7 @@ TEST_CASE("stagetour library: the results stamp holds the package version, the c
 }
 
 TEST_CASE("stagetour library: a scan with no build id is refused") {
-    const stbytes::Package p = library_package(kManifest);
+    const stbytes::Package p = library_package(kScanManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
@@ -231,7 +231,7 @@ TEST_CASE("stagetour library: text that is not JSON is refused") {
 }
 
 TEST_CASE("stagetour library: the Stage Tour database files the entries under their text ids") {
-    const stbytes::Package p = library_package(kManifest);
+    const stbytes::Package p = library_package(kScanManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);

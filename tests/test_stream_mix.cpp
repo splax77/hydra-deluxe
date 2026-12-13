@@ -28,6 +28,7 @@
 #include "audio_util.h"
 
 using namespace hydra::audio;
+using testaudio::flac_cut_short;
 using testaudio::max_diff;
 using testaudio::mix_stems;
 using testaudio::read_fixture;
@@ -481,4 +482,129 @@ TEST_CASE("StretchSource: read and seek never touch the heap after construction"
         CAPTURE(ratio);
         CHECK(g_allocs.load() == 0);
     }
+}
+
+namespace {
+
+// Every frame `r` gives from where it stands, counted.
+int64_t frames_until_end(StemReader& r) {
+    std::vector<float> buf(static_cast<std::size_t>(4096) * r.channels());
+    int64_t total = 0;
+    for (;;) {
+        const int64_t k = r.read(buf.data(), 4096);
+        if (k <= 0) return total;
+        total += k;
+    }
+}
+
+}  // namespace
+
+TEST_CASE("StreamMix: a stem cut short is flagged as stopped early, a whole stem is not") {
+    const std::vector<uint8_t> whole = read_fixture("sine220.ogg");
+    const std::vector<uint8_t> cut = flac_cut_short();
+
+    // The cut stem still opens and still claims the whole file's length, then
+    // gives out part-way: what a damaged stem does.
+    {
+        const std::unique_ptr<StemReader> full_flac = open_bytes(read_fixture("sine220.flac"));
+        const std::unique_ptr<StemReader> cut_flac = open_bytes(cut);
+        REQUIRE(cut_flac->length_frames() == full_flac->length_frames());
+        const int64_t gives = frames_until_end(*cut_flac);
+        REQUIRE(gives > 0);
+        REQUIRE(gives < cut_flac->length_frames());
+    }
+
+    StreamMix mix = make_mix({whole, cut}, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped != nullptr);
+    REQUIRE(stopped->size() == 2);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK_FALSE(stopped->stopped(1));
+
+    // Early on, before the cut, neither stem has stopped.
+    read_frames(mix, 1000);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK_FALSE(stopped->stopped(1));
+
+    // Read to the end: the cut stem is flagged, the whole one played out.
+    read_frames(mix, mix.length_frames());
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
+
+    // A seek back to the start plays the cut stem again; its flag stays set.
+    mix.seek(0);
+    CHECK(stopped->stopped(1));
+}
+
+// The seek lands past where the cut stem's audio runs out but inside the length
+// its header claims. A seek at or past the claimed length only ends a stem
+// (Stem::seek_to in stream_mix.cpp), which is not stopping early.
+//
+// What flags it: the reader's seek fails, because the target's audio is not in
+// the file, so MaReader::seek marks its reader at the end (ma_reader.cpp). The
+// stem then has no frames to give. If the target lies between two of the
+// converter's aligned restart frames, Stem::seek_to's decode up to the target
+// comes up short and flags the stem during the seek; if it lies on one, the
+// first read after the seek comes up short and StreamMix::read flags it.
+TEST_CASE("StreamMix: a seek past a stem's cut flags it as stopped early") {
+    const std::vector<uint8_t> cut = flac_cut_short();
+
+    // The cut stem's claimed length in the mix's frames: a mix of that stem
+    // alone is exactly that long.
+    const int64_t claimed = make_mix({cut}, 0).length_frames();
+
+    // The frames the cut stem really gives, counted at its own rate.
+    const std::unique_ptr<StemReader> cut_reader = open_bytes(cut);
+    const int64_t gives = frames_until_end(*cut_reader);
+
+    StreamMix mix = make_mix({read_fixture("sine220.ogg"), cut}, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+
+    // Those frames at the mix's rate, rounded up, and the target halfway from
+    // there to the claimed length.
+    const int64_t in_rate = cut_reader->sample_rate();
+    const int64_t gives_out = (gives * mix.sample_rate() + in_rate - 1) / in_rate;
+    const int64_t target = gives_out + (claimed - gives_out) / 2;
+    REQUIRE(target > gives_out);
+    REQUIRE(target < claimed);
+
+    mix.seek(target);
+    read_frames(mix, 4800);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
+}
+
+// A reader that opened but reports no channels and no sample rate.
+class EmptyFormatReader : public StemReader {
+public:
+    int channels() const override { return 0; }
+    int sample_rate() const override { return 0; }
+    int64_t length_frames() const override { return 0; }
+    int64_t read(float*, int64_t) override { return 0; }
+    void seek(int64_t) override {}
+};
+
+TEST_CASE("StreamMix: a reader with no channels or no rate is flagged, never dropped silently") {
+    std::vector<std::unique_ptr<StemReader>> readers;
+    readers.push_back(std::make_unique<EmptyFormatReader>());
+    readers.push_back(open_bytes(flac_cut_short()));
+    StreamMix mix(std::move(readers), 48000, 2, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped->size() == 2);
+    CHECK(stopped->stopped(0));  // flagged before any read
+    CHECK_FALSE(stem_reader_playable(nullptr));
+}
+
+TEST_CASE("StreamMix: a dropped stem keeps its place in the stopped-early record") {
+    // A null reader is dropped from the mix, and flagged; the stem after it
+    // still owns flag 1, so the record lines up with the stems the mix was given.
+    std::vector<std::unique_ptr<StemReader>> readers;
+    readers.push_back(nullptr);
+    readers.push_back(open_bytes(flac_cut_short()));
+    StreamMix mix(std::move(readers), 48000, 2, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped->size() == 2);
+    read_frames(mix, mix.length_frames());
+    CHECK(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
 }

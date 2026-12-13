@@ -33,6 +33,7 @@
 #include "stagetour/song_file.h"
 #include "stagetour_bytes.h"
 #include "stagetour_chart_bytes.h"
+#include "stagetour_install.h"
 #include "temp_util.h"
 
 #ifndef HYDRA_REPLAY_EXE
@@ -45,59 +46,9 @@ namespace cli = hydra::cli;
 
 namespace {
 
-// A snare every quarter note for 16 measures, at Expert, with two Star Power
-// phrases of four notes each so the engine has activations to place.
-std::vector<uint8_t> snare_song_file() {
-    stchart::Chart c;
-    const int64_t quarter = stchart::kUsPerQuarter;
-    for (int beat = 0; beat < 64; ++beat) c.notes[3].push_back({beat * quarter, stchart::kSnare});
-    c.sp = {{8 * quarter, 12 * quarter}, {24 * quarter, 28 * quarter}};
-    return stchart::song_file(c);
-}
+using stinstall::snare_song_file;
 
-// A package whose one song, "song_a", has `song_file` as its chart blob,
-// stored plain for the pass-through decryptor, and names `key_md5` as its key.
-std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = stbytes::bytes16(0x10);
-    p.manifest_salt = stbytes::bytes16(0x20);
-    p.manifest = {'{', '}'};
-    const int32_t length = static_cast<int32_t>(song_file.size());
-    p.songs.push_back({"song_a", key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
-    // A blob's position does not change the index's size, so the chart goes
-    // right after the index this writes.
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    p.songs[0].chart.position = at;
-    p.songs[0].audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
-}
-
-// testtemp::write_bytes, after making the file's folder: an install's files
-// sit in folders the test has not made yet.
-void write_in_new_folder(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::filesystem::create_directories(hydra::os_path(path).parent_path());
-    testtemp::write_bytes(path, bytes);
-}
-
-// Writes an install folder's three song files under `folder`: a package whose
-// one song, "song_a", holds `song`, stored plain (read it with the
-// pass-through decryptor), and the two key-asset files the song's key comes
-// from. The key asset's MD5 is the key reader's own answer, which the package
-// then names.
-void write_install(const std::string& folder, const std::vector<uint8_t>& song) {
-    const std::vector<uint8_t> ggm = stbytes::globalgamemanagers_bytes({"songkey"}, {});
-    const std::vector<uint8_t> res = stbytes::resources_assets_bytes({{"songkey", {9, 8, 7, 6}}}, 8);
-    const st::KeyAssets keys = st::read_key_assets(ggm, res);
-    REQUIRE(keys.assets.size() == 1);
-    const st::InstallFiles files = st::install_files(folder);
-    write_in_new_folder(files.package, package_with_song(song, keys.assets[0].md5));
-    write_in_new_folder(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
-    write_in_new_folder(hydra::join_folder(files.data_folder, "resources.assets"), res);
-}
+using stinstall::package_with_song;
 
 }  // namespace
 
@@ -153,7 +104,7 @@ TEST_CASE("stagetour cli: a song is opened by its id, and an id the package lack
 TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the same file read directly") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_install");
     const std::vector<uint8_t> song = snare_song_file();
-    write_install(folder, song);
+    stinstall::write_install(folder, song, package_with_song);
 
     st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
     const std::vector<uint8_t> opened = source.song_file("song_a");
@@ -175,7 +126,7 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
 TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints the total analyze_chart returns") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_replay_install");
     const std::vector<uint8_t> song_bytes = snare_song_file();
-    write_install(folder, song_bytes);
+    stinstall::write_install(folder, song_bytes, package_with_song);
 
     // The settings the sandboxed exe reads: the app's defaults.
     const app::Settings settings{};

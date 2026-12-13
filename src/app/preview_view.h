@@ -54,6 +54,12 @@ struct PreviewNote {
     bool ghost = false;        // dynamics: quiet
     bool accent = false;       // dynamics: loud
     bool double_kick = false;  // the 2x-kick note
+    // A Stage Tour flam: the chart marks this note's chord as a flam
+    // (stagetour::StageTourChart::flam_chords), and this is the chord's pad or
+    // cymbal, never its kick. build_preview_base sets it from the list it is
+    // handed. The game draws a flam gem with its own model; the Preview's
+    // look for it is not chosen yet, so nothing draws the mark.
+    bool flam = false;
 };
 
 // A shaded time span on the highway: SP phrase, solo, or activation fill. Both
@@ -75,8 +81,10 @@ enum class PreviewFillState { Hidden, Offered, Taken };
 
 // One candidate activation fill and what the path did with it. `chord_tick`
 // is the chord the fill rides on: the tick an activation and a stored
-// passed-over fill name it by. `span` is the window build_preview_base
-// draws, which need not end on that chord.
+// passed-over fill name it by. `span` is the window the highway draws, which
+// need not end on that chord. Where it starts is drawn_fill_start_tick's
+// answer (preview_view.cpp): build_preview_base draws it from the chart, and
+// apply_preview_overlay draws it again with the path's meter.
 struct PreviewFill {
     PreviewSpan span;
     int64_t chord_tick = 0;
@@ -248,8 +256,9 @@ struct PreviewScore {
     enum class State { None, Unavailable, Ready };
     State state = State::None;
     std::vector<PreviewScoreStep> steps;
-    // The path's star cutoffs (core/stars.h's star_cutoffs), which the score
-    // box's star counter reads. Filled whenever there is a path.
+    // The path's star cutoffs under the song's game (core/stars.h's
+    // star_cutoffs), which the score box's star counter reads. Filled
+    // whenever there is a path.
     StarCutoffs cutoffs;
 };
 
@@ -284,6 +293,12 @@ struct PreviewScene {
     // `fills` in chart order. apply_preview_overlay names them by the rule
     // that names the drawn path's Taken fill. Empty with no ghost path.
     std::vector<size_t> ghost_fills;
+    // Overlay: the window each of `ghost_fills` draws for the ghost path, one
+    // per entry and in the same order. It is the window that fill draws when
+    // the ghost is the drawn path: drawn_fill_start_tick (preview_view.cpp)
+    // read with the ghost's own meter. The highway draws the ghost's fills
+    // from here. Empty with no ghost path.
+    std::vector<PreviewSpan> ghost_fill_spans;
     // Overlay: the ghost path's Star Power windows, {start ms, end ms}, in
     // order. Each is the sp_window() of the PreviewActivation the overlay
     // builds for one of the ghost's activations, the same build the drawn
@@ -429,7 +444,8 @@ inline bool PreviewActivation::sp_running_at(double now) const {
 // never has SP running, so its box always reads that idle form.
 // Hidden (`shown` false) when the scene has no SP gauge (has_sp_gauge).
 // Nothing here re-derives Star Power: it reads the record and the song's own
-// timing.
+// timing. The header is one text in both games: "SP drain", or "SP drain (if
+// activated)" when SP is not running.
 struct PreviewDrainBox {
     bool shown = false;
     bool active = false;
@@ -569,8 +585,8 @@ double sp_meter_bars_at(const SpMeterCurve& curve, double ms);
 // the beat lines without a length.
 //
 // `ghost_path` (may be null) is a second path drawn faintly beside the first:
-// it fills ghost_fills and ghost_windows and nothing else. Without one, both
-// stay empty.
+// it fills ghost_fills, ghost_fill_spans and ghost_windows and nothing else.
+// Without one, all three stay empty.
 //
 // `fill_rule` is the game version the path was analysed under (the 1.0 fills
 // setting, through fill_rule_for in search/graph.h). The running score's
@@ -587,13 +603,21 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // apply_preview_overlay(build_preview_base(song), song, path, cap, rules).
 //
 // The base reads the song alone. It owns these fields: notes, sp_phrases,
-// solos, solo_notes, drum_lanes, the fill windows (each fills[i].span), beats, tempos,
-// sections, measure_spans, timing, song_length_ms and has_notes.
-// Every fill in a base reads Hidden, the field's default.
+// solos, solo_notes, drum_lanes, beats, tempos, sections, measure_spans,
+// timing, song_length_ms and has_notes. It also places the fills, each
+// fills[i].span drawn from the chart alone. Every fill in a base reads
+// Hidden, the field's default.
 //
-// The overlay owns the rest: activations, every fill's state, ghost_fills,
-// ghost_windows, score and sp_meter. Those read the path, the ghost path, the SP cap or the
-// rules. The SP meter is
+// `flam_chords` names the chords the chart marks as flams, as indexes into
+// song.sequence (stagetour::StageTourChart::flam_chords); each one's pad or
+// cymbal note gets PreviewNote::flam. Empty for a chart with none, which is
+// every Clone Hero chart. An index past the sequence throws std::out_of_range.
+//
+// The overlay owns the rest: activations, every fill's state and its span
+// drawn again with the path's meter (drawn_fill_start_tick in
+// preview_view.cpp), ghost_fills, ghost_fill_spans, ghost_windows, score and
+// sp_meter. Those
+// read the path, the ghost path, the SP cap or the rules. The SP meter is
 // overlay even without a path: its ceiling is the record's cap and its drain
 // is the path's activations.
 //
@@ -605,7 +629,8 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // last one sits at or before `song_length_ms`. With no length has_song_length
 // accepts, they run two measures past the last note.
 PreviewScene build_preview_base(const Song& song,
-                                std::optional<double> song_length_ms = std::nullopt);
+                                std::optional<double> song_length_ms = std::nullopt,
+                                const std::vector<size_t>& flam_chords = {});
 PreviewScene apply_preview_overlay(PreviewScene base, const Song& song, const Path* path,
                                    int sp_cap = kCloneHeroSpCap,
                                    const core::Rules& rules = core::default_rules(),

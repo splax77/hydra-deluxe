@@ -638,7 +638,8 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
                     [](const PreviewNote& x, const PreviewNote& y) {
                         return x.tick == y.tick && x.ms == y.ms && x.measure == y.measure &&
                                x.lane == y.lane && x.cymbal == y.cymbal && x.ghost == y.ghost &&
-                               x.accent == y.accent && x.double_kick == y.double_kick;
+                               x.accent == y.accent && x.double_kick == y.double_kick &&
+                               x.flam == y.flam;
                     }))
         return "notes";
     if (!spans_eq(a.sp_phrases, b.sp_phrases)) return "sp_phrases";
@@ -680,6 +681,7 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
                     }))
         return "activations";
     if (a.ghost_fills != b.ghost_fills) return "ghost_fills";
+    if (!spans_eq(a.ghost_fill_spans, b.ghost_fill_spans)) return "ghost_fill_spans";
     if (a.ghost_windows != b.ghost_windows) return "ghost_windows";
     if (a.trailing_bank_ticks != b.trailing_bank_ticks) return "trailing_bank_ticks";
     if (a.trailing_skipped_fill_ticks != b.trailing_skipped_fill_ticks)

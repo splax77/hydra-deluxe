@@ -111,7 +111,7 @@ std::string instant_line(const TrackInstant& i, bool show_cymbals = true) {
 // Every field of an instant: time, gems in order, beat, every span state.
 bool same_gem(const TrackGem& a, const TrackGem& b) {
     return a.kick == b.kick && (a.kick || a.pad == b.pad) && a.cymbal == b.cymbal &&
-           a.velocity == b.velocity;
+           a.velocity == b.velocity && a.flam == b.flam;
 }
 
 bool same_instant(const TrackInstant& a, const TrackInstant& b) {
@@ -468,6 +468,7 @@ TEST_CASE("build_track_state: the ghost sweep holds the ghost fills and nothing 
     PreviewScene plain = taken_offered_hidden_scene();
     PreviewScene ghosted = plain;
     ghosted.ghost_fills = {0, 2};
+    ghosted.ghost_fill_spans = {plain.fills[0].span, plain.fills[2].span};
 
     const TrackState none = build_track_state(plain, TrackStateOptions{});
     for (const TrackInstant& i : none.instants()) CHECK(i.fill_ghost == Toggle::Empty);
@@ -1062,10 +1063,15 @@ void randomize_overlay(PreviewScene& scene, std::mt19937& rng, const std::vector
         }
         scene.activations.push_back(a);
     }
-    // A ghost path's fills: any fill, whatever its state.
+    // A ghost path's fills: any fill, whatever its state, each drawing the
+    // fill's own window.
     scene.ghost_fills.clear();
+    scene.ghost_fill_spans.clear();
     for (size_t k = 0; k < scene.fills.size(); ++k)
-        if (pick(3) == 0) scene.ghost_fills.push_back(k);
+        if (pick(3) == 0) {
+            scene.ghost_fills.push_back(k);
+            scene.ghost_fill_spans.push_back(scene.fills[k].span);
+        }
 }
 
 // A path-free scene and four random overlays over it, the base itself first.
@@ -1153,7 +1159,7 @@ void check_fallback_reads_spans(const PreviewScene& scene, const std::string& wh
         if (f.state == PreviewFillState::Offered) offered.push_back(f.span);
         if (f.state == PreviewFillState::Taken) taken.push_back(f.span);
     }
-    for (size_t k : scene.ghost_fills) ghost.push_back(scene.fills[k].span);
+    for (const PreviewSpan& s : scene.ghost_fill_spans) ghost.push_back(s);
     const auto phrase_ivs = drawn_intervals(scene, scene.sp_phrases);
     const auto solo_ivs = drawn_intervals(scene, scene.solos);
     const auto offered_ivs = drawn_intervals(scene, offered);

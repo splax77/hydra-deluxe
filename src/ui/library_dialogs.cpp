@@ -36,6 +36,13 @@ HWND main_hwnd() {
 
 namespace detail {
 
+std::optional<std::string> pick_folder(AppState& app) {
+    bool dialog_failed = false;
+    std::optional<std::string> folder = browse_for_folder(main_hwnd(), &dialog_failed);
+    if (!folder && dialog_failed) app.set_problem("The folder picker could not be opened.");
+    return folder;
+}
+
 namespace {
 
 // The strips' colours. The done and problem backgrounds are the theme's
@@ -65,6 +72,13 @@ app::SettingsText setting_values(const app::Settings& s) {
     return app::describe_settings(s.to_analysis_settings());
 }
 
+// Whether the open mode's game has an early fill, and so a fill rule and an
+// early fill window to name. The summaries take no mode, so they read the
+// open one (app::game_mode), as the batch run's header asks its game.
+bool open_game_has_early_fill() {
+    return has_early_fill(app::game_rules(app::game_mode()));
+}
+
 }  // namespace
 
 BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
@@ -75,10 +89,13 @@ BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     if (s.view_noteshuffle)
         out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
     const app::SettingsText values = setting_values(s);
-    out.sp_cap =
-        values.cap + (is_clone_hero_cap(s.sp_cap) ? " (Clone Hero's rule)" : " (a what-if)");
-    out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
-    out.early_fill = values.early_fill;
+    out.sp_cap_name = app::cap_name(app::game_mode());
+    out.sp_cap = app::cap_value_text(s.sp_cap, app::game_mode());
+    out.fill_lines = open_game_has_early_fill();
+    if (out.fill_lines) {
+        out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
+        out.early_fill = values.early_fill;
+    }
     out.speed = values.speed;
     out.score_range = values.depth;
     out.path_limit = values.timing;
@@ -102,7 +119,7 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
     case AnalysisSetting::ProDrums: return switch_phrase(kProDrumsName, s.view_prodrums);
     case AnalysisSetting::Bass2x: return switch_phrase(kBass2xName, s.effective_bass2x());
     case AnalysisSetting::NoteShuffle: return switch_phrase(kNoteShuffleName, s.view_noteshuffle);
-    case AnalysisSetting::SpCap: return "SP cap " + values.cap;
+    case AnalysisSetting::SpCap: return app::cap_name(app::game_mode()) + " " + values.cap;
     case AnalysisSetting::Fills: return s.legacy_fills ? "1.0 fills" : "1.0 fills off";
     case AnalysisSetting::EarlyFillWindow: return std::string(kEarlyFillWindowName) + " " + values.early_fill;
     case AnalysisSetting::SongSpeed: return std::string(kSongSpeedName) + " " + values.speed;
@@ -118,11 +135,18 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
 // One phrase per panel setting that differs from its default, in panel order
 // (Settings::analysis_changes, which is what a reset undoes).
 // settings_changes_summary words it; settings_at_defaults asks if it's empty.
+// A game with no early fill names neither the fill rule nor the early fill
+// window, as the batch confirm leaves out their lines.
 std::vector<std::string> settings_change_phrases(const app::Settings& s) {
     const app::SettingsText values = setting_values(s);
+    const bool fill_settings = open_game_has_early_fill();
     std::vector<std::string> out;
-    for (const app::AnalysisSetting setting : s.analysis_changes())
+    for (const app::AnalysisSetting setting : s.analysis_changes()) {
+        const bool fill_setting = setting == app::AnalysisSetting::Fills ||
+                                  setting == app::AnalysisSetting::EarlyFillWindow;
+        if (fill_setting && !fill_settings) continue;
         out.push_back(change_phrase(s, values, setting));
+    }
     return out;
 }
 
@@ -166,6 +190,11 @@ std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, 
 }
 
 const char* empty_library_message(const app::Settings& s) {
+    // Songs from the game's install have no song folders: "Scan library"
+    // reads them.
+    if (app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall)
+        return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
+               "install.";
     return s.chartfolders.empty()
                ? "No song folders yet. Click \"Manage folders...\" to add the folder your "
                  "charts are in, then \"Scan library\"."
@@ -212,8 +241,7 @@ void render_folder_manager(AppState& app) {
     ImGui::PopStyleColor();
 
     if (ImGui::Button("Add folder...")) {
-        bool dialog_failed = false;
-        if (auto folder = browse_for_folder(main_hwnd(), &dialog_failed)) {
+        if (auto folder = pick_folder(app)) {
             bool already = false;
             for (const std::string& f : app.settings.chartfolders)
                 if (f == *folder) already = true;
@@ -225,8 +253,6 @@ void render_folder_manager(AppState& app) {
                 app.commit_settings();
                 app.library_ui.folders_changed = true;
             }
-        } else if (dialog_failed) {
-            app.set_problem("The folder picker could not be opened.");
         }
     }
     ImGui::SameLine();
@@ -283,17 +309,20 @@ void render_folder_manager(AppState& app) {
 
 void render_scan_modal(AppState& app) {
     pin_next_modal_width(px(kProgressBoxWidth));
-    if (!ImGui::BeginPopupModal(kScanModalId, nullptr,
+    if (!ImGui::BeginPopupModal(scan_modal_id(app.game_mode()), nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
     }
 
     ScanProgress p = app.scan_job->snapshot();
+    const GameRules& game = app::game_rules(app.game_mode());
     // Longer than the pinned box is wide, so it wraps inside it.
     if (app.scan_started_by_open) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
-    ImGui::TextUnformatted(scan_folders_found_text(p.folders_seen).c_str());
+    // Songs from the game's install sit in no folders, so the scan counts none.
+    if (game.song_source == LibraryKind::UserFolders)
+        ImGui::TextUnformatted(scan_folders_found_text(p.folders_seen).c_str());
     if (p.phase != ScanProgress::Phase::Enumerating) {
-        ImGui::TextUnformatted("Reading charts...");
+        ImGui::Text("Reading %s...", game.songs_word);
         progress_bar_counted(p.charts_done, p.charts_total);
         if (p.charts_cached > 0) ImGui::TextUnformatted(scan_reused_text(p.charts_cached).c_str());
     }
@@ -311,7 +340,7 @@ void render_scan_modal(AppState& app) {
                 ImGui::CloseCurrentPopup();
             }
         } else {
-            ImGui::Text("Done: %s found.", counted(p.charts_found, "chart", "charts").c_str());
+            ImGui::Text("Done: %s found.", counted(p.charts_found, game.song_word, game.songs_word).c_str());
             if (!p.errors.empty()) {
                 // "problems", not "skipped items": the list can also carry
                 // a failed library write, which is not a skipped chart.
@@ -373,9 +402,11 @@ void render_batch_confirm(AppState& app) {
             ImGui::TextUnformatted(value.c_str());
         };
         row("Difficulty", d.difficulty);
-        row("SP cap", d.sp_cap);
-        row("Fills", d.fills);
-        row(kEarlyFillWindowName, d.early_fill);
+        row(d.sp_cap_name.c_str(), d.sp_cap);
+        if (d.fill_lines) {
+            row("Fills", d.fills);
+            row(kEarlyFillWindowName, d.early_fill);
+        }
         row(kSongSpeedName, d.speed);
         row("Score range", d.score_range);
         row("Path limit", d.path_limit);
@@ -384,11 +415,16 @@ void render_batch_confirm(AppState& app) {
     }
     ImGui::TextDisabled("To change these, cancel and edit Analysis settings on the main screen.");
 
+    const GameRules& game = app::game_rules(app.game_mode());
+    // The box's words name songs by the game's word; its id, after ###, is
+    // the same in every game.
+    const std::string redo_label =
+        std::string("Also re-analyze ") + game.songs_word + " that already have a result###redo";
     begin_disabled_checkbox(with == 0);
-    ImGui::Checkbox("Also re-analyze charts that already have a result##redo", &app.batch_redo);
+    ImGui::Checkbox(redo_label.c_str(), &app.batch_redo);
     end_disabled_checkbox(with == 0);
     ImGui::SameLine();
-    ImGui::TextDisabled("(%s)", counted(with, "chart", "charts").c_str());
+    ImGui::TextDisabled("(%s)", counted(with, game.song_word, game.songs_word).c_str());
     // The rows in scope whose chart is a stored failure: skipped like a
     // result, and tried again by the box (the user's answer 6, 2026-10-15).
     if (const int64_t cant = app.batch_plan.cant_analyze; cant > 0)
@@ -450,7 +486,7 @@ void render_batch_strip(AppState& app) {
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
     if (s.preparing) {
-        ImGui::TextUnformatted(app::kBatchPreparingText);
+        ImGui::TextUnformatted(app::batch_preparing_text(app::game_rules(app.game_mode())).c_str());
     } else {
         std::string line = batch_strip_progress(stopping, s.paused, s.completed, s.total);
         if (!s.current_title.empty() && !s.paused) {
@@ -491,8 +527,9 @@ void render_batch_strip(AppState& app) {
     if (button_in_slot("Stop", stop_w)) app.batch_job->stop();
     end_disabled_button(stopping);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        const GameRules& game = app::game_rules(app.game_mode());
         ImGui::SetTooltip("Keeps the %s already finished.",
-                          counted(s.analyzed, "chart", "charts").c_str());
+                          counted(s.analyzed, game.song_word, game.songs_word).c_str());
     }
     ImGui::EndChild();
 }
@@ -573,7 +610,8 @@ void render_batch_done(AppState& app) {
         error_detail_line(s.run_error_detail);
     }
     if (s.failed > 0) {
-        const std::string head = counted(s.failed, "chart", "charts") + " failed##batchfailures";
+        const GameRules& game = app::game_rules(app.game_mode());
+        const std::string head = counted(s.failed, game.song_word, game.songs_word) + " failed##batchfailures";
         if (ImGui::TreeNode(head.c_str())) {
             // Wrapped: a chart's name and its error can both run long.
             for (size_t i = 0; i < s.failures.size(); ++i) {

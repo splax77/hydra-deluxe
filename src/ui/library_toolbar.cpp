@@ -1,10 +1,10 @@
 #include "ui/library_parts.h"
 
+#include "app/config.h"     // GameMode
 #include "app/dm_report.h"  // why_not_comparable, compare_tooltip
 #include "app/user_messages.h"
 #include "core/model.h"
 #include "imgui.h"
-#include "ui/fonts.h"
 #include "ui/generation.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace hydra::ui::detail {
 
@@ -45,7 +46,40 @@ std::string analyze_shown_label(int64_t count) {
     return "Analyze shown (" + group_thousands(count) + ")...";
 }
 
-// The toolbar: library-wide actions on the left, the last report on the right.
+namespace {
+
+// The mode switch's look, from the approved mockup: the open mode's segment
+// is light with dark letters, the other is clear.
+const ImVec4 kModeOnColor{0xd9 / 255.0f, 0xd9 / 255.0f, 0xd9 / 255.0f, 1.0f};
+const ImVec4 kModeOnTextColor{0x15 / 255.0f, 0x15 / 255.0f, 0x15 / 255.0f, 1.0f};
+const ImVec4 kModeOffColor{0.0f, 0.0f, 0.0f, 0.0f};
+const ImVec4 kModeOffTextColor{0xd0 / 255.0f, 0xd0 / 255.0f, 0xd0 / 255.0f, 1.0f};
+
+// One segment of the mode switch. A click on the other mode asks
+// AppState::set_game_mode, the switch's one entry point; it is off while
+// AppState::can_switch_mode says no.
+void mode_segment(AppState& app, const char* label, app::GameMode mode) {
+    const bool on = app.game_mode() == mode;
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? kModeOnColor : kModeOffColor);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? kModeOnColor : ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, on ? kModeOnColor : ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    ImGui::PushStyleColor(ImGuiCol_Text, on ? kModeOnTextColor : kModeOffTextColor);
+    const bool off = !on && !app.can_switch_mode();
+    begin_disabled_button(off);
+    if (ImGui::Button(label) && !on) app.set_game_mode(mode);
+    end_disabled_button(off);
+    ImGui::PopStyleColor(4);
+    if (off && app.batch_running() &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", AppState::kBatchRunningStatus);
+}
+
+}  // namespace
+
+// The toolbar: the mode switch, the open mode's library-wide actions, then
+// the analysis settings, and the last report on the right. Stage Tour's row
+// has Scan library and Analyze library..., with no folder button and no
+// dmleaderboards comparison (AppState::dm_comparison_offered).
 void render_actions_row(AppState& app) {
     const bool batch_busy = app.batch_running();
     auto busy_tooltip = [&] {
@@ -54,23 +88,31 @@ void render_actions_row(AppState& app) {
             ImGui::SetTooltip("%s", AppState::kBatchRunningStatus);  // D114 item 12
     };
 
-    // Buttons with live counts take the width of their widest label, so the
-    // row doesn't reflow under the mouse when a count changes.
-    int folder_count = (int)app.settings.chartfolders.size();
-    char manage_label[64];
-    std::snprintf(manage_label, sizeof(manage_label), "Manage folders... (%d)", folder_count);
-    std::string manage_widest =
-        "Manage folders... (" + widest_digits(digit_count(folder_count)) + ")";
-    if (button_in_slot(manage_label, button_slot_width(manage_widest.c_str())))
-        ImGui::OpenPopup(kFoldersModalId);
-    hint("Add or remove the folders Hydra scans for charts");
+    mode_segment(app, "Clone Hero", app::GameMode::CloneHero);
+    ImGui::SameLine(0.0f, 0.0f);
+    mode_segment(app, "Stage Tour", app::GameMode::StageTour);
     ImGui::SameLine();
+    // Songs from the game's install need no folders: only a mode whose songs
+    // are chart files has the folder button.
+    if (app::game_rules(app.game_mode()).song_source != LibraryKind::GameInstall) {
+        // Buttons with live counts take the width of their widest label, so the
+        // row doesn't reflow under the mouse when a count changes.
+        int folder_count = (int)app.settings.chartfolders.size();
+        char manage_label[64];
+        std::snprintf(manage_label, sizeof(manage_label), "Manage folders... (%d)", folder_count);
+        std::string manage_widest =
+            "Manage folders... (" + widest_digits(digit_count(folder_count)) + ")";
+        if (button_in_slot(manage_label, button_slot_width(manage_widest.c_str())))
+            ImGui::OpenPopup(kFoldersModalId);
+        hint("Add or remove the folders Hydra scans for charts");
+        ImGui::SameLine();
+    }
 
     const bool scan_off = !app.can_scan();
     begin_disabled_button(scan_off);
     if (ImGui::Button("Scan library")) {
         app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(kScanModalId);
+        if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));
     }
     end_disabled_button(scan_off);
     busy_tooltip();
@@ -99,27 +141,29 @@ void render_actions_row(AppState& app) {
     if (button_in_slot(label.c_str(), analyze_w)) app.open_batch_confirm();
     end_disabled_button(analyze_off);
     busy_tooltip();
-    ImGui::SameLine();
 
     // app::dm_report::why_not_comparable says whether these settings can be
     // compared with the leaderboard, asked of the profile the page is built
     // at. When they can't, the button is off and its tooltip is the gate's
-    // sentence.
-    const std::string refused = app::dm_report::why_not_comparable(app.settings);
-    const bool compare_off = !refused.empty();
-    begin_disabled_button(compare_off);
-    if (ImGui::Button("Compare with dmleaderboards...")) {
-        // Fresh picker: a comparison still building stops (parked, not
-        // joined); the picker opens on its next frame.
-        app.cancel_dm_report();
-        app.reopen_dm_picker();
-    }
-    end_disabled_button(compare_off);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        if (compare_off)
-            ImGui::SetTooltip("%s", refused.c_str());
-        else
-            ImGui::SetTooltip("%s", app::dm_report::compare_tooltip().c_str());
+    // sentence. Only Clone Hero offers the comparison.
+    if (app.dm_comparison_offered()) {
+        ImGui::SameLine();
+        const std::string refused = app::dm_report::why_not_comparable(app.settings);
+        const bool compare_off = !refused.empty();
+        begin_disabled_button(compare_off);
+        if (ImGui::Button("Compare with dmleaderboards...")) {
+            // Fresh picker: a comparison still building stops (parked, not
+            // joined); the picker opens on its next frame.
+            app.cancel_dm_report();
+            app.reopen_dm_picker();
+        }
+        end_disabled_button(compare_off);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            if (compare_off)
+                ImGui::SetTooltip("%s", refused.c_str());
+            else
+                ImGui::SetTooltip("%s", app::dm_report::compare_tooltip().c_str());
+        }
     }
 
     // The path report, at the right, when AppState::path_report_button_shown

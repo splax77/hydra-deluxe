@@ -378,19 +378,25 @@ target_include_directories(hydra_platform PUBLIC src/platform)
 target_link_libraries(hydra_platform PRIVATE shell32 advapi32 bcrypt hydra_warnings)
 
 # ---- hydra_stagetour: finding and reading the user's own Stage Tour install
-# It sits on hydra_platform alone. The glob finds its sources, so a new file
-# under src/stagetour needs no edit here; it is hydra_tests' form (below).
+# It sits on hydra_platform, plus libogg and vgmstream's Vorbis setup header,
+# which fsb5_vorbis.cpp uses to rebuild a track as an Ogg Vorbis file. The glob
+# finds its sources, so a new file under src/stagetour needs no edit here; it
+# is hydra_tests' form (below).
 file(GLOB hydra_stagetour_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stagetour/*.cpp)
 add_library(hydra_stagetour STATIC ${hydra_stagetour_sources})
 target_include_directories(hydra_stagetour PUBLIC src)
+target_include_directories(hydra_stagetour PRIVATE third_party/vgmstream)
 target_link_libraries(hydra_stagetour PUBLIC hydra_platform)
-target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
+target_link_libraries(hydra_stagetour PRIVATE ogg hydra_warnings)
 
 # ---- hydra_stcheck: reads every song of the user's own Stage Tour install ---
 # through the game's DLL, on a machine with the game installed. Its usage and
-# what it checks are in tools/stcheck.cpp's header.
+# what it checks are in tools/stcheck.cpp's header. hydra_app: its --flams
+# count splits songs by the list Hydra's Stage Tour library reads from the
+# manifest (app/stagetour_library.h). hydra_audio: --decode reads each rebuilt
+# track with the Preview's own reader (audio/stem_reader.h).
 add_executable(hydra_stcheck tools/stcheck.cpp)
-target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_parse hydra_warnings)
+target_link_libraries(hydra_stcheck PRIVATE hydra_app hydra_audio hydra_stagetour hydra_parse hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
@@ -490,6 +496,7 @@ add_library(hydra_app STATIC
     src/app/preview_source.cpp
     src/app/song_length.cpp
     src/app/stagetour_library.cpp
+    src/app/stagetour_song.cpp
     src/app/fill_report.cpp
     src/app/report.cpp
     src/app/report_view.cpp
@@ -735,6 +742,7 @@ add_library(hydra_uitest_harness STATIC
     tests/ui/uitest_batch_reports.cpp
     tests/ui/uitest_paths.cpp
     tests/ui/uitest_report_windows.cpp
+    tests/ui/uitest_stagetour.cpp
     tests/ui/live_protocol.h
 )
 # update_reply.h edits the release fixture with third_party/json.
@@ -823,6 +831,7 @@ add_executable(hydra_pathbuilder_uitest
     tests/pb_ui/pbtest_coach.cpp
     tests/pb_ui/pbtest_build.cpp
     tests/pb_ui/pbtest_files.cpp
+    tests/pb_ui/pbtest_stagetour.cpp
 )
 target_link_libraries(hydra_pathbuilder_uitest PRIVATE
     hydra_pathbuilder hydra_uitest_engine d3d11 dxgi d3dcompiler hydra_warnings)
@@ -852,6 +861,7 @@ add_executable(hydra_tests
     tests/single_owner/clones.cpp
     tests/single_owner/special.cpp
     tests/single_owner/corpus_totals.cpp
+    tests/single_owner/game_fields.cpp
 )
 # resource/ beside the test exe, as beside Hydra and HydraPathBuilder: the
 # resource_dir test in test_config.cpp checks that folder, and a build of only
@@ -877,9 +887,11 @@ target_link_libraries(hydra_tests PRIVATE hydra_stagetour)
 # test_stem_reader keeps copies of the old whole-file decoders as its reference
 # and re-pages Opus fixtures with libogg, so it needs the codec headers too.
 target_link_libraries(hydra_tests PRIVATE miniaudio stb_vorbis opus ogg)
+# third_party/vgmstream: test_fsb5_setup_header checks the setup header's bytes.
 target_include_directories(hydra_tests PRIVATE
     third_party/doctest
     third_party/json
+    third_party/vgmstream
 )
 # The compile options every target that includes doctest.h needs. It is the
 # one home of them, so each doctest target calls it rather than copying a line.
@@ -1112,8 +1124,11 @@ target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
 # paths, file sizes, starting a program and a database's side files; so it
 # sees no chart and no engine. sqlite3 (third-party) takes the library
 # snapshot. tests/test_hydra_mcp.cpp runs it against the real hydra_uitest.
+# mmdevapi and ole32 are Windows' own: hydra_audio_level's per-process
+# capture (ActivateAudioInterfaceAsync) and the COM apartment it runs in.
 add_executable(hydra_mcp tools/hydra_mcp/main.cpp tools/hydra_mcp/win_process.cpp)
-target_link_libraries(hydra_mcp PRIVATE hydra_platform hydra_mcp_protocol sqlite3 hydra_warnings)
+target_link_libraries(hydra_mcp PRIVATE hydra_platform hydra_mcp_protocol sqlite3 hydra_warnings
+    mmdevapi ole32)
 add_dependencies(hydra_tests hydra_mcp hydra_uitest)
 # The test reads the raw live pipe with the helper's own pipe and process code.
 target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)

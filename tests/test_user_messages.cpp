@@ -15,6 +15,7 @@
 
 #include "app/config.h"  // SettingsFileError
 #include "app/rules_file.h"
+#include "app/stagetour_song.h"  // unlisted_song_error, unlisted_song_sentence
 #include "app/user_messages.h"
 #include "chart_text.h"
 #include "core/error_kind.h"
@@ -492,4 +493,14 @@ TEST_CASE("user_messages: no details line repeats a sentence that quotes the raw
     // A sentence that does not quote the raw text keeps it as the details line.
     CHECK(plain_error_detail(hydra::KindedError(hydra::ErrorKind::ChartUnreadable, "bad header")) ==
           "bad header");
+}
+
+// The refusal of a Stage Tour song id the game does not list
+// (app::unlisted_song_error) reads as its own sentence naming the id, not as
+// kSomethingWentWrong, and no details line repeats it.
+TEST_CASE("user_messages: a Stage Tour song the game does not list is refused with the sentence naming its id") {
+    const std::string song_id = "song_b";  // any id: the sentence names whichever id was refused
+    const hydra::KindedError refusal = hydra::app::unlisted_song_error(song_id);
+    CHECK(plain_error(refusal) == hydra::app::unlisted_song_sentence(song_id));
+    CHECK(plain_error_detail(refusal).empty());
 }

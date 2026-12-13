@@ -10,6 +10,7 @@
 #include "app/analysis.h"
 #include "app/config.h"    // Settings::profile
 #include "app/display_format.h"
+#include "app/path_view.h"      // power_name
 #include "app/user_messages.h"  // plain_error
 #include "core/error_kind.h"
 #include "core/model.h"
@@ -167,21 +168,28 @@ std::string shared_reason_words(ErrorKind kind, const std::string& sentence) {
 
 // The coverage line for the can't-analyze charts (the user's answer 5,
 // 2026-10-15): the shared reason when there is one with a short form, else
-// the generic words. Empty when there are none.
-std::string cant_analyze_line(const std::vector<CantAnalyzeGroup>& groups, int64_t count) {
+// the generic words, each counted in `game`'s words for a song
+// (GameRules::song_word, songs_word). Empty when there are none.
+std::string cant_analyze_line(const std::vector<CantAnalyzeGroup>& groups, int64_t count,
+                              const GameRules& game) {
     if (count == 0) return std::string();
+    const std::string one = game.song_word;
+    const std::string many = game.songs_word;
     if (groups.size() == 1) {
         const std::string words =
             shared_reason_words(groups.front().charts.front().kind, groups.front().sentence);
-        if (!words.empty()) return hydra::counted(count, "chart has", "charts have") + " " + words;
+        if (!words.empty())
+            return hydra::counted(count, one, many) + " " + hydra::has_have(count) + " " + words;
     }
-    return hydra::counted(count, "chart", "charts") + " can't be analyzed";
+    return hydra::counted(count, one, many) + " can't be analyzed";
 }
 
-// The coverage line for the charts with no result. Empty when there are none.
-std::string no_result_line(int64_t count) {
+// The coverage line for the charts with no result, in `game`'s words for a
+// song. Empty when there are none.
+std::string no_result_line(int64_t count, const GameRules& game) {
     if (count == 0) return std::string();
-    return hydra::counted(count, "chart has", "charts have") + " no result under these settings";
+    return hydra::counted(count, game.song_word, game.songs_word) + " " + hydra::has_have(count) +
+           " no result under these settings";
 }
 
 // Whether the store holds a record under any profile. The one place report.cpp
@@ -262,8 +270,8 @@ std::vector<Tile> path_tiles(const std::vector<ReportRow>& rows,
 }
 
 std::string nothing_under_settings(const std::string& chartmode, int cap,
-                                   const std::string& fills) {
-    return std::string(kNothingUnderSettings) + " (" + chartmode + ", SP cap " +
+                                   const std::string& fills, GameMode game) {
+    return std::string(kNothingUnderSettings) + " (" + chartmode + ", " + cap_name(game) + " " +
            group_thousands(cap) + (fills.empty() ? "" : ", " + fills) +
            "). Analyze with these settings, or change them.";
 }
@@ -284,6 +292,8 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
     const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
+    const GameRules& game = game_rules(options.game);
+    const bool early_fills = has_early_fill(game);
     out.rows = static_cast<int64_t>(rows.size());
     // The page's coverage: every library chart is shown, can't be analyzed,
     // or has no result (the user's answer 5, 2026-10-15).
@@ -291,8 +301,8 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     out.cant_analyze_charts = charts_counted(library, ids_of(collected.cant_analyze));
     out.cant_analyze = group_by_reason(collected.cant_analyze, library);
     out.no_result_charts = charts_counted(library, collected.no_result);
-    out.cant_analyze_line = cant_analyze_line(out.cant_analyze, out.cant_analyze_charts);
-    out.no_result_line = no_result_line(out.no_result_charts);
+    out.cant_analyze_line = cant_analyze_line(out.cant_analyze, out.cant_analyze_charts, game);
+    out.no_result_line = no_result_line(out.no_result_charts, game);
     if (rows.empty()) {
         // Nothing listed. A stored failure is a result, so the coverage lines
         // say why; otherwise the database is empty, or it holds results
@@ -310,9 +320,12 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
             out.why_empty = kNoChartLibrary;
         } else {
             out.empty_reason = EmptyReason::NothingUnderSettings;
+            // A game with no early fill has no fill rule to name.
             out.why_empty = nothing_under_settings(
                 profile.chartmode, profile.cap.exact,
-                std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills");
+                early_fills ? std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills"
+                            : std::string(),
+                options.game);
         }
         return out;
     }
@@ -321,17 +334,19 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     out.songs = library.count(ids_of(rows, every_row));
 
     // Counts read the house rule (hydra::counted, D48 Q12). The cut is per
-    // chart.
+    // song, in the game's word for one (GameRules::song_word).
     std::string shown = options.max_paths >= kEveryPathSentinel
                             ? "every path"
                             : "top " + hydra::counted(options.max_paths, "path", "paths") +
-                                  " per chart";
-    std::string cap_label = "SP cap " + bars_text(profile.cap.exact);
+                                  " per " + game.song_word;
+    std::string cap_label = cap_name(options.game) + " " + bars_text(profile.cap.exact);
     // The normal rule goes unsaid, so a 1.1 page reads as it always has.
-    if (rule != FillDeadlineRule::Ch11)
+    // A game with no early fill has no fill rule, so names none.
+    if (early_fills && rule != FillDeadlineRule::Ch11)
         cap_label += std::string(" — ") + fill_rule_name(rule, FillRuleNameStyle::Long) + " fills";
     std::string subtitle =
-        hydra::counted(out.songs, "chart", "charts") + " — " + shown + " — " + cap_label;
+        hydra::counted(out.songs, game.song_word, game.songs_word) + " — " + shown + " — " +
+        cap_label;
     std::string dbname =
         std::filesystem::u8path(options.db_path).filename().u8string();
     // D50 item 1. The window named is the Beyond edge, printed whole the way
@@ -339,8 +354,9 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     std::string footer = "Generated from " + dbname +
                          ". Timing tiers measure how big each squeeze is, in steps "
                          "of " + timing_step_text() + " ms. The Paths "
-                         "tab's row labels measure how far a hit lands from the Star "
-                         "Power end, so the two can differ. 'Beyond' means past the " +
+                         "tab's row labels measure how far a hit lands from the " +
+                         power_name(options.game) +
+                         " end, so the two can differ. 'Beyond' means past the " +
                          beyond_edge_text() + " ms window.";
     out.subtitle = std::move(subtitle);
     out.footer = std::move(footer);

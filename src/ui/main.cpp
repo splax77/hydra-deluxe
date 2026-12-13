@@ -306,8 +306,10 @@ int main()
     }
 #endif
     if (!frame_text) {
-        // Starts opening hydra.db on its own thread; the loop below shows
-        // why when it fails. Reading the settings can still throw here.
+        // Opens in the mode used last, which setup_imgui read from
+        // hydra_ui.ini above (AppState::AppState), and starts opening that
+        // mode's database on its own thread; the loop below shows why when
+        // it fails. Reading the settings can still throw here.
         try {
             own_app = std::make_unique<hydra::ui::AppState>();
         } catch (const std::exception& e) {
@@ -334,6 +336,19 @@ int main()
                 std::rethrow_exception(failure);
             } catch (const std::exception& e) {
                 return startup.fail(e);
+            }
+        }
+        // A Stage Tour store that won't open does not close Hydra: the same
+        // message box says why, outside any ImGui frame, and the app has gone
+        // back to Clone Hero (AppState::stage_tour_open_error).
+        if (own_app && own_app->stage_tour_open_error())
+        {
+            const std::exception_ptr failure = own_app->stage_tour_open_error();
+            own_app->stage_tour_open_error_shown();
+            try {
+                std::rethrow_exception(failure);
+            } catch (const std::exception& e) {
+                show_startup_error(hwnd, e);
             }
         }
         // A library file set aside at startup is said once, outside any

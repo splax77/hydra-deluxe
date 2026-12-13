@@ -143,6 +143,29 @@ bool declares_no_member(const std::string& t) {
     return false;
 }
 
+// Does the trimmed statement declare a function (a method, a constructor, an
+// operator or a function declaration) rather than data? A function's "(" comes
+// before any top-level "=", while a "(" after that "=" sits in a data member's
+// default value ("Rules rules = default_rules();"). An operator's own name can
+// hold an "=" ("operator=", "operator=="), so the word "operator" before the
+// "(" decides on its own.
+bool declares_function(const std::string& t) {
+    const size_t paren = t.find('(');
+    if (paren == std::string::npos) return false;
+    for (size_t at = t.find("operator"); at < paren; at = t.find("operator", at + 1)) {
+        const size_t end = at + std::string("operator").size();
+        if ((at == 0 || !word_char(t[at - 1])) && (end >= t.size() || !word_char(t[end]))) return true;
+    }
+    int depth = 0;
+    for (size_t i = 0; i < paren; ++i) {
+        const char c = t[i];
+        if (c == '<' || c == '[' || c == '{') ++depth;
+        else if (c == '>' || c == ']' || c == '}') --depth;
+        else if (c == '=' && depth == 0) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::vector<TypeDefinition> type_definitions(const std::string& code) {
@@ -212,7 +235,7 @@ std::vector<RecordField> record_fields(const std::string& code, const Braces& br
         from = e + 1;
         blank_access_labels(stmt);
         const std::string t = trim(stmt);
-        if (t.empty() || t.find('(') != std::string::npos || declares_no_member(t)) continue;
+        if (t.empty() || declares_function(t) || declares_no_member(t)) continue;
         // One statement can declare several members ("int64_t base, combo,
         // sp;"): split at commas outside <...>, (...), [...] and {...}.
         int depth = 0;

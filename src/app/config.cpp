@@ -15,6 +15,7 @@
 #include <variant>
 
 #include "app/ini_errors.h"
+#include "app/path_view.h"     // power_short
 #include "app/report_files.h"  // write_file_replacing
 #include "app/user_messages.h"  // ini_file_tool_text
 
@@ -78,11 +79,21 @@ namespace {
 PathOverrides g_overrides;
 std::atomic<GameMode> g_game_mode{GameMode::CloneHero};
 
-bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
 }  // namespace
 
 const GameRules& game_rules(GameMode mode) {
     return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;
+}
+
+const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
+    static const std::vector<Difficulty> four(std::begin(kAllDifficulties), std::end(kAllDifficulties));
+    static const std::vector<Difficulty> six(std::begin(kStageTourDifficulties),
+                                             std::end(kStageTourDifficulties));
+    switch (game_rules(mode).difficulty_list) {
+        case DifficultyList::Four: return four;
+        case DifficultyList::Six: return six;
+    }
+    throw std::logic_error("offered_difficulties: a difficulty list with no reading");
 }
 
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
@@ -176,6 +187,10 @@ struct Key {
     bool free_text = false;
     // Text keys: whether the value is a difficulty name (difficulty_from_name).
     bool difficulty = false;
+    // The games whose file neither writes nor takes this key; null for none.
+    bool (*left_out_of)(GameMode) = nullptr;
+
+    bool belongs_to(GameMode mode) const { return !(left_out_of && left_out_of(mode)); }
 };
 
 constexpr int kNoCeiling = std::numeric_limits<int>::max();
@@ -206,6 +221,12 @@ Key free_text_list(const char* name, std::vector<std::string> Settings::* m) {
     k.free_text = true;
     return k;
 }
+// A key only a fill rule reads. kRetiredSettingsKeys names it for the same
+// games, so their files drop a line an earlier save wrote.
+Key only_with_early_fill(Key k) {
+    k.left_out_of = &without_early_fill;
+    return k;
+}
 
 // In the order save_file writes them. Each key's default is its field's
 // initializer in config.h; the boxes and clamp take their ranges from here.
@@ -229,8 +250,9 @@ const std::vector<Key>& keys() {
         // The smallest cap is 1 bar: it can never activate SP, but it stays
         // allowed as a what-if (D51 Q16).
         number("sp_cap", &Settings::sp_cap, 1, kNoCeiling),
-        on_off("legacy_fills", &Settings::legacy_fills),
-        number("early_fill_window_ms", &Settings::early_fill_window_ms, 0, kMaxEarlyFillWindowMs),
+        only_with_early_fill(on_off(kLegacyFillsKey, &Settings::legacy_fills)),
+        only_with_early_fill(number(kEarlyFillWindowKey, &Settings::early_fill_window_ms, 0,
+                                    kMaxEarlyFillWindowMs)),
         // The game's own speed limits (TM-34).
         game_number("speed_percent", &Settings::speed_percent, &GameRules::min_speed_percent,
                     &GameRules::max_speed_percent),
@@ -253,14 +275,15 @@ int pull_into_range(const Key& k, int value, GameMode mode) {
     return std::clamp(value, k.lo, k.hi);
 }
 
-// The four difficulty names, as a refused view_difficulty line lists them:
-// "Expert, Hard, Medium or Easy".
-std::string difficulty_names() {
+// The names of `mode`'s offered_difficulties, as a refused view_difficulty
+// line lists them: "Expert, Hard, Medium or Easy" for Clone Hero.
+std::string difficulty_names(GameMode mode) {
+    const std::vector<Difficulty>& list = offered_difficulties(mode);
     std::string out;
-    const size_t n = std::size(kAllDifficulties);
+    const size_t n = list.size();
     for (size_t i = 0; i < n; ++i) {
         if (i > 0) out += i + 1 == n ? " or " : ", ";
-        out += difficulty_name(kAllDifficulties[i]);
+        out += difficulty_name(list[i]);
     }
     return out;
 }
@@ -284,8 +307,9 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
         if (k.difficulty) {
             // What the app carries is one of the real names, whatever the
             // file's case.
-            const std::optional<Difficulty> d = difficulty_from_name(line.value);
-            if (!d) refuse(difficulty_names());
+            const std::optional<Difficulty> d =
+                difficulty_from_name(line.value, offered_difficulties(mode));
+            if (!d) refuse(difficulty_names(mode));
             s.**t = difficulty_name(*d);
         } else {
             s.**t = k.free_text ? line.whole_value : line.value;
@@ -316,9 +340,9 @@ Settings Settings::load_file(const std::string& path, GameMode mode) {
         }
         const Key* key = nullptr;
         for (const Key& k : keys())
-            if (kv->key == k.name) key = &k;
+            if (kv->key == k.name && k.belongs_to(mode)) key = &k;
         // A live key wins, so a name brought back is never skipped.
-        if (!key && is_retired_key(kRetiredSettingsKeys, kv->key)) continue;
+        if (!key && is_retired_key(kRetiredSettingsKeys, kv->key, mode)) continue;
         if (!key) throw SettingsFileError(ini_unknown_key_text(path, kv->key));
         read_value(path, *key, *kv, mode, s);
     }
@@ -327,12 +351,15 @@ Settings Settings::load_file(const std::string& path, GameMode mode) {
 
 bool Settings::save() const { return save_file(ini_path()); }
 
-bool Settings::save_file(const std::string& path) const {
+bool Settings::save_file(const std::string& path) const { return save_file(path, game_mode()); }
+
+bool Settings::save_file(const std::string& path, GameMode mode) const {
     // Built in memory, then saved through write_file_replacing (D114 item 20),
     // so a stopped write leaves the old file whole. The file keeps Windows
     // CRLF line ends (D114 item 28).
     std::ostringstream f;
     for (const Key& k : keys()) {
+        if (!k.belongs_to(mode)) continue;
         if (auto b = std::get_if<bool Settings::*>(&k.member)) {
             f << k.name << "=" << (this->**b ? 1 : 0) << "\n";
         } else if (auto n = std::get_if<int Settings::*>(&k.member)) {
@@ -367,7 +394,8 @@ float Settings::volume_gain(int percent) {
 }
 
 Difficulty Settings::difficulty() const {
-    return difficulty_from_name(view_difficulty).value_or(Difficulty::Expert);
+    return difficulty_from_name(view_difficulty, offered_difficulties(game_mode()))
+        .value_or(Difficulty::Expert);
 }
 
 // 2x Bass applies at every difficulty, as Clone Hero's Double Kick modifier
@@ -375,8 +403,12 @@ Difficulty Settings::difficulty() const {
 // difficulty has its own 2x kicks; the box decides whether they are read.
 bool Settings::effective_bass2x() const { return view_bass2x; }
 
+// These words are stored with every result (chartmode_key), so a new spelling
+// would no longer find the results already in the store.
+const char* drums_name(bool prodrums) { return prodrums ? "Pro Drums" : "Drums"; }
+
 std::string chartmode_key(const ChartReading& reading) {
-    std::string prodrums = reading.prodrums ? "Pro Drums" : "Drums";
+    const std::string prodrums = drums_name(reading.prodrums);
     // These words are stored with every result, so a new spelling would no
     // longer find the results already in the store.
     std::string bass = reading.bass2x ? "2x Bass" : "1x Bass";
@@ -509,6 +541,22 @@ store::Profile Settings::profile_with_fills(FillDeadlineRule rule) const {
 BatchRun Settings::batch_run() const { return BatchRun{profile(), to_analysis_settings()}; }
 
 std::string bars_text(int bars) { return counted(bars, "bar", "bars"); }
+
+const char* game_name(GameMode game) { return game_rules(game).game_name; }
+
+std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
+
+bool without_early_fill(GameMode mode) { return !has_early_fill(game_rules(mode)); }
+
+std::string legacy_fills_flag_error(GameMode game) {
+    if (!without_early_fill(game)) return {};
+    return std::string(kLegacyFillsFlag) + " does nothing in " + game_name(game) + ": it has no fill rule.";
+}
+
+std::string cap_value_text(int sp_cap, GameMode game) {
+    return bars_text(sp_cap) +
+           (is_clone_hero_cap(sp_cap) ? " (" + std::string(game_name(game)) + "'s rule)" : " (a what-if)");
+}
 
 std::string score_range_text(DepthMode depth_mode, int depth_value) {
     return depth_mode == DepthMode::Points ? counted(depth_value, "point", "points")

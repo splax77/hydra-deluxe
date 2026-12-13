@@ -36,12 +36,12 @@ bool render_record_state(AppState& app);
 void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& draw = {});
 
 // details_panel.cpp. The song panel header's button that opens the song in
-// the Path Builder, and what it says when hovered: kPathBuilderHint while the
-// builder can start, path_builder_missing_hint() when its exe
+// the Path Builder, and what it says when hovered: path_builder_hint() while
+// the builder can start, path_builder_missing_hint() when its exe
 // (app::sibling_exe_path) is not there and the button is greyed.
+// path_builder_hint names the meter by app::power_name in every game.
 inline constexpr const char* kOpenInPathBuilderLabel = "Open in Path Builder";
-inline constexpr const char* kPathBuilderHint =
-    "Build your own Star Power path for this song and see what each choice costs";
+std::string path_builder_hint(app::GameMode game);
 std::string path_builder_missing_hint();
 
 // details_panel.cpp. The status line's problem when the Path Builder will not
@@ -68,6 +68,10 @@ std::string dynamics_enabled_text(const app::DynamicsBreakdown& bd);
 
 // stars_tab.cpp.
 void render_stars_panel(AppState& app);
+
+// stars_tab.cpp. A star's factor (GameRules::star_multipliers) as the Stars
+// tab prints it: one decimal, or two when the factor has a second ("1.75").
+std::string star_factor_text(float factor);
 
 }  // namespace hydra::ui::detail
 

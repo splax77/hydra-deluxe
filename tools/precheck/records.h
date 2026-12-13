@@ -33,8 +33,8 @@ struct RecordField {
 // The data members of the struct or class whose body runs from the "{" at
 // `open` to the "}" at `close`, in the order they are declared. Blocks nested
 // in the body are blanked first, so a nested type's members never count; a
-// statement with a "(" is a method; one statement may declare several
-// members. Names compare with case ignored, so a second spelling of a name
+// method is not a field (declares_function in records.cpp decides which a
+// statement with a "(" is); one statement may declare several members. Names compare with case ignored, so a second spelling of a name
 // is not a second field.
 std::vector<RecordField> record_fields(const std::string& code, const Braces& braces, size_t open, size_t close);
 

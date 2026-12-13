@@ -1,16 +1,27 @@
 // Unit tests for core/game_rules: Clone Hero's instance is today's rules,
-// moved from their owners, and a Song read with no game named carries it.
+// moved from their owners, a Song read with no game named carries it, and
+// each asker beside the table agrees with the engine owner it speaks for.
 
 #include "doctest.h"
 
 #include <cstdint>
+#include <optional>
 
 #include "core/game_rules.h"
 #include "core/model.h"
+#include "core/note_window.h"
 #include "core/song.h"
 #include "core/stars.h"
+#include "multiplier_combos.h"
 
 using namespace hydra;
+
+namespace {
+
+// The two tables, so each asker case asks both.
+const GameRules* const kBothGames[] = {&kCloneHeroRules, &kStageTourRules};
+
+}  // namespace
 
 // Each Clone Hero field holds the value its owner holds today, read from that
 // owner by name, so every owner that later reads the field returns what it
@@ -73,4 +84,58 @@ TEST_CASE("game rules: a song read with no game named carries Clone Hero's") {
     // A copy carries the same instance, not a copy of the table.
     const Song copied = song;
     CHECK(copied.game_rules == &kCloneHeroRules);
+}
+
+// Each asker below is checked against the engine owner whose branch it names,
+// under both tables, so an asker that reads the wrong field or answers the
+// other way round disagrees with the owner for one of the two games.
+
+TEST_CASE("game rules: has_per_note_window says whether window_side_ms reads the neighbours") {
+    for (const GameRules* game : kBothGames) {
+        CAPTURE(game->game_name);
+        // A note with no neighbour and one with neighbours close on both
+        // sides. A window worked out per note gives them different sides; a
+        // fixed one gives both the same.
+        const double close_gap_ms = 2.0 * kWindowFrontMs;
+        const double lone = window_side_ms(std::nullopt, std::nullopt, *game);
+        const double crowded = window_side_ms(close_gap_ms, close_gap_ms, *game);
+        CHECK(has_per_note_window(*game) == (lone != crowded));
+    }
+}
+
+TEST_CASE("game rules: dynamics_change_pay says whether ChordNote::basescore pays a mark") {
+    for (const GameRules* game : kBothGames) {
+        CAPTURE(game->game_name);
+        for (NoteDynamicType mark : {NoteDynamicType::Ghost, NoteDynamicType::Accent}) {
+            Chord chord(*game);
+            ChordNote& note = chord.add_note(NoteColor::Red);
+            note.dynamictype = mark;
+            // plain_basescore is the same note's price with no mark on it.
+            CHECK(dynamics_change_pay(*game) ==
+                  (note.basescore(*game) != note.plain_basescore(*game)));
+        }
+    }
+}
+
+TEST_CASE("game rules: can_have_multiplier_squeeze agrees with MultSqueeze::applies") {
+    // Every Stage Tour gem pays the same (docs/stage-tour/README.md, section
+    // 4, "Notes"), so only Clone Hero can have a multiplier squeeze.
+    CHECK(can_have_multiplier_squeeze(kCloneHeroRules));
+    CHECK_FALSE(can_have_multiplier_squeeze(kStageTourRules));
+
+    // A pad and a cymbal of another colour in one chord, under each table, at
+    // every combo up to the top multiplier: the engine finds a squeeze in it
+    // exactly when the asker says the game can have one.
+    for (const GameRules* game : kBothGames) {
+        CAPTURE(game->game_name);
+        Chord chord(*game);
+        chord.add_note(NoteColor::Yellow);
+        set_lane_flag(chord.add_note(NoteColor::Blue));
+        REQUIRE(chord.count() == 2);
+
+        bool engine_squeezes = false;
+        for (int combo : test::combos_through_top_multiplier())
+            if (MultSqueeze::applies(chord, combo)) engine_squeezes = true;
+        CHECK(can_have_multiplier_squeeze(*game) == engine_squeezes);
+    }
 }

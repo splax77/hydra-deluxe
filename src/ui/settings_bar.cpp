@@ -3,9 +3,11 @@
 // runs, because a result is filed under the settings it ran with -- changing
 // SP cap mid-run would hide the result it had just made.
 
-#include "app/config.h"  // Settings::clamp, the one range each box asks
-#include "app/report.h"  // timing_step_text
-#include "core/model.h"
+#include "app/config.h"     // Settings::clamp, the one range each box asks
+#include "app/path_view.h"  // power_name
+#include "app/report.h"     // timing_step_text
+#include "core/game_rules.h"
+#include "core/model.h"     // has_early_fill
 #include "imgui.h"
 #include "imgui_internal.h"  // IsPopupOpen by id, SetKeyOwner
 #include "parse/song.h"    // display_title
@@ -19,6 +21,7 @@
 #include <algorithm>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace hydra::ui::detail {
 
@@ -88,16 +91,27 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-void render_chart_group(AppState& app, bool locked) {
-    if (!begin_group("Chart")) return;
+// A dimmed note under a group, wrapped to the panel's width.
+void note_line(const std::string& text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kSubtleTextColor);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// The Difficulty and Pro Drums rows, the two every mode's Chart group starts
+// with. The list is the open mode's offered_difficulties.
+void render_difficulty_rows(AppState& app, bool locked) {
     begin_row("Difficulty", "Analyze and preview the chart at this difficulty.");
     ImGui::SetNextItemWidth(px(90));
-    const char* names[std::size(kAllDifficulties)];
-    for (size_t i = 0; i < std::size(kAllDifficulties); ++i)
-        names[i] = difficulty_name(kAllDifficulties[i]);
-    int idx = static_cast<int>(app.settings.difficulty());
+    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
+    std::vector<const char*> names;
+    for (Difficulty d : offered) names.push_back(difficulty_name(d));
+    int idx = static_cast<int>(
+        std::find(offered.begin(), offered.end(), app.settings.difficulty()) - offered.begin());
     begin_disabled_input(locked);
-    if (ImGui::Combo("##difficulty", &idx, names, IM_ARRAYSIZE(names))) {
+    if (ImGui::Combo("##difficulty", &idx, names.data(), static_cast<int>(names.size()))) {
         app.settings.view_difficulty = names[idx];
         // A different difficulty is a different chartmode: commit_settings
         // re-reads the library and rewrites the INI.
@@ -105,11 +119,15 @@ void render_chart_group(AppState& app, bool locked) {
     }
     end_disabled_input(locked);
 
-    begin_row("Pro Drums",
-              "Analyze with cymbals and toms as separate notes, the way Clone Hero scores "
-              "Pro Drums.");
+    begin_row("Pro Drums", (std::string("Analyze with cymbals and toms as separate notes, the way ") +
+                            app::game_name(app.game_mode()) + " scores Pro Drums.")
+                               .c_str());
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
+}
 
+// The 2x Bass and Note Shuffle rows, drawn where the open game's table says
+// it has them (GameRules::chart_modifier_rows).
+void render_chart_modifier_rows(AppState& app, bool locked) {
     // 2x Bass works at every difficulty, like Clone Hero's Double Kick (D20):
     // each difficulty has its own 2x kicks.
     begin_row("2x Bass", "Include the chart's 2x kicks, like Clone Hero's Double Kick.");
@@ -125,21 +143,60 @@ void render_chart_group(AppState& app, bool locked) {
               "rearrangement is the same every time for a given chart and drum setting.");
     if (setting_checkbox("##noteshuffle", &app.settings.view_noteshuffle, locked))
         app.commit_settings();
+}
+
+// The note under the Chart group on the two difficulties the six-difficulty
+// list adds (GameRules::difficulty_list).
+void render_difficulty_note(const AppState& app) {
+    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
+    const std::string beginner = difficulty_name(Difficulty::Beginner);
+    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
+    note_line("Difficulty offers " + std::string(difficulty_name(offered.back())) + " to " +
+              difficulty_name(offered.front()) + ". " + beginner + " plays the " +
+              difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
+              difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.");
+}
+
+// The Chart group: Difficulty and Pro Drums, then the rows and note the open
+// game's table asks for.
+void render_chart_group(AppState& app, bool locked) {
+    if (!begin_group("Chart")) return;
+    const GameRules& rules = app::game_rules(app.game_mode());
+    render_difficulty_rows(app, locked);
+    if (rules.chart_modifier_rows) render_chart_modifier_rows(app, locked);
     ImGui::EndTable();
+    if (rules.difficulty_list == DifficultyList::Six) render_difficulty_note(app);
 }
 
-// The help text beside the "Song speed" box. The normal speed and the box's
-// two ends are core/model.h's constants, the ones the key table clamps to.
-std::string song_speed_help_text() {
-    return "Analyze the chart as Clone Hero plays it at this song speed. " +
-           std::to_string(kNormalSpeedPercent) + "% is the chart's own speed. The box takes " +
-           std::to_string(kMinSpeedPercent) + "% to " + std::to_string(kMaxSpeedPercent) + "%.";
+// The help text beside the "Song speed" box. The normal speed is
+// core/model.h's; the box's two ends are the open mode's GameRules, the ones
+// the key table clamps to.
+std::string song_speed_help_text(const AppState& app) {
+    const GameRules& rules = app::game_rules(app.game_mode());
+    return std::string("Analyze the chart as ") + app::game_name(app.game_mode()) +
+           " plays it at this song speed. " + std::to_string(kNormalSpeedPercent) +
+           "% is the chart's own speed. The box takes " + std::to_string(rules.min_speed_percent) +
+           "% to " + std::to_string(rules.max_speed_percent) + "%.";
 }
 
-// The Clone Hero rules a result is keyed by: the SP cap, when fills spawn,
-// the early-fill window and the song speed.
-void render_rules_group(AppState& app, bool locked) {
-    if (!begin_group("Clone Hero rules")) return;
+// The "Song speed" row, the last row of every mode's rules group.
+void render_song_speed_row(AppState& app, bool locked) {
+    begin_row(kSongSpeedName, song_speed_help_text(app).c_str());
+    ImGui::SetNextItemWidth(px(100));
+    begin_disabled_input(locked);
+    int speed = app.settings.speed_percent;
+    if (ImGui::InputInt("##songspeed", &speed)) {
+        app.settings.speed_percent = app::Settings::clamp(&app::Settings::speed_percent, speed);
+        app.edit_settings();
+    }
+    ImGui::SameLine();
+    ImGui::TextUnformatted("%");
+    end_disabled_input(locked);
+}
+
+// The SP cap row, drawn where the open game's table offers the cap as a
+// setting (GameRules::sp_cap_row).
+void render_sp_cap_row(AppState& app, bool locked) {
     begin_row("SP cap", (std::to_string(kCloneHeroSpCap) +
                          " bars is Clone Hero's rule. Any other cap is a what-if: its scores "
                          "can't be reached in the game.")
@@ -156,7 +213,11 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::SameLine();
     ImGui::TextUnformatted("bars");
     end_disabled_input(locked);
+}
 
+// The 1.0 fills and early fill window rows, drawn for a game with early
+// fills (has_early_fill).
+void render_fill_rows(AppState& app, bool locked) {
     begin_row("1.0 fills", legacy_fills_help_text().c_str());
     if (setting_checkbox("##legacyfills", &app.settings.legacy_fills, locked))
         app.commit_settings();
@@ -173,19 +234,50 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::SameLine();
     ImGui::TextUnformatted("ms");
     end_disabled_input(locked);
+}
 
-    begin_row(kSongSpeedName, song_speed_help_text().c_str());
-    ImGui::SetNextItemWidth(px(100));
-    begin_disabled_input(locked);
-    int speed = app.settings.speed_percent;
-    if (ImGui::InputInt("##songspeed", &speed)) {
-        app.settings.speed_percent = app::Settings::clamp(&app::Settings::speed_percent, speed);
-        app.edit_settings();
-    }
-    ImGui::SameLine();
-    ImGui::TextUnformatted("%");
-    end_disabled_input(locked);
+// The rules a result is keyed by, under the open game's name: the rows its
+// table asks for, then the song speed, then the notes its table asks for.
+void render_rules_group(AppState& app, bool locked) {
+    const GameRules& rules = app::game_rules(app.game_mode());
+    if (!begin_group((std::string(app::game_name(app.game_mode())) + " rules").c_str())) return;
+    if (rules.sp_cap_row) render_sp_cap_row(app, locked);
+    if (has_early_fill(rules)) render_fill_rows(app, locked);
+    render_song_speed_row(app, locked);
     ImGui::EndTable();
+    if (rules.speed_range_note)
+        note_line(std::to_string(rules.min_speed_percent) + "% to " +
+                  std::to_string(rules.max_speed_percent) + "%, as the game's menu allows.");
+    if (!has_early_fill(rules)) {
+        const std::string power = app::power_name(app.game_mode());
+        note_line("Fills have no deadline here. Hitting a fill's activation note starts " + power +
+                  " if the meter holds at least half a bar and " + power +
+                  " is not already on, so there is no fill rule or early fill window to set.");
+    }
+}
+
+// The help beside "Path limit". A game with no early fills (has_early_fill)
+// leaves out the clause that names them.
+std::string path_limit_help_text(const AppState& app) {
+    const bool early_fills = has_early_fill(app::game_rules(app.game_mode()));
+    return std::string("Keep extra paths only when every squeeze ") +
+           (early_fills ? "and required early fill " : "") +
+           "on them is within this many ms. A path that ties the best score is kept whatever "
+           "its timing. Lower or negative values demand more slack.";
+}
+
+// The help beside "Safe paths". A game with no early fills (has_early_fill)
+// leaves out the clause that names them, and a game with one fixed hit window
+// (has_per_note_window) names that window instead of the Dynamic Hit Window
+// row. The safe test (has_short_row, search/engine.cpp) drops a squeeze whose
+// row reads short against either.
+std::string safe_paths_help_text(const AppState& app) {
+    const GameRules& rules = app::game_rules(app.game_mode());
+    return std::string("Drop every path that holds a squeeze ") +
+           (has_early_fill(rules) ? "or early fill " : "") +
+           (has_per_note_window(rules) ? "whose Dynamic Hit Window row reads short"
+                                       : "the game's fixed hit window can't fit") +
+           ", even the best path. Separate from the Path limit.";
 }
 
 void render_paths_group(AppState& app, bool locked) {
@@ -216,10 +308,7 @@ void render_paths_group(AppState& app, bool locked) {
     }
     end_disabled_input(locked);
 
-    begin_row("Path limit",
-              "Keep extra paths only when every squeeze and required early fill on them is "
-              "within this many ms. A path that ties the best score is kept whatever its "
-              "timing. Lower or negative values demand more slack.");
+    begin_row("Path limit", path_limit_help_text(app).c_str());
     if (setting_checkbox("##mslimit", &app.settings.mslimit_enabled, locked))
         app.commit_settings();
     ImGui::SameLine();
@@ -236,9 +325,7 @@ void render_paths_group(AppState& app, bool locked) {
     end_disabled_input(off);
 
     // Its own switch: the Path limit above neither reads it nor is read by it.
-    begin_row(kSafePathsName,
-              "Drop every path that holds a squeeze or early fill whose Dynamic Hit Window "
-              "row reads short, even the best path. Separate from the Path limit.");
+    begin_row(kSafePathsName, safe_paths_help_text(app).c_str());
     if (setting_checkbox("##safepaths", &app.settings.safe_paths, locked)) app.commit_settings();
     ImGui::EndTable();
 }

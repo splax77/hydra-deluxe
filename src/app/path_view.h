@@ -15,9 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
+#include "core/song.h"  // Song, for chart_counts
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "store/record_store.h"
@@ -182,7 +184,9 @@ struct ActivationRowView {
     std::string notation;        // Activation::notationstr(), e.g. "3-"
     std::string measure;         // format_measure of the activation, e.g. "m32.1.0"
     int sp_bars = 0;             // bars banked when you activate
-    std::string bars;            // "3 bars" / "1 bar"
+    // Activation::sp_meter in the game's word: "3 bars" / "1 bar" in Clone
+    // Hero, "3 phrases" / "1 phrase" in Stage Tour.
+    std::string bars;
     // activation_badges(), each with its window row's tag; empty = no badge.
     std::vector<ActivationBadge> badges;
     bool difficult = false;      // Activation::is_difficult(): the timeline mark warn-coloured
@@ -215,6 +219,10 @@ struct ActivationRowView {
     // line. Set by the branch that writes the guard.
     bool scale_unknown = false;
     std::string overfill_warning;  // cap-clamped anchor prose; empty when not clamped
+    // The hover hints beside the scale lines and the overfill line, in the
+    // record's mode's words (transfer_scale_hint, overfill_hint).
+    std::string scale_hint;
+    std::string overfill_hint;
     // "3 notes near the SP end": every stored row, with the hidden part after
     // it when the backend limit hides some. Written by build_activations.
     std::string backends_label;
@@ -225,9 +233,34 @@ struct ActivationRowView {
     std::string backends_hidden_line;
 };
 
+// What the analysed chart offers at the reading it was analysed with:
+// Song::fill_count and Song::sp_phrase_count of that song (chart_counts).
+// The view job carries them out beside the record (ViewedSong::chart_counts).
+struct ChartCounts {
+    int fills = 0;
+    int sp_phrases = 0;
+
+    bool operator==(const ChartCounts& o) const {
+        return fills == o.fills && sp_phrases == o.sp_phrases;
+    }
+    bool operator!=(const ChartCounts& o) const { return !(*this == o); }
+};
+
+// The one place a song's counts are read into a ChartCounts.
+ChartCounts chart_counts(const Song& song);
+
+// What the Activations line says about the chart, where the game's table
+// asks for it (GameRules::activations_chart_counts), in `game`'s meter name
+// (power_name): "11 fills, 13 Stage Power phrases in the chart", each noun
+// singular for a count of 1 (counted).
+std::string chart_counts_text(const ChartCounts& counts, GameMode game);
+
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over".
+    // Beside the "Activations" heading: "3 · no SP left over". Where the
+    // game's table says so (GameRules::activations_chart_counts), then
+    // chart_counts_text when the chart's counts are given:
+    // "3 · no SP left over · 11 fills, 13 Stage Power phrases in the chart".
     // Empty when the path has no activations.
     std::string summary;
     // The timeline's two labels, measure_label of the song's first tick and
@@ -249,12 +282,19 @@ struct ActivationsView {
 // `chords` is the analysed song's chord_times; each Dynamic Hit Window row
 // reads its notes from them (core::squeeze_window_ends,
 // core::early_fill_window_end).
+// `game` is the mode the record was analyzed in; its table (game_rules) says
+// whether rows hold an early fill (has_early_fill) and Dynamic Hit Window rows
+// (has_per_note_window), and its names word the rows.
+// `chart` is the analysed chart's counts; the summary prints them only where
+// `game`'s table says so (GameRules::activations_chart_counts).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
+                                  GameMode game,
                                   std::optional<double> backend_limit_ms = std::nullopt,
                                   const core::Rules& rules = core::default_rules(),
                                   std::optional<double> song_length_ms = std::nullopt,
-                                  bool pro_drums = true);
+                                  bool pro_drums = true,
+                                  std::optional<ChartCounts> chart = std::nullopt);
 
 // The badges on an activation row: one per Activation::badge_timings() entry,
 // in its order, each worded with its ms as format_ms writes it (D265):
@@ -276,9 +316,19 @@ std::string longest_activation_badge();
 // "(eff. N ms)" after the timing; a SqOut's figure is on its backend row.
 // Each sentence's TextLine::eff is where its "(eff. N ms)" sits; empty on a
 // SqOut and on a SqIn the rating gave no figure.
+// `game` picks the meter's name in each sentence (power_name, power_short).
 std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const BackendRating* squeezed_out,
-                                        const std::vector<std::optional<double>>& note_effective_ms);
+                                        const std::vector<std::optional<double>>& note_effective_ms,
+                                        GameMode game);
+
+// The meter's name in a mode's words, read from its table
+// (GameRules::power_name, GameRules::power_short): "Star Power" in Clone
+// Hero, "Stage Power" in Stage Tour. power_short is the form an opened row,
+// the path report and its export write where Clone Hero writes "SP"; Stage
+// Tour spells its name out.
+std::string power_name(GameMode game);
+std::string power_short(GameMode game);
 
 // The pieces of a squeeze sentence, for the Effective figures switch
 // (PathsTabUi::effective_figures). The pieces around the figure are Plain
@@ -293,17 +343,24 @@ std::vector<InkRun> sentence_runs(const TextLine& sentence, bool effective_figur
 // none.
 std::vector<InkRun> scale_lines(const ActivationRowView& row, bool effective_figures);
 
-// The hover hint shown next to a scale warning.
-extern const char* const kTransferScaleHint;
-
-// The hover hint shown next to an overfill (cap-clamped) warning.
-extern const char* const kOverfillHint;
+// The two hover hints in `game`'s words, one sentence each for both games,
+// naming the meter by power_name and power_short: the one shown next to a
+// scale warning, and the one shown next to an overfill (cap-clamped) warning.
+// build_activations copies them onto each row (ActivationRowView::scale_hint,
+// overfill_hint).
+std::string transfer_scale_hint(GameMode game);
+std::string overfill_hint(GameMode game);
 
 // ---- score breakdown -------------------------------------------------------
 
-// The eight lines, leading '\n's included: they are the only separators
-// between the groups of lines.
-std::vector<std::string> build_score_breakdown(const Path& path);
+// One line per row of `game`'s breakdown, leading '\n's included: they are
+// the only separators between the groups of lines. One list for both games,
+// in three groups: the average multiplier (Path::avg_mult under `game`); the
+// notes, the streak bonus in the game's word (GameRules::streak_word), the
+// meter's points in its name (power_name), the solo bonus, and the accent and
+// ghost rows where marks change a note's pay (dynamics_change_pay); then the
+// total.
+std::vector<std::string> build_score_breakdown(const Path& path, GameMode game);
 
 // ---- path list -------------------------------------------------------------
 
@@ -332,6 +389,10 @@ PathListView build_path_list(const HydraRecord& record);
 // section, the Path Builder's left-list row and the Preview picker's all-0 item.
 inline constexpr const char* kBestAllZeroLabel = "Best all-0 path";
 
+// The Paths tab's hover on that heading. The early-fill words appear only in
+// a game that has early fills (has_early_fill in core/model.h).
+std::string allzero_hint(const GameRules& game);
+
 // One path as a button in the list.
 struct PathButtonView {
     enum class Group { Optimal, Within, AllZero };
@@ -346,6 +407,9 @@ struct PathButtonView {
     // The text on the button: the notation inside a fold (the fold shows the
     // score), "375,955 · 0 0 0 0" on the all-0 path.
     std::string title;
+    // The score and the notation on one line, "378,175 · 0 4 1": how Stage
+    // Tour's Within group draws a path, with no fold. Empty on the all-0 path.
+    std::string score_line;
     // Beside the title: this path's own hardest squeeze or fill, "163.0 ms",
     // empty when the path needs no timing.
     std::string timing;
@@ -430,13 +494,15 @@ public:
         std::vector<std::string> breakdown;
     };
 
-    // The selected path's squeezes, activations and score breakdown. A new
-    // path or record also resets ui() for it; a display setting does not.
+    // The selected path's squeezes, activations and score breakdown, in
+    // `game`'s words. `chart` is build_activations'. A new path or record
+    // also resets ui() for it; a display setting does not.
     const Details& details(const Path& path, const HydraRecord& record, int record_generation,
-                           const SongTiming* timing, const ChordTimes& chords,
+                           const SongTiming* timing, const ChordTimes& chords, GameMode game,
                            std::optional<double> backend_limit_ms, const core::Rules& rules,
                            std::optional<double> song_length_ms = std::nullopt,
-                           bool pro_drums = true);
+                           bool pro_drums = true,
+                           std::optional<ChartCounts> chart = std::nullopt);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
                                    int depth_mode, int depth_value);
@@ -457,7 +523,9 @@ private:
     std::optional<double> details_backend_limit_ms_;
     std::optional<double> details_song_length_ms_;
     bool details_pro_drums_ = true;
+    std::optional<GameMode> details_game_;  // empty before the first build
     const ChordTimes* details_chords_ = nullptr;
+    std::optional<ChartCounts> details_chart_;
     Details details_;
     int details_builds_ = 0;
 

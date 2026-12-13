@@ -232,8 +232,20 @@ Color blend(const Color& a, const Color& b) {
 
 }  // namespace
 
+void draw_flam_mark(const TrackGem&, bool struck, DrawCommand& gem) {
+    // Each look's region is measured on its own model (drum-tom.obj,
+    // drum-cymbal.obj), so the look follows the mesh the gem is drawn with.
+    if (struck) {
+        gem.flam = FlamLook::None;
+        return;
+    }
+    gem.flam = gem.mesh == MeshId::Tom      ? FlamLook::Tom
+               : gem.mesh == MeshId::Cymbal ? FlamLook::Cymbal
+                                            : FlamLook::None;
+}
+
 std::vector<DrawCommand> build_highway_draws(const TrackState& state, const PreviewConfig& cfg,
-                                             double now_s, double speed) {
+                                             double now_s, double speed, FlamMarkHook flam_mark) {
     std::vector<DrawCommand> out;
     const PreviewConfig::Track& T = cfg.track;
     const double far_t = far_time(cfg, now_s, speed);
@@ -461,6 +473,7 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
             }
             c.light = LightKind::GemOffset;
             c.depth = DepthMode::Less;
+            if (g.flam) flam_mark(g, fade.has_value(), c);
             out.push_back(c);
         }
     }

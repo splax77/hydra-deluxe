@@ -122,6 +122,24 @@ Md5 song_id_hash(const std::string& song_id);
 // 16 bytes.
 Md5 manifest_iv();
 
+// Loads the game's own DLL at `dll_path_utf8` and returns its HMODULE. Throws
+// std::runtime_error naming the DLL and the Windows error when it cannot be
+// loaded. The one place a game DLL is loaded: DllDecryptor and FmodDecoder both
+// load through it.
+void* load_dll(const std::string& dll_path_utf8);
+
+// The address of the call `name` in the loaded DLL `module` (an HMODULE) that
+// was read from `dll_path`. Throws std::runtime_error naming the DLL and the
+// call when the DLL has none. The one place a game DLL's call is looked up:
+// DllDecryptor and FmodDecoder both bind through bind_call.
+void* dll_call_address(void* module, const char* name, const std::string& dll_path);
+
+// Points `*slot`, a pointer to a function pointer, at the call `name`.
+template <typename Fn>
+void bind_call(void* module, const char* name, Fn* slot, const std::string& dll_path) {
+    *slot = reinterpret_cast<Fn>(dll_call_address(module, name, dll_path));
+}
+
 }  // namespace hydra::stagetour
 
 #endif  // HYDRA_STAGETOUR_DECRYPTOR_H

@@ -1859,7 +1859,7 @@
         "std::printf(\"  ...and %zu more.\\n\", failures.size() - 20);"
       ],
       "must_not_match": [
-        "const std::string head = counted(s.failed, \"chart\", \"charts\") + \" failed##batchfailures\";",
+        "const std::string head = counted(s.failed, game.song_word, game.songs_word) + \" failed##batchfailures\";",
         "for (int i = 0; i < shown; ++i) std::printf(\"  %s\\n\", failures[i].c_str());",
         "snap_.failed = p.failed;"
       ],

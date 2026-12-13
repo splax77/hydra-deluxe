@@ -225,7 +225,7 @@ TEST_CASE("jobs: a scan that throws finishes with its error as a problem") {
     REQUIRE_FALSE(before.empty());
     const std::runtime_error broke("scan broke");
     const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&broke] { throw broke; });
-    hydra::ui::ScanJob job({corpus::root()}, store);
+    hydra::ui::ScanJob job(std::vector<std::string>{corpus::root()}, store);
     job.start();
     wait_until([&] { return job.snapshot().finished; }, "the scan to finish");
     const hydra::ui::ScanProgress p = job.snapshot();

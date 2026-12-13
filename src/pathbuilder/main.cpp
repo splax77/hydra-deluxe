@@ -7,6 +7,9 @@
 // answer, 2026-10-29, in docs/superpowers/plans/2026-10-28-path-builder.md (removed; git show b29a3c28:docs/superpowers/plans/2026-10-28-path-builder.md)).
 //
 //   HydraPathBuilder.exe [chart file]   opens the chart, if one is given
+//   HydraPathBuilder.exe --game stagetour --song <id>
+//                                       opens a Stage Tour song from the user's install
+// app::read_path_builder_args (app/launch.h) reads the line.
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -21,6 +24,7 @@
 #include <vector>
 
 #include "app/config.h"
+#include "app/launch.h"  // read_path_builder_args
 #include "app/user_messages.h"
 #include "core/version.h"  // HYDRA_WIDEN
 #include "core/winstr.h"
@@ -110,7 +114,8 @@ int main()
         return startup.fail(e);
     }
     app->owner = hwnd;
-    if (args.size() > 1) app->open(args[1]);
+    app->open_command_line(hydra::app::read_path_builder_args(
+        std::vector<std::string>(args.begin() + (args.empty() ? 0 : 1), args.end())));
 
     while (hydra::ui::pump_messages())
     {

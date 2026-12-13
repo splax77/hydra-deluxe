@@ -116,7 +116,7 @@ TEST_CASE("build_activations: the early fill reads positive = early on both line
     auto view_of = [&rec](const Activation& act) {
         Path p;
         p.activations.push_back(act);
-        ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+        ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
         REQUIRE(v.acts.size() == 1);
         return v.acts[0];
     };
@@ -158,7 +158,7 @@ TEST_CASE("build_activations: rows and backend rows line up") {
     const Path& best = ar.record.best_path();
     const SongTiming& timing = ar.song.timing();
 
-    ActivationsView view = build_activations(best, ar.record, &timing, chord_times(ar.song));
+    ActivationsView view = build_activations(best, ar.record, &timing, chord_times(ar.song), GameMode::CloneHero);
     CHECK(view.acts.size() == best.all_activations().size());
 
     std::vector<Activation> acts = best.all_activations();
@@ -214,7 +214,7 @@ void for_each_corpus_row(Visit&& visit) {
         CAPTURE(path.pathstring());
         const SongTiming& timing = song.timing();
         const std::vector<Activation> acts = path.all_activations();
-        const ActivationsView view = build_activations(path, rec, &timing, chord_times(song));
+        const ActivationsView view = build_activations(path, rec, &timing, chord_times(song), GameMode::CloneHero);
         REQUIRE(view.acts.size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
@@ -255,7 +255,7 @@ ActivationRowView scale_row_of(const Activation& act) {
     HydraRecord rec;
     Path p;
     p.activations.push_back(act);
-    ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     return v.acts[0];
 }
@@ -350,7 +350,7 @@ TEST_CASE("build_activations: Pitch Dark's first scale line names both sides and
     REQUIRE(rate.sqins_read[0].late);
     REQUIRE(is_scaled(rate.scales->sqins[0].late));
 
-    const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song));
+    const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());
     const ActivationRowView& av = view.acts[0];
     CAPTURE(av.scale_warning);
@@ -538,8 +538,8 @@ TEST_CASE("build_activations: scales nothing reads give no line") {
 // D17 rules what the hint covers: SP is counted in measures from the
 // activation to the SP end, and early and late hits split at a tempo or time
 // signature change. A reword that keeps those passes.
-TEST_CASE("kTransferScaleHint explains the measure scaling") {
-    const std::string hint = kTransferScaleHint;
+TEST_CASE("transfer_scale_hint explains the measure scaling") {
+    const std::string hint = transfer_scale_hint(GameMode::CloneHero);
     for (const char* term : {"measures", "activation", "SP end", "tempo", "time signature", "Early and late"}) {
         CAPTURE(term);
         CHECK(hint.find(term) != std::string::npos);
@@ -561,8 +561,8 @@ TEST_CASE("build_activations: on every corpus activation the overfill warning na
         const SongTiming& timing = song.timing();
         const std::vector<Activation> acts = path.all_activations();
         const ChordTimes chords = chord_times(song);
-        const ActivationsView with_timing = build_activations(path, rec, &timing, chords);
-        const ActivationsView without_timing = build_activations(path, rec, nullptr, chords);
+        const ActivationsView with_timing = build_activations(path, rec, &timing, chords, GameMode::CloneHero);
+        const ActivationsView without_timing = build_activations(path, rec, nullptr, chords, GameMode::CloneHero);
         REQUIRE(with_timing.acts.size() == acts.size());
         REQUIRE(without_timing.acts.size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
@@ -600,7 +600,7 @@ TEST_CASE("build_activations: Pitch Dark's overfill warning names the clamped no
     const std::string clamped_measure = format_measure(timing, *clamp);
     REQUIRE(clamped_measure != format_measure(act.timecode));
 
-    const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song));
+    const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());
     CHECK(view.acts[0].overfill_warning == "SP overfilled at " + clamped_measure);
 }
@@ -631,8 +631,8 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
     p.activations.push_back(act);
 
     auto view_at = [&](std::optional<double> limit) {
-        ActivationsView v = limit ? build_activations(p, rec, nullptr, no_chords(), limit)
-                                  : build_activations(p, rec, nullptr, no_chords());
+        ActivationsView v = limit ? build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero, limit)
+                                  : build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
         REQUIRE(v.acts.size() == 1);
         return v.acts[0];
     };
@@ -685,7 +685,7 @@ TEST_CASE("build_activations: the backend limit says how many rows it hides on e
         }
         Path p;
         p.activations.push_back(act);
-        ActivationsView v = build_activations(p, rec, nullptr, no_chords(), limit);
+        ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero, limit);
         REQUIRE(v.acts.size() == 1);
         return v.acts[0];
     };
@@ -745,7 +745,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
 
     Path p;
     p.activations.push_back(past_leeway);
-    ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     REQUIRE(v.acts[0].backends.size() == 1);
     CHECK(v.acts[0].backends[0].points == "0");
@@ -761,7 +761,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     inside_sp.sqinouts[0].offset_ms = -5.0;
     Path q;
     q.activations.push_back(inside_sp);
-    v = build_activations(q, rec, nullptr, no_chords());
+    v = build_activations(q, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts[0].backends.size() == 1);
     CHECK(v.acts[0].backends[0].points == "260");
     CHECK(v.acts[0].backends[0].rating ==
@@ -799,7 +799,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
 
     Path p;
     p.activations.push_back(act);
-    ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     const std::vector<BackendRowView>& b = v.acts[0].backends;
     REQUIRE(b.size() == std::size(rows_at));
@@ -904,7 +904,7 @@ TEST_CASE("activation rows: each of Burnout's rows reads its activation") {
     const SongTiming& timing = ar.song.timing();
     const std::vector<Activation> acts = best.all_activations();
 
-    ActivationsView view = build_activations(best, rec, &timing, chord_times(ar.song));
+    ActivationsView view = build_activations(best, rec, &timing, chord_times(ar.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());
     for (size_t i = 0; i < acts.size(); ++i) {
         const ActivationRowView& av = view.acts[i];
@@ -936,7 +936,7 @@ TEST_CASE("activation timeline: onset over the song's length, and the end measur
     p.activations.push_back(act);
     HydraRecord rec;
 
-    ActivationsView view = build_activations(p, rec, &timing, no_chords(), std::nullopt,
+    ActivationsView view = build_activations(p, rec, &timing, no_chords(), GameMode::CloneHero, std::nullopt,
                                              core::default_rules(), 10000.0);
     REQUIRE(view.acts.size() == 1);
     REQUIRE(view.acts[0].song_fraction.has_value());
@@ -946,7 +946,7 @@ TEST_CASE("activation timeline: onset over the song's length, and the end measur
     CHECK(view.summary == "1" + kDot + "no SP left over");
 
     // No timing: no fraction, whatever the length.
-    ActivationsView blind = build_activations(p, rec, nullptr, no_chords(), std::nullopt,
+    ActivationsView blind = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero, std::nullopt,
                                               core::default_rules(), 10000.0);
     CHECK_FALSE(blind.acts[0].song_fraction.has_value());
     CHECK(blind.timeline_start.empty());
@@ -1133,7 +1133,7 @@ TEST_CASE("activation badges: the row is difficult exactly when a badge is orang
         CAPTURE(chart);
         CAPTURE(path.pathstring());
         const SongTiming& timing = song.timing();
-        const ActivationsView v = build_activations(path, rec, &timing, chord_times(song));
+        const ActivationsView v = build_activations(path, rec, &timing, chord_times(song), GameMode::CloneHero);
         for (const ActivationRowView& av : v.acts) {
             CAPTURE(av.number);
             bool any_warn = false;
@@ -1372,7 +1372,7 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     Path p;
     p.activations.push_back(past_end);
     HydraRecord rec;
-    const ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    const ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     REQUIRE(v.acts[0].squeeze_sentences.size() == 1);
     const ActivationRating rate = rate_activation(past_end);
@@ -1401,7 +1401,7 @@ TEST_CASE("squeeze sentences at the SP end: the squeeze-in earns, the squeeze-ou
     for (const Path& path : rec.paths) {
         CAPTURE(path.pathstring());
         const std::vector<Activation> acts = path.all_activations();
-        const ActivationsView view = build_activations(path, rec, &timing, chords);
+        const ActivationsView view = build_activations(path, rec, &timing, chords, GameMode::CloneHero);
         REQUIRE(view.acts.size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
             REQUIRE(view.acts[i].squeeze_sentences.size() == acts[i].sqinouts.size());
@@ -1543,7 +1543,7 @@ Path near_one_path(const TransferScale& post) {
 // The one row build_activations makes for `p`, a path with no song.
 ActivationRowView only_row(const Path& p) {
     HydraRecord rec;
-    const ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    const ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     return v.acts[0];
 }
@@ -1634,7 +1634,7 @@ TEST_CASE("build_activations: an unknown scale says so and shows no eff.") {
     Path p;
     p.activations.push_back(act);
 
-    ActivationsView v = build_activations(p, rec, nullptr, no_chords());
+    ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     CHECK(v.acts[0].scale_warning == "Transfer scale unknown.");
     CHECK(v.acts[0].scale_unknown);
@@ -1666,10 +1666,10 @@ TEST_CASE("activation rows: the chord names its notes in the Pro Drums setting's
         CAPTURE(path.pathstring());
         const std::vector<Activation> acts = path.all_activations();
         const ChordTimes chords = chord_times(song);
-        const ActivationsView pro = build_activations(path, rec, nullptr, chords, std::nullopt,
+        const ActivationsView pro = build_activations(path, rec, nullptr, chords, GameMode::CloneHero, std::nullopt,
                                                       core::default_rules(), std::nullopt,
                                                       /*pro_drums=*/true);
-        const ActivationsView plain = build_activations(path, rec, nullptr, chords, std::nullopt,
+        const ActivationsView plain = build_activations(path, rec, nullptr, chords, GameMode::CloneHero, std::nullopt,
                                                         core::default_rules(), std::nullopt,
                                                         /*pro_drums=*/false);
         REQUIRE(pro.acts.size() == acts.size());
@@ -1739,7 +1739,7 @@ const AnalysisResult& late_sqin_twice() {
 // `path`'s rows as the Paths tab builds them, with `chords`.
 ActivationsView window_rows_of(const AnalysisResult& ar, const Path& path, const ChordTimes& chords) {
     const SongTiming& timing = ar.song.timing();
-    return build_activations(path, ar.record, &timing, chords, std::nullopt, core::default_rules(),
+    return build_activations(path, ar.record, &timing, chords, GameMode::CloneHero, std::nullopt, core::default_rules(),
                              std::nullopt, /*pro_drums=*/true);
 }
 
@@ -2182,7 +2182,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
         const SongTiming& timing = song.timing();
         for (const Path& path : rec.paths) {
             const std::vector<Activation> acts = path.all_activations();
-            const ActivationsView view = build_activations(path, rec, &timing, chords, std::nullopt,
+            const ActivationsView view = build_activations(path, rec, &timing, chords, GameMode::CloneHero, std::nullopt,
                                                            core::default_rules(), std::nullopt,
                                                            /*pro_drums=*/true);
             REQUIRE(view.acts.size() == acts.size());
@@ -2313,7 +2313,7 @@ void for_each_scanned_row(Visit&& visit) {
         for (const Path& path : rec.paths) {
             CAPTURE(path.pathstring());
             const std::vector<Activation> acts = path.all_activations();
-            const ActivationsView view = build_activations(path, rec, &timing, chords, std::nullopt,
+            const ActivationsView view = build_activations(path, rec, &timing, chords, GameMode::CloneHero, std::nullopt,
                                                            core::default_rules(), std::nullopt,
                                                            /*pro_drums=*/true);
             REQUIRE(view.acts.size() == acts.size());
@@ -2444,7 +2444,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
             const SongTiming& timing = ar.song.timing();
             const Path& best = ar.record.best_path();
             const std::vector<Activation> acts = best.all_activations();
-            const ActivationsView view = build_activations(best, ar.record, &timing, chords, std::nullopt,
+            const ActivationsView view = build_activations(best, ar.record, &timing, chords, GameMode::CloneHero, std::nullopt,
                                                            core::default_rules(), std::nullopt,
                                                            /*pro_drums=*/true);
             rows += for_each_placed_squeeze_row(
@@ -2488,7 +2488,7 @@ TEST_CASE("dynamic hit window: the overlap note names the chord the check record
         for (const Path* p : flatten_paths(paths)) {
             CAPTURE(p->pathstring());
             const std::vector<Activation> acts = p->all_activations();
-            const ActivationsView view = build_activations(*p, HydraRecord{}, &timing, chords);
+            const ActivationsView view = build_activations(*p, HydraRecord{}, &timing, chords, GameMode::CloneHero);
             rows += for_each_placed_squeeze_row(
                 view, acts, chords, timing,
                 [&](const Activation&, size_t i, size_t k, const WindowEnds& ends) {

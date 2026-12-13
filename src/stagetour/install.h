@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace hydra::stagetour {
 
@@ -20,12 +21,22 @@ struct InstallSearch {
     // Why it was not found, in words a person can act on, naming the file or
     // folder that was missing or wrong. Empty when it was found.
     std::string reason;
-    // The app manifest's buildid: Steam's number for the installed build,
-    // which a game update changes. Never empty for an install that was found:
-    // a manifest with no build id is reported as not found.
+    // The installed build's identity, which a game update changes. From
+    // find_install it is the app manifest's buildid, Steam's number for the
+    // build, and a manifest with no build id is reported as not found. From
+    // find_user_install on a test's folder outside a Steam library it is a
+    // fingerprint of GameAssembly.dll (stagetour/song_file.h). Never empty for
+    // an install that was found.
     std::string build_id;
 
     bool found() const { return !folder.empty(); }
+
+    // The answer for an install not found, saying `why`.
+    static InstallSearch not_found(std::string why) {
+        InstallSearch none;
+        none.reason = std::move(why);
+        return none;
+    }
 };
 
 // Finds Stage Tour in the Steam install at `steam_folder` (UTF-8). It reads
@@ -34,6 +45,15 @@ struct InstallSearch {
 // folder the manifest names. The first such library in the list's order wins.
 // It reads files only and never writes.
 InstallSearch find_install(const std::string& steam_folder);
+
+// The build id Steam's app manifest records for the install folder
+// `install_folder` (UTF-8), read as find_install reads it. Only a folder that
+// sits in a Steam library has one: the folder must be
+// <library>\steamapps\common\<name>, that library's steamapps folder must hold
+// Stage Tour's app manifest, and the manifest's install folder must be <name>
+// (compared ignoring ASCII case). Empty in every other case, and when that
+// manifest cannot be read or names no build id. It reads files only.
+std::string steam_build_id_for_folder(const std::string& install_folder);
 
 }  // namespace hydra::stagetour
 

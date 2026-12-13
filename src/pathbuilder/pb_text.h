@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "app/path_costs.h"
 #include "app/preview_view.h"
 #include "core/model.h"
@@ -78,7 +79,11 @@ enum class FillRefusal { None, Taken, SpRunning, BeforeLast, UnderBars, GameHide
 // window's Star Power is running at the fill's chord; the fill's chord is
 // before the last activation (the screen builds left to right, the user's
 // answer Q1); the fill is Offered (None); the meter at the fill is under
-// kSpActivationBars; otherwise the engine did not offer it.
+// kSpActivationBars; otherwise the engine did not offer it. `game` names the
+// meter (app::power_name); the forms with no `game` read the open mode
+// (app::game_mode).
+std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusal& kind,
+                        app::GameMode game);
 std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusal& kind);
 // The sentence alone.
 std::string fill_reason(const PreviewScene& scene, size_t fill_index);

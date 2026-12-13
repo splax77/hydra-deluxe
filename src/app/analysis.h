@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "core/game_rules.h"  // GameRules
 #include "core/model.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
@@ -251,10 +252,14 @@ std::string batch_counts_text(int analyzed, int failed, int skipped);
 // the box to try them again." The user's answer 6, 2026-10-15.
 std::string batch_cant_analyze_text(int64_t rows);
 
-// What a batch says while it lists its charts, before the first one runs. The
-// strip under the toolbar and the path report window waiting on a batch both
-// show it.
-inline constexpr const char* kBatchPreparingText = "Preparing the chart list...";
+// What a batch says while it lists its charts, before the first one runs, in
+// `game`'s word for a song (GameRules::song_word). The strip under the toolbar
+// and the path report window waiting on a batch both show it. It takes the
+// game's rules, not the game, because app/config.h, which owns game_rules,
+// includes this file.
+inline std::string batch_preparing_text(const GameRules& game) {
+    return std::string("Preparing the ") + game.song_word + " list...";
+}
 
 // The default batch pool size: one core is left for the UI (or shell) and for
 // whatever else the machine is doing; capped so peak memory (a discography

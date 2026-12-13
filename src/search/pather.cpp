@@ -548,15 +548,16 @@ HydraRecord analyze_chart(const Song& song, const SearchSettings& settings,
     // The record reports the cap the user chose, not the height it was built at.
     record.sp_cap = settings.sp_cap;
     // The all-0 pass reuses the same graph instead of paying for a second build.
-    if (settings.allzero_pass)
-        attach_allzero(graph, record,
-                       split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
+    attach_allzero(graph, record,
+                   split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
     record.rules_fingerprint = settings.rules.fingerprint();
     record.legacy_fills = settings.legacy_fills;
     record.early_fill_window_ms = settings.early_fill_window_ms;
     // The speed the chart's times were read at, from the song itself: the
     // search settings carry no speed, and the song is what was searched.
     record.speed_percent = song.speed_percent();
+    // The game the song was read under, from the song itself, as the speed is.
+    record.game_rules = song.game_rules;
     return record;
 }
 

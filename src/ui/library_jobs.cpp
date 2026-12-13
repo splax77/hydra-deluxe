@@ -13,6 +13,8 @@
 #include "app/config.h"
 #include "app/report.h"
 #include "app/saved_figure_fill.h"
+#include "app/stagetour_library.h"  // scan_stage_tour_package
+#include "app/stagetour_song.h"     // stage_tour_item_analyzer
 #include "app/user_messages.h"
 #include "core/error_kind.h"
 #include "parse/song.h"  // display_title, display_artist
@@ -127,10 +129,22 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
     library.set_summaries(answers);
 }
 
-StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings)
+namespace {
+
+// Scans the package of `place`'s install (app::scan_stage_tour_package).
+app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
+    stagetour::SongSource source(place.folder, place.decrypt);
+    return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);
+}
+
+}  // namespace
+
+StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
+                           std::optional<StageTourPlace> stage_tour)
     : db_path_(std::move(db_path)),
       rules_(std::move(rules)),
       settings_(std::move(settings)),
+      stage_tour_(std::move(stage_tour)),
       gate_(g_store_open_gate) {}
 
 StoreOpenJob::~StoreOpenJob() { shutdown(); }
@@ -197,9 +211,8 @@ void StoreOpenJob::run() {
                 return report(screen_step(p.step), row_count(p.rows_done),
                               row_count(p.rows_total));
             };
-            store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside,
-                                                          rules_, on_step,
-                                                          app::store_results(app::game_mode()));
+            store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
+                app::store_results(app::game_mode(), stage_tour_ ? stage_tour_->build_id : std::string()));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill
@@ -255,6 +268,9 @@ void set_scan_hold_for_test(std::function<void()> hold) { g_scan_hold = std::mov
 ScanJob::ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store)
     : rootfolders_(std::move(rootfolders)), store_(store), hold_(g_scan_hold) {}
 
+ScanJob::ScanJob(StageTourPlace songs, store::RecordStore& store)
+    : stage_tour_(std::move(songs)), store_(store), hold_(g_scan_hold) {}
+
 void ScanJob::start() { spawn([this] { run(); }); }
 
 ScanProgress ScanJob::snapshot() const {
@@ -277,6 +293,10 @@ void ScanJob::run() {
 
 void ScanJob::scan() {
     if (hold_) hold_();
+    if (stage_tour_) {
+        save(scan_stage_tour());
+        return;
+    }
     // The previous scan's rows: any chart whose files are unchanged
     // (sig_unchanged) reuses its md5/metadata without being read again.
     const store::ChartLibraryCache cache = app::load_scan_cache(store_);
@@ -302,7 +322,22 @@ void ScanJob::scan() {
         progress_.errors = errors;
         progress_.charts_found = static_cast<int>(items.size());
     }
+    save(items);
+}
 
+std::vector<app::ScanItem> ScanJob::scan_stage_tour() {
+    app::StageTourScan found = scan_stage_tour_place(*stage_tour_);
+    // The manifest is read whole, so every song it lists is read once it is.
+    const int n = static_cast<int>(found.entries.size());
+    std::lock_guard<std::mutex> lock(mu_);
+    progress_.phase = ScanProgress::Phase::Reading;
+    progress_.charts_total = n;
+    progress_.charts_done = n;
+    progress_.charts_found = n;
+    return std::move(found.entries);
+}
+
+void ScanJob::save(const std::vector<app::ScanItem>& items) {
     if (cancel_.load()) {
         // Leave the existing library untouched.
         std::lock_guard<std::mutex> lock(mu_);
@@ -460,7 +495,10 @@ void BatchJob::wait_while_paused() {
 void BatchJob::note_started(const std::string& notespath) {
     auto it = by_path_.find(notespath);
     if (it == by_path_.end()) return;
-    const app::ScanItem& item = plan_.todo[it->second];
+    note_started(plan_.todo[it->second]);
+}
+
+void BatchJob::note_started(const app::ScanItem& item) {
     std::lock_guard<std::mutex> lock(mu_);
     snap_.current_title = display_title(item.title);
     snap_.current_artist = display_artist(item.artist);
@@ -594,6 +632,26 @@ void BatchJob::run() {
         note_started(path);
         return inner(path, settings, on_progress);
     };
+    // A Stage Tour run reads each song from its install, through the batch
+    // owner's analyzer, behind the same pause gate and "now analyzing" line.
+    // The source and its lock live until run_batch has returned.
+    std::unique_ptr<stagetour::SongSource> source;
+    std::mutex source_lock;
+    if (stage_tour_) {
+        try {
+            source = std::make_unique<stagetour::SongSource>(stage_tour_->folder, stage_tour_->decrypt);
+        } catch (const std::exception& e) {
+            finish_failed(e, app::plain_error_detail(e));
+            return;
+        }
+        const app::ItemAnalyzer songs = app::stage_tour_item_analyzer(*source, source_lock);
+        callbacks.analyze_item = [this, songs](const app::ScanItem& item, const app::AnalysisSettings& settings,
+                                               const std::function<void(float)>& on_progress) {
+            wait_while_paused();
+            note_started(item);
+            return songs(item, settings, on_progress);
+        };
+    }
     // The plan was made before the job (D79), so run_batch reads nothing
     // from the store before its first chart. Whatever still throws out of it
     // ends the run as a whole.
@@ -692,8 +750,10 @@ void ViewJob::run() {
             // asking for a hash on every click (D96). A fingerprint that
             // could never show the file unchanged (store::sig_can_show_unchanged)
             // would not stop that, so it is only saved with a new hash.
+            // A Stage Tour song has no chart file to look at
+            // (read_stage_tour).
             if (const std::optional<app::ChartNow> now =
-                    app::chart_changed_since(song_.notespath, song_.sig)) {
+                    stage_tour_ ? std::nullopt : app::chart_changed_since(song_.notespath, song_.sig)) {
                 if (now->md5.empty())
                     throw std::runtime_error("could not read " + song_.notespath);
                 if (now->differs_from(song_.md5) || store::sig_can_show_unchanged(now->sig)) {
@@ -706,11 +766,21 @@ void ViewJob::run() {
             throw_if_cancelled();
             if (!analysis_off_) {
                 try {
-                    out_.analysis = analyze_(path, settings_, [this](float f) {
+                    const std::function<void(float)> on_progress = [this](float f) {
                         if (cancel_.load(std::memory_order_relaxed))
                             throw app::AnalysisCancelled{};
                         progress_.store(f, std::memory_order_relaxed);
-                    });
+                    };
+                    if (stage_tour_) {
+                        stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);
+                        std::mutex source_lock;
+                        out_.analysis = app::stage_tour_item_analyzer(source, source_lock)(song_, settings_,
+                                                                                         on_progress);
+                    } else {
+                        out_.analysis = analyze_(path, settings_, on_progress);
+                    }
+                    // The owner knows Stage Tour's rule; the scan's stated
+                    // length is its input, so no file is read for one.
                     out_.length = app::analysis_song_length(song_.timing, path,
                                                             out_.analysis->song);
                 } catch (const app::AnalysisCancelled&) {
@@ -725,12 +795,16 @@ void ViewJob::run() {
             throw_if_cancelled();
             // When the count may reuse the analysis's song: see
             // app::dynamics_for_settings.
-            try {
-                out_.dynamics = app::dynamics_for_settings(
-                    path, settings_.reading(), out_.analysis ? &out_.analysis->song : nullptr);
-            } catch (const std::exception& e) {
-                out_.dynamics_error = app::plain_error_detail(e);
-                out_.dynamics_message = app::plain_error(e);
+            // A game whose ghost and accent marks change no pay
+            // (dynamics_change_pay) counts none on a click.
+            if (dynamics_change_pay(app::game_rules(app::game_mode()))) {
+                try {
+                    out_.dynamics = app::dynamics_for_settings(
+                        path, settings_.reading(), out_.analysis ? &out_.analysis->song : nullptr);
+                } catch (const std::exception& e) {
+                    out_.dynamics_error = app::plain_error_detail(e);
+                    out_.dynamics_message = app::plain_error(e);
+                }
             }
             write_results();
             return true;

@@ -1,9 +1,12 @@
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +15,7 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
 
 #include "app/display_format.h"  // clock_str
@@ -1446,6 +1450,37 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
+// A scratch copy of one corpus chart folder, scanned as the library's one song, with the test sine as its song.ogg (the way the unit
+// tests' audiochart::chart_with_audio does) and, when `file_name` is not
+// empty, `stem` written beside it as that file. The corpus is never touched.
+// The song panel is opened on it, and its Preview tab is not clicked yet.
+// Returns the panel's Preview controller, or null when a step failed (the
+// check already failed).
+hydra::ui::PreviewController* open_sine_chart_details(ImGuiTestContext* ctx, const char* tag,
+                                                      const std::string& file_name,
+                                                      const std::vector<uint8_t>& stem) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    const fs::path chart = scan_scratch_overrated(ctx, tag);
+    if (ctx->IsError()) return nullptr;
+    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg", chart / "song.ogg");
+    if (!file_name.empty()) {
+        std::ofstream out(chart / fs::u8path(file_name), std::ios::binary);
+        out.write(reinterpret_cast<const char*>(stem.data()), static_cast<std::streamsize>(stem.size()));
+        IM_CHECK_NO_RET(out.good());
+        if (ctx->IsError()) return nullptr;
+    }
+    const size_t shown = h.app->library_shown_count();
+    IM_CHECK_NO_RET(shown == (size_t)1);
+    if (shown != (size_t)1) IM_ERRORF("library shows %zu rows, expected 1", shown);
+    if (ctx->IsError()) return nullptr;
+    open_details(ctx, 0);
+    if (ctx->IsError()) return nullptr;
+    hydra::ui::PreviewController* made = h.app->preview_controller();
+    IM_CHECK_NO_RET(made != nullptr);
+    return made;
+}
+
 // The devices a test's audio device factory built: how many, and the newest.
 // `newest` is the controller's to free, so it is used only while
 // has_audio_device() says the controller still holds it.
@@ -1460,30 +1495,20 @@ struct DeviceLog {
 // device will not start, the panel's muted line shows over a highway that
 // still draws, and once a device starts again the sound comes back and the
 // line goes. The stop is forced with stop_for_test, so no real sleep or
-// sound card is needed: the harness is headless (set_headless in reset_app)
-// and the factory below builds headless devices only.
+// sound card is needed: reset_app decides when the harness mutes the device,
+// and hydra_uitest runs with no real window, so the factory below builds
+// headless devices there.
 void test_preview_audio_loss(ImGuiTestContext* ctx) {
     namespace fs = std::filesystem;
     Harness& h = harness(ctx);
     reset_app(h);
 
-    // The test library has no audio, so a scratch copy of one corpus chart
-    // folder gets the test sine as its song.ogg, the way the unit tests'
-    // audiochart::chart_with_audio does. The corpus is never touched.
-    const fs::path chart = scan_scratch_overrated(ctx, "audio_loss");
-    if (ctx->IsError()) return;
-    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
-                  chart / "song.ogg");
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
-    open_details(ctx, 0);
-    if (ctx->IsError()) return;
-
+    // The test library has no audio, so the song gets the test sine.
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "audio_loss", "", {});
+    if (made == nullptr) return;
     // The factory goes on this test's controller before the Preview tab first
     // draws, so the first load opens its device through it. reset_app makes a
     // fresh app, and so a fresh controller, for the next test.
-    hydra::ui::PreviewController* made = h.app->preview_controller();
-    IM_CHECK(made != nullptr);
-    if (made == nullptr) return;
     hydra::ui::PreviewController& pc = *made;
     auto devices = std::make_shared<DeviceLog>();
     pc.set_audio_device_factory(
@@ -1567,6 +1592,215 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     IM_CHECK(!pc.playing());
 }
 
+// The devices the headless-mute test's factory built, and how many times any
+// of them pulled the song's audio. Only a real device's audio thread pulls
+// (PreviewController::open_audio_device hands the source to the device alone).
+struct PullLog {
+    int built = 0;
+    hydra::audio::PreviewAudioDevice* newest = nullptr;
+    std::atomic<int64_t> pulls{0};
+};
+
+// The GUI tests never play sound, while the real window keeps its sound
+// device: reset_app decides which, from whether a real window is attached. A
+// Preview played here holds a device that reports running, yet no sound card
+// is opened and nothing pulls the song's audio. The window's own sound is
+// measured live (the hydra helper's window mode), since no headless run can
+// hear it.
+void test_preview_headless_mute(ImGuiTestContext* ctx) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    reset_app(h);
+
+    // The device's switch after reset_app: on headless, off in the real
+    // window. set_headless returns the value it replaces, and putting that
+    // value straight back leaves the switch as reset_app set it. This check
+    // fails on every headless run in which reset_app leaves a real device
+    // free to open.
+    const bool muted = hydra::audio::set_headless(true);
+    hydra::audio::set_headless(muted);
+    IM_CHECK_EQ(muted, !h.attached);
+    // The rest needs a muted run: in the real window a device really plays.
+    if (h.attached) return;
+
+    // The test sine is the song's audio, so the Preview has audio.
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "headless_mute", "", {});
+    if (made == nullptr) return;
+    hydra::ui::PreviewController& pc = *made;
+    // The factory builds through PreviewAudioDevice's own constructor, the one
+    // the Preview's default path calls, so whether a real device opens is the
+    // device's own decision. It only counts the builds and the pulls.
+    auto seen = std::make_shared<PullLog>();
+    pc.set_audio_device_factory(
+        [seen](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+            hydra::ui::PreviewController::AudioSource counted =
+                [seen, source = std::move(source)](float* out, int64_t frames) {
+                    seen->pulls.fetch_add(1);
+                    return source(out, frames);
+                };
+            auto device = std::make_unique<hydra::audio::PreviewAudioDevice>(
+                channels, sample_rate, std::move(counted));
+            ++seen->built;
+            seen->newest = device.get();
+            return device;
+        });
+
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK(pc.has_audio());
+    IM_CHECK_EQ(seen->built, 1);
+    IM_CHECK(pc.has_audio_device());
+    IM_CHECK(!pc.has_audio_warning());
+
+    ctx->ItemClick("**/Play");
+    IM_CHECK(pc.playing());
+    IM_CHECK(seen->newest->running());
+    // The next frame's poll drops a held device that stopped and opens
+    // another; the frame after shows the result. The one device is still
+    // held, still running, and no warning shows.
+    ctx->Yield(2);
+    IM_CHECK_EQ(seen->built, 1);
+    IM_CHECK(pc.has_audio_device());
+    if (!pc.has_audio_device()) return;
+    IM_CHECK(seen->newest->running());
+    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK(pc.playing());
+    ctx->ItemClick("**/Pause");
+    IM_CHECK(!pc.playing());
+    // No audio thread ever pulled the song, so no sound card played it.
+    IM_CHECK_EQ(seen->pulls.load(), (int64_t)0);
+}
+
+// The source the Preview handed its newest device, kept so a test can pull
+// the song's audio the way a real device's audio thread does (a headless
+// device pulls nothing).
+struct SourceLog {
+    hydra::ui::PreviewController::AudioSource source;
+    int sample_rate = 0;
+    int channels = 0;
+};
+
+// A scratch copy of one corpus chart folder with the test sine as its
+// song.ogg and, when `file_name` is not empty, `stem` written beside it as
+// that file, so the stem's label is `file_name` without its extension. The
+// song panel is opened on it and its Preview tab clicked, with a device
+// factory that fills `log`. Returns the loaded controller, or null when a
+// step failed (the check already failed).
+hydra::ui::PreviewController* open_preview_with_stem(ImGuiTestContext* ctx, const char* tag,
+                                                     const std::string& file_name,
+                                                     const std::vector<uint8_t>& stem,
+                                                     const std::shared_ptr<SourceLog>& log) {
+    reset_app(harness(ctx));
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, tag, file_name, stem);
+    if (made == nullptr) return nullptr;
+    made->set_audio_device_factory(
+        [log](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+            log->source = source;
+            log->sample_rate = sample_rate;
+            log->channels = channels;
+            return std::make_unique<hydra::audio::PreviewAudioDevice>(channels, sample_rate,
+                                                                      std::move(source));
+        });
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return made->active() && !made->busy(); }, 120));
+    if (ctx->IsError()) return nullptr;
+    IM_CHECK_NO_RET(made->error().empty());
+    if (!made->error().empty()) IM_ERRORF("Preview error: %s", made->error().c_str());
+    if (ctx->IsError()) return nullptr;
+    return made;
+}
+
+// The panel still has room for everything under the highway: the window
+// holding the highway does not scroll, so the sound lines took their height
+// off the highway's and the key bar after them is not pushed out of view.
+void check_key_bar_fits(ImGuiTestContext* ctx) {
+    const ImGuiTestItemInfo image = ctx->ItemInfo("**/##highway_image");
+    IM_CHECK(image.Window != nullptr);
+    if (image.Window == nullptr) return;
+    IM_CHECK_LE(image.Window->ScrollMax.y, 0.0f);
+}
+
+// A stem of junk bytes is skipped: the panel names it under the highway, with
+// the rest of the song still playing, and neither the device line nor a
+// Preview error shows.
+void test_preview_skipped_track(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    auto log = std::make_shared<SourceLog>();
+    const std::vector<uint8_t> junk = {'n', 'o', 't', ' ', 'a', 'u', 'd', 'i', 'o'};
+    hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "skipped_track", "drums.ogg", junk, log);
+    if (pc == nullptr) return;
+    ctx->Yield(2);
+    IM_CHECK(pc->has_audio());
+    IM_CHECK(on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
+    IM_CHECK(!on_screen(h, hydra::ui::kAudioMutedLine));
+    IM_CHECK(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    IM_CHECK(ctx->ItemExists("**/##highway_image"));
+    check_key_bar_fits(ctx);
+}
+
+// A stem damaged part-way plays up to the damage and then goes silent. The
+// panel shows nothing about it until the song has played past the damage,
+// then names it under the highway, while the device line stays away.
+void test_preview_stopped_track(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    // The shared cut-short FLAC (tests/flac_cut_short.h) on the fixture's bytes; it throws when the
+    // fixture is not laid out as it expects, which fails this test.
+    std::vector<uint8_t> cut;
+    try {
+        cut = testaudio::cut_flac_short(
+            hydra::read_file_bytes((std::filesystem::u8path(corpus::testdata_root()) / "audio" / "sine220.flac").string()));
+    } catch (const std::exception& e) {
+        IM_ERRORF("%s", e.what());
+        return;
+    }
+    auto log = std::make_shared<SourceLog>();
+    hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "stopped_track", "drums.flac", cut, log);
+    if (pc == nullptr) return;
+    const std::string stopped_line = hydra::ui::track_line(hydra::ui::kTrackStoppedLine, "drums");
+    ctx->Yield(2);
+    IM_CHECK(pc->has_audio());
+    IM_CHECK(!on_screen(h, stopped_line));
+    IM_CHECK(static_cast<bool>(log->source));
+    if (!log->source) return;
+
+    // Play, and pull the whole song through the device's source, a second's
+    // worth at a time, until it gives no more (the playhead pauses itself at
+    // its end).
+    ctx->ItemClick("**/Play");
+    std::vector<float> buffer(static_cast<size_t>(log->sample_rate) * log->channels);
+    int64_t pulled = 0;
+    for (int64_t got = 1; got > 0;) {
+        got = log->source(buffer.data(), log->sample_rate);
+        pulled += std::max<int64_t>(got, 0);
+    }
+    IM_CHECK_GT(pulled, (int64_t)0);
+    ctx->Yield(2);
+    IM_CHECK(on_screen(h, stopped_line));
+    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
+    IM_CHECK(!on_screen(h, hydra::ui::kAudioMutedLine));
+    IM_CHECK_STR_EQ(pc->error().c_str(), "");
+    check_key_bar_fits(ctx);
+}
+
+// A healthy song: its one stem opens and plays whole, so none of the three
+// sound lines shows.
+void test_preview_healthy_sound(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    auto log = std::make_shared<SourceLog>();
+    hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "healthy_sound", "", {}, log);
+    if (pc == nullptr) return;
+    ctx->Yield(2);
+    IM_CHECK(pc->has_audio());
+    IM_CHECK(pc->skipped_stems().empty());
+    IM_CHECK(pc->stopped_stem_labels().empty());
+    IM_CHECK(pc->song_audio_error().empty());
+    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "song")));
+    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackStoppedLine, "song")));
+    IM_CHECK(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    check_key_bar_fits(ctx);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& preview_tests() {
@@ -1591,6 +1825,10 @@ const std::vector<TestEntry>& preview_tests() {
         {"preview-song-speed", test_preview_song_speed},
         {"preview-speed-keeps-place", test_preview_speed_keeps_place},
         {"preview-audio-loss", test_preview_audio_loss},
+        {"preview-headless-mute", test_preview_headless_mute},
+        {"preview-skipped-track", test_preview_skipped_track},
+        {"preview-stopped-track", test_preview_stopped_track},
+        {"preview-healthy-sound", test_preview_healthy_sound},
     };
     return entries;
 }

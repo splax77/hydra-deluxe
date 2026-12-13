@@ -64,8 +64,8 @@
 #include "replay_find.h"
 #include "corpus_util.h"
 #include "app/game_flag.h"  // the --game and --song flags hydra_batch shares
+#include "app/stagetour_song.h"
 #include "parse/song.h"
-#include "parse/stagetour_chart.h"
 #include "search/pather.h"
 #include "stagetour/song_file.h"
 
@@ -103,7 +103,7 @@ struct Args {
     core::Rules rules;       // loaded once in main, before any command runs
     // The game the run reads (app::kGameFlag). A Stage Tour run names its
     // song by its text id (app::kSongFlag), read from the install --install
-    // names or, without it, the one Steam lists (stagetour::find_user_install).
+    // names or, without it, the user's (app::require_stage_tour_install).
     // --pass-through reads each blob as the package holds it: for an install
     // a test wrote, whose package holds plain bytes.
     app::GameMode game = app::GameMode::CloneHero;
@@ -455,21 +455,15 @@ const std::string& named_chart(const Args& a) { return is_stage_tour(a) ? a.song
 
 // The song the run names, read as `s` asks: a Clone Hero chart file, or a
 // Stage Tour song opened by its id through stagetour::SongSource and read by
-// read_stagetour_chart.
+// app::read_stage_tour_song, from --install's folder or the user's install
+// (app::require_stage_tour_install).
 Song load_run_song(const Args& a, const app::Settings& s) {
     if (!is_stage_tour(a))
         return load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
-    std::string folder = a.install;
-    if (folder.empty()) {
-        const stagetour::InstallSearch found = stagetour::find_user_install();
-        if (!found.found()) throw std::runtime_error(found.reason);
-        folder = found.folder;
-    }
+    const std::string folder = a.install.empty() ? app::require_stage_tour_install().folder : a.install;
     using Decrypt = stagetour::SongSource::Decrypt;
     stagetour::SongSource source(folder, a.pass_through ? Decrypt::PassThrough : Decrypt::Dll);
-    return stagetour::read_stagetour_chart(source.song_file(a.song), s.reading(), s.rules,
-                                           fill_rule_for(s.legacy_fills))
-        .song;
+    return app::read_stage_tour_song(source.song_file(a.song), s.to_analysis_settings());
 }
 
 // `s` is settings_from(a), built once in main.

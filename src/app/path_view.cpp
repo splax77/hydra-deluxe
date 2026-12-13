@@ -15,6 +15,7 @@
 
 #include "core/backend_value.h"
 #include "core/timing.h"  // kSpActivationBars
+#include "parse/song.h"  // difficulty_name
 #include "search/pather.h"  // best_allzero_paths
 
 namespace hydra::app {
@@ -95,9 +96,16 @@ std::string longest_activation_badge() {
     return std::string(kBadgeWords[longest].word) + " " + format_ms(-kSqueezeWindowMs);
 }
 
+std::string power_name(GameMode game) { return game_rules(game).power_name; }
+
+std::string power_short(GameMode game) { return game_rules(game).power_short; }
+
 std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const BackendRating* squeezed_out,
-                                        const std::vector<std::optional<double>>& note_effective_ms) {
+                                        const std::vector<std::optional<double>>& note_effective_ms,
+                                        GameMode game) {
+    const std::string name = power_name(game);
+    const std::string phrase_note = "the " + power_short(game) + " phrase's last note";
     std::vector<TextLine> out;
     for (size_t i = 0; i < act.sqinouts.size(); ++i) {
         const SPSqueeze& sq = act.sqinouts[i];
@@ -116,19 +124,19 @@ std::vector<TextLine> squeeze_sentences(const Activation& act,
         if (sq.kind == SqueezeKind::SqOut) {
             const std::string note =
                 squeezed_out ? "the " + squeezed_out->row.chord.notationstr() + " note"
-                             : std::string("the SP phrase's last note");
-            text = "Hit " + note + " " + when + " so it lands after Star Power ends.";
+                             : phrase_note;
+            text = "Hit " + note + " " + when + " so it lands after " + name + " ends.";
         } else {
             // A SqIn has no backend row to carry its eff. figure (a SqOut's
             // sits on its squeezed-out row), so the sentence carries it,
             // after the timing, and records where it put it.
-            text = "Hit the SP phrase's last note " + when;
+            text = "Hit " + phrase_note + " " + when;
             if (i < note_effective_ms.size() && note_effective_ms[i]) {
                 const std::string suffix = eff_suffix(*note_effective_ms[i]);
                 eff = TextSpan{text.size(), suffix.size()};
                 text += suffix;
             }
-            text += " so it lands before Star Power ends.";
+            text += " so it lands before " + name + " ends.";
         }
         out.push_back({std::move(text), sq.is_difficult(), eff});
     }
@@ -214,18 +222,24 @@ std::string multsqueeze_summary(const std::vector<MultSqueezeView>& squeezes) {
     return squeezes.size() == 1 ? sum : std::to_string(squeezes.size()) + kFactSeparator + sum;
 }
 
-const char* const kTransferScaleHint =
-    "Star Power length is counted in measures, not milliseconds. Where measures at the SP end "
-    "last a different time than at the activation, only part of your activation timing carries "
-    "to the SP end. Hitting the activation 50 ms late might move the SP end only 25 ms. Early "
-    "and late hits can scale differently when the activation or the SP end sits right on a "
-    "tempo or time signature change.";
+// Both games count the meter in measures (docs/stage-tour/README.md, section
+// 1), so one sentence serves both, in each game's names.
+std::string transfer_scale_hint(GameMode game) {
+    const std::string end = "the " + power_short(game) + " end";
+    return power_name(game) + " length is counted in measures, not milliseconds. Where measures at " +
+           end + " last a different time than at the activation, only part of your activation "
+           "timing carries to " + end + ". Hitting the activation 50 ms late might move " + end +
+           " only 25 ms. Early and late hits can scale differently when the activation or " + end +
+           " sits right on a tempo or time signature change.";
+}
 
-const char* const kOverfillHint =
-    "A phrase collected during Star Power would have pushed the meter past the SP cap, so the "
-    "cap cut the SP end short. The note that filled the meter now moves the SP end, instead of "
-    "the activation. The ms figures are still measured at the SP end. Only the note whose "
-    "timing moves them changes.";
+std::string overfill_hint(GameMode game) {
+    const std::string end = "the " + power_short(game) + " end";
+    return "A phrase collected during " + power_name(game) + " would have pushed the meter past "
+           "the " + power_short(game) + " cap, so the cap cut " + end + " short. The note that "
+           "filled the meter now moves " + end + ", instead of the activation. The ms figures are "
+           "still measured at " + end + ". Only the note whose timing moves them changes.";
+}
 
 namespace {
 
@@ -285,14 +299,32 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 
 int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
+ChartCounts chart_counts(const Song& song) {
+    return ChartCounts{song.fill_count(), song.sp_phrase_count()};
+}
+
+std::string chart_counts_text(const ChartCounts& counts, GameMode game) {
+    const std::string phrase = power_name(game) + " phrase";
+    return counted(counts.fills, "fill", "fills") + ", " +
+           counted(counts.sp_phrases, phrase, phrase + "s") + " in the chart";
+}
+
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
+                                  GameMode game,
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums) {
+                                  bool pro_drums,
+                                  std::optional<ChartCounts> chart) {
     ActivationsView view;
+    const GameRules& rules_of_game = game_rules(game);
+    const bool early_fills = has_early_fill(rules_of_game);
+    const bool window_rows = has_per_note_window(rules_of_game);
+    // Where Clone Hero's rows write "SP", in the mode's words.
+    const std::string sp = power_short(game);
+    const std::string sp_end = sp + " end";
 
     const ActivationWalk acts = path.walk_activations();
     for (const Activation& act : acts) {
@@ -312,7 +344,8 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             av.song_fraction =
                 song_fraction(timing->timecode(act.timecode.ticks()).ms(), *song_length_ms);
 
-        if (act.is_e_critical()) {
+        // A game with no early fill (has_early_fill) has no early fill line.
+        if (early_fills && act.is_e_critical()) {
             // Positive = hit early, the same sign as the report:
             // e_difficulty(true) is -e_offset for every E-critical activation.
             for (const ActivationTiming& t : act.badge_timings())
@@ -360,18 +393,18 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                 sqins_alike = sqins_alike && sqin_parts.back() == sqin_parts.front();
             }
             if (!post_part.empty())
-                av.scale_warning = "Frontend timing scales " + post_part + " at the SP end.";
+                av.scale_warning = "Frontend timing scales " + post_part + " at the " + sp_end + ".";
             std::string clauses;
             for (size_t i = 0; i < sqin_parts.size(); ++i) {
                 const std::string& part = sqin_parts[i];
                 if (part.empty() || part == post_part) continue;
                 if (!clauses.empty()) clauses += "; ";
                 if (sqins_alike) {
-                    clauses += part + (sqin_parts.size() > 1 ? " at each SqIn's SP end"
-                                                             : " at the SqIn's SP end");
+                    clauses += part + (sqin_parts.size() > 1 ? " at each SqIn's " : " at the SqIn's ") +
+                               sp_end;
                     break;
                 }
-                clauses += part + " at SqIn " + std::to_string(i + 1) + "'s SP end";
+                clauses += part + " at SqIn " + std::to_string(i + 1) + "'s " + sp_end;
             }
             if (!clauses.empty()) av.sqin_scale_warning = "Frontend timing scales " + clauses + ".";
         }
@@ -383,25 +416,34 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             const std::optional<int64_t> clamp = act.clamp_tick();
             if (timing && clamp) {
                 av.overfill_warning =
-                    "SP overfilled at " + format_measure(*timing, *clamp);
+                    sp + " overfilled at " + format_measure(*timing, *clamp);
             } else {
-                av.overfill_warning = "SP overfilled";
+                av.overfill_warning = sp + " overfilled";
             }
         }
+        av.scale_hint = transfer_scale_hint(game);
+        av.overfill_hint = overfill_hint(game);
 
         const BackendRating* squeezed_out = nullptr;
         for (const BackendRating& br : rate.backends)
             if (br.squeezed_out) squeezed_out = &br;
-        av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms);
+        av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms, game);
         av.squeeze_windows.resize(act.sqinouts.size());
-        for (size_t k = 0; k < act.sqinouts.size(); ++k)
-            av.squeeze_windows[k] = squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
-        av.early_fill_window = early_fill_window_view(act, chords);
+        // The Dynamic Hit Window rows price a note's window from its
+        // neighbours, so a game whose window is one fixed size
+        // (has_per_note_window) has none, and the early fill's row needs an
+        // early fill too.
+        if (window_rows) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k)
+                av.squeeze_windows[k] =
+                    squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
+            if (early_fills) av.early_fill_window = early_fill_window_view(act, chords);
+        }
         // Each badge carries its own timing's row tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says
         // which part each entry is and keeps the squeezes in sqinouts order,
-        // the order squeeze_windows is in.
-        {
+        // the order squeeze_windows is in. With no rows there is no tag.
+        if (window_rows) {
             const std::vector<ActivationTiming> timings = act.badge_timings();
             size_t squeeze = 0;
             for (size_t b = 0; b < timings.size(); ++b) {
@@ -493,7 +535,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         const int64_t shown = static_cast<int64_t>(av.backends.size());
         const int64_t hidden = hidden_before + hidden_after;
         const int64_t total = shown + hidden;
-        av.backends_label = counted(total, "note", "notes") + " near the SP end";
+        av.backends_label = counted(total, "note", "notes") + " near the " + sp_end;
         if (hidden > 0) {
             const std::string n_hidden = std::to_string(hidden) + " hidden: ";
             av.backends_label += kFactSeparator + n_hidden + std::to_string(hidden_before) +
@@ -501,7 +543,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             // "All 1 hidden" reads badly, so a single row never says "All".
             const std::string all = shown == 0 && total > 1 ? "All " : "";
             av.backends_hidden_line = all + n_hidden + std::to_string(hidden_before) +
-                                      " before the SP end and " +
+                                      " before the " + sp_end + " and " +
                                       std::to_string(hidden_after) + " after, beyond " +
                                       format_ms_whole(*backend_limit_ms) + ".";
         }
@@ -509,12 +551,16 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         view.acts.push_back(std::move(av));
     }
 
-    // The line beside the heading: how many, and what is left.
+    // The line beside the heading: how many, and what is left. Where the
+    // game's table says so (GameRules::activations_chart_counts), it then
+    // gives the chart's fills and phrases.
     if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
                                      : bars_text(path.leftover_sp()) + " of SP left over";
         view.summary = std::to_string(view.acts.size()) + kFactSeparator + left;
+        if (chart && rules_of_game.activations_chart_counts)
+            view.summary += kFactSeparator + chart_counts_text(*chart, game);
     }
     if (timing && song_length_ms && has_song_length(*song_length_ms)) {
         const int64_t end_tick = timing->display_tick_at_ms(*song_length_ms);
@@ -525,7 +571,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
     return view;
 }
 
-std::vector<std::string> build_score_breakdown(const Path& path) {
+std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) {
     // The labels are written once, here. Every number starts in one column,
     // two spaces after the longest label, and is not padded (the layout the
     // user approved in D247),
@@ -535,17 +581,23 @@ std::vector<std::string> build_score_breakdown(const Path& path) {
         std::string value;
         bool blank_above;  // a leading '\n'; there is no other separator
     };
-    const Row rows[] = {
+    const GameRules& rules = game_rules(game);
+    std::vector<Row> rows = {
         // Rounded, not truncated, so it matches the report's mult column.
-        {std::string(kAverageMultiplierLabel) + ":", format_avg_mult(path.avg_mult()) + "x", false},
+        {std::string(kAverageMultiplierLabel) + ":", format_avg_mult(path.avg_mult(rules)) + "x",
+         false},
         {"Notes:", group_thousands(path.notes_points), true},
-        {"Combo Bonus:", group_thousands(path.score_combo), false},
-        {"Star Power:", group_thousands(path.score_sp), false},
+        {std::string(rules.streak_word) + " Bonus:", group_thousands(path.score_combo), false},
+        {power_name(game) + ":", group_thousands(path.score_sp), false},
         {"Solo Bonus:", group_thousands(path.score_solo), false},
-        {"Accent Notes:", group_thousands(path.score_accents), false},
-        {"Ghost Notes:", group_thousands(path.score_ghosts), false},
-        {"Total Score:", group_thousands(path.totalscore()), true},
     };
+    // Accent and ghost marks have rows only where they change what a note
+    // pays (dynamics_change_pay).
+    if (dynamics_change_pay(rules)) {
+        rows.push_back({"Accent Notes:", group_thousands(path.score_accents), false});
+        rows.push_back({"Ghost Notes:", group_thousands(path.score_ghosts), false});
+    }
+    rows.push_back({"Total Score:", group_thousands(path.totalscore()), true});
     size_t longest = 0;
     for (const Row& r : rows) longest = std::max(longest, r.label.size());
 
@@ -604,6 +656,14 @@ std::string within_label(DepthMode depth_mode, int depth_value) {
 
 }  // namespace
 
+std::string allzero_hint(const GameRules& game) {
+    const std::string first = "The best path that activates at the first chance every time (no skips). ";
+    if (!has_early_fill(game)) return first + "Every squeeze on it is 0 ms or easier.";
+    return first +
+           "An early fill it lets pass (written E1 in the path) still counts as no skip. Every squeeze "
+           "and early fill on it is 0 ms or easier.";
+}
+
 PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, int depth_value) {
     PathButtonsView view;
     // The callers hold the INI's int; Settings::search_depth_mode (SE1) owns
@@ -627,6 +687,7 @@ PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, in
             b.fold_count =
                 counted(static_cast<int64_t>(fold->paths.size()), "path", "paths");
             b.title = b.notation;
+            b.score_line = fold->score_label + kFactSeparator + b.notation;
         } else {
             b.title = group_thousands(p->totalscore()) + kFactSeparator + b.notation;
         }
@@ -683,23 +744,31 @@ void PathsTabUi::click_row(size_t i) {
 
 const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
-    const SongTiming* timing, const ChordTimes& chords,
+    const SongTiming* timing, const ChordTimes& chords, GameMode game,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums) {
+    std::optional<double> song_length_ms, bool pro_drums,
+    std::optional<ChartCounts> chart) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
-        &chords != details_chords_) {
-        details_.squeezes = multsqueeze_views(record, pro_drums);
-        details_.activations = build_activations(path, record, timing, chords, backend_limit_ms,
-                                                 rules, song_length_ms, pro_drums);
-        details_.breakdown = build_score_breakdown(path);
+        game != details_game_ || &chords != details_chords_ || chart != details_chart_) {
+        // A game whose chords cannot pay one note more than another has no
+        // multiplier squeeze, so there is nothing to fill.
+        details_.squeezes = can_have_multiplier_squeeze(game_rules(game))
+                                ? multsqueeze_views(record, pro_drums)
+                                : std::vector<MultSqueezeView>();
+        details_.activations = build_activations(path, record, timing, chords, game,
+                                                 backend_limit_ms, rules, song_length_ms,
+                                                 pro_drums, chart);
+        details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;
         details_backend_limit_ms_ = backend_limit_ms;
         details_song_length_ms_ = song_length_ms;
         details_pro_drums_ = pro_drums;
+        details_game_ = game;
         details_chords_ = &chords;
+        details_chart_ = chart;
         // What is unfolded belongs to the path; a display setting keeps it.
         if (new_path) ui_.reset(details_.activations.acts.size());
         ++details_builds_;

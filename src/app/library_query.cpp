@@ -11,7 +11,8 @@
 #include <string>
 #include <system_error>
 
-#include "core/model.h"    // timing_within_limit, timing_reaches_floor
+#include "app/config.h"     // GameMode, game_rules
+#include "core/model.h"    // timing_within_limit, timing_reaches_floor, has_early_fill
 #include "core/stars.h"    // kMaxStars
 #include "core/strutil.h"  // lower_ascii, is_ascii_space, equals_ci, starts_with_ci
 #include "core/winstr.h"   // wide_to_utf8
@@ -505,28 +506,64 @@ std::vector<MatchSpan> match_spans(const LibraryQuery& q, QueryField field,
     return merged;
 }
 
+namespace {
+
+// One kind of game's search tips. The two squeeze meanings name what the
+// squeeze filters read: the hardest squeeze, and the hardest required early
+// fill when `early_fills` (a game that has early fills, has_early_fill,
+// core/model.h). The meanings are built in place and the object never moves,
+// so the views stay valid.
+class GameSearchTips {
+public:
+    explicit GameSearchTips(bool early_fills)
+        : timing_(early_fills ? "hardest squeeze or required early fill" : "hardest squeeze"),
+          at_most_("Songs whose best path's " + timing_ +
+                   " is 20 ms or less. A path that needs no timing counts too. squeeze<20 leaves "
+                   "out exactly 20 ms."),
+          more_than_("Songs whose best path's " + timing_ +
+                     " is more than 20 ms. squeeze>=20 also keeps exactly 20 ms. A path that "
+                     "needs no timing never counts."),
+          tips_{
+              {"title:actors", "Songs with this word in the title."},
+              {"artist:green", "Songs with this word in the artist."},
+              {"album:dookie", "Songs with this word in the album."},
+              {"charter:boo", "Songs with this word in the charter."},
+              {"folder:ib24", "Songs with this word in the folder."},
+              {"\"tier 4\"",
+               "Songs with these words side by side, in this order. With no key it looks "
+               "wherever a plain word does. A key takes quotes too: artist:\"green day\" finds "
+               "Burnout."},
+              {"stars:7", "Songs whose best path earns exactly 7 stars."},
+              {"squeeze<=20", at_most_},
+              {"squeeze>20", more_than_},
+          } {}
+    GameSearchTips(const GameSearchTips&) = delete;
+    GameSearchTips& operator=(const GameSearchTips&) = delete;
+
+    const std::vector<SearchTip>& tips() const { return tips_; }
+
+private:
+    std::string timing_;
+    std::string at_most_;
+    std::string more_than_;
+    std::vector<SearchTip> tips_;
+};
+
+// The tips for a game under `rules`. Games whose tables agree on early fills
+// share one list.
+const std::vector<SearchTip>& tips_for(const GameRules& rules) {
+    static const GameSearchTips with_early_fills(true);
+    static const GameSearchTips without_early_fills(false);
+    return has_early_fill(rules) ? with_early_fills.tips() : without_early_fills.tips();
+}
+
+}  // namespace
+
 // The tests parse every example.
 // The meanings say what query_matches does with each key.
-const std::vector<SearchTip>& search_tips() {
-    static const std::vector<SearchTip> tips = {
-        {"title:actors", "Songs with this word in the title."},
-        {"artist:green", "Songs with this word in the artist."},
-        {"album:dookie", "Songs with this word in the album."},
-        {"charter:boo", "Songs with this word in the charter."},
-        {"folder:ib24", "Songs with this word in the folder."},
-        {"\"tier 4\"",
-         "Songs with these words side by side, in this order. With no key it looks wherever a "
-         "plain word does. A key takes quotes too: artist:\"green day\" finds Burnout."},
-        {"stars:7", "Songs whose best path earns exactly 7 stars."},
-        {"squeeze<=20",
-         "Songs whose best path's hardest squeeze or required early fill is 20 ms or less. "
-         "A path that needs no timing counts too. squeeze<20 leaves out exactly 20 ms."},
-        {"squeeze>20",
-         "Songs whose best path's hardest squeeze or required early fill is more than 20 ms. "
-         "squeeze>=20 also keeps exactly 20 ms. A path that needs no timing never counts."},
-    };
-    return tips;
-}
+const std::vector<SearchTip>& search_tips(GameMode game) { return tips_for(game_rules(game)); }
+
+const std::vector<SearchTip>& search_tips() { return tips_for(kCloneHeroRules); }
 
 std::string_view search_tips_note() {
     return "stars: and squeeze filters only match songs with a current result. A song that isn't "

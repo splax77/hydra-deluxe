@@ -778,6 +778,22 @@ TEST_CASE("path report coverage: the lines' words") {
     CHECK(page.no_result_charts == 2);
     CHECK(page.no_result_line.rfind(counted(2, "chart has", "charts have"), 0) == 0);
     CHECK(page.songs + page.cant_analyze_charts + page.no_result_charts == page.library_charts);
+    // Clone Hero's two lines, typed out whole.
+    CHECK(page.no_result_line == "2 charts have no result under these settings");
+    REQUIRE(page.cant_analyze.size() == 2);
+    CHECK(page.cant_analyze_line == counted(page.cant_analyze_charts, "chart", "charts") +
+                                        " can't be analyzed");
+
+    // The same page in Stage Tour's words counts songs, the word its table
+    // gives (GameRules::song_word, songs_word); the counts stay the same.
+    report::ReportOptions stage_tour = hard_options();
+    stage_tour.game = GameMode::StageTour;
+    const report::GeneratedReport st_page = report::generate_report(store, stage_tour);
+    CHECK(st_page.no_result_charts == page.no_result_charts);
+    CHECK(st_page.cant_analyze_charts == page.cant_analyze_charts);
+    CHECK(st_page.no_result_line == "2 songs have no result under these settings");
+    CHECK(st_page.cant_analyze_line == counted(st_page.cant_analyze_charts, "song", "songs") +
+                                           " can't be analyzed");
 }
 
 TEST_CASE("path report coverage: no Ready chart but a stored failure reads Nothing to show") {
@@ -894,7 +910,8 @@ TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
           report::nothing_under_settings(
               fixture_settings(4).profile().chartmode, 4,
               std::string(fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long)) +
-                  " fills"));
+                  " fills",
+              fixture_options(4).game));
 }
 
 TEST_CASE("collect_rows: the library names go through display_title, display_artist and "
@@ -1053,6 +1070,14 @@ TEST_CASE("generate_report: one seam frames the report for every entry point") {
     CHECK(result.subtitle == counted(result.songs, "chart", "charts") + " — top " +
                                  counted(options.max_paths, "path", "paths") +
                                  " per chart — SP cap " + bars_text(4));
+    // The same page in Stage Tour's words counts songs, the word its table
+    // gives (GameRules::song_word, songs_word), and names its own cap.
+    report::ReportOptions st_options = options;
+    st_options.game = GameMode::StageTour;
+    const report::GeneratedReport st = report::generate_report(store, st_options);
+    CHECK(st.subtitle == counted(st.songs, "song", "songs") + " — top " +
+                             counted(options.max_paths, "path", "paths") + " per song — " +
+                             cap_name(GameMode::StageTour) + " " + bars_text(4));
     // D50 item 1 and D278 item 4: the footer names the database file of
     // options.db_path but not its folder, then the timing step's number and the
     // Beyond edge, each read from the owner that prints it on the page's chip
@@ -1089,7 +1114,8 @@ TEST_CASE("generate_report: one seam frames the report for every entry point") {
     // (nothing_under_settings, whose frame its own test checks).
     const std::string sentence = report::nothing_under_settings(
         fixture_settings(8).profile().chartmode, 8,
-        std::string(fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long)) + " fills");
+        std::string(fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long)) + " fills",
+        fixture_options(8).game);
     CHECK(off.why_empty == sentence);
     // The app's ReportJob throws that sentence as AlreadyPlain, and the strip
     // shows it as it is.
@@ -1143,7 +1169,8 @@ TEST_CASE("nothing_under_settings frames the chart mode, the cap and the fills")
     };
     for (const Case& c : {Case{expert_mode, 8, ch11}, Case{expert_mode, 4, std::string()},
                           Case{hard_mode, 1000, ch10}}) {
-        const std::string s = report::nothing_under_settings(c.mode, c.cap, c.fills);
+        const std::string s =
+            report::nothing_under_settings(c.mode, c.cap, c.fills, GameMode::CloneHero);
         INFO(s);
         CHECK(s.rfind(report::kNothingUnderSettings, 0) == 0);
         const size_t mode_at = s.find("(" + c.mode + ", ");

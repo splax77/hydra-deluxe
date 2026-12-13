@@ -1,5 +1,6 @@
 #include "stagetour/install.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <string_view>
@@ -162,25 +163,19 @@ const KvEntry* find_entry(const std::vector<KvEntry>& entries, std::string_view 
     return nullptr;
 }
 
-InstallSearch not_found(std::string reason) {
-    InstallSearch out;
-    out.reason = std::move(reason);
-    return out;
-}
-
 // The install folder the app manifest at `manifest` names, inside `library`.
 InstallSearch install_from_manifest(const std::string& library, const std::string& manifest) {
     std::vector<KvEntry> entries;
     std::string error;
-    if (!read_steam_file(manifest, entries, error)) return not_found(error);
+    if (!read_steam_file(manifest, entries, error)) return InstallSearch::not_found(error);
     const KvEntry* app = find_entry(entries, "AppState");
     const KvEntry* installdir =
         (app != nullptr && app->block) ? find_entry(app->children, "installdir") : nullptr;
     if (installdir == nullptr || installdir->block || installdir->value.empty())
-        return not_found(manifest + " names no install folder.");
+        return InstallSearch::not_found(manifest + " names no install folder.");
     const KvEntry* build = find_entry(app->children, "buildid");
     if (build == nullptr || build->block || build->value.empty())
-        return not_found(manifest + " names no build id.");
+        return InstallSearch::not_found(manifest + " names no build id.");
     InstallSearch out;
     out.folder =
         join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
@@ -193,10 +188,10 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
 InstallSearch find_install(const std::string& steam_folder) {
     const std::string list = join_folder(join_folder(steam_folder, "steamapps"), "libraryfolders.vdf");
     if (!file_exists_utf8(list))
-        return not_found("Steam's library list was not found at " + list + ".");
+        return InstallSearch::not_found("Steam's library list was not found at " + list + ".");
     std::vector<KvEntry> entries;
     std::string error;
-    if (!read_steam_file(list, entries, error)) return not_found(error);
+    if (!read_steam_file(list, entries, error)) return InstallSearch::not_found(error);
 
     std::vector<std::string> libraries;
     if (const KvEntry* root = find_entry(entries, "libraryfolders"); root != nullptr && root->block) {
@@ -207,7 +202,7 @@ InstallSearch find_install(const std::string& steam_folder) {
                 libraries.push_back(path->value);
         }
     }
-    if (libraries.empty()) return not_found(list + " lists no Steam library folder.");
+    if (libraries.empty()) return InstallSearch::not_found(list + " lists no Steam library folder.");
 
     const std::string manifest_name = "appmanifest_" + std::string(kStageTourAppId) + ".acf";
     for (const std::string& library : libraries) {
@@ -216,8 +211,39 @@ InstallSearch find_install(const std::string& steam_folder) {
     }
     std::string searched;
     for (const std::string& library : libraries) searched += (searched.empty() ? "" : ", ") + library;
-    return not_found("Stage Tour is not installed in any Steam library listed in " + list +
+    return InstallSearch::not_found("Stage Tour is not installed in any Steam library listed in " + list +
                      ": none of them (" + searched + ") holds " + manifest_name + ".");
+}
+
+namespace {
+
+// `path`'s parent folder (parent_folder) and its own name, the part after
+// the parent's separator. Both are empty when `path` has no parent.
+std::pair<std::string, std::string> split_last(const std::string& path) {
+    const std::string trimmed = trim_trailing_separators(path);
+    std::string parent = parent_folder(trimmed);
+    if (parent.empty()) return {};
+    std::string name = trimmed.substr(std::min(parent.size() + 1, trimmed.size()));
+    return {std::move(parent), std::move(name)};
+}
+
+}  // namespace
+
+std::string steam_build_id_for_folder(const std::string& install_folder) {
+    const auto [common, name] = split_last(install_folder);
+    const auto [steamapps, common_name] = split_last(common);
+    const auto [library, steamapps_name] = split_last(steamapps);
+    if (name.empty() || library.empty() || !equals_ci(common_name, "common") ||
+        !equals_ci(steamapps_name, "steamapps"))
+        return {};
+    const std::string manifest =
+        join_folder(steamapps, "appmanifest_" + std::string(kStageTourAppId) + ".acf");
+    if (!file_exists_utf8(manifest)) return {};
+    const InstallSearch found = install_from_manifest(library, manifest);
+    if (!found.found()) return {};
+    // The manifest is for this folder only when it names it.
+    if (!equals_ci(split_last(found.folder).second, name)) return {};
+    return found.build_id;
 }
 
 }  // namespace hydra::stagetour

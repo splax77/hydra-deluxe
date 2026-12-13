@@ -25,9 +25,10 @@
 #include <utility>  // std::in_place
 #include <vector>
 
-#include "app/config.h"  // Settings::clamp, the Backend limit's range
+#include "app/config.h"  // Settings::clamp, the Backend limit's range, game_rules
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
+#include "core/game_rules.h"  // can_have_multiplier_squeeze
 #include "core/model.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // RenderArrow
@@ -206,15 +207,16 @@ float badge_pill_text_w() {
 
 // One path: a full-width Selectable with the id ##path<i>, the title over it
 // (gold for an optimal path), the path's own hardest timing right after the
-// title, and the detail line under the title. A title longer than the list is
-// wide wraps onto more lines beside the timing, and the button grows to hold
-// them, so the whole path is always on screen.
+// title when it has one, and the detail line under the title. A title longer
+// than the list is wide wraps onto more lines beside the timing, and the
+// button grows to hold them, so the whole path is always on screen.
 bool path_button(size_t i, const app::PathButtonView& b, bool selected) {
     const float pad = px(6.0f);
     const float gap = px(2.0f);
     const float wrap_w = std::max(1.0f, ImGui::GetContentRegionAvail().x - pad * 2.0f);
+    const bool timing = !b.timing.empty();
     const float timing_w =
-        b.timing.empty() ? 0.0f : px(kTimingGap) + width_in(TextRole::Figure, b.timing);
+        !timing ? 0.0f : px(kTimingGap) + width_in(TextRole::Figure, b.timing);
     const float title_wrap_w = std::max(1.0f, wrap_w - timing_w);
     const float title_h = wrapped_height(b.title.c_str(), title_wrap_w, TextRole::Notation);
     const float detail_h =
@@ -227,7 +229,7 @@ bool path_button(size_t i, const app::PathButtonView& b, bool selected) {
     const bool optimal = b.group == app::PathButtonView::Group::Optimal;
     text_at(ImVec2(top.x + pad, top.y + pad), optimal ? kBestPathColor : text_color(),
             b.title.c_str(), TextRole::Notation, title_wrap_w);
-    if (!b.timing.empty()) {
+    if (timing) {
         const float title_w = std::min(width_in(TextRole::Notation, b.title), title_wrap_w);
         text_at(ImVec2(top.x + pad + title_w + px(kTimingGap), top.y + pad),
                 warn_or_dim(b.timing_warn), b.timing.c_str(), TextRole::Figure);
@@ -264,8 +266,9 @@ bool score_fold(const app::PathButtonView& b) {
 // The buttons under their headings: Optimal, the "Within N" group, and the
 // all-0 group (app::kBestAllZeroLabel). A heading is drawn where the group changes, and inside
 // Optimal and Within each score gets its own fold, so tied paths sit together
-// and a lower score always starts a new fold.
-void render_path_list(const app::PathButtonsView& list, const Path*& selected_path) {
+// and a lower score always starts a new fold. `game` words the all-0 hint
+// (app::allzero_hint).
+void render_path_list(const app::PathButtonsView& list, const Path*& selected_path, const GameRules& game) {
     using Group = app::PathButtonView::Group;
     bool fold_open = false;  // a TreeNode is pushed and needs its TreePop
     bool hidden = false;     // inside a closed fold
@@ -283,10 +286,7 @@ void render_path_list(const app::PathButtonsView& list, const Path*& selected_pa
                                   : b.group == Group::Within ? list.within_label.c_str()
                                                              : app::kBestAllZeroLabel;
             ImGui::TextDisabled("%s", heading);
-            if (b.group == Group::AllZero)
-                hint("The best path that activates at the first chance every time "
-                     "(no skips). An early fill it lets pass (written E1 in the path) still "
-                     "counts as no skip. Every squeeze and early fill on it is 0 ms or easier.");
+            if (b.group == Group::AllZero) hint(app::allzero_hint(game).c_str());
         }
         if (new_fold) {
             hidden = false;
@@ -666,7 +666,8 @@ void render_backend_table(const app::ActivationRowView& a, bool effective_figure
 // line and the squeeze sentences, each in its box with its Dynamic Hit Window
 // row when it has one, the scale and overfill notes with their hover
 // hints, and the backend table under its fold (open or closed as
-// PathsTabUi::backends_open says).
+// PathsTabUi::backends_open says). Effective figures are drawn only while
+// their switch is on.
 void render_activation_body(size_t i, const app::ActivationRowView& a, app::PathsTabUi& ui) {
     ImGui::Indent(px(48.0f));
     ImGui::TextDisabled("Chord");
@@ -687,7 +688,7 @@ void render_activation_body(size_t i, const app::ActivationRowView& a, app::Path
     // which lines the switch leaves and in which ink (scale_lines).
     for (const app::InkRun& line : app::scale_lines(a, eff)) {
         draw_runs({line}, TextRole::Prose);
-        overflow_tooltip(app::kTransferScaleHint);
+        overflow_tooltip(a.scale_hint.c_str());
     }
     if (!a.overfill_warning.empty()) {
         {
@@ -696,7 +697,7 @@ void render_activation_body(size_t i, const app::ActivationRowView& a, app::Path
             ImGui::TextUnformatted(a.overfill_warning.c_str());
             ImGui::PopTextWrapPos();
         }
-        overflow_tooltip(app::kOverfillHint);
+        overflow_tooltip(a.overfill_hint.c_str());
     }
 
     char label[48];
@@ -722,19 +723,9 @@ void render_activation_body(size_t i, const app::ActivationRowView& a, app::Path
 // list (PathsTabUi::effective_figures).
 constexpr const char* kEffectiveFiguresLabel = "Effective figures";
 
-// The right-hand column's top half: the heading and its summary, the
-// Effective figures switch and Expand all, the timeline, and every row with
-// its body when open.
-void render_activations(const app::ActivationsView& view, app::PathsTabUi& ui) {
-    ImGui::TextUnformatted("Activations");
-    if (!view.summary.empty()) {
-        flow_next(ImGui::CalcTextSize(view.summary.c_str()).x, ImGui::GetStyle().ItemSpacing.x);
-        ImGui::TextDisabled("%s", view.summary.c_str());
-    }
-    if (view.acts.empty()) {
-        ImGui::TextDisabled("None.");
-        return;
-    }
+// The Effective figures switch and Expand all at the end of the heading's
+// line, then the timeline.
+void render_activation_controls(const app::ActivationsView& view, app::PathsTabUi& ui) {
     // The switch and the toggle sit at the line's right end together, or
     // together on a line of their own when they do not fit beside the summary.
     // The switch has no vertical frame padding, as SmallButton has none, so
@@ -752,6 +743,22 @@ void render_activations(const app::ActivationsView& view, app::PathsTabUi& ui) {
     if (ImGui::SmallButton(toggle)) ui.set_all(!all);
 
     render_timeline(view);
+}
+
+// The right-hand column's top half: the heading and its summary, the
+// Effective figures switch and Expand all, the timeline, and every row with
+// its body when open.
+void render_activations(const app::ActivationsView& view, app::PathsTabUi& ui) {
+    ImGui::TextUnformatted("Activations");
+    if (!view.summary.empty()) {
+        flow_next(ImGui::CalcTextSize(view.summary.c_str()).x, ImGui::GetStyle().ItemSpacing.x);
+        ImGui::TextDisabled("%s", view.summary.c_str());
+    }
+    if (view.acts.empty()) {
+        ImGui::TextDisabled("None.");
+        return;
+    }
+    render_activation_controls(view, ui);
     ImGui::Spacing();
     float widest_measure = 0.0f;
     for (const app::ActivationRowView& a : view.acts)
@@ -775,12 +782,9 @@ void fold_header(const char* label, bool& open) {
         label, ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_NoAutoOpenOnLog);
 }
 
-void render_path_footer(AppState& app, const app::PathsTabCache::Details& d,
-                        app::PathsTabUi& ui) {
-    ImGui::Spacing();
-    // A fold's body lines up with its heading's label, past the arrow.
-    const float body_indent = ImGui::GetTreeNodeToLabelSpacing();
-
+// The Multiplier squeeze fold.
+void render_multsqueeze_fold(const app::PathsTabCache::Details& d, app::PathsTabUi& ui,
+                             float body_indent) {
     // With no squeezes there is nothing to unfold: the heading is plain grey
     // text with no arrow, and its summary says "none" once.
     const std::string summary = app::multsqueeze_summary(d.squeezes);
@@ -810,6 +814,19 @@ void render_path_footer(AppState& app, const app::PathsTabCache::Details& d,
         }
         ImGui::Unindent(body_indent);
     }
+}
+
+// The folds under the activations, then Copy path and the backend limit. The
+// Multiplier squeeze fold is drawn only in a game whose chords can have one
+// (can_have_multiplier_squeeze).
+void render_path_footer(AppState& app, const app::PathsTabCache::Details& d,
+                        app::PathsTabUi& ui) {
+    ImGui::Spacing();
+    // A fold's body lines up with its heading's label, past the arrow.
+    const float body_indent = ImGui::GetTreeNodeToLabelSpacing();
+
+    if (can_have_multiplier_squeeze(app::game_rules(app.game_mode())))
+        render_multsqueeze_fold(d, ui, body_indent);
 
     fold_header("Score breakdown##breakdown", ui.breakdown_open);
     if (ui.breakdown_open) {
@@ -887,7 +904,7 @@ void render_path_panel(AppState& app, const Path*& selected_path) {
         std::min(tab_w * kMaxPathListShare, tab_w - px(24.0f) - px(kMinPathDetailsW));
     const float list_w = std::max(px(kMinPathListW), std::min(list_fit, list_max));
     ImGui::BeginChild("##pathlist", ImVec2(list_w, 0.0f));
-    render_path_list(list, selected_path);
+    render_path_list(list, selected_path, app::game_rules(app.game_mode()));
     ImGui::EndChild();
 
     ImGui::SameLine(0.0f, px(24.0f));
@@ -899,8 +916,8 @@ void render_path_panel(AppState& app, const Path*& selected_path) {
         const app::PathsTabCache::Details& d = cache.details(
             *selected_path, record, generation,
             app.viewed.timing ? &*app.viewed.timing : nullptr, *app.viewed.chords,
-            app.settings.backend_limit(), app.settings.rules, app.viewed.song_length_ms,
-            app.settings.view_prodrums);
+            app.game_mode(), app.settings.backend_limit(), app.settings.rules,
+            app.viewed.song_length_ms, app.settings.view_prodrums, app.viewed.chart_counts);
         app::PathsTabUi& ui = cache.ui();
         render_activations(d.activations, ui);
         render_path_footer(app, d, ui);

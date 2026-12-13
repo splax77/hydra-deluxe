@@ -8,7 +8,9 @@
 #include <unordered_map>
 #include <utility>
 
-#include "core/model.h"  // group_thousands
+#include "app/display_format.h"  // format_duration
+#include "app/html_page.h"       // search_hint
+#include "core/model.h"  // group_thousands, counted
 #include "parse/song.h"  // display_title, display_artist, display_album, display_charter
 
 namespace hydra::ui {
@@ -160,6 +162,25 @@ std::string library_cell_text(const LibraryRow& row, int column) {
     return std::string(stored_cell_text(row, column));
 }
 
+std::string length_line(const LibraryRow& row) {
+    if (!row.stated_length_ms) return {};
+    return app::format_duration(*row.stated_length_ms / 1000.0);
+}
+
+std::string library_heading_count(size_t shown, size_t total, const GameRules& game) {
+    std::string whole = counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
+    if (game.song_source == LibraryKind::GameInstall) whole += std::string(" from ") + game.game_name;
+    if (shown == total) return whole;
+    return group_thousands(static_cast<int64_t>(shown)) + " of " + whole;
+}
+
+const std::string& library_search_hint(bool songs_from_install) {
+    static const std::string with_folder =
+        app::html::search_hint({"song", "artist", "album", "charter", "folder"});
+    static const std::string without_folder = app::html::search_hint({"song", "artist", "album", "charter"});
+    return songs_from_install ? without_folder : with_folder;
+}
+
 size_t ChipCounts::of(StatusChip chip) const {
     switch (chip) {
         case StatusChip::NotAnalyzed: return not_analyzed;
@@ -201,6 +222,7 @@ void build_row(store::ChartLibraryEntry& entry, LibraryRow& row, app::StrippedRo
     row.artist = display_artist(entry.artist);  // the same rule as the title
     row.album = display_album(entry.album);  // blank stays blank
     row.charter = display_charter(entry.charter);
+    if (entry.timing) row.stated_length_ms = entry.timing->length_ms;
     row.searchable = app::make_searchable(entry.title, entry.artist, entry.charter,
                                           entry.rootfolder, entry.album, stripped);
     row.entry.md5 = std::move(entry.md5);

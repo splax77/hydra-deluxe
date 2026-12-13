@@ -42,7 +42,7 @@ namespace hydra::app {
 std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vector<uint8_t>& manifest_json,
                                                                  const stagetour::PackageIndex& index);
 
-// What one scan of a package found: its entries, and the results stamp its
+// What one scan of a package found: its entries and the results stamp its
 // install's rows are written with (store::stage_tour_install_stamp).
 struct StageTourScan {
     std::vector<store::ChartLibraryEntry> entries;

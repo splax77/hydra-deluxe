@@ -6,7 +6,9 @@
 #endif
 #include <windows.h>
 
+#include "app/config.h"  // game_rules
 #include "app/display_format.h"  // kFactSeparator
+#include "core/game_rules.h"  // dynamics_change_pay
 #include "app/dynamics_breakdown.h"  // dynamics_kick2x_fact, fact_separator_dot
 #include "app/launch.h"
 #include "app/path_view.h"
@@ -31,11 +33,17 @@ namespace hydra::ui {
 
 namespace {
 
-// Starts the Path Builder on the open song's chart file. A builder that
-// won't start leaves its reason on the status line.
+// Starts the Path Builder on the open song, in the app's mode: a Clone Hero
+// song by its chart file, a Stage Tour song by its text id
+// (app::PathBuilderSong). A builder that won't start leaves its reason on the
+// status line.
 void open_in_path_builder(AppState& app) {
+    const app::GameMode game = app.game_mode();
+    // The row's key is its chart file, or its song id for a Stage Tour song, which has no
+    // file (row_key).
+    const std::string& chart = row_key(*app.selected);
     try {
-        app::launch_sibling(app::kPathBuilderExe, {app.selected->notespath});
+        app::launch_path_builder({game, chart});
     } catch (const std::exception& e) {
         app.set_problem(detail::path_builder_failed_text(e));
     }
@@ -66,8 +74,9 @@ void render_panel_header(AppState& app) {
         open_in_path_builder(app);
     end_disabled_button(no_builder);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", no_builder ? detail::path_builder_missing_hint().c_str()
-                                           : detail::kPathBuilderHint);
+        ImGui::SetTooltip("%s", (no_builder ? detail::path_builder_missing_hint()
+                                            : detail::path_builder_hint(app.game_mode()))
+                                    .c_str());
     ImGui::SameLine();
     const bool hidden = library_hidden();
     if (ImGui::Button(hidden ? "Show library" : "Hide library", ImVec2(library_w, button)))
@@ -152,8 +161,12 @@ void render_headline(AppState& app) {
         const store::PathSummary& summary = app.viewed.summary;
         std::string facts = "Optimal path";
         if (summary.stars) facts += app::kFactSeparator + counted(*summary.stars, "star", "stars");
-        const std::string kick2x =
-            app.viewed.dynamics ? app::dynamics_kick2x_fact(*app.viewed.dynamics) : std::string();
+        // The 2x kick fact is drawn only in a game where dynamics change
+        // what a note pays (dynamics_change_pay).
+        const std::string kick2x = dynamics_change_pay(app::game_rules(app.game_mode())) &&
+                                           app.viewed.dynamics
+                                       ? app::dynamics_kick2x_fact(*app.viewed.dynamics)
+                                       : std::string();
         // The facts in the subtle grey, then the 2x kick fact in the score's
         // gold, drawn as parts one space apart (app::TwoPartLine). Each part
         // is cut to the room left; a part that had to be cut ends the line.
@@ -209,7 +222,7 @@ void render_view_progress(AppState& app) {
     } else {
         double t = ImGui::GetTime();
         int dots = (int)(t * 2) % 4;
-        ImGui::Text("Analyzing chart%.*s", dots, "...");
+        ImGui::Text("Analyzing %s%.*s", app::game_rules(app.game_mode()).song_word, dots, "...");
         // A real bar once the search starts reporting; until the first tick
         // (parse + graph build) there's nothing to show, so leave it off.
         const float f = job ? job->progress() : -1.0f;
@@ -224,6 +237,11 @@ void render_view_progress(AppState& app) {
 }  // namespace
 
 namespace detail {
+
+std::string path_builder_hint(app::GameMode game) {
+    return "Build your own " + app::power_name(game) +
+           " path for this song and see what each choice costs";
+}
 
 std::string path_builder_missing_hint() {
     return std::string(app::kPathBuilderExe) +
@@ -319,8 +337,10 @@ void render_song_panel(AppState& app) {
     render_panel_notices(app);
     ImGui::Spacing();
 
-    // The tabs. The Preview only renders while its tab is the active one;
-    // leaving it pauses playback.
+    // The tabs: Paths, Preview, Dynamics and Stars, with Dynamics only in a
+    // game where dynamics change what a note pays (dynamics_change_pay). The
+    // Preview only renders while its tab is the active one; leaving it pauses
+    // playback.
     if (ImGui::BeginTabBar("##DetailsTabs")) {
         if (ImGui::BeginTabItem("Paths")) {
             if (detail::render_record_state(app))
@@ -340,7 +360,8 @@ void render_song_panel(AppState& app) {
         }
         if (!preview_shown && app.preview) app.preview->pause();
 
-        if (ImGui::BeginTabItem("Dynamics")) {
+        if (dynamics_change_pay(app::game_rules(app.game_mode())) &&
+            ImGui::BeginTabItem("Dynamics")) {
             detail::render_dynamics_panel(app);
             ImGui::EndTabItem();
         }

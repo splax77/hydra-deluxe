@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "app/config.h"          // game_mode
 #include "app/display_format.h"  // format_duration
-#include "app/path_view.h"       // activation_number
+#include "app/path_view.h"       // activation_number, power_name
 #include "core/model.h"   // sp_ready_tick
 #include "core/timing.h"  // kSpActivationBars
 #include "imgui_internal.h"  // IM_PI
@@ -14,6 +15,14 @@
 #include "ui/theme.h"     // kBestPathColor
 
 namespace hydra::ui {
+
+std::string timeline_saved_label(app::GameMode game) {
+    return app::power_name(game) + " saved";
+}
+
+std::string timeline_phrases_label(app::GameMode game) {
+    return app::power_name(game) + " phrases";
+}
 
 namespace {
 
@@ -174,7 +183,8 @@ void draw_saved_hover() {
         const float mark_w = rem(kCaptionMarkRem);
 
         // The star stands in the middle of its mark's room.
-        const ImVec2 star = saved_hover_line(kTimelinePhrasesLabel);
+        const std::string phrases = timeline_phrases_label(app::game_mode());
+        const ImVec2 star = saved_hover_line(phrases.c_str());
         const float size = rem(kStarRem);
         draw_star(dl, ImVec2(star.x + (mark_w - size) * 0.5f, star.y + (ImGui::GetTextLineHeight() - size) * 0.5f),
                   size, true, kStarColor);
@@ -819,7 +829,8 @@ TimelineEvents PreviewTimeline::draw(const TimelineInput& in) const {
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     // Row edges and the label column.
-    const char* const names[kTimelineRowCount] = {nullptr, kTimelineSectionsLabel, kTimelineSavedLabel,
+    const std::string saved = timeline_saved_label(app::game_mode());
+    const char* const names[kTimelineRowCount] = {nullptr, kTimelineSectionsLabel, saved.c_str(),
                                                   kTimelineGhostLabel, kTimelineActivationsLabel};
     for (size_t r = 0; r < kTimelineRowCount; ++r) {
         const TimelineRect& row = l.rows[r];

@@ -62,16 +62,21 @@ inline constexpr double kTimelineAxisStepMs = 30000.0;
 // (docs/superpowers/specs/2026-10-31-path-builder-mockup-5/top-mockup.html (removed; git show 6804353f:docs/superpowers/specs/2026-10-31-path-builder-mockup-5/top-mockup.html),
 // renderRows' `rlab` cells, lines 536 to 553).
 inline constexpr const char* kTimelineSectionsLabel = "Section";
-inline constexpr const char* kTimelineSavedLabel = "Star Power saved";
 inline constexpr const char* kTimelineGhostLabel = "Hydra's best";
 inline constexpr const char* kTimelineActivationsLabel = "Your activations";
-// The saved label's hover text (the fifth mockup, line 546): the stars' words,
-// the activate line's words after its number, kSpActivationBars ("2 phrases:
-// needed to activate"), and the shading's words. Each goes beside the mark it
-// names, drawn as the row draws it.
-inline constexpr const char* kTimelinePhrasesLabel = "Star Power phrases";
+// The saved label's hover text (the fifth mockup, line 546): the stars' words
+// (timeline_phrases_label, below), the activate line's words after its
+// number, kSpActivationBars ("2 phrases: needed to activate"), and the
+// shading's words. Each goes beside the mark it names, drawn as the row draws
+// it.
 inline constexpr const char* kTimelineActivateLabelTail = " phrases: needed to activate";
 inline constexpr const char* kTimelineEnoughLabel = "enough to activate";
+
+// The saved row's label and its hover's phrases line in `game`'s words, as
+// the timeline draws them in the open mode (app::game_mode). Both name the
+// meter by app::power_name in every game.
+std::string timeline_saved_label(app::GameMode game);
+std::string timeline_phrases_label(app::GameMode game);
 
 // The section name the Section row leaves out: the practice section many
 // charts end with. The match is exact, case included, on the name the scene

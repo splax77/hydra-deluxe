@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -179,18 +180,23 @@ std::string ansi_path(const std::string& utf8_path) {
     return out;
 }
 
-template <typename Fn>
-void bind_call(HMODULE module, const char* name, Fn* slot, const std::string& dll_path) {
-    FARPROC p = GetProcAddress(module, name);
-    if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
-    *slot = reinterpret_cast<Fn>(p);
-}
+// Every call into the game's DLL decryptor holds this, so two DllDecryptors
+// (a replaced Preview reload still decrypting beside the next job, or the
+// batch beside the Preview) never call the DLL together: nothing shows the DLL
+// allows it. It is a leaf lock: no code runs under it but one DLL call, and
+// the DLL never calls back, so it cannot wait on anything that waits on it.
+// The batch's own lock around its source (src/cli/batch.cpp) is taken first
+// and this one inside it, never the other way round.
+std::mutex dll_call_lock;
 
 class DllAudioStream : public AudioStream {
 public:
     DllAudioStream(const DllDecryptor::Calls& calls, void* reencryption)
         : calls_(calls), reencryption_(reencryption) {}
-    ~DllAudioStream() override { calls_.close_reencryption(reencryption_); }
+    ~DllAudioStream() override {
+        const std::lock_guard<std::mutex> hold(dll_call_lock);
+        calls_.close_reencryption(reencryption_);
+    }
     DllAudioStream(const DllAudioStream&) = delete;
     DllAudioStream& operator=(const DllAudioStream&) = delete;
 
@@ -200,7 +206,11 @@ public:
     // a seek would, so the answer does not hang on whether the DLL moves it.
     int read(int position, uint8_t* buffer, int count) override {
         int place = position;
-        const int got = calls_.read_reencryption(reencryption_, &place, buffer, count);
+        int got = 0;
+        {
+            const std::lock_guard<std::mutex> hold(dll_call_lock);
+            got = calls_.read_reencryption(reencryption_, &place, buffer, count);
+        }
         if (got == -1) throw std::runtime_error("ReadReencryption failed.");
         return got;
     }
@@ -212,12 +222,23 @@ private:
 
 }  // namespace
 
-DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& package_path_utf8)
-    : package_path_(package_path_utf8), calls_(std::make_unique<Calls>()) {
+void* load_dll(const std::string& dll_path_utf8) {
     HMODULE module = LoadLibraryExW(win32_path(dll_path_utf8).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!module)
         throw std::runtime_error("Could not load the game's DLL " + dll_path_utf8 + " (Windows error " +
                                  std::to_string(GetLastError()) + ").");
+    return module;
+}
+
+void* dll_call_address(void* module, const char* name, const std::string& dll_path) {
+    FARPROC p = GetProcAddress(static_cast<HMODULE>(module), name);
+    if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
+    return reinterpret_cast<void*>(p);
+}
+
+DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& package_path_utf8)
+    : package_path_(package_path_utf8), calls_(std::make_unique<Calls>()) {
+    HMODULE module = static_cast<HMODULE>(load_dll(dll_path_utf8));
     module_ = module;
     try {
         bind_call(module, "OpenPackageFile", &calls_->open_package_file, dll_path_utf8);
@@ -229,7 +250,10 @@ DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& 
         bind_call(module, "CloseReencryption", &calls_->close_reencryption, dll_path_utf8);
         bind_call(module, "ReadReencryption", &calls_->read_reencryption, dll_path_utf8);
         const std::string ansi = ansi_path(package_path_utf8);
-        package_ = calls_->open_package_file(ansi.c_str());
+        {
+            const std::lock_guard<std::mutex> hold(dll_call_lock);
+            package_ = calls_->open_package_file(ansi.c_str());
+        }
         if (!package_)
             throw std::runtime_error("The game's DLL could not open the package " + package_path_utf8 + ".");
     } catch (...) {
@@ -240,7 +264,10 @@ DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& 
 }
 
 DllDecryptor::~DllDecryptor() {
-    if (package_) calls_->close_package_file(package_);
+    if (package_) {
+        const std::lock_guard<std::mutex> hold(dll_call_lock);
+        calls_->close_package_file(package_);
+    }
     if (module_) FreeLibrary(static_cast<HMODULE>(module_));
 }
 
@@ -255,9 +282,13 @@ std::vector<uint8_t> DllDecryptor::manifest(const PackageIndex& index, const Key
     std::vector<uint8_t> asset = key.data;
     bool cancel = false;
     int length = 0;
-    const bool ok = calls_->decrypt(bytes.data(), static_cast<int>(bytes.size()), &length, salt.data(), iv.data(),
-                                    nullptr, asset.data(), static_cast<int>(asset.size()),
-                                    static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
+    bool ok = false;
+    {
+        const std::lock_guard<std::mutex> hold(dll_call_lock);
+        ok = calls_->decrypt(bytes.data(), static_cast<int>(bytes.size()), &length, salt.data(), iv.data(), nullptr,
+                             asset.data(), static_cast<int>(asset.size()), static_cast<int>(kPackageMagic),
+                             static_cast<int>(kPackageVersion), &cancel);
+    }
     if (!ok) throw std::runtime_error("Decrypt could not decrypt the package's manifest.");
     if (length < 0 || static_cast<size_t>(length) > bytes.size())
         throw std::runtime_error("Decrypt gave a manifest length of " + std::to_string(length) + " for " +
@@ -272,6 +303,9 @@ std::vector<uint8_t> DllDecryptor::chart(const PackageSong& song, const KeyAsset
     std::vector<uint8_t> asset = key.data;
     bool cancel = false;
     int length = 0;
+    // One hold for the whole fetch: the DLL's answer is read out and freed
+    // under it.
+    std::unique_lock<std::mutex> hold(dll_call_lock);
     void* p = calls_->decrypt_fresh(package_, song.chart.position, song.chart.cipher_length, &length, salt.data(),
                                     id_hash.data(), id_hash.data(), asset.data(), static_cast<int>(asset.size()),
                                     static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
@@ -282,6 +316,7 @@ std::vector<uint8_t> DllDecryptor::chart(const PackageSong& song, const KeyAsset
         out.assign(bytes, bytes + length);
     }
     calls_->free_asset(p, length);
+    hold.unlock();
     if (length < 0)
         throw std::runtime_error("Song " + song.id + ": DecryptFresh gave a chart length below zero.");
     return out;
@@ -292,10 +327,14 @@ std::unique_ptr<AudioStream> DllDecryptor::open_audio(const PackageSong& song, c
     Salt salt = song.audio.salt;
     std::vector<uint8_t> asset = key.data;
     bool cancel = false;
-    void* re = calls_->init_reencryption_stream(
-        package_, song.audio.position, song.audio.cipher_length, salt.data(), id_hash.data(), asset.data(),
-        static_cast<int>(asset.size()), song.id.c_str(), static_cast<int>(song.id.size()),
-        static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
+    void* re = nullptr;
+    {
+        const std::lock_guard<std::mutex> hold(dll_call_lock);
+        re = calls_->init_reencryption_stream(
+            package_, song.audio.position, song.audio.cipher_length, salt.data(), id_hash.data(), asset.data(),
+            static_cast<int>(asset.size()), song.id.c_str(), static_cast<int>(song.id.size()),
+            static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
+    }
     if (!re) throw std::runtime_error("Song " + song.id + ": InitReencryptionStream gave back nothing for the audio.");
     return std::make_unique<DllAudioStream>(*calls_, re);
 }

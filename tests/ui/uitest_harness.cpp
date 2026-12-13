@@ -27,6 +27,8 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/launch.h"         // set_sibling_launch_for_test
+#include "app/stagetour_song.h" // set_stage_tour_decrypt_for_test
 #include "app/user_messages.h"  // plain_error_block
 #include "audio/device.h"
 #include "core/winstr.h"
@@ -34,6 +36,7 @@
 #include "ui/app_state.h"
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
+#include "ui/library_parts.h"  // detail::scan_modal_id
 #include "ui/preview_controller.h"
 
 namespace fs = std::filesystem;
@@ -48,6 +51,10 @@ void init_scratch(Harness& h) {
     h.db_path = h.temp_dir + "\\hydra.db";
     h.ini_path = h.temp_dir + "\\hydra_settings.ini";
     h.rules_path = h.temp_dir + "\\hydra_rules.ini";
+    h.stagetour_db_path =
+        hydra::join_folder(h.temp_dir, std::string(hydra::app::database_file_name(hydra::app::GameMode::StageTour)));
+    h.stagetour_ini_path =
+        hydra::join_folder(h.temp_dir, std::string(hydra::app::settings_file_name(hydra::app::GameMode::StageTour)));
 
     // The app's own path lookups now resolve to the scratch files; the real
     // app never sets these.
@@ -55,6 +62,9 @@ void init_scratch(Harness& h) {
     po.db_path = h.db_path;
     po.ini_path = h.ini_path;
     po.rules_path = h.rules_path;
+    po.stagetour_db_path = h.stagetour_db_path;
+    po.stagetour_ini_path = h.stagetour_ini_path;
+    h.stagetour_dir = hydra::join_folder(h.temp_dir, "stagetour");
     po.asset_dir = HYDRA_ASSET_DIR;
     hydra::app::set_path_overrides(po);
 }
@@ -195,7 +205,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     if (h.app && h.app->preview) h.app->preview->close();
     h.app.reset();
 
-    hydra::audio::set_headless(true);
+    // The real window (Hydra.exe attached) keeps the real sound device, so an
+    // agent driving it hears what the user would. Headless, no sound card is
+    // touched (audio/device.h, set_headless).
+    hydra::audio::set_headless(!h.attached);
     // The real window (Hydra.exe attached) keeps the app's own fetcher, so
     // the dmleaderboards picker talks to the real server and shows its real
     // errors. Headless, the GUI tests have no network: a fake server's reply
@@ -218,6 +231,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
 
     std::error_code ec;
     fs::remove(fs::u8path(h.db_path), ec);
+    // Stage Tour's database and settings start absent, as on a first switch
+    // to Stage Tour.
+    for (const char* suffix : {"", "-wal", "-shm"}) fs::remove(fs::u8path(h.stagetour_db_path + suffix), ec);
+    fs::remove(fs::u8path(h.stagetour_ini_path), ec);
     // --db and --ini: start from a copy of the given file (a database with
     // its WAL and SHM, if any), so the app never opens the original. main()
     // already refused a missing seed. A copy that fails (a locked file, say)
@@ -265,6 +282,16 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     // dragged it would hand its split to the next test.
     hydra::ui::remember_library_share(hydra::ui::kDefaultLibraryShare);
     hydra::ui::remember_library_hidden(false);
+    // The mode is hydra_ui.ini's too, and AppState opens in it
+    // (saved_game_mode), so a test that switched to Stage Tour would start the
+    // next test there.
+    hydra::ui::remember_game_mode(hydra::app::GameMode::CloneHero);
+    hydra::app::set_game_mode(hydra::app::GameMode::CloneHero);
+    // Stage Tour's two test seams and the install the test wrote, so the next
+    // test reads the real decryptor, launches for real and finds no install.
+    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::SongSource::Decrypt::Dll);
+    hydra::app::set_sibling_launch_for_test({});
+    fs::remove_all(fs::u8path(h.stagetour_dir), ec);
 
     h.app = std::make_unique<hydra::ui::AppState>();
     h.app->set_render_device(h.device.Get(), h.context.Get());
@@ -513,7 +540,8 @@ void scan_library(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Scan library");
     IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; }, 60));
-    ctx->SetRef("//Scanning charts");
+    // The scan window's title is the open mode's (detail::scan_modal_id).
+    ctx->SetRef((std::string("//") + hydra::ui::detail::scan_modal_id(h.app->game_mode())).c_str());
     // State, not the modal's wording.
     IM_CHECK(h.app->scan_job->snapshot().charts_found > 0);
     // The scan's own problem list, read while its job is still there, so a

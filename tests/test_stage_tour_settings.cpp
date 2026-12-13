@@ -1,0 +1,281 @@
+// Stage Tour's settings file: the difficulties it takes and the install
+// folder only it holds. Clone Hero's file keeps taking and writing exactly
+// what it did. Also: Clone Hero's two fill settings leave a Stage Tour
+// analysis alone, and stay out of Stage Tour's file.
+#include "doctest.h"
+
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "app/config.h"
+#include "app/stagetour_song.h"  // read_stage_tour_song
+#include "core/model.h"          // kDefaultEarlyFillWindowMs, kMaxEarlyFillWindowMs
+#include "core/winstr.h"         // read_file_text
+#include "parse/song.h"          // difficulty_name, kAllDifficulties
+#include "scoped_game_mode.h"
+#include "search/pather.h"         // analyze_chart
+#include "song_digest.h"           // record_hash
+#include "stagetour_chart_bytes.h"  // stchart, the Stage Tour song file builder
+#include "temp_util.h"
+
+using hydra::Difficulty;
+using hydra::difficulty_name;
+using hydra::app::GameMode;
+using hydra::app::kEarlyFillWindowKey;
+using hydra::app::kLegacyFillsKey;
+using hydra::app::Settings;
+using hydra::app::SettingsFileError;
+
+namespace {
+
+// A temp file deleted when the scope ends, even when a REQUIRE throws.
+struct TempIni {
+    std::string path;
+    explicit TempIni(const char* tag) : path(testtemp::temp_path(tag, ".ini")) {
+        std::remove(path.c_str());
+    }
+    ~TempIni() { std::remove(path.c_str()); }
+    TempIni(const TempIni&) = delete;
+    TempIni& operator=(const TempIni&) = delete;
+
+    void write(const std::string& text) const {
+        std::ofstream f(path, std::ios::trunc);
+        f << text;
+    }
+};
+
+bool offered(GameMode mode, Difficulty d) {
+    for (Difficulty o : hydra::app::offered_difficulties(mode))
+        if (o == d) return true;
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("stage tour settings: every difficulty Stage Tour offers round-trips through its file") {
+    REQUIRE(!hydra::app::offered_difficulties(GameMode::StageTour).empty());
+    const TempIni ini("st_difficulty_roundtrip");
+    const ScopedGameMode st(GameMode::StageTour);
+    for (Difficulty d : hydra::app::offered_difficulties(GameMode::StageTour)) {
+        CAPTURE(difficulty_name(d));
+        Settings s;
+        s.view_difficulty = difficulty_name(d);
+        REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+        const Settings r = Settings::load_file(ini.path);
+        CHECK(r.view_difficulty == difficulty_name(d));
+        CHECK(r.difficulty() == d);
+        CHECK(r.reading().difficulty == d);
+    }
+}
+
+TEST_CASE("stage tour settings: Beginner and Expert+ load in any case, and only in Stage Tour's file") {
+    const TempIni ini("st_difficulty_case");
+    for (Difficulty d : {Difficulty::Beginner, Difficulty::ExpertPlus}) {
+        CAPTURE(difficulty_name(d));
+        // Stage Tour offers it and Clone Hero does not, the premise of the
+        // checks below.
+        REQUIRE(offered(GameMode::StageTour, d));
+        REQUIRE(!offered(GameMode::CloneHero, d));
+        // The name in upper case, so a match that is not case-blind fails.
+        std::string shouted = difficulty_name(d);
+        for (char& c : shouted) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        ini.write("view_difficulty=" + shouted + "\n");
+
+        CHECK(Settings::load_file(ini.path, GameMode::StageTour).view_difficulty ==
+              difficulty_name(d));
+        CHECK_THROWS_AS(Settings::load_file(ini.path, GameMode::CloneHero), SettingsFileError);
+    }
+}
+
+TEST_CASE("stage tour settings: Clone Hero's refusal names only Clone Hero's difficulties") {
+    const TempIni ini("ch_difficulty_refusal");
+    ini.write(std::string("view_difficulty=") + difficulty_name(Difficulty::ExpertPlus) + "\n");
+    std::string message;
+    try {
+        (void)Settings::load_file(ini.path, GameMode::CloneHero);
+    } catch (const SettingsFileError& e) {
+        message = e.what();
+    }
+    REQUIRE(!message.empty());
+    for (Difficulty d : hydra::kAllDifficulties) {
+        CAPTURE(difficulty_name(d));
+        CHECK(message.find(difficulty_name(d)) != std::string::npos);
+    }
+    CHECK(message.find(difficulty_name(Difficulty::Beginner)) == std::string::npos);
+}
+
+TEST_CASE("stage tour settings: a Stage Tour difficulty name reads as Expert under Clone Hero") {
+    // Settings::difficulty() looks among the open mode's difficulties, so
+    // Clone Hero's reading of a word it does not offer stays what it was.
+    Settings s;
+    s.view_difficulty = difficulty_name(Difficulty::ExpertPlus);
+    {
+        const ScopedGameMode ch(GameMode::CloneHero);
+        CHECK(s.difficulty() == Difficulty::Expert);
+    }
+    const ScopedGameMode st(GameMode::StageTour);
+    CHECK(s.difficulty() == Difficulty::ExpertPlus);
+}
+
+// A Stage Tour file an earlier build saved may still hold a stage_tour_folder
+// line. It loads, the line changes nothing, and the next save leaves it out.
+// Clone Hero's file never took the line and still refuses it.
+TEST_CASE("stage tour settings: an old install folder line is skipped in Stage Tour's file only") {
+    const std::string key = "stage_tour_folder";
+    REQUIRE(hydra::app::is_retired_key(hydra::app::kRetiredSettingsKeys, key, GameMode::StageTour));
+    const TempIni ini("st_old_folder");
+    ini.write(key + "=D:\\Games\\Stage #2\\Stage Tour\n");
+
+    Settings loaded;
+    REQUIRE_NOTHROW(loaded = Settings::load_file(ini.path, GameMode::StageTour));
+    REQUIRE(loaded.save_file(ini.path, GameMode::StageTour));
+    const std::string saved = hydra::read_file_text(ini.path);
+    REQUIRE_FALSE(saved.empty());
+    CHECK(saved.find(key + "=") == std::string::npos);
+    REQUIRE(Settings{}.save_file(ini.path, GameMode::StageTour));
+    CHECK(hydra::read_file_text(ini.path) == saved);
+
+    ini.write(key + "=D:\\Stage Tour\n");
+    CHECK_THROWS_AS(Settings::load_file(ini.path, GameMode::CloneHero), SettingsFileError);
+}
+
+namespace {
+
+// The two fill settings' lines as a file holds them, each off its default:
+// the 1.0 fills switch on, and the early fill window at the top of its range.
+std::string fill_lines() {
+    const Settings d;
+    REQUIRE_FALSE(d.legacy_fills);
+    REQUIRE(hydra::kMaxEarlyFillWindowMs != d.early_fill_window_ms);
+    return std::string(hydra::app::kLegacyFillsKey) + "=1\n" + hydra::app::kEarlyFillWindowKey + "=" +
+           std::to_string(hydra::kMaxEarlyFillWindowMs) + "\n";
+}
+
+bool holds_key(const std::string& file_text, const char* key) {
+    return file_text.find(std::string(key) + "=") != std::string::npos;
+}
+
+}  // namespace
+
+// Stage Tour has no early fill (has_early_fill), so its file neither takes nor
+// writes the two fill settings. A file an earlier Hydra saved holds both lines;
+// it still loads, reads the defaults, and its next save drops them.
+TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines as defaults and drops them") {
+    const TempIni ini("st_fill_keys");
+    ini.write(fill_lines());
+    const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
+    const Settings d;
+    CHECK(s.legacy_fills == d.legacy_fills);
+    CHECK(s.early_fill_window_ms == d.early_fill_window_ms);
+
+    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+    const std::string saved = hydra::read_file_text(ini.path);
+    // The premise: the save wrote the file, so a missing line is left out,
+    // not lost.
+    REQUIRE_FALSE(saved.empty());
+    CHECK_FALSE(holds_key(saved, kLegacyFillsKey));
+    CHECK_FALSE(holds_key(saved, kEarlyFillWindowKey));
+
+    // Whatever the two fields hold, a Stage Tour save leaves them out.
+    Settings changed;
+    changed.legacy_fills = true;
+    changed.early_fill_window_ms = hydra::kMaxEarlyFillWindowMs;
+    REQUIRE(changed.save_file(ini.path, GameMode::StageTour));
+    CHECK(hydra::read_file_text(ini.path) == saved);
+}
+
+// Clone Hero's file takes the same two lines and writes them back.
+TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines") {
+    const TempIni ini("ch_fill_keys");
+    ini.write(fill_lines());
+    const Settings s = Settings::load_file(ini.path, GameMode::CloneHero);
+    CHECK(s.legacy_fills);
+    CHECK(s.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
+
+    REQUIRE(s.save_file(ini.path, GameMode::CloneHero));
+    const std::string saved = hydra::read_file_text(ini.path);
+    CHECK(holds_key(saved, kLegacyFillsKey));
+    CHECK(holds_key(saved, kEarlyFillWindowKey));
+    const Settings again = Settings::load_file(ini.path, GameMode::CloneHero);
+    CHECK(again.legacy_fills);
+    CHECK(again.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
+}
+
+namespace {
+
+// An Expert drum chart of 64 quarter notes with accented and ghosted notes,
+// six Star Power phrases, and five fills. Each fill holds one or two chords,
+// and the last of them, which carries the activation, is an accented cymbal
+// or a ghosted pad: the note a passed fill's rule decides the price of in
+// Clone Hero (passed_fill_note_pays_plain, core/scoring.h).
+stchart::Chart fill_settings_chart() {
+    constexpr int64_t q = stchart::kUsPerQuarter;
+    stchart::Chart c;
+    for (int beat = 0; beat < 64; ++beat) {
+        stchart::Note n{beat * q, 0, 0};
+        switch (beat % 4) {
+            case 0: n.lanes = stchart::kSnare | stchart::kKick; break;
+            case 1: n.lanes = stchart::kYellowCymbal; n.dynamics = stchart::kYellowAccent; break;
+            case 2: n.lanes = stchart::kBluePad; n.dynamics = stchart::kBlueGhost; break;
+            default: n.lanes = stchart::kGreenPad | stchart::kKick; break;
+        }
+        c.notes[3].push_back(n);
+    }
+    c.sp = {{2 * q, 4 * q}, {6 * q, 8 * q}, {16 * q, 18 * q},
+            {26 * q, 28 * q}, {38 * q, 40 * q}, {50 * q, 52 * q}};
+    c.fills = {{12 * q + q / 4, 13 * q}, {20 * q + q / 4, 22 * q}, {33 * q + q / 4, 34 * q},
+               {44 * q + q / 4, 45 * q}, {57 * q + q / 4, 58 * q}};
+    return c;
+}
+
+}  // namespace
+
+// Stage Tour has no fill deadline (GameRules::fill_deadline), so Clone Hero's
+// two fill settings, the 1.0 fills switch and the early fill window, must not
+// change a Stage Tour analysis. The song is read and searched the way the
+// batch and a click both do it (app::stage_tour_item_analyzer: the reader,
+// then analyze_chart), under each switch and at both ends of the window's
+// range. Only the two settings the record keeps as its own may differ.
+TEST_CASE("stage tour settings: the fill switch and early fill window leave a Stage Tour analysis alone") {
+    const ScopedGameMode st(GameMode::StageTour);
+    const std::vector<uint8_t> file = stchart::song_file(fill_settings_chart());
+
+    const auto analyzed = [&](bool legacy_fills, int window_ms) {
+        Settings s;
+        s.legacy_fills = legacy_fills;
+        s.early_fill_window_ms = window_ms;
+        const hydra::app::AnalysisSettings a = s.to_analysis_settings();
+        hydra::Song song = hydra::app::read_stage_tour_song(file, a);
+        hydra::HydraRecord record = hydra::analyze_chart(song, a);
+        return std::make_pair(std::move(song), std::move(record));
+    };
+
+    const Settings defaults;
+    const auto [base_song, base] = analyzed(defaults.legacy_fills, defaults.early_fill_window_ms);
+    // The premise of every check below: the song is Stage Tour's, it holds
+    // fills, and the best path activates, so the fill rule has fills to judge.
+    REQUIRE(base_song.game_rules == &hydra::kStageTourRules);
+    REQUIRE(base_song.fill_count() >= 2);
+    REQUIRE_FALSE(base.paths.empty());
+    REQUIRE_FALSE(base.best_path().all_activations().empty());
+
+    for (const bool legacy_fills : {false, true}) {
+        for (const int window_ms : {0, hydra::kMaxEarlyFillWindowMs}) {
+            CAPTURE(legacy_fills);
+            CAPTURE(window_ms);
+            hydra::HydraRecord record = analyzed(legacy_fills, window_ms).second;
+            // The record keeps the run's two settings as its own.
+            CHECK(record.legacy_fills == legacy_fills);
+            CHECK(record.early_fill_window_ms == static_cast<double>(window_ms));
+            // Everything else is the same answer: with those two set back,
+            // the whole engine result hashes the same (digest::record_hash).
+            record.legacy_fills = base.legacy_fills;
+            record.early_fill_window_ms = base.early_fill_window_ms;
+            CHECK(hydra::digest::record_hash(record) == hydra::digest::record_hash(base));
+        }
+    }
+}

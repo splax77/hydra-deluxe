@@ -36,6 +36,7 @@
 #include "core/model.h"
 #include "store/record_store.h"
 #include "ui/library_model.h"
+#include "ui/preview_load_job.h"  // StageTourPlace
 
 namespace hydra::ui {
 
@@ -138,8 +139,12 @@ using StoreOpenGate =
 class StoreOpenJob : public ResultJobBase {
 public:
     // `settings` is copied: its chart mode, SP cap and lens pick the
-    // summaries the library shows, as reload_library's do.
-    StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings);
+    // summaries the library shows, as reload_library's do. The store holds
+    // the open mode's results (app::store_results). `stage_tour` is the
+    // Stage Tour install the store is opened for: its build id keys the
+    // results. Clone Hero's open passes none.
+    StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
+                 std::optional<StageTourPlace> stage_tour = std::nullopt);
     ~StoreOpenJob();
 
     void start();
@@ -182,6 +187,7 @@ private:
     std::string db_path_;
     core::RulesStamp rules_;
     app::Settings settings_;
+    std::optional<StageTourPlace> stage_tour_;
     std::unique_ptr<store::RecordStore> store_;
     LibraryModel library_;
     std::string library_problem_;
@@ -226,7 +232,12 @@ struct ScanProgress {
 // A cancelled scan writes nothing: the previous library stays as-is.
 class ScanJob : public JobBase {
 public:
+    // A Clone Hero scan: the chart files under `rootfolders`
+    // (app::discover_charts).
     ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store);
+    // A Stage Tour scan: the songs the game lists in the package of `songs`'
+    // install (app::scan_stage_tour_package), which reads no chart.
+    ScanJob(StageTourPlace songs, store::RecordStore& store);
     ~ScanJob() { shutdown(); }
 
     void start();
@@ -235,8 +246,14 @@ public:
 private:
     void run();   // scan() with its exceptions caught
     void scan();  // the scan itself
+    // The entries a Stage Tour scan found, with the counts it shows.
+    std::vector<app::ScanItem> scan_stage_tour();
+    // Saves `items` as the library (app::save_scan_as_library), unless the
+    // scan was cancelled, and marks the scan finished.
+    void save(const std::vector<app::ScanItem>& items);
 
     std::vector<std::string> rootfolders_;
+    std::optional<StageTourPlace> stage_tour_;  // set for a Stage Tour scan
     store::RecordStore& store_;
     std::function<void()> hold_;  // set_scan_hold_for_test's hook, taken at construction
 
@@ -286,8 +303,16 @@ public:
     }
 
     // Test seam: what analyzes one chart, and how many workers run. Call
-    // before start().
+    // before start(). A Stage Tour run (read_stage_tour) still analyzes each
+    // song through its install; it takes only the worker count from here.
     void set_analyzer_for_test(app::ChartAnalyzer analyze, int workers);
+
+    // Makes this a Stage Tour run: each song is analyzed by
+    // app::stage_tour_item_analyzer on `songs`' install, as hydra_batch
+    // --game stagetour analyzes it. The install is opened on the run's
+    // thread; an install that will not open fails the run as a whole. Call
+    // before start().
+    void read_stage_tour(StageTourPlace songs) { stage_tour_ = std::move(songs); }
 
     void start();
 
@@ -388,8 +413,10 @@ private:
     void wait_while_paused();
     // On a worker: records the chart it is starting as the current one.
     void note_started(const std::string& notespath);
+    void note_started(const app::ScanItem& item);
 
     app::BatchPlan plan_;
+    std::optional<StageTourPlace> stage_tour_;  // read_stage_tour
     // notespath -> index into plan_.todo. Built before run_batch starts and
     // only read after that, so workers read it without a lock.
     std::unordered_map<std::string, size_t> by_path_;
@@ -485,6 +512,14 @@ public:
             bool analysis_off, int generation, store::RecordStore& store);
     ~ViewJob() { shutdown(); }
 
+    // Makes this a Stage Tour click: the song is analyzed by
+    // app::stage_tour_item_analyzer on `songs`' install, so it reads as the
+    // batch reads it. A Stage Tour song has no chart file, so the job skips
+    // the chart-changed check (the results stamp covers a game update) and
+    // counts no Dynamics: Stage Tour pays none (core/game_rules.h). Call
+    // before start().
+    void read_stage_tour(StageTourPlace songs) { stage_tour_ = std::move(songs); }
+
     void start();
 
     const store::ChartLibraryEntry& song() const { return song_; }
@@ -514,6 +549,7 @@ private:
     bool analysis_off_;
     int generation_;
     store::RecordStore& store_;
+    std::optional<StageTourPlace> stage_tour_;  // read_stage_tour
     std::atomic<float> progress_{-1.0f};
     ViewOutcome out_;
     app::ChartAnalyzer analyze_;  // the test seam's, copied at construction

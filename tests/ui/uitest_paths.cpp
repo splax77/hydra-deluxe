@@ -429,16 +429,17 @@ std::vector<DrawnMark> drawn_marks(ImGuiTestContext* ctx) {
     return marks;
 }
 
-// The open record's activation rows: the same call the Paths tab makes, with
-// the same inputs (render_path_panel in paths_tab.cpp), so this is the cached
-// view it draws and nothing is rebuilt.
+// The open record's activation rows, as the Paths tab last built and drew
+// them (PathsTabCache::built_details). The test never calls details() itself:
+// a call with any input the tab's differs from rebuilds the view, and the
+// tab's next frame rebuilds it back, so a reference held across a frame
+// would point at freed rows. Read it after a frame has drawn what the caller
+// set up; before the tab has drawn any, it fails the check and is empty.
 const hydra::app::ActivationsView& shown_activations(hydra::ui::AppState& app) {
-    return app.details_ui.paths_tab
-        .details(*app.details_ui.selected_path, *app.viewed.record, app.record_generation.n,
-                 app.viewed.timing ? &*app.viewed.timing : nullptr, *app.viewed.chords,
-                 app.settings.backend_limit(), app.settings.rules, app.viewed.song_length_ms,
-                 app.settings.view_prodrums)
-        .activations;
+    static const hydra::app::ActivationsView kNoneDrawn;
+    const hydra::app::PathsTabCache::Details* d = app.details_ui.paths_tab.built_details();
+    IM_CHECK_NO_RET(d != nullptr);
+    return d ? d->activations : kNoneDrawn;
 }
 
 // The outline a timeline mark is drawn with.

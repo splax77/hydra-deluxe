@@ -14,8 +14,11 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 #include "app/analysis.h"
+#include "app/user_messages.h"  // plain_error_line
 #include "core/audio_sniff.h"
 #include "core/bounds.h"
 #include "core/little_endian.h"
@@ -24,6 +27,10 @@
 #include "parse/chart_files.h"
 #include "parse/srb.h"
 #include "parse/sng.h"
+#include "parse/stagetour_chart.h"
+#include "stagetour/fsb5_reader.h"  // read_fsb5_streams
+#include "stagetour/fsb5_vorbis.h"  // fsb5_stream_ogg_vorbis
+#include "stagetour/song_file.h"    // SongSource
 
 namespace hydra::app {
 
@@ -367,6 +374,43 @@ double chart_audio_offset_ms(const std::string& notespath, const SharedBytes& co
     // A .srb's metadata has no delay field (parse/srb.h), so only the chart's
     // Offset counts.
     return preview_audio_offset_ms(delay, chart_offset_s);
+}
+
+PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
+                                           const core::Rules& rules, FillDeadlineRule fills) {
+    stagetour::StageTourChart chart = stagetour::read_stagetour_chart(song_file, reading, rules, fills);
+    PreviewSong out{std::move(chart.song), kStageTourAudioOffsetMs, std::move(chart.flam_chords)};
+    return out;
+}
+
+std::vector<StageTourTrack> stagetour_preview_tracks(const std::vector<uint8_t>& bank) {
+    const std::vector<stagetour::Fsb5Stream> streams = stagetour::read_fsb5_streams(bank);
+    if (streams.empty()) throw std::runtime_error("The song's sound bank holds no tracks.");
+    std::vector<StageTourTrack> out;
+    out.reserve(streams.size());
+    for (const stagetour::Fsb5Stream& stream : streams) {
+        StageTourTrack track;
+        track.label = stream.name;
+        try {
+            track.ogg = stagetour::fsb5_stream_ogg_vorbis(bank, stream);
+        } catch (const std::runtime_error& e) {
+            // This track is skipped; the rest of the bank still plays.
+            track.error = plain_error_line(e);
+        }
+        out.push_back(std::move(track));
+    }
+    return out;
+}
+
+StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id) {
+    StageTourPreviewAudio out;
+    try {
+        out.tracks = stagetour_preview_tracks(source.song_audio(song_id));
+    } catch (const std::runtime_error& e) {
+        // The chart still previews; the Preview names this failure.
+        out.error = plain_error_line(e);
+    }
+    return out;
 }
 
 std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,

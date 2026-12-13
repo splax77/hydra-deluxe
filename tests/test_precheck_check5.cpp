@@ -143,6 +143,21 @@ TEST_CASE("precheck record fields: comma lists, initialisers and arrays; not met
     CHECK(field_names("struct S { x; int y; };") == std::vector<std::string>{"y"});
 }
 
+TEST_CASE("precheck record fields: a default that is a call is a field; a default argument is not") {
+    CHECK(field_names("struct S {\n"
+                      "    core::Rules rules = core::default_rules();\n"
+                      "    int count = static_cast<int>(3.5), more = f(1, 2);\n"
+                      "    std::map<int, int> m = make<int>();\n"
+                      "    void f(int x = 0);\n"
+                      "    explicit S(int a = 1) : count(a) {}\n"
+                      "    S(const S&) = default;\n"
+                      "    S& operator=(const S&) = delete;\n"
+                      "    bool operator==(const S&) const = default;\n"
+                      "    virtual ~S() = default;\n"
+                      "    bool ok = true;\n"
+                      "};\n") == std::vector<std::string>{"rules", "count", "more", "m", "ok"});
+}
+
 TEST_CASE("precheck check 5: the four second homes print F with their wording, the near misses do not") {
     Check5Fixture fx;
     const std::vector<std::string> lines = exe_item_lines(fx.dir, "1,2,3,4");
