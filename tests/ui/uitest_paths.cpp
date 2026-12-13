@@ -986,19 +986,20 @@ void test_paths_long_path(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     open_paths_folds(ctx);
     for (float share : {0.01f, 0.99f}) {  // the widest panel, then the narrowest
+        if (ctx->IsError()) return;
         hydra::ui::remember_library_share(share);
         h.app->library_ui.panel_was_open = false;
         ctx->Yield(3);
         ImGuiWindow* list = window_named("##pathlist");
         ImGuiWindow* details = window_named("##pathdetails");
-        IM_CHECK(list != nullptr && details != nullptr);
+        IM_CHECK_NO_RET(list != nullptr && details != nullptr);
         if (ctx->IsError()) return;
         const float tab = details->Pos.x + details->Size.x - list->Pos.x;
-        IM_CHECK_LE(list->Size.x, (std::max)(hydra::ui::px(hydra::ui::kMinPathListW),
+        IM_CHECK_LE_NO_RET(list->Size.x, (std::max)(hydra::ui::px(hydra::ui::kMinPathListW),
                                              tab * hydra::ui::kMaxPathListShare) + 1.0f);
-        IM_CHECK_GE(details->Size.x, hydra::ui::px(hydra::ui::kMinPathDetailsW) - 1.0f);
-        IM_CHECK_LE(list->ContentSize.x, list->ContentRegionRect.GetWidth() + 0.5f);
-        IM_CHECK_LE(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
+        IM_CHECK_GE_NO_RET(details->Size.x, hydra::ui::px(hydra::ui::kMinPathDetailsW) - 1.0f);
+        IM_CHECK_LE_NO_RET(list->ContentSize.x, list->ContentRegionRect.GetWidth() + 0.5f);
+        IM_CHECK_LE_NO_RET(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
     }
 }
 
@@ -1043,7 +1044,7 @@ ImGuiTable* backend_table() {
 void check_backend_fit(ImGuiTestContext* ctx, bool on) {
     Harness& h = harness(ctx);
     const hydra::app::PathsTabCache::Details* d = h.app->details_ui.paths_tab.built_details();
-    IM_CHECK(d != nullptr && !d->activations.acts.empty());
+    IM_CHECK_NO_RET(d != nullptr && !d->activations.acts.empty());
     if (ctx->IsError()) return;
     const std::vector<hydra::app::BackendRowView>& rows = d->activations.acts[0].backends;
     // The table's longest Rating line, from the rows the tab drew as the tab
@@ -1064,22 +1065,22 @@ void check_backend_fit(ImGuiTestContext* ctx, bool on) {
     // Logged, so a run shows whether the switch changes this table at all.
     ctx->LogInfo("%d of %zu Ratings hold an effective figure; longest %s", with_figure,
                  rows.size(), describe_runs(longest).c_str());
-    IM_CHECK(!longest.empty());
-    IM_CHECK(runs_drawn(visible_text(h), longest, on));
+    IM_CHECK_NO_RET(!longest.empty());
+    IM_CHECK_NO_RET(runs_drawn(visible_text(h), longest, on));
     ImGuiTable* t = backend_table();
-    IM_CHECK(t != nullptr);
+    IM_CHECK_NO_RET(t != nullptr);
     if (ctx->IsError()) return;
     // Rating's content never reaches past its cell's right edge.
     const ImGuiTableColumn& rating = t->Columns[3];
     const float content_max = (std::max)(rating.ContentMaxXUnfrozen, rating.ContentMaxXFrozen);
     ctx->LogInfo("rating column %.1f..%.1f, content to %.1f", rating.WorkMinX, rating.WorkMaxX,
                  content_max);
-    IM_CHECK_LE(content_max, rating.WorkMaxX + 0.5f);
+    IM_CHECK_LE_NO_RET(content_max, rating.WorkMaxX + 0.5f);
     // With the switch on the longest line is the view's whole Rating, longer
     // than the cell, the case this test is for, so it did wrap: the cell is
     // narrower than the line. With it off the line is shorter by its figure
     // and may fit, so only the edge check above applies.
-    if (on) IM_CHECK_LT(rating.WorkMaxX - rating.WorkMinX, runs_w(longest));
+    if (on) IM_CHECK_LT_NO_RET(rating.WorkMaxX - rating.WorkMinX, runs_w(longest));
     // The three fixed columns fit their text: no cell runs past its column,
     // and each is as wide as the width rule gives it for the rows the tab
     // drew, its header measured as a Label and its cells in the role the tab
@@ -1095,7 +1096,7 @@ void check_backend_fit(ImGuiTestContext* ctx, bool on) {
         {"Points", hydra::ui::TextRole::Figure, &hydra::app::BackendRowView::points}};
     for (int c = 0; c < 3; ++c) {
         const ImGuiTableColumn& col = t->Columns[c];
-        IM_CHECK_LE((std::max)(col.ContentMaxXUnfrozen, col.ContentMaxXFrozen), col.WorkMaxX + 0.5f);
+        IM_CHECK_LE_NO_RET((std::max)(col.ContentMaxXUnfrozen, col.ContentMaxXFrozen), col.WorkMaxX + 0.5f);
         std::vector<hydra::ui::ColumnSpec> spec = {
             {fixed[c].header, false, 0.0f, hydra::ui::measure_in_role(fixed[c].role)}};
         spec[0].header_width_of = hydra::ui::measure_in_role(hydra::ui::TextRole::Label);
@@ -1107,11 +1108,11 @@ void check_backend_fit(ImGuiTestContext* ctx, bool on) {
                 spec, hydra::ui::TableRoom{})
                 .widths[0];
         ctx->LogInfo("column %s drawn %.1f, rule %.1f", fixed[c].header, col.WidthGiven, rule_w);
-        IM_CHECK_EQ(col.WidthGiven, rule_w);
+        IM_CHECK_EQ_NO_RET(col.WidthGiven, rule_w);
     }
     // And the table stays inside the details column.
     ImGuiWindow* details = window_named("##pathdetails");
-    IM_CHECK_LE(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
+    IM_CHECK_LE_NO_RET(details->ContentSize.x, details->ContentRegionRect.GetWidth() + 0.5f);
     ctx->LogInfo("fixed widths %.1f %.1f %.1f", t->Columns[0].WidthGiven, t->Columns[1].WidthGiven,
                  t->Columns[2].WidthGiven);
 }
@@ -1127,8 +1128,9 @@ void test_paths_backend_fit(ImGuiTestContext* ctx) {
     if (!narrowest_panel(ctx)) return;
     ctx->ItemClick("**/##act1");  // row 1 alone, so its table is the only one
     ctx->Yield(3);
-    IM_CHECK(!effective_figures_on(h));
+    IM_CHECK_NO_RET(!effective_figures_on(h));
     for (const bool on : {false, true}) {
+        if (ctx->IsError()) return;
         if (!set_effective_switch(ctx, on)) return;
         ctx->Yield(3);
         ctx->LogInfo("switch %s", on ? "on" : "off");
@@ -1224,7 +1226,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     if (!open_burnout(ctx)) return;
     if (!narrowest_panel(ctx)) return;
     const float row_w = ctx->ItemInfo("**/##act1").RectFull.GetWidth();
-    IM_CHECK_GT(row_w, 0.0f);
+    IM_CHECK_GT_NO_RET(row_w, 0.0f);
     const float scale = hydra::ui::px(1.0f);
     const float gap = hydra::ui::px(hydra::ui::kRowBarsGap);
     // The row is one Figure scope: its layout measures (figure_w) and gets its
@@ -1260,10 +1262,10 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
                      "%d lines under the measure (row %.1f)",
                      measure.c_str(), measure_end, l.bars_x, bars_end, static_cast<int>(badges.size()),
                      l.badge_pill_min, l.badge_lines, row_w);
-        IM_CHECK_LE(measure_end + gap, l.bars_x + 0.01f);
-        IM_CHECK_GE(l.bars_x, hydra::ui::px(hydra::ui::kRowMinBarsX));
+        IM_CHECK_LE_NO_RET(measure_end + gap, l.bars_x + 0.01f);
+        IM_CHECK_GE_NO_RET(l.bars_x, hydra::ui::px(hydra::ui::kRowMinBarsX));
         // On the row's own line the pills start after the bars end.
-        if (!badges.empty() && l.badge_lines == 0) IM_CHECK_LT(bars_end, l.badge_pill_min);
+        if (!badges.empty() && l.badge_lines == 0) IM_CHECK_LT_NO_RET(bars_end, l.badge_pill_min);
     };
     auto texts = [](const hydra::app::ActivationRowView& a) {
         std::vector<std::string> out;
@@ -1280,7 +1282,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     std::string widest;
     for (const hydra::app::ActivationRowView& a : view.acts)
         if (figure_w(a.measure) > figure_w(widest)) widest = a.measure;
-    IM_CHECK(!view.acts.empty());
+    IM_CHECK_NO_RET(!view.acts.empty());
     if (view.acts.empty()) return;
     for (const hydra::app::ActivationRowView& a : view.acts)
         check(widest, a.measure, a.bars, texts(a), tags(a));
@@ -1290,7 +1292,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     check("m1024.1.120", "m1024.1.120", "12 bars", {longest});
     check("m1024.1.120", "m1024.1.120", "12 bars", {longest, longest});
     check("m1024.1.120", "m1024.1.120", "12 bars", {longest, longest, longest});
-    IM_CHECK_GE(l.badge_lines, 2);  // three don't fit on one line under the measure
+    IM_CHECK_GE_NO_RET(l.badge_lines, 2);  // three don't fit on one line under the measure
 
     // The drawn row: Burnout's row 1, closed, with its own badges is as tall
     // as the layout makes it with no tags (a closed row draws none,
@@ -1298,21 +1300,22 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     const ImGuiStyle& style = ImGui::GetStyle();
     {
         const std::vector<char>& open = h.app->details_ui.paths_tab.ui().act_open;
-        IM_CHECK(open.empty() || !open[0]);  // every row starts closed
+        IM_CHECK_NO_RET(open.empty() || !open[0]);  // every row starts closed
     }
+    if (ctx->IsError()) return;
     const ImRect row1_rect = ctx->ItemInfo("**/##act1").RectFull;
     const float row1_h = row1_rect.GetHeight();
     check(widest, view.acts[0].measure, view.acts[0].bars, texts(view.acts[0]));
     // The drawn row is as tall as the layout's row; the Selectable's rect
     // reaches half the item spacing past its size on each side.
-    IM_CHECK_EQ(row1_h, l.row_h + style.ItemSpacing.y);
+    IM_CHECK_EQ_NO_RET(row1_h, l.row_h + style.ItemSpacing.y);
     {
         std::vector<std::string> pieces = texts(view.acts[0]);
         pieces.push_back(std::to_string(view.acts[0].number));
         pieces.push_back(view.acts[0].notation);
         pieces.push_back(view.acts[0].measure);
         pieces.push_back(view.acts[0].bars);
-        IM_CHECK(row_text_all_mono(ctx, row1_rect, pieces));
+        IM_CHECK_NO_RET(row_text_all_mono(ctx, row1_rect, pieces));
     }
     // Three badges of different lengths, the longest among them, on row 1 of
     // the cached view the tab draws. The scratch library holds no row with
@@ -1323,7 +1326,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     // inputs change, so they stay for the frames below and are put back after.
     hydra::app::PathsTabCache::Details* built = const_cast<hydra::app::PathsTabCache::Details*>(
         h.app->details_ui.paths_tab.built_details());
-    IM_CHECK(built != nullptr);
+    IM_CHECK_NO_RET(built != nullptr);
     if (!built) return;
     hydra::app::ActivationRowView& row1 = built->activations.acts[0];
     const std::vector<hydra::app::ActivationBadge> kept = row1.badges;
@@ -1331,6 +1334,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
                    hydra::app::ActivationBadge{longest, false},
                    hydra::app::ActivationBadge{"squeeze in -224.0 ms", false}};
     check(widest, row1.measure, row1.bars, texts(row1));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     const ImRect grown_rect = ctx->ItemInfo("**/##act1").RectFull;
     // The taller row can bring in the list's scroll bar, which narrows every
@@ -1345,8 +1349,8 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
                  "measure, %d pills drawn, row %.1f wide, %.1f before)",
                  row1_h, grown_rect.GetHeight(), three.badge_lines, static_cast<int>(pills.size()),
                  grown_rect.GetWidth(), row_w);
-    IM_CHECK_GE(three.badge_lines, 1);
-    IM_CHECK_EQ(grown_rect.GetHeight(), three.row_h + style.ItemSpacing.y);
+    IM_CHECK_GE_NO_RET(three.badge_lines, 1);
+    IM_CHECK_EQ_NO_RET(grown_rect.GetHeight(), three.row_h + style.ItemSpacing.y);
     IM_CHECK_EQ(static_cast<int>(pills.size()), 3);
     // The row's top, less the half spacing, to its first line's text is the
     // top padding; the bars' text bottom sits one line below that.
@@ -1359,10 +1363,10 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
         // Under the measure, clear of the first line by the top padding, inside
         // the row with that margin below, and no further right than a
         // flush-right pill.
-        IM_CHECK_GE(p.Min.x + 0.5f, grown_rect.Min.x + three.measure_x - hydra::ui::px(hydra::ui::kRowBadgePad));
-        IM_CHECK_GE(p.Min.y - bars_bottom + 0.5f, top_pad);
-        IM_CHECK_GE(row_bottom - p.Max.y + 0.5f, top_pad);
-        IM_CHECK_LE(p.Max.x, grown_rect.Max.x - hydra::ui::px(hydra::ui::kRowBadgeRight) +
+        IM_CHECK_GE_NO_RET(p.Min.x + 0.5f, grown_rect.Min.x + three.measure_x - hydra::ui::px(hydra::ui::kRowBadgePad));
+        IM_CHECK_GE_NO_RET(p.Min.y - bars_bottom + 0.5f, top_pad);
+        IM_CHECK_GE_NO_RET(row_bottom - p.Max.y + 0.5f, top_pad);
+        IM_CHECK_LE_NO_RET(p.Max.x, grown_rect.Max.x - hydra::ui::px(hydra::ui::kRowBadgeRight) +
                                  hydra::ui::px(hydra::ui::kRowBadgePad) + 0.5f);
     }
     // One width: every drawn pill is as wide as the layout's pill, and pills
@@ -1371,11 +1375,11 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     ctx->LogInfo("row pill width %.3f (longest badge text %.3f), drawn %.3f, fill inset %.3f",
                  three.pill_w, pill_text_w, pills[0].GetWidth(), inset);
     for (const ImRect& p : pills) {
-        IM_CHECK_LE(std::fabs(p.GetWidth() - pills[0].GetWidth()), 0.01f);
-        IM_CHECK_LE(std::fabs(p.GetWidth() + inset - three.pill_w), 0.01f);
+        IM_CHECK_LE_NO_RET(std::fabs(p.GetWidth() - pills[0].GetWidth()), 0.01f);
+        IM_CHECK_LE_NO_RET(std::fabs(p.GetWidth() + inset - three.pill_w), 0.01f);
         if (p.Min.y != pills[0].Min.y) {
-            IM_CHECK_LE(std::fabs(p.Min.x - pills[0].Min.x), 0.01f);
-            IM_CHECK_LE(std::fabs(p.Max.x - pills[0].Max.x), 0.01f);
+            IM_CHECK_LE_NO_RET(std::fabs(p.Min.x - pills[0].Min.x), 0.01f);
+            IM_CHECK_LE_NO_RET(std::fabs(p.Max.x - pills[0].Max.x), 0.01f);
         }
     }
     // Each badge's text is centred in its pill: the text's middle is the
@@ -1385,7 +1389,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     // the text may sit up to a pixel left of the exact middle.
     {
         ImGuiWindow* details = window_named("##pathdetails");
-        IM_CHECK(details != nullptr);
+        IM_CHECK_NO_RET(details != nullptr);
         if (!details) return;
         ImFontBaked* mono = hydra::ui::font_for(hydra::ui::TextRole::Figure)
                                 .font->GetFontBaked(drawn_font_size());
@@ -1398,7 +1402,7 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
             for (const ImDrawVert& v : details->DrawList->VtxBuffer)
                 if (v.col == dim && band.Contains(v.pos)) xmin = (std::min)(xmin, v.pos.x);
             const ImFontGlyph* first = mono->FindGlyph(static_cast<unsigned char>(t[0]));
-            IM_CHECK(first != nullptr && xmin != FLT_MAX);
+            IM_CHECK_NO_RET(first != nullptr && xmin != FLT_MAX);
             if (!first || xmin == FLT_MAX) return;
             const float text_x = xmin - first->X0;
             const float text_end = text_x + figure_w(t);
@@ -1407,13 +1411,14 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
             ctx->LogInfo("badge \"%s\" text %.2f..%.2f in pill %.2f..%.2f: %.2f left, %.2f right",
                          t.c_str(), text_x, text_end, pills[k].Min.x, pills[k].Max.x, left, right);
             const float off = (text_x + text_end) * 0.5f - pills[k].GetCenter().x;
-            IM_CHECK_LE(off, 0.01f);
-            IM_CHECK_GE(off, -1.0f);
+            IM_CHECK_LE_NO_RET(off, 0.01f);
+            IM_CHECK_GE_NO_RET(off, -1.0f);
         }
     }
     row1.badges = kept;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(ctx->ItemInfo("**/##act1").RectFull.GetHeight(), row1_h);
+    IM_CHECK_EQ_NO_RET(ctx->ItemInfo("**/##act1").RectFull.GetHeight(), row1_h);
 }
 
 // The GUI test library has no audio, but the click gives Burnout a length
@@ -1425,42 +1430,45 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_burnout(ctx)) return;
     hydra::ui::AppState& app = *h.app;
-    IM_CHECK(app.viewed.ready());
-    IM_CHECK(app.viewed.song_length_ms.has_value());
+    IM_CHECK_NO_RET(app.viewed.ready());
+    IM_CHECK_NO_RET(app.viewed.song_length_ms.has_value());
     if (!app.viewed.song_length_ms) return;
     const double length = *app.viewed.song_length_ms;
     // The length on screen is the owner's (app::analysis_song_length) for the
     // open chart: what the scan read for it and the chart's own notes.
-    IM_CHECK(app.selected.has_value());
+    IM_CHECK_NO_RET(app.selected.has_value());
     if (!app.selected) return;
     const hydra::Song song =
         hydra::load_songpath(app.selected->notespath, app.settings.reading(), app.settings.rules,
                              hydra::fill_rule_for(app.settings.legacy_fills));
     const hydra::store::SongLength owner =
         hydra::app::analysis_song_length(app.selected->timing, app.selected->notespath, song);
-    IM_CHECK(owner.ms.has_value());
+    IM_CHECK_NO_RET(owner.ms.has_value());
     if (!owner.ms) return;
-    IM_CHECK_EQ(length, *owner.ms);
-    IM_CHECK(!app.view_job);
+    IM_CHECK_EQ_NO_RET(length, *owner.ms);
+    IM_CHECK_NO_RET(!app.view_job);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     // Every activation falls inside the song, so each has its place on the
     // timeline and its own mark.
     const hydra::app::ActivationsView& view = shown_activations(app);
-    IM_CHECK(!view.acts.empty());
+    IM_CHECK_NO_RET(!view.acts.empty());
     for (const hydra::app::ActivationRowView& a : view.acts) {
-        IM_CHECK(a.song_fraction.has_value());
+        IM_CHECK_NO_RET(a.song_fraction.has_value());
         if (!a.song_fraction) return;
-        IM_CHECK_GE(*a.song_fraction, 0.0);
-        IM_CHECK_LE(*a.song_fraction, 1.0);
+        IM_CHECK_GE_NO_RET(*a.song_fraction, 0.0);
+        IM_CHECK_LE_NO_RET(*a.song_fraction, 1.0);
     }
-    IM_CHECK_EQ(drawn_marks(ctx).size(), view.acts.size());
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(drawn_marks(ctx).size(), view.acts.size());
     const hydra::HydraRecord* record = &*app.viewed.record;
 
     // Nothing reads it again while the song stays open.
+    if (ctx->IsError()) return;
     ctx->Yield(5);
-    IM_CHECK(!app.view_job);
-    IM_CHECK(&*app.viewed.record == record);
-    IM_CHECK(app.viewed.song_length_ms == length);
+    IM_CHECK_NO_RET(!app.view_job);
+    IM_CHECK_NO_RET(&*app.viewed.record == record);
+    IM_CHECK_NO_RET(app.viewed.song_length_ms == length);
 }
 
 // Opens Tapped Out in the app already running and waits for its Paths tab.
