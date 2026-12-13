@@ -8,7 +8,6 @@
 #include "uitest_harness.h"
 
 #include "../temp_util.h"  // tests/ is not on the runner's include path
-#include "core/strutil.h"
 
 namespace uitest {
 
@@ -81,7 +80,8 @@ void test_process_report(ImGuiTestContext* ctx) {
     // The last line counts the processes that exited 0 out of all of them.
     const std::string totals = std::to_string(done.size() - static_cast<size_t>(nonzero)) +
                                " of " + std::to_string(done.size()) + " passed\n";
-    IM_CHECK_NO_RET(hydra::ends_with(report, totals));
+    const size_t totals_at = report.rfind(totals);
+    IM_CHECK_NO_RET(totals_at != std::string::npos && totals_at + totals.size() == report.size());
 }
 
 }  // namespace
