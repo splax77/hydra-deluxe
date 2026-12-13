@@ -126,6 +126,34 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
     });
 }
 
+// The user asked for Clone Hero's label on the bonus row in Stage Tour too.
+// Both breakdowns open with the average multiplier, then the notes, then the
+// bonus row (the case above reads Stage Tour's values in that order).
+TEST_CASE("Score breakdown: the bonus row's label is the same in both games, and its number is the path's score_combo") {
+    for_each_stage_tour_record([](const HydraRecord& rec) {
+        const size_t kBonusRow = 2;
+        for (const Path* p : rec.all_paths()) {
+            CAPTURE(p->pathstring());
+            const std::vector<std::string> st = build_score_breakdown(*p, GameMode::StageTour);
+            const std::vector<std::string> ch = build_score_breakdown(*p, GameMode::CloneHero);
+            REQUIRE(st.size() > kBonusRow);
+            REQUIRE(ch.size() > kBonusRow);
+            // The rows before it are the same rows in both games.
+            const std::vector<std::string> st_labels = labels_of(st);
+            const std::vector<std::string> ch_labels = labels_of(ch);
+            for (size_t i = 0; i < kBonusRow; ++i) CHECK(st_labels[i] == ch_labels[i]);
+            CHECK(st_labels[kBonusRow] == ch_labels[kBonusRow]);
+            // The number after the label and its padding.
+            for (const std::vector<std::string>* lines : {&st, &ch}) {
+                const std::string body = body_of((*lines)[kBonusRow]);
+                const size_t number = body.find_first_not_of(' ', body.find(':') + 1);
+                REQUIRE(number != std::string::npos);
+                CHECK(body.substr(number) == group_thousands(p->score_combo));
+            }
+        }
+    });
+}
+
 TEST_CASE("Stage Tour's average multiplier divides the whole score, solo points included, by the base score") {
     for_each_stage_tour_record([](const HydraRecord& rec) {
         REQUIRE(rec.game_rules == &kStageTourRules);
@@ -183,7 +211,7 @@ TEST_CASE("Stage Tour: no chord of a test song can hold a multiplier squeeze, as
     }
 }
 
-TEST_CASE("Stage Tour activation rows: the length in bars, and with no chart counts passed the summary is Clone Hero's") {
+TEST_CASE("Stage Tour activation rows: the length in bars, and the summary is Clone Hero's") {
     const ChordTimes no_chords;
     for_each_stage_tour_record([&](const HydraRecord& rec) {
         const Path& best = rec.best_path();

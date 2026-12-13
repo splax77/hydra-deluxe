@@ -19,7 +19,6 @@
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
-#include "core/song.h"  // Song, for chart_counts
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "store/record_store.h"
@@ -234,35 +233,10 @@ struct ActivationRowView {
     std::string backends_hidden_line;
 };
 
-// What the analysed chart offers at the reading it was analysed with:
-// Song::fill_count and Song::sp_phrase_count of that song (chart_counts).
-// The view job carries them out beside the record (ViewedSong::chart_counts).
-struct ChartCounts {
-    int fills = 0;
-    int sp_phrases = 0;
-
-    bool operator==(const ChartCounts& o) const {
-        return fills == o.fills && sp_phrases == o.sp_phrases;
-    }
-    bool operator!=(const ChartCounts& o) const { return !(*this == o); }
-};
-
-// The one place a song's counts are read into a ChartCounts.
-ChartCounts chart_counts(const Song& song);
-
-// What the Activations line says about the chart, where the game's table
-// asks for it (GameRules::activations_chart_counts), in `game`'s meter name
-// (power_name): "11 fills, 13 Stage Power phrases in the chart", each noun
-// singular for a count of 1 (counted).
-std::string chart_counts_text(const ChartCounts& counts, GameMode game);
-
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over". Where the
-    // game's table says so (GameRules::activations_chart_counts), then
-    // chart_counts_text when the chart's counts are given:
-    // "3 · no SP left over · 11 fills, 13 Stage Power phrases in the chart".
-    // Empty when the path has no activations.
+    // Beside the "Activations" heading: "3 · no SP left over", the same in
+    // every game. Empty when the path has no activations.
     std::string summary;
     // The timeline's two labels, measure_label of the song's first tick and
     // of the tick its length falls on ("m1" and "m96"). Both empty when there
@@ -287,16 +261,13 @@ struct ActivationsView {
 // whether rows hold an early fill (has_early_fill) and Dynamic Hit Window rows
 // (has_per_note_window), and its names word the rows. A squeeze's badge
 // carries its tag in every game.
-// `chart` is the analysed chart's counts; the summary prints them only where
-// `game`'s table says so (GameRules::activations_chart_counts).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
                                   GameMode game,
                                   std::optional<double> backend_limit_ms = std::nullopt,
                                   const core::Rules& rules = core::default_rules(),
                                   std::optional<double> song_length_ms = std::nullopt,
-                                  bool pro_drums = true,
-                                  std::optional<ChartCounts> chart = std::nullopt);
+                                  bool pro_drums = true);
 
 // The badges on an activation row: one per Activation::badge_timings() entry,
 // in its order, each worded with its ms as format_ms writes it (D265):
@@ -358,8 +329,8 @@ std::string overfill_hint(GameMode game);
 // One line per row of `game`'s breakdown, leading '\n's included: they are
 // the only separators between the groups of lines. One list for both games,
 // in three groups: the average multiplier (Path::avg_mult under `game`); the
-// notes, the streak bonus in the game's word (GameRules::streak_word), the
-// meter's points in its name (power_name), the solo bonus, and the accent and
+// notes, the combo bonus, the meter's points in its name (power_name), the
+// solo bonus, and the accent and
 // ghost rows where marks change a note's pay (dynamics_change_pay); then the
 // total.
 std::vector<std::string> build_score_breakdown(const Path& path, GameMode game);
@@ -497,14 +468,13 @@ public:
     };
 
     // The selected path's squeezes, activations and score breakdown, in
-    // `game`'s words. `chart` is build_activations'. A new path or record
-    // also resets ui() for it; a display setting does not.
+    // `game`'s words. A new path or record also resets ui() for it; a
+    // display setting does not.
     const Details& details(const Path& path, const HydraRecord& record, int record_generation,
                            const SongTiming* timing, const ChordTimes& chords, GameMode game,
                            std::optional<double> backend_limit_ms, const core::Rules& rules,
                            std::optional<double> song_length_ms = std::nullopt,
-                           bool pro_drums = true,
-                           std::optional<ChartCounts> chart = std::nullopt);
+                           bool pro_drums = true);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
                                    int depth_mode, int depth_value);
@@ -527,7 +497,6 @@ private:
     bool details_pro_drums_ = true;
     std::optional<GameMode> details_game_;  // empty before the first build
     const ChordTimes* details_chords_ = nullptr;
-    std::optional<ChartCounts> details_chart_;
     Details details_;
     int details_builds_ = 0;
 

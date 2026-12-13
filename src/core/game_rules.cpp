@@ -39,7 +39,6 @@ const GameRules kCloneHeroRules{
     "SP",                             // power_short: app::power_short
     DifficultyList::Four,             // difficulty_list: offered_difficulties
     DefaultDifficulty::Expert,        // default_difficulty: app::default_difficulty
-    "Combo",                          // streak_word: build_score_breakdown
     true,                             // sp_cap_row: the SP cap box is drawn
     true,                             // chart_modifier_rows: 2x Bass, Note Shuffle
     LibraryKind::UserFolders,         // song_source: the user's chart folders
@@ -48,8 +47,6 @@ const GameRules kCloneHeroRules{
     false,                            // average_multiplier_counts_solo:
                                       // Path::avg_mult's score without solo
     SongLengthRule::ChartEnd,         // song_length: song_length_ms
-    false,                            // activations_chart_counts: the
-                                      // Activations line has no chart counts
 };
 
 // Stage Tour's rules, each read from the game's code. The method each comes
@@ -113,8 +110,6 @@ const GameRules kStageTourRules{
     // default_difficulty: the user's choice of Expert+, not a game fact (the
     // field's Rests on line in game_rules.h).
     DefaultDifficulty::ExpertPlus,
-    // streak_word: the game's streak multiplier (section 1, "What it does").
-    "Streak",
     // sp_cap_row: StarPowerProvider.AddTicks (0x4CAC5E0) cuts the meter back
     // to the game's own cap (section 1, "The cap throws the excess away").
     false,
@@ -135,9 +130,6 @@ const GameRules kStageTourRules{
     // song_length: GameplayManager.Awake (0x4BB4A60) ends the run at the
     // stated audio length plus END_DELAY (section 2, "What ends the song").
     SongLengthRule::StatedAudioPlusEndDelay,
-    // activations_chart_counts: the two-mode mockup's Stage Tour line ends
-    // with the chart's fills and Stage Power phrases.
-    true,
 };
 
 }  // namespace hydra

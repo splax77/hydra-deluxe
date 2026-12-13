@@ -22,7 +22,7 @@
 #include "app/config.h"             // GameMode, game_rules, database_file_name
 #include "app/display_format.h"     // kAverageMultiplierLabel
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
-#include "app/path_view.h"          // chart_counts_text, PathButtonView, kBestAllZeroLabel
+#include "app/path_view.h"          // build_activations, PathsTabCache, PathButtonView, kBestAllZeroLabel
 #include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
@@ -255,11 +255,22 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     const std::string optimal = hydra::group_thousands(*record.optimal_score());
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, optimal); }, 5));
     IM_CHECK(on_screen(h, best.pathstring()));
-    // The Activations line names the chart's fills and Stage Power phrases in
-    // Stage Tour's words (app::chart_counts_text, over app::power_name).
-    IM_CHECK(h.app->viewed.chart_counts.has_value());
-    if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, hydra::app::chart_counts_text(*h.app->viewed.chart_counts, GameMode::StageTour)));
+    // The Activations line the tab drew is the one Clone Hero's line gives
+    // for the same path (build_activations): the count and what is left over,
+    // with no fact after it.
+    {
+        const hydra::app::PathsTabCache::Details* drawn = h.app->details_ui.paths_tab.built_details();
+        const hydra::Path* shown_path = h.app->details_ui.selected_path;
+        IM_CHECK(drawn != nullptr && shown_path != nullptr && h.app->viewed.chords.has_value());
+        if (ctx->IsError()) return;
+        const std::string& line = drawn->activations.summary;
+        const hydra::app::ActivationsView clone_hero =
+            hydra::app::build_activations(*shown_path, record, nullptr, *h.app->viewed.chords, GameMode::CloneHero);
+        IM_CHECK(!line.empty());
+        IM_CHECK_STR_EQ(line.c_str(), clone_hero.summary.c_str());
+        IM_CHECK(on_screen(h, line));
+        IM_CHECK(!on_screen(h, line + hydra::app::kFactSeparator));
+    }
 
     // ---- Preview: GC8 ----
     ctx->ItemClick("##DetailsTabs/Preview");
@@ -602,6 +613,30 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     IM_CHECK(on_screen(h, album));
 }
 
+// A Stage Tour settings file Hydra refuses opens Stage Tour on Stage Tour's
+// own defaults (Settings::defaults), with the file's error, not on a bare
+// Settings.
+void test_stage_tour_bad_settings_file(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    // The case tells the two apart only while Stage Tour's defaults differ
+    // from a bare Settings.
+    const hydra::app::Settings stage_tour_defaults = hydra::app::Settings::defaults(GameMode::StageTour);
+    IM_CHECK(stage_tour_defaults.view_difficulty != hydra::app::Settings{}.view_difficulty);
+    if (ctx->IsError()) return;
+    // A line with no '=' is one the settings reader refuses.
+    testtemp::write_bytes(h.stagetour_ini_path, bytes_of("not a setting\n"));
+
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    IM_CHECK(!h.app->settings_error.empty());
+    IM_CHECK_STR_EQ(h.app->settings.view_difficulty.c_str(), stage_tour_defaults.view_difficulty.c_str());
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -609,6 +644,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
+        {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
     };
     return tests;
 }

@@ -192,18 +192,13 @@ struct GameRules {
     // which matches Clone Hero's default of 2x Bass on.", the user answered
     // "plan all of the fixes." (session b1bd4715).
     DefaultDifficulty default_difficulty;
-    // The word for the streak in the Score breakdown's bonus row.
-    // build_score_breakdown (app/path_view.cpp) is the owner.
-    // Rests on: today's screen; the game's own word is the streak (section
-    // 1, "What it does", "streak multiplier").
-    const char* streak_word;
     // Whether the Settings panel offers the SP cap box. render_panel
     // (ui/settings_bar.cpp) is the owner.
     // Rests on: game fact, section 1, "The cap throws the excess away": the
     // cap is the game's own, not a setting.
     bool sp_cap_row;
-    // Whether the Settings panel's Chart group offers 2x Bass and Note
-    // Shuffle. That group, in ui/settings_bar.cpp, is the owner.
+    // Whether the game has the 2x Bass and Note Shuffle chart settings at
+    // all.
     // Rests on: game fact, section 6, "No Kicks" (the only drum modifier), and
     // section 2, "Kicks" (2x kicks are Expert+'s own chart).
     bool chart_modifier_rows;
@@ -233,14 +228,6 @@ struct GameRules {
     // Rests on: today's rule for each game; nothing is taken away. Stage
     // Tour's is the game fact in section 2, "What ends the song".
     SongLengthRule song_length;
-    // Whether the Activations line ends with the chart's fill and phrase
-    // counts (app::chart_counts_text). build_activations (app/path_view.cpp)
-    // is the owner.
-    // Rests on: the user's clicked-through two-mode mockup,
-    // docs/mockups/two-modes/Main.dc.html. Clone Hero's line there ends "no
-    // SP left over", and Stage Tour's ends "11 fills, 13 Stage Power phrases
-    // in the chart".
-    bool activations_chart_counts;
 };
 
 extern const GameRules kCloneHeroRules;

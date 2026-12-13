@@ -300,16 +300,6 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 
 int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
-ChartCounts chart_counts(const Song& song) {
-    return ChartCounts{song.fill_count(), song.sp_phrase_count()};
-}
-
-std::string chart_counts_text(const ChartCounts& counts, GameMode game) {
-    const std::string phrase = power_name(game) + " phrase";
-    return counted(counts.fills, "fill", "fills") + ", " +
-           counted(counts.sp_phrases, phrase, phrase + "s") + " in the chart";
-}
-
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
@@ -317,8 +307,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums,
-                                  std::optional<ChartCounts> chart) {
+                                  bool pro_drums) {
     ActivationsView view;
     const GameRules& rules_of_game = game_rules(game);
     const bool early_fills = has_early_fill(rules_of_game);
@@ -555,16 +544,12 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         view.acts.push_back(std::move(av));
     }
 
-    // The line beside the heading: how many, and what is left. Where the
-    // game's table says so (GameRules::activations_chart_counts), it then
-    // gives the chart's fills and phrases.
+    // The line beside the heading: how many, and what is left.
     if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
                                      : bars_text(path.leftover_sp()) + " of SP left over";
         view.summary = std::to_string(view.acts.size()) + kFactSeparator + left;
-        if (chart && rules_of_game.activations_chart_counts)
-            view.summary += kFactSeparator + chart_counts_text(*chart, game);
     }
     if (timing && song_length_ms && has_song_length(*song_length_ms)) {
         const int64_t end_tick = timing->display_tick_at_ms(*song_length_ms);
@@ -591,7 +576,7 @@ std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) 
         {std::string(kAverageMultiplierLabel) + ":", format_avg_mult(path.avg_mult(rules)) + "x",
          false},
         {"Notes:", group_thousands(path.notes_points), true},
-        {std::string(rules.streak_word) + " Bonus:", group_thousands(path.score_combo), false},
+        {"Combo Bonus:", group_thousands(path.score_combo), false},
         {power_name(game) + ":", group_thousands(path.score_sp), false},
         {"Solo Bonus:", group_thousands(path.score_solo), false},
     };
@@ -750,12 +735,11 @@ const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
     const SongTiming* timing, const ChordTimes& chords, GameMode game,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums,
-    std::optional<ChartCounts> chart) {
+    std::optional<double> song_length_ms, bool pro_drums) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
-        game != details_game_ || &chords != details_chords_ || chart != details_chart_) {
+        game != details_game_ || &chords != details_chords_) {
         // A game whose chords cannot pay one note more than another has no
         // multiplier squeeze, so there is nothing to fill.
         details_.squeezes = can_have_multiplier_squeeze(game_rules(game))
@@ -763,7 +747,7 @@ const PathsTabCache::Details& PathsTabCache::details(
                                 : std::vector<MultSqueezeView>();
         details_.activations = build_activations(path, record, timing, chords, game,
                                                  backend_limit_ms, rules, song_length_ms,
-                                                 pro_drums, chart);
+                                                 pro_drums);
         details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;
@@ -772,7 +756,6 @@ const PathsTabCache::Details& PathsTabCache::details(
         details_pro_drums_ = pro_drums;
         details_game_ = game;
         details_chords_ = &chords;
-        details_chart_ = chart;
         // What is unfolded belongs to the path; a display setting keeps it.
         if (new_path) ui_.reset(details_.activations.acts.size());
         ++details_builds_;
