@@ -317,8 +317,10 @@ public:
     // ready.
     std::unique_ptr<store::RecordStore> store;
 
-    // The startup open (StoreOpenJob). tick() collects it once it finishes:
-    // the store and the library move in, and the job goes.
+    // The startup open, or a mode switch's open of the new mode
+    // (StoreOpenJob). tick() collects it once it finishes: the store and the
+    // library move in, and the job goes. A switch's open runs while the old
+    // mode's store and library stay in place (set_game_mode).
     std::unique_ptr<StoreOpenJob> store_open_job;
     // Whether the store is open and the library read: the one gate run_frame
     // asks before drawing the main window.
@@ -361,8 +363,10 @@ public:
     bool store_open_shown() const;
     // Blocks until the startup open has finished, then collects it as tick()
     // does; when a failed Stage Tour open started Clone Hero's, it waits for
-    // that one too. For the test harness only, so a test can start from a
-    // ready store; the app never waits on it.
+    // that one too. A waiting mode switch is carried through its open and
+    // swap as tick() would, so a test that switches and waits ends in the
+    // new mode. For the test harness only, so a test can start from a ready
+    // store; the app never waits on it.
     void wait_store_open();
     // Set at startup when hydra_rules.ini is bad (the loader's message, which
     // names the key). While set, analysis is off: start_batch does nothing
@@ -391,21 +395,24 @@ public:
     // this mode's. The default constructor opens in saved_game_mode(); the
     // injecting one in the open mode as it finds it.
     app::GameMode game_mode() const { return app::game_mode(); }
-    // The mode a switch asked for is waiting to finish: tick() finishes it
-    // once nothing still works on the old mode's store.
+    // The mode a switch asked for is waiting to finish: from the click,
+    // through the new mode's open, until the swap in tick() puts it in place.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
     // Whether the mode may change now: the same lock as the analysis
     // settings (settings_lock), plus a store that is open or a mode that
     // holds none (stage_tour_without_install).
     bool can_switch_mode() const;
     // The one entry point of the mode switch, the toolbar's. It closes the
-    // open song, stops every job that reads this mode's store, and once they
-    // have stopped (tick) opens `mode`'s store, settings and library on
-    // store_open_job, as at startup, and remembers `mode` (remember_game_mode).
-    // Stage Tour's store opens for the install found (stage_tour_install),
-    // for its build id. With no install the switch still goes through and the
-    // mode holds no store (stage_tour_without_install). Refused while
-    // can_switch_mode says no, with kBatchRunningStatus during a batch.
+    // open song and stops every job that reads this mode's store, and
+    // changes nothing else: the mode, store, settings and library stay the
+    // old mode's. Once those jobs have stopped, a later tick() reads `mode`'s
+    // settings, remembers `mode` (remember_game_mode) and opens its store
+    // and library on store_open_job, as at startup. The tick() after that
+    // open finishes swaps all of them in together. Stage Tour's store opens
+    // for the install found (stage_tour_install), for its build id. With no
+    // install the switch still goes through and the mode holds no store
+    // (stage_tour_without_install). Refused while can_switch_mode says no,
+    // with kBatchRunningStatus during a batch.
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
@@ -420,8 +427,9 @@ public:
     StageTourFinder stage_tour_finder() const;
     // Stage Tour is the open mode and no install was found, so there is no
     // Stage Tour store: `store` is null, the library is empty, and a scan or
-    // an analysis is refused with stage_tour_install().reason. False while a
-    // store opens or is open, and in Clone Hero.
+    // an analysis is refused with stage_tour_install().reason. It stays true
+    // while a switch away opens Clone Hero's store, until the swap. False
+    // while a Stage Tour store opens or is open, and in Clone Hero.
     bool stage_tour_without_install() const;
 
     // Library browsing: every scanned chart in memory, with its stored
@@ -941,22 +949,39 @@ private:
     AppState(app::Settings settings, std::unique_ptr<store::RecordStore> store,
              std::string settings_error);
 
-    // Moves a finished startup open into place: the store and library, or
-    // the failure. tick() and wait_store_open() both collect through it.
+    // Moves a finished open into place: the store and library, or the
+    // failure. A waiting switch's open swaps the new mode in first
+    // (finish_mode_switch), and only once nothing still reads the old store
+    // (store_in_use). Which failure outcome applies reads the mode the job
+    // opened (store_open_mode_), not the open mode. tick() and
+    // wait_store_open() both collect through it.
     void collect_store_open();
-    // Starts store_open_job on the open mode's database, under `settings`
-    // and the rules, for stage_tour_install_'s build id in Stage Tour; in
-    // Stage Tour with no install it starts none. Both the startup open and a
-    // finished mode switch start it here.
-    void start_store_open();
-    // The mode switch's first half, for set_game_mode and a failed Stage
-    // Tour open: closes the open song, stops every job that reads the store,
-    // and asks finish_mode_switch for `mode`.
+    // Moves a finished, working open's store and library in, with its
+    // problem line, its notice and its scan request.
+    void take_opened_store(StoreOpenJob& job);
+    // Starts store_open_job on `mode`'s database, under `open_settings` and
+    // the rules (none when `open_rules_error` is set), for `install`'s build
+    // id in Stage Tour; in Stage Tour with no install it starts none. The
+    // startup open passes the open mode's own; a switch passes the new
+    // mode's, which have not moved in yet.
+    void start_store_open(app::GameMode mode, const app::Settings& open_settings,
+                          const std::string& open_rules_error,
+                          const stagetour::InstallSearch& install);
+    // The mode switch's first step, for set_game_mode and a failed Stage
+    // Tour open at a start: closes the open song, stops every job that reads
+    // the store, and records `mode` as pending. Nothing else changes, so the
+    // rest of the frame draws the old mode.
     void begin_mode_switch(app::GameMode mode);
-    // The mode switch's second half: once no job still holds the old store
-    // (store_in_use), lets go of the old mode's store and jobs, loads the
-    // new mode's settings, searches for the Stage Tour install, and starts
-    // its store_open. tick() calls it.
+    // The second step, from tick() and wait_store_open(): once no job still
+    // holds the old store (store_in_use), reads the new mode's settings and
+    // rules into pending_start_, searches for the Stage Tour install,
+    // remembers the mode (remember_game_mode) and starts its open. The old
+    // mode stays in place. With no store to open, the swap follows at once.
+    void start_mode_switch_open();
+    // The third step, the swap: lets go of the old mode's jobs, reports and
+    // store, makes the pending mode the open one, moves pending_start_ in,
+    // and clears the pending mode. The caller then moves the new store and
+    // library in (take_opened_store), so both land in the same tick().
     void finish_mode_switch();
     // Every change of stage_tour_install_ goes through here, so the Preview,
     // when there is one, reads songs from the install the app holds.
@@ -977,6 +1002,11 @@ private:
     // through it.
     bool refuse_for_missing_install();
     std::optional<app::GameMode> pending_mode_;
+    // The pending mode's settings, rules and install, read when its open
+    // starts and moved in at the swap; empty until then.
+    std::optional<StartupSettings> pending_start_;
+    // The mode the last store_open_job was started for.
+    app::GameMode store_open_mode_ = app::GameMode::CloneHero;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
     // The scan the app starts on its own at open: for a library whose scan is

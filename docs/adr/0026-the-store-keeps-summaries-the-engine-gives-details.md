@@ -180,6 +180,13 @@ src/ui/library_jobs.cpp owns the lines. The command-line tools have no window to
 freeze. They still open the file before doing anything else, and get the
 faster upgrade too.
 
+A switch between Clone Hero and Stage Tour opens the other mode's file the
+same way. While it opens, the window keeps drawing the old mode's library;
+the new mode's settings, file and library replace it together, on the frame
+after the open finishes (`AppState::set_game_mode` in src/ui/app_state.h). A
+slow switch shows the same box a slow open shows, under the same 0.15 s rule
+(`AppState::store_open_shown`). A fast switch shows no box.
+
 **If it fails.** A failure before the swap leaves hydra.db as it was. Hydra
 shows the startup message box (D72 item 1) with the library-file sentence for
 `ErrorKind::DatabaseUpgrade` from src/app/user_messages.cpp over the raw

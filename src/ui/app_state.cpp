@@ -74,6 +74,12 @@ StartupSettings load_startup_settings() {
     return start;
 }
 
+// Where a Stage Tour job reads songs from for `install`, decrypted as
+// app::stage_tour_decrypt says.
+StageTourPlace stage_tour_place_of(const stagetour::InstallSearch& install) {
+    return StageTourPlace{install.folder, app::stage_tour_decrypt(), install.build_id};
+}
+
 }  // namespace
 
 void set_steam_folder_for_test(std::string folder) { g_steam_folder_for_test = std::move(folder); }
@@ -84,22 +90,25 @@ AppState::AppState(StartupSettings start)
     : AppState(std::move(start.settings), nullptr, std::move(start.settings_error)) {
     rules_error = std::move(start.rules_error);
     set_stage_tour_install(std::move(start.install));
-    start_store_open();
+    start_store_open(game_mode(), settings, rules_error, stage_tour_install_);
 }
 
 // The store opens on its own thread, so the window draws while an old file
 // upgrades. A bad rules file gates the store on RulesStamp::none(), so no row
 // reads Ready under the defaults the settings still hold.
-void AppState::start_store_open() {
-    const app::GameMode mode = game_mode();
+void AppState::start_store_open(app::GameMode mode, const app::Settings& open_settings,
+                                const std::string& open_rules_error,
+                                const stagetour::InstallSearch& install) {
     const bool stage_tour = mode == app::GameMode::StageTour;
     // Stage Tour's store needs the install's build id (app::store_results), so
     // with no install the mode holds no store (stage_tour_without_install).
-    if (stage_tour && !stage_tour_install_.found()) return;
+    if (stage_tour && !install.found()) return;
+    store_open_mode_ = mode;
     store_open_job = std::make_unique<StoreOpenJob>(
         app::db_path(mode), mode,
-        rules_error.empty() ? core::RulesStamp::of(settings.rules) : core::RulesStamp::none(),
-        settings, stage_tour ? std::optional<StageTourPlace>(stage_tour_place()) : std::nullopt);
+        open_rules_error.empty() ? core::RulesStamp::of(open_settings.rules) : core::RulesStamp::none(),
+        open_settings,
+        stage_tour ? std::optional<StageTourPlace>(stage_tour_place_of(install)) : std::nullopt);
     store_open_job->start();
 }
 
@@ -136,39 +145,64 @@ bool AppState::store_open_shown() const {
 }
 
 void AppState::wait_store_open() {
-    // A failed Stage Tour open starts Clone Hero's (collect_store_open), so
-    // the loop waits for that one too.
-    while (store_open_job) {
+    // A failed Stage Tour open at a start starts Clone Hero's
+    // (collect_store_open), and a waiting switch starts its open here as
+    // tick() would, so the loop waits for those too.
+    for (;;) {
+        start_mode_switch_open();
+        if (!store_open_job) return;
         store_open_job->wait();
         collect_store_open();
+        // A switch's finished open that still waits for the old store's
+        // jobs stays uncollected: nothing here can end that wait.
+        if (store_open_job) return;
     }
 }
 
 void AppState::collect_store_open() {
     if (!store_open_job || !store_open_job->finished()) return;
+    // An open a waiting switch started (start_mode_switch_open) is the new
+    // mode's. Its store moves in only once nothing still reads the old one.
+    const bool switch_open = pending_start_.has_value();
+    if (switch_open && store_open_job->ok() && store_in_use()) return;
     const std::unique_ptr<StoreOpenJob> job = std::move(store_open_job);
     if (!job->ok()) {
         // The mode is saved before its store opens, so a Stage Tour store
         // that closed Hydra would close it on every start. It goes back to
-        // Clone Hero instead, which the switch remembers.
-        if (game_mode() == app::GameMode::StageTour) {
+        // Clone Hero instead, which is remembered again. The choice reads
+        // the mode the job opened: while a switch opens, the open mode is
+        // still the old one.
+        if (store_open_mode_ == app::GameMode::StageTour) {
             stage_tour_open_error_ = job->failure();
-            begin_mode_switch(app::GameMode::CloneHero);
+            if (switch_open) {
+                // Clone Hero's store, settings and library never left, so
+                // dropping the switch is the whole way back.
+                pending_mode_.reset();
+                pending_start_.reset();
+                remember_game_mode(app::GameMode::CloneHero);
+            } else {
+                begin_mode_switch(app::GameMode::CloneHero);
+            }
             return;
         }
         store_open_error_ = job->failure();
         return;
     }
-    store = job->take_store();
-    library = job->take_library();
+    if (switch_open) finish_mode_switch();
+    take_opened_store(*job);
+}
+
+void AppState::take_opened_store(StoreOpenJob& job) {
+    store = job.take_store();
+    library = job.take_library();
     library.set_query(search);
     // The library read failed after the store opened: the same problem line
     // a failed reload shows, over an empty library.
-    if (!job->library_problem().empty()) set_problem(job->library_problem());
-    startup_notice_ = job->startup_notice();
+    if (!job.library_problem().empty()) set_problem(job.library_problem());
+    startup_notice_ = job.startup_notice();
     // A set-aside file asks for its scan when its box closes
     // (startup_notice_closed), so it never asks here too.
-    if (job->rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
+    if (job.rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
 }
 
 void AppState::request_rescan_on_open() {
@@ -220,9 +254,7 @@ StageTourFinder AppState::stage_tour_finder() const {
     return [place] { return place; };
 }
 
-StageTourPlace AppState::stage_tour_place() const {
-    return StageTourPlace{stage_tour_install_.folder, app::stage_tour_decrypt(), stage_tour_install_.build_id};
-}
+StageTourPlace AppState::stage_tour_place() const { return stage_tour_place_of(stage_tour_install_); }
 
 void AppState::set_stage_tour_install(stagetour::InstallSearch install) {
     stage_tour_install_ = std::move(install);
@@ -655,8 +687,9 @@ bool AppState::can_switch_mode() const {
 }
 
 bool AppState::stage_tour_without_install() const {
-    return game_mode() == app::GameMode::StageTour && !store && !store_open_job &&
-           !stage_tour_install_.found();
+    // No job is asked about: a switch away from this mode opens the new
+    // mode's store while this one is still on screen.
+    return game_mode() == app::GameMode::StageTour && !store && !stage_tour_install_.found();
 }
 
 bool AppState::refuse_for_missing_install() {
@@ -673,7 +706,7 @@ bool AppState::set_game_mode(app::GameMode mode) {
     }
     // A switch to Stage Tour goes through with no install found: the mode
     // then holds no store (stage_tour_without_install). Its install is
-    // searched once its own settings are read (finish_mode_switch).
+    // searched once its own settings are read (start_mode_switch_open).
     begin_mode_switch(mode);
     return true;
 }
@@ -699,8 +732,9 @@ void AppState::begin_mode_switch(app::GameMode mode) {
     cancel_dm_report();
     dm_picker_open = false;
     dm_picker_popup_pending = false;
+    // The rest of this frame draws the old mode untouched: a later tick()
+    // starts the new mode's open (start_mode_switch_open).
     pending_mode_ = mode;
-    finish_mode_switch();
 }
 
 bool AppState::store_in_use() const {
@@ -713,10 +747,25 @@ bool AppState::store_in_use() const {
            unfinished(parked_dm_reports);
 }
 
-void AppState::finish_mode_switch() {
-    if (!pending_mode_ || store_in_use()) return;
+void AppState::start_mode_switch_open() {
+    if (!pending_mode_ || pending_start_ || store_open_job || store_in_use()) return;
     const app::GameMode mode = *pending_mode_;
-    pending_mode_.reset();
+    // The new mode's settings and rules are read without touching the open
+    // mode's; they move in at the swap (finish_mode_switch).
+    StartupSettings start = load_startup_settings(mode);
+    if (mode == app::GameMode::StageTour) start.install = search_stage_tour_install();
+    remember_game_mode(mode);
+    start_store_open(mode, start.settings, start.rules_error, start.install);
+    pending_start_ = std::move(start);
+    // Stage Tour with no install has no store to open, so nothing is waited
+    // for (stage_tour_without_install).
+    if (!store_open_job) finish_mode_switch();
+}
+
+void AppState::finish_mode_switch() {
+    const app::GameMode mode = *pending_mode_;
+    StartupSettings start = std::move(*pending_start_);
+    pending_start_.reset();
     // Every job left has finished, and each holds the old store: they go
     // before it does, with the reports they built from it.
     scan_job.reset();
@@ -738,17 +787,16 @@ void AppState::finish_mode_switch() {
     // The fresh model reads the table header's sort on its first frame.
     library_ui.sort_synced = false;
 
-    remember_game_mode(mode);
     app::set_game_mode(mode);
-    StartupSettings start = load_startup_settings(mode);
     settings = std::move(start.settings);
     committed_settings_ = settings;
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
-    if (mode == app::GameMode::StageTour)
-        set_stage_tour_install(search_stage_tour_install());
-    start_store_open();
+    if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));
+    // Cleared before the new store moves in: the open's scan request asks
+    // can_scan, which refuses while a switch waits.
+    pending_mode_.reset();
 }
 
 std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
@@ -780,7 +828,7 @@ void AppState::tick(double /*now*/) {
     if (!show_details && details_ui.prev_open) close_details();
     details_ui.prev_open = show_details;
     update_view_job();
-    finish_mode_switch();
+    start_mode_switch_open();
     tick_updates();
     if (open_report_when_shown_ && path_report_button_shown()) {
         open_report_when_shown_ = false;
