@@ -1763,12 +1763,13 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
 // stops. Reading the index decrypts nothing (stagetour/package.h).
 //
 // With a song, each of the n clicks is timed twice. The whole-click line is
-// one call of what ui::ViewJob::run does for a Stage Tour song: a
-// stagetour::SongSource, app::stage_tour_item_analyzer on it, then the source
-// closing. The phase lines come from a second pass that makes the calls those
-// two make, one at a time, each timed on its own: the SongSource constructor's
-// (stagetour/song_file.cpp), then read_song_file, read_stage_tour_song and
-// analyze_chart. So the phases' sum is near the whole click's time but not
+// one call of what ui::ViewJob::run does for a Stage Tour song:
+// app::open_stage_tour_songs, then app::stage_tour_item_analyzer on it. The
+// first click opens the install and the later ones reuse it, as the app's
+// clicks do, and the line says which. The phase lines come from a second pass
+// that makes the calls a first open makes, one at a time, each timed on its
+// own: the SongSource constructor's (stagetour/song_file.cpp), then
+// read_song_file, read_stage_tour_song and analyze_chart. So the phases' sum is near the whole click's time but not
 // equal to it; both are printed, and so is any difference in what the two
 // passes read.
 static int stagetour_click_mode(const std::optional<std::string>& song_id, int clicks) {
@@ -1803,15 +1804,17 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         size_t whole_paths = 0;
         auto t = clk::now();
         {
-            stagetour::SongSource source(install.folder, app::stage_tour_decrypt());
-            std::mutex source_lock;
-            const app::AnalysisResult result =
-                app::stage_tour_item_analyzer(source, source_lock)(item, settings, no_progress);
-            whole_keys = source.keys().assets.size();
+            const std::shared_ptr<app::StageTourSongs> songs =
+                app::open_stage_tour_songs(install.folder, app::stage_tour_decrypt(), install.build_id);
+            const app::AnalysisResult result = app::stage_tour_item_analyzer(songs)(item, settings, no_progress);
+            whole_keys = songs->keys().assets.size();
             whole_paths = result.record.all_paths().size();
         }
         const double whole_s = secs_since(t);
-        std::printf("  whole click (SongSource, stage_tour_item_analyzer, close)  %8.3f s\n", whole_s);
+        // The first click opens the install (app::open_stage_tour_songs); every
+        // later one reuses the handle the process holds.
+        std::printf("  whole click, %s (open_stage_tour_songs, stage_tour_item_analyzer)  %8.3f s\n",
+                    run == 1 ? "first open" : "install already open", whole_s);
 
         // The second pass. The two file names are the ones
         // stagetour::read_key_assets_files reads; the key count check below
