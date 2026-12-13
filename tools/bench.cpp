@@ -1813,8 +1813,14 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         const double whole_s = secs_since(t);
         // The first click opens the install (app::open_stage_tour_songs); every
         // later one reuses the handle the process holds.
-        std::printf("  whole click, %s (open_stage_tour_songs, stage_tour_item_analyzer)  %8.3f s\n",
-                    run == 1 ? "first open" : "install already open", whole_s);
+        const bool first_open = run == 1;
+        if (first_open)
+            std::printf("  whole click, first open (open_stage_tour_songs, stage_tour_item_analyzer)  %8.3f s\n",
+                        whole_s);
+        else
+            std::printf("  whole click, install already open (open_stage_tour_songs, stage_tour_item_analyzer)"
+                        "  %8.3f s\n",
+                        whole_s);
 
         // The second pass. The two file names are the ones
         // stagetour::read_key_assets_files reads; the key count check below
