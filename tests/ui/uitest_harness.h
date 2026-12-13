@@ -31,6 +31,14 @@
 
 namespace uitest {
 
+// One frame as a FrameRecorder kept it: what it drew, and the app's mode and
+// switch state once it was drawn.
+struct RecordedFrame {
+    std::string text;  // everything the frame drew (Engine::frame_text)
+    hydra::app::GameMode mode = hydra::app::GameMode::CloneHero;  // AppState::game_mode()
+    bool switch_pending = false;                                  // AppState::mode_switch_pending()
+};
+
 struct Harness : Engine {
     // Installs the engine's hooks (EngineHooks) on this harness's AppState.
     Harness();
@@ -57,6 +65,9 @@ struct Harness : Engine {
     // Set by reset_app for the one frame that runs with the old app undrawn,
     // so nothing it drew is still waiting to render when it is freed.
     bool app_hidden = false;
+    // Where every drawn frame of the app goes while a FrameRecorder lives
+    // (EngineHooks::frame_drawn); null otherwise.
+    std::vector<RecordedFrame>* recording = nullptr;
 
     // The live test's pipe, exactly as --pipe gave it. The live channel opens
     // this name and never makes one up.
@@ -245,6 +256,26 @@ public:
 
 private:
     ScopedHook seam_;
+};
+
+// Keeps every frame the app draws while it lives, one RecordedFrame each, in
+// draw order. It reads each frame where the engine draws it
+// (EngineHooks::frame_drawn), so frames drawn inside one engine action, such
+// as the several frames of an ItemClick, are all kept; a wait that polls sees
+// only one frame per poll. A frame with no app drawn is not kept. Headless
+// only: attached mode draws its own frames, so nothing is kept there. Only
+// one recorder can live at a time.
+class FrameRecorder {
+public:
+    explicit FrameRecorder(Harness& h);
+    ~FrameRecorder();
+    FrameRecorder(const FrameRecorder&) = delete;
+    FrameRecorder& operator=(const FrameRecorder&) = delete;
+    const std::vector<RecordedFrame>& frames() const { return frames_; }
+
+private:
+    Harness& h_;
+    std::vector<RecordedFrame> frames_;
 };
 
 // How many times `s` appears in visible_text(h).

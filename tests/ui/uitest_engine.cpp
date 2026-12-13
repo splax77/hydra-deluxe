@@ -203,6 +203,7 @@ void Engine::frame() {
     hydra::ui::begin_frame_text_capture(&frame_text);
     if (hooks.draw_frame) hooks.draw_frame();
     hydra::ui::end_frame_text_capture(&frame_text);
+    if (hooks.frame_drawn) hooks.frame_drawn();
     ImGui::Render();
     ID3D11RenderTargetView* views[] = {rtv.Get()};
     context->OMSetRenderTargets(1, views, nullptr);
