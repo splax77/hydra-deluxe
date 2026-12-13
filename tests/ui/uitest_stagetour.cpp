@@ -6,6 +6,7 @@
 // expected value is the engine's stored record or the owner function that
 // builds the label, never a typed copy of what the screen says.
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>  // strstr
@@ -13,6 +14,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +22,7 @@
 #include "uitest_harness.h"
 
 #include "../stagetour_install.h"  // after the harness: its Windows headers come first
+#include "../wait_util.h"          // testwait::kWaitCap
 #include "imgui_internal.h"        // ImGuiItemStatusFlags_Checked
 
 #include "app/config.h"             // GameMode, game_rules, database_file_name
@@ -41,13 +44,18 @@
 #include "stagetour/song_file.h"    // install_files, Decrypt
 #include "store/record_store.h"     // record_of
 #include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
-#include "ui/theme.h"               // kBestPathColor
+#include "ui/theme.h"               // kBestPathColor, kDisabledButtonColor
+#include "ui/library_jobs.h"        // StoreOpenProgress
 #include "ui/library_model.h"       // LibraryRow, library_cell_text, kColumnAlbum
-#include "ui/library_parts.h"       // kSafePathsName
+#include "ui/library_parts.h"       // kSafePathsName, kFoldersModalId
 #include "ui/preview_controller.h"
 #include "ui/preview_panel.h"       // kSongAudioUnreadLine
 
 namespace uitest {
+
+// Defined in uitest_batch_reports.cpp.
+bool batch_search(ImGuiTestContext* ctx, const std::string& search);
+void dismiss_done(ImGuiTestContext* ctx);
 
 namespace {
 
@@ -796,6 +804,299 @@ void test_stage_tour_bad_settings_file(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(h.app->settings.view_difficulty.c_str(), stage_tour_defaults.view_difficulty.c_str());
 }
 
+// ---- The window while a mode switch waits for the new mode's store ----
+
+// The made-up Stage Tour install of kSongs, found through the Steam seam and
+// read through the pass-through decryptor while this lives, so a switch to
+// Stage Tour opens Stage Tour's store.
+struct StageTourInstalled {
+    ScopedHook steam_seam;
+    ScopedHook decrypt_seam;
+
+    explicit StageTourInstalled(Harness& h)
+        : steam_seam(hydra::ui::set_steam_folder_for_test,
+                     write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                              std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)))),
+          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough) {}
+};
+
+// Every label a store open's box can show on a library file that needs no
+// upgrade: StoreOpenProgress::label for each step.
+std::vector<std::string> open_labels() {
+    using Step = hydra::ui::StoreOpenProgress::Step;
+    std::vector<std::string> out;
+    for (Step step : {Step::Opening, Step::ConvertingRecords, Step::ReadingSavedPaths, Step::ReadingCharts,
+                      Step::ReadingResults}) {
+        hydra::ui::StoreOpenProgress p;
+        p.step = step;
+        out.push_back(p.label());
+    }
+    return out;
+}
+
+// Whether the last frame drew any of open_labels().
+bool open_box_on_screen(Harness& h) {
+    for (const std::string& label : open_labels())
+        if (on_screen(h, label)) return true;
+    return false;
+}
+
+// The shortest title among the library's rows: the least likely to be cut
+// in its cell, so a frame that draws the row holds the whole title.
+std::string shortest_title(const hydra::ui::AppState& app) {
+    std::string out;
+    for (const hydra::ui::LibraryRow& row : app.library.rows())
+        if (!row.title.empty() && (out.empty() || row.title.size() < out.size())) out = row.title;
+    return out;
+}
+
+// The mode switch has finished: the app is in `mode`, no switch waits and
+// that mode's store is open.
+bool switched_to(const Harness& h, GameMode mode) {
+    return h.app->game_mode() == mode && !h.app->mode_switch_pending() && h.app->store_ready();
+}
+
+// `s` as the bytes Settings::save_file writes, through a scratch file beside
+// the harness's settings file. Two settings that save the same bytes hold the
+// same values.
+std::vector<uint8_t> saved_bytes(const Harness& h, const hydra::app::Settings& s) {
+    const std::string path = h.ini_path + ".compare";
+    if (!s.save_file(path, GameMode::CloneHero)) return {};
+    return hydra::read_file_bytes(path);
+}
+
+// The colours of every vertex the item `ref` drew inside its rectangle last
+// frame, read from its window's draw list.
+std::set<ImU32> drawn_colours(ImGuiTestContext* ctx, const char* ref) {
+    std::set<ImU32> out;
+    const ImGuiTestItemInfo info = ctx->ItemInfo(ref);
+    if (info.ID == 0 || info.Window == nullptr) return out;
+    for (const ImDrawVert& v : info.Window->DrawList->VtxBuffer)
+        if (info.RectFull.Contains(v.pos)) out.insert(v.col);
+    return out;
+}
+
+// Rests the mouse in the main window's top-left corner, inside its padding,
+// where it hovers no control, so no control draws its hovered colour.
+void mouse_to_corner(ImGuiTestContext* ctx) {
+    ImGuiWindow* main = ctx->GetWindowByRef("//Hydra");
+    if (main == nullptr) return;
+    ctx->MouseMoveToPos(ImVec2(main->Pos.x + 2.0f, main->Pos.y + 2.0f));
+}
+
+// While a switch to Stage Tour waits on its held open, nothing on the window
+// answers: a library row, typing in the search box, the analysis settings,
+// "Manage folders..." and a row of the open path report each leave no song
+// open, the search as it was, the settings as they were, no dialog on screen
+// and no selection. Once the open is let go, Stage Tour has no song selected.
+// It fails if any one of those controls gets through the lock (run_frame).
+void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    // A path report on the first chart, its window shut for now: in this
+    // runner a report window draws over the main window.
+    const std::string first = "\"" + h.app->library_row_at(0).title + "\"";
+    IM_CHECK_RETV(batch_search(ctx, first), );
+    dismiss_done(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_RETV(h.app->path_report.result != nullptr && !h.app->path_report.result->paths.empty(), );
+    IM_CHECK_RETV(!h.app->path_report.window_open, );
+    const StageTourInstalled install(h);
+    const std::string search_before = h.app->search;
+    const std::vector<uint8_t> settings_before = saved_bytes(h, h.app->settings);
+    IM_CHECK_RETV(!settings_before.empty(), );
+    const int folder_count = static_cast<int>(h.app->settings.chartfolders.size());
+
+    OpenGate gate(OpenHold::LibraryRead);
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() > 0; }, 30), );
+    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == GameMode::CloneHero, );
+
+    // After each try: nothing changed, and the switch still waits.
+    const auto nothing_got_through = [&](const char* what) {
+        ctx->Yield(2);
+        const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const bool through = h.app->selected.has_value() || h.app->details_open() ||
+                             h.app->search != search_before || saved_bytes(h, h.app->settings) != settings_before ||
+                             window_named(hydra::ui::detail::kFoldersModalId) != nullptr || popup;
+        if (through) IM_ERRORF("the lock let a control through: %s", what);
+        IM_CHECK_NO_RET(h.app->mode_switch_pending());
+    };
+
+    ctx->SetRef("//Hydra");
+    const std::string row = library_row_ref(*h.app, 0);
+    IM_CHECK_RETV(!row.empty(), );
+    ctx->ItemClick(row.c_str());
+    nothing_got_through("a library row");
+    if (ctx->IsError()) return;
+
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("**/##search");
+    ctx->KeyCharsAppend("zzqx");
+    nothing_got_through("typing in the search box");
+    if (ctx->IsError()) return;
+
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("###analysissettings");
+    ctx->Yield();
+    // Had the panel opened, a box on it is what an edit would click.
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        ctx->SetRef(ctx->GetWindowByRef("//$FOCUSED"));
+        ctx->ItemClick("**/##prodrums");
+    }
+    nothing_got_through("a box on the analysis settings");
+    if (ctx->IsError()) return;
+
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick(("Manage folders... (" + std::to_string(folder_count) + ")").c_str());
+    nothing_got_through("Manage folders...");
+    if (ctx->IsError()) return;
+
+    // The path report's window shown over the locked window, and its first
+    // row clicked.
+    h.app->show_path_report();
+    ctx->Yield(3);
+    ImGuiWindow* report = window_named("###pathreport");
+    IM_CHECK_RETV(report != nullptr, );
+    ctx->SetRef(report);
+    ctx->ItemClick("**/1");
+    nothing_got_through("a row of the path report");
+    if (ctx->IsError()) return;
+    h.app->close_path_report();
+
+    gate.open();
+    IM_CHECK_RETV(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30), );
+    IM_CHECK_NO_RET(!h.app->selected.has_value());
+}
+
+// A switch whose open runs past AppState::kViewProgressDelaySeconds shows the
+// open's box, with the same label StoreOpenProgress::label gives, over the old
+// mode's library; no frame drawn before that delay shows it. A switch whose
+// open is let go at once shows it on no frame drawn before the delay. The
+// switch is started between frames through AppState::set_game_mode, the
+// mode button's one call, so each frame after it is stepped and read here.
+// It fails if a slow switch shows no box, or if a box shows before the delay.
+void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const std::string old_title = shortest_title(*h.app);
+    IM_CHECK_RETV(!old_title.empty(), );
+    const StageTourInstalled install(h);
+    constexpr double kDelay = hydra::ui::AppState::kViewProgressDelaySeconds;
+    // Each frame-by-frame loop below gives up after the shared wait cap.
+    const auto in_time = [](std::chrono::steady_clock::time_point from) {
+        return std::chrono::steady_clock::now() - from < testwait::kWaitCap;
+    };
+
+    // A frame drawn while the open had run less than the delay: the open's
+    // time is read after the frame, so it is at least what it was when the
+    // frame was drawn.
+    const auto drawn_before_delay = [&] {
+        return h.app->store_open_job != nullptr && h.app->store_open_job->elapsed_s() < kDelay;
+    };
+
+    // ---- Held: no box before the delay, then the box over the old library ----
+    {
+        OpenGate gate(OpenHold::LibraryRead);
+        IM_CHECK_RETV(h.app->set_game_mode(GameMode::StageTour), );
+        const auto held_from = std::chrono::steady_clock::now();
+        int frames = 0;
+        for (; in_time(held_from) && !(h.app->store_open_shown() && gate.started() > 0); ++frames) {
+            ctx->Yield();
+            if (ctx->IsError()) return;
+            if (drawn_before_delay() && open_box_on_screen(h)) {
+                IM_ERRORF("frame %d of a held switch shows the open's box before %.2f s", frames, kDelay);
+                return;
+            }
+        }
+        IM_CHECK_RETV(in_time(held_from), );
+        const std::string label = h.app->store_open_progress().label();
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, label) && on_screen(h, old_title); }, 10));
+        IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero && h.app->mode_switch_pending());
+        if (ctx->IsError()) return;
+        gate.open();
+        IM_CHECK_RETV(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30), );
+    }
+
+    // ---- Let go at once: no box on any frame drawn before the delay ----
+    IM_CHECK_RETV(h.app->set_game_mode(GameMode::CloneHero), );
+    const auto fast_from = std::chrono::steady_clock::now();
+    int frames = 0;
+    for (; in_time(fast_from) && !switched_to(h, GameMode::CloneHero); ++frames) {
+        ctx->Yield();
+        if (ctx->IsError()) return;
+        if (drawn_before_delay() && open_box_on_screen(h)) {
+            IM_ERRORF("frame %d of a fast switch shows the open's box before %.2f s", frames, kDelay);
+            return;
+        }
+    }
+    IM_CHECK_NO_RET(in_time(fast_from));
+    ctx->Yield();
+    IM_CHECK_NO_RET(!open_box_on_screen(h));
+}
+
+// While a switch waits on its held open, the lock adds no look: "Scan
+// library", "Analyze library..." and the clicked mode's button draw in the
+// theme's disabled button colour (kDisabledButtonColor) through their own
+// checks, and the open mode's button, the analysis settings button, "Manage
+// folders..." and the search box draw the colours they drew with no switch
+// waiting. It fails if the lock greys the whole window, or if the three stay
+// live.
+void test_mode_switch_lock_look(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const StageTourInstalled install(h);
+    const ImU32 grey = ImGui::GetColorU32(hydra::ui::kDisabledButtonColor);
+    const std::string manage = "Manage folders... (" + std::to_string(h.app->settings.chartfolders.size()) + ")";
+    const std::vector<std::string> greyed = {"Stage Tour", "Scan library", "Analyze library..."};
+    const std::vector<std::string> unchanged = {"Clone Hero", "###analysissettings", manage, "**/##search"};
+
+    const auto colours = [&](const std::vector<std::string>& refs) {
+        ctx->SetRef("//Hydra");
+        std::vector<std::set<ImU32>> out;
+        for (const std::string& ref : refs) out.push_back(drawn_colours(ctx, ref.c_str()));
+        return out;
+    };
+
+    mouse_to_corner(ctx);
+    ctx->Yield(2);
+    const std::vector<std::set<ImU32>> greyed_before = colours(greyed);
+    const std::vector<std::set<ImU32>> unchanged_before = colours(unchanged);
+    if (ctx->IsError()) return;
+    for (size_t i = 0; i < greyed.size(); ++i) {
+        IM_CHECK_NO_RET(!greyed_before[i].empty());
+        IM_CHECK_NO_RET(greyed_before[i].count(grey) == 0);
+    }
+    for (const std::set<ImU32>& drawn : unchanged_before) IM_CHECK_NO_RET(!drawn.empty());
+    if (ctx->IsError()) return;
+
+    OpenGate gate(OpenHold::LibraryRead);
+    IM_CHECK_RETV(h.app->set_game_mode(GameMode::StageTour), );
+    IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() > 0; }, 30), );
+    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == GameMode::CloneHero, );
+    mouse_to_corner(ctx);
+    ctx->Yield(2);
+    const std::vector<std::set<ImU32>> greyed_during = colours(greyed);
+    const std::vector<std::set<ImU32>> unchanged_during = colours(unchanged);
+    if (ctx->IsError()) return;
+    for (size_t i = 0; i < greyed.size(); ++i)
+        if (greyed_during[i].count(grey) == 0) IM_ERRORF("\"%s\" stays live while a switch waits", greyed[i].c_str());
+    for (size_t i = 0; i < unchanged.size(); ++i)
+        if (unchanged_during[i] != unchanged_before[i])
+            IM_ERRORF("\"%s\" changes its look while a switch waits", unchanged[i].c_str());
+    if (ctx->IsError()) return;
+
+    gate.open();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30));
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -806,6 +1107,9 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
+        {"mode-switch-locks-the-window", test_mode_switch_locks_the_window},
+        {"mode-switch-slow-open-box", test_mode_switch_slow_open_box},
+        {"mode-switch-lock-look", test_mode_switch_lock_look},
     };
     return tests;
 }

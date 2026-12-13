@@ -125,44 +125,54 @@ void begin_hydra_window() {
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
 }
 
+// The box a store open shows once store_open_shown() says so: its words and
+// its bar, centred in the room the Hydra window had when it began (`top` and
+// `room`, read right after begin_hydra_window). The startup screen draws it on
+// an empty window; the main window draws it over the old mode's library while
+// a mode switch opens the new mode's store. Drawn last, so it lies on top.
+void render_store_open_box(AppState& app, ImVec2 top, ImVec2 room) {
+    if (!app.store_open_shown()) return;
+    const StoreOpenProgress p = app.store_open_progress();
+    const bool bar = p.rows_total > 0;
+    // The box's height, to centre it: one row per line it draws.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const int text_rows = p.upgrading ? 3 : 1;
+    const float box_h = text_rows * ImGui::GetTextLineHeightWithSpacing() +
+                        (bar ? ImGui::GetFrameHeightWithSpacing() : 0.0f) +
+                        2.0f * style.WindowPadding.y;
+    const float box_w = px(kProgressBoxWidth);
+    ImGui::SetCursorPos(ImVec2(top.x + std::max(0.0f, (room.x - box_w) * 0.5f),
+                               top.y + std::max(0.0f, (room.y - box_h) * 0.5f)));
+    ImGui::BeginChild("##startup", ImVec2(box_w, 0.0f),
+                      ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
+                          ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoSavedSettings);
+    if (p.upgrading) {
+        ImGui::TextWrapped("%s", StoreOpenProgress::kUpgradeHeading);
+        ImGui::TextWrapped("%s", StoreOpenProgress::kUpgradeNote);
+    }
+    ImGui::TextUnformatted(p.label().c_str());
+    if (bar) {
+        // The store's counts: rows of one library file, far below INT_MAX.
+        progress_bar_counted(static_cast<int>(p.rows_done), static_cast<int>(p.rows_total));
+    }
+    ImGui::EndChild();
+}
+
 }  // namespace
 
 void render_startup_screen(AppState& app) {
     begin_hydra_window();
-    if (app.store_open_shown()) {
-        const StoreOpenProgress p = app.store_open_progress();
-        const bool bar = p.rows_total > 0;
-        // The box's height, to centre it: one row per line it draws.
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const int text_rows = p.upgrading ? 3 : 1;
-        const float box_h = text_rows * ImGui::GetTextLineHeightWithSpacing() +
-                            (bar ? ImGui::GetFrameHeightWithSpacing() : 0.0f) +
-                            2.0f * style.WindowPadding.y;
-        const float box_w = px(kProgressBoxWidth);
-        const ImVec2 room = ImGui::GetContentRegionAvail();
-        const ImVec2 at = ImGui::GetCursorPos();
-        ImGui::SetCursorPos(ImVec2(at.x + std::max(0.0f, (room.x - box_w) * 0.5f),
-                                   at.y + std::max(0.0f, (room.y - box_h) * 0.5f)));
-        ImGui::BeginChild("##startup", ImVec2(box_w, 0.0f),
-                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY |
-                              ImGuiChildFlags_AlwaysUseWindowPadding,
-                          ImGuiWindowFlags_NoSavedSettings);
-        if (p.upgrading) {
-            ImGui::TextWrapped("%s", StoreOpenProgress::kUpgradeHeading);
-            ImGui::TextWrapped("%s", StoreOpenProgress::kUpgradeNote);
-        }
-        ImGui::TextUnformatted(p.label().c_str());
-        if (bar) {
-            // The store's counts: rows of one library file, far below INT_MAX.
-            progress_bar_counted(static_cast<int>(p.rows_done), static_cast<int>(p.rows_total));
-        }
-        ImGui::EndChild();
-    }
+    render_store_open_box(app, ImGui::GetCursorPos(), ImGui::GetContentRegionAvail());
     ImGui::End();
 }
 
 void render_main_window(AppState& app) {
     begin_hydra_window();
+    // Where the open box goes if a mode switch's open runs long: the same
+    // place the startup screen puts it.
+    const ImVec2 box_top = ImGui::GetCursorPos();
+    const ImVec2 box_room = ImGui::GetContentRegionAvail();
 
     // Both report jobs are collected by AppState::update_background_jobs,
     // which hands their results to the report windows.
@@ -190,6 +200,7 @@ void render_main_window(AppState& app) {
     detail::render_batch_strip(app);
     detail::render_batch_done(app);
     render_library_and_panel(app);
+    render_store_open_box(app, box_top, box_room);
 
     if (app.scan_job) detail::render_scan_modal(app);
     detail::render_batch_confirm(app);

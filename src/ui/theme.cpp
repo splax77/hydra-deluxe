@@ -81,7 +81,9 @@ void apply_theme() {
     // INVARIANT: because of this, a bare ImGui::BeginDisabled() renders
     // EXACTLY like an enabled control (it only swallows input) -- every
     // disabled control must go through begin_disabled_button()/
-    // begin_disabled_input() so the user can see it's disabled.
+    // begin_disabled_input() so the user can see it's disabled. The one bare
+    // block is run_frame's lock while a mode switch waits, which is meant to
+    // add no look.
     style.DisabledAlpha = 1.0f;
 
     // Text alignment, written here and nowhere else (the single-owner row in

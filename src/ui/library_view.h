@@ -1,6 +1,9 @@
 // The main window: the version bar, the toolbar, the batch strips, the library
 // beside the song panel, and the scan, batch confirm and DM picker modals. It
-// also draws the report windows, each its own OS window.
+// also draws the report windows, each its own OS window. While a mode switch
+// opens the new mode's store, it draws the startup screen's box over the old
+// mode's library, at the moment the startup screen would
+// (AppState::store_open_shown).
 
 #ifndef HYDRA_UI_LIBRARY_VIEW_H
 #define HYDRA_UI_LIBRARY_VIEW_H
