@@ -838,8 +838,7 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
             return c.status == std::optional<std::string>(w.status);
         });
         CHECK(offered != choices.end());
-        if (offered == choices.end()) continue;
-        CHECK(starts_with(offered->label, w.name));
+        if (offered != choices.end()) CHECK(starts_with(offered->label, w.name));
         const std::string gloss = w.gloss;
         if (gloss.empty()) continue;
         const std::string shown = gloss.substr(0, gloss.find("__"));

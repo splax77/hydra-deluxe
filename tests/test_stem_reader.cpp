@@ -566,6 +566,7 @@ int64_t mp3_frame_count(const std::vector<uint8_t>& b) {
     while (pos < b.size()) {
         REQUIRE(pos + 4 <= b.size());
         CHECK(b[pos] == 0xFF);
+        if (b[pos] != 0xFF) break;
         const std::size_t size = mp3_l3_frame_size(&b[pos]);
         REQUIRE(size > 0);
         pos += size;

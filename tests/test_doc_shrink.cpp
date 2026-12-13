@@ -222,8 +222,7 @@ TEST_CASE("doc_shrink: the exe re-saves the checked-in pictures in place, within
         CHECK(size <= kUserFileLimit);
         const auto line = size_line(run, name);
         CHECK(line.has_value());
-        if (!line.has_value()) continue;
-        CHECK(line->find("OVER") == std::string::npos);
+        if (line.has_value()) CHECK(line->find("OVER") == std::string::npos);
 
         const hydra::image::DecodedImage after = hydra::image::decode_image(hydra::read_file_bytes(path));
         CHECK(after.width == before[name].width);
