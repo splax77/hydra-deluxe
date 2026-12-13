@@ -103,9 +103,9 @@ TEST_CASE("game mode: saving Stage Tour's settings leaves Clone Hero's file as i
     {
         const ScopedGameMode st(GameMode::StageTour);
         Settings stage = Settings::load();
-        // Stage Tour's file does not exist yet, so its settings are the
-        // defaults, not Clone Hero's saved speed.
-        CHECK(stage.speed_percent == Settings().speed_percent);
+        // Stage Tour's file does not exist yet, so its settings are Stage
+        // Tour's defaults, not Clone Hero's saved speed.
+        CHECK(stage.speed_percent == Settings::defaults(GameMode::StageTour).speed_percent);
         stage.speed_percent = kStageTourRules.max_speed_percent;
         REQUIRE(stage.save());
         CHECK(Settings::load().speed_percent == kStageTourRules.max_speed_percent);
