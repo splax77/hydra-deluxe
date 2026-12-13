@@ -152,7 +152,8 @@ TEST_CASE("discover_charts lists every corpus chart once, with the names its fil
         CHECK(item.artist == hydra::artist_or_unknown(hydra::trim(meta.artist)));
         CHECK(item.charter == hydra::charter_or_unknown(hydra::trim(meta.charter)));
         CHECK(item.album == hydra::trim(meta.album));
-        REQUIRE(item.timing.has_value());
+        CHECK(item.timing.has_value());
+        if (!item.timing.has_value()) continue;
         CHECK(*item.timing == meta.timing);
     }
 }
@@ -223,13 +224,16 @@ TEST_CASE("run_batch saves a record with its top paths through the one save") {
         CAPTURE(charts[i].chart);
         const hydra::HydraRecord& engine = charts[i].result.record;
         const hydra::store::RecordLookup found = store.lookup_one(items[i].md5, run.profile);
-        REQUIRE(found.status == hydra::store::RecordStatus::Ready);
+        CHECK(found.status == hydra::store::RecordStatus::Ready);
         const std::vector<hydra::store::PathRow>& paths = found.record.paths;
         // The engine's paths in its own order, as many as a record keeps.
         const std::vector<const hydra::Path*> all = engine.all_paths();
-        REQUIRE_FALSE(all.empty());
-        REQUIRE(paths.size() ==
-                (std::min)(all.size(), static_cast<size_t>(hydra::store::kPathsPerRecord)));
+        CHECK_FALSE(all.empty());
+        CHECK(paths.size() ==
+              (std::min)(all.size(), static_cast<size_t>(hydra::store::kPathsPerRecord)));
+        if (paths.size() !=
+            (std::min)(all.size(), static_cast<size_t>(hydra::store::kPathsPerRecord)))
+            continue;
         for (size_t p = 0; p < paths.size(); ++p) {
             CAPTURE(p);
             CHECK(paths[p].rank == static_cast<int>(p + 1));
@@ -692,7 +696,8 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
         const std::string& id = index.song_ids()[i];
         CAPTURE(id);
         CHECK(plan.todo[i].md5 == id);
-        REQUIRE(index.naming(id) != nullptr);
+        CHECK(index.naming(id) != nullptr);
+        if (index.naming(id) == nullptr) continue;
         CHECK(plan.todo[i].notespath == index.naming(id)->notespath);
         CHECK(plan.rows[i] == index.copies(id));
     }
@@ -1390,7 +1395,11 @@ TEST_CASE("read_chart_meta reads the names the scan reads from song.ini, a .sng 
         CHECK(meta.artist == it.artist);
         CHECK(meta.charter == it.charter);
         CHECK(meta.album == it.album);
-        REQUIRE(it.timing.has_value());
+        CHECK(it.timing.has_value());
+        if (!it.timing.has_value()) {
+            titles.push_back(meta.title);
+            continue;
+        }
         CHECK(meta.timing == *it.timing);
         titles.push_back(meta.title);
     }

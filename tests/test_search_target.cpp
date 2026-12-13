@@ -309,7 +309,8 @@ TEST_CASE("keep_target_paths: every kept path and tied variant took exactly the 
     for (const CorpusSong& c : corpus_songs(cfg)) {
         CAPTURE(c.chart);
         const HydraRecord& rec = corpus::analyzed(c.chart, cfg);
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         const Path& best = rec.paths.front();
         CAPTURE(best.pathstring());
         const std::vector<int64_t> want = act_ticks(best);
@@ -317,7 +318,7 @@ TEST_CASE("keep_target_paths: every kept path and tied variant took exactly the 
         const TargetResult found = search_target(*c.song, cfg, activation_pins(want));
         const std::vector<Path>& kept = found.paths;
         const std::vector<bool>& promoted = found.promoted;
-        REQUIRE_FALSE(kept.empty());
+        CHECK_FALSE(kept.empty());
         check_kept_from(unfiltered_target(*c.song, cfg, want), kept, promoted,
                         exactly_ticks(want));
     }
@@ -453,7 +454,8 @@ TEST_CASE("search_target: activation pins name the pin that is no fill node") {
     for (const CorpusSong& c : corpus_songs(cfg)) {
         CAPTURE(c.chart);
         const HydraRecord& rec = corpus::analyzed(c.chart, cfg);
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         const std::vector<int64_t> ticks = act_ticks(rec.paths.front());
         if (ticks.size() < 2) continue;
         ++cases;
@@ -476,7 +478,8 @@ TEST_CASE("search_target: the binary search names the last or a middle window th
     for (const CorpusSong& c : corpus_songs(cfg)) {
         CAPTURE(c.chart);
         const HydraRecord& rec = corpus::analyzed(c.chart, cfg);
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         const std::vector<PinnedWindow> pins = pinned_windows(rec.paths.front());
         if (pins.size() < 3) continue;
         ++cases;
@@ -531,7 +534,8 @@ TEST_CASE("free after: fills past the last pin branch, fills before it follow th
     for (const Path* p : roots_and_tied(got)) {
         const std::vector<int64_t> ticks = act_ticks(*p);
         CAPTURE(p->pathstring());
-        REQUIRE_FALSE(ticks.empty());
+        CHECK_FALSE(ticks.empty());
+        if (ticks.empty()) continue;
         CHECK(ticks.front() == best.front());
         afters.insert(std::vector<int64_t>(ticks.begin() + 1, ticks.end()));
     }
@@ -571,7 +575,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
             pinned.ms_filter = 0.0;
             pinned.hard_ms_filter = hard;
             const std::vector<Path> kept = keep_prefix_paths(run_search(graph, pinned), pins);
-            REQUIRE_FALSE(kept.empty());
+            CHECK_FALSE(kept.empty());
             for (const Path* p : roots_and_tied(kept)) {
                 CAPTURE(p->pathstring());
                 const std::vector<Activation> own = p->all_activations();
