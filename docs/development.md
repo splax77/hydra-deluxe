@@ -155,6 +155,90 @@ asks it. A build run any other way, such as `.\build_cpp.ps1` under a
 pass inside a worktree, records nothing, so the gate cannot refuse a later
 build of that folder.
 
+One build tries every target. `build_cpp.ps1` first makes its one `ZERO_CHECK`
+call, which regenerates the projects. Then it builds each target with its own
+`cmake --build` call, in the order given, and a target that fails does not
+stop the next one. The default list (the everything target, `hydra_bench` and
+`hydra_replay`) is built the same way. So one build shows the errors of every
+target it reaches, not just the first broken one. After the last target the
+script prints one line for each target that failed. It still ends with "build
+failed" when any target failed, so the build record keeps a non-zero exit
+code. `tools\build_targets.ps1` owns the loop, and
+`tools\test_build_targets.ps1` is its self-test.
+
+Each build keeps its whole output in files. They go in a `build_log` folder
+inside the preset's build folder, such as `build-cpp\build_log`, and each
+build replaces them. For a Visual Studio preset, MSBuild writes two files per
+target: its whole log, and a second file that holds only its errors. MSBuild
+decides what counts as an error, so no line is picked out by a pattern.
+`build_cpp.ps1` prints the folder's path as its last line, whether the build
+passed or failed.
+
+A project that uses a failed library is skipped, so its own compile errors
+would stay hidden until the library is fixed. So when a target fails under a
+Visual Studio preset, `build_cpp.ps1` runs a second, compile-only pass. The
+pass visits each failed target and every project it references, read from the
+project files CMake generated and followed down through their own references.
+Each project is visited once. Each one is built with MSBuild's `ClCompile`
+target and `BuildProjectReferences` set to false: its own sources compile, no
+reference is built and nothing links. Its two log files go in `build_log` with
+`compile_only` in their names, so they never replace the per-target files.
+The pass never turns a failed build into a passed one. It does not run when
+every target passed.
+
+The Ninja preset, `coverage-ninja`, gets Ninja's keep-going switch, `-k 0`
+("keep going until N jobs fail (0 means infinity)", from Ninja's help text).
+So Ninja runs every job it can reach after one fails. Ninja writes no
+errors-only file, so `build_log` holds each target's whole output instead,
+saved while it prints. The compile-only pass is MSBuild's, so it does not run
+for Ninja. No `coverage-ninja` build has run this way yet; the next one is
+the first real check of it.
+
+A round is one build of a folder, then the tests run on that build. After the
+build, the main session runs the round's tests with one command:
+
+```
+tools\test_round.ps1 -Repo <join folder> -Range <range>
+```
+
+It runs `hydra_precheck --tests` on the range and runs exactly what the
+precheck prints, so nobody types a test list. `hydra_tests` runs once for the
+`tests:` line and once for each `always:` line. `hydra_uitest` runs with the
+`uitest:` line's arguments, and `hydra_pathbuilder_uitest` with the
+`pb_uitest:` line's. A line that says none runs nothing. Every program runs to
+its end, whatever the ones before it did; only a failed precheck stops the
+round, because it names nothing to run. Each program's whole output goes to
+its own file in a `test_round` folder inside the build folder.
+
+The tool then writes `fix_brief.md` in that folder. The brief holds the
+precheck's lines, then each command with its exit code and wall time, then the
+whole output of every failed command. It also holds the build's errors-only
+files from `build_log`, and a failed Ninja target's whole log. So unit test,
+GUI test and compile failures are all in one file. A failed round goes to one
+fresh executor with that brief. The tool prints only the brief's path, its line
+count, one line per program, and a line for anything it could not run or
+record. It exits non-zero when any program failed or the precheck printed no
+line for one.
+Read the brief and the output files with the Read tool, a slice at a time;
+`cat` or `Get-Content` would be trimmed by the shell-output hook. The tool also
+adds one line per run to `test_results.jsonl` in the git common folder, beside
+`build_results.jsonl`. `tools\test_round.ps1` owns that file's name and
+fields, and `tools\test_test_round.ps1` is its self-test.
+
+Two failed rounds in a row stop the next build. A round failed when its build
+failed or one of its recorded test runs failed; a build that passed with no
+recorded test run is not a failed round. The hook counts one folder's rounds
+under one preset, newest first, and stops counting at the first round that did
+not fail. After two failed rounds it refuses the build pass. The refusal names
+both rounds: each one's commit, whether the build or a test failed, and the
+folders that hold its logs and fix brief. The main session then stops and
+tells the user what failed in both rounds. The user lets one more build
+through by sending exactly `allow build round`; each such message lets one
+build through, and a build that fails again needs a new one. Another preset's
+builds and another folder's rounds never count. When the check cannot read a
+record, it hands the pass out and says so in one line. `round_rules.py` in the
+hooks repo's `gates` folder owns the rule, and `percall.py` there asks it.
+
 A build folder remembers the Visual Studio install and the compiler, linker
 and librarian it was first set up with. A Visual Studio update can remove that
 compiler version or move the install to a new version. CMake then refuses to
@@ -174,8 +258,9 @@ also run at low priority, so hooks and other programs go first.
 The limit applies only when `CLAUDECODE` is 1. CI and your own terminal build
 as they always did, and a terminal build does not count toward the three.
 
-The main session runs `hydra_tests.exe` with `-tc=` (test case) or `-sf=`
-(source file) filters. Put quotes around the whole filter, like
+For a round, the main session runs `tools\test_round.ps1` (above), not each
+program by hand. To run one test by hand, it runs `hydra_tests.exe` with
+`-tc=` (test case) or `-sf=` (source file) filters. Put quotes around the whole filter, like
 `"-sf=*test_x.cpp"`, because PowerShell splits an unquoted one at its first dot
 and it runs nothing. Give one `-sf=` per command, since doctest keeps only the
 last one. A plain run prints only the failed test cases and the totals, with a
