@@ -129,7 +129,7 @@ It also runs by hand: one command writes the file and prints its path, and one c
 
 **Repo:** hooks. **Owns:** a new `gates/brief_build.py`, `gates/tests/test_brief_build.py`.
 
-The main session stops writing briefs by hand. It runs this script, which writes the brief file. The file has fixed parts in a fixed order. First come the preamble pointer, the task id, the session id and the agent type. Then `## The user's words` holds the session's words file, whole. Then `## What the user asked for` and `## The plan task` hold those two sections of the plan, copied from the plan at a commit the caller names. Last, `## Main session's reading: verify before acting` holds whatever the main session passes in a file of its own.
+The main session stops writing briefs by hand. It runs this script, which writes the brief file. The file has fixed parts in a fixed order. First come the preamble pointer, the task id, the session id and the agent type. Then `## The user's words` holds the session's words file, whole. Then `## What the user asked for` and `## The plan task` hold those two sections of the plan, copied from the plan at a commit the caller names. Between those, `## Where the work is` holds the job's mechanical facts, passed as fields the script checks before it writes: the worktree folder (must exist), the branch (must exist there), the commit to build on or review (must be a commit there), the scratch folder and the tests the agent may run. Without this part the launch sentence of W6 leaves a reviewer or executor no place to be told its folder and commit, and the only home left would be the heading that says "verify before acting". Last, `## Main session's reading: verify before acting` holds whatever the main session passes in a file of its own.
 
 A job with no plan, such as a scout or a small direct request, is built with no plan parts. Its brief holds the user's words and the main session's reading.
 
@@ -139,7 +139,7 @@ The script records each brief it builds by its fingerprint, in the session's sta
 
 1. The user's-words part of a built brief equals the words file character for character, and the plan parts equal `git show <commit>:<plan>` for those sections. This fails if the script trims, reorders or rewords anything.
 2. Text passed as the main session's reading appears only under its heading. This fails if any of it lands in another part.
-3. A task id the plan has no `### <id>:` heading for is refused with a sentence, and no file is written.
+3. A task id the plan has no `### <id>:` heading for is refused with a sentence, and no file is written. A worktree folder, branch or commit that does not exist is refused the same way.
 4. A brief with no plan builds and is recorded. This is the row "The step the gate was built for sitting outside the plan's phase table".
 5. A plan read from a worktree path builds the same brief as from the main checkout at the same commit.
 6. A built brief changed by one character no longer matches any recorded fingerprint.
@@ -202,7 +202,7 @@ When the main session launches an agent with the Agent tool, the prompt must be 
 
 A Workflow call holds a script, so the gate cannot judge it at the call (P15). It judges each Workflow agent at its first tool call instead, as the reviewer check does (P17, P18). The text the agent was given must name exactly one built, cleared brief. If not, every call but its hand-back is refused with the reason. What a Workflow script adds around the brief's path is not judged by the hook (P34), so the claim-checker is given the script too.
 
-A claim-checker's own launch is never held, or nothing could start. Question 2 asks which other agent types are held. Question 3 asks what happens to a brief the checker faults.
+A claim-checker's own launch is never held, or nothing could start. Question 2 asks which other agent types are held. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
 
 **Acceptance criteria.**
 
@@ -270,7 +270,7 @@ The user approved a proposal that put these five under "Later, or only if those 
 | A firmer cap on session length | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 | A written hard stop for executors | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 
-One more thing is outside what any hook here can see: what the main session types to the user in chat. No hook reads it (P21), and the proposal did not name it.
+One more thing is outside what any hook here can see: what the main session types to the user in chat. No hook reads it (P21), and the proposal did not name it. The user has not chosen to leave it out, so question 3 asks.
 
 ## Questions
 
@@ -278,7 +278,9 @@ One more thing is outside what any hook here can see: what the main session type
 
 2. **Which agents wait for the brief check.** As planned, every agent except the claim-checker itself waits. That includes scouts, since case 26 of the T6 report was a research brief, and it includes the card writers that the start-of-session hook asks for. What you would see: one extra Sonnet agent before each wave, including before the card writers on a session that has cards to write, and before a single scout. Should every agent type wait, or should card writers go without a check?
 
-3. **A brief the checker faults.** The proposal costs the check at one Sonnet agent per wave. As planned, a brief the checker faults is rebuilt, and the rebuilt brief needs a fresh check, so a faulted wave costs a second checker. The other way is that the main session fixes the brief and launches without a second check, and you are shown one line saying the brief changed after its check. Which do you want?
+3. **The main session's chat.** What the main session types to you in chat, such as a go question or a summary of what you said, is read by no hook (P21), and the proposal did not name it. You called the main session "a significant weak spot". As planned, the claim-checker already reads a go question when the main session sends it a draft (P22), but nothing makes the main session send one. What you would see: a chat sentence that misquotes you is caught only if the main session sends it to the checker first. Is that acceptable, or do you want a plan for chat text as well?
+
+(A brief the checker faults is not a question. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
 
 ## Promise map
 
@@ -293,7 +295,10 @@ One more thing is outside what any hook here can see: what the main session type
 | The main session's additions sit only under their own heading | W3, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: the reading text appears in no other part |
 | A brief edited after it was built or checked is not launched | W6, criterion 1 | "the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: one changed character denies the launch |
 | No agent but a claim-checker starts on a brief no claim-checker cleared | W6, criteria 1, 3 and 7 | question 2 | W6 | `test_brief_gate.py`: uncleared Agent launch denied, uncleared Workflow agent refused, claim-checker passes |
-| A faulted brief is not launched until a fresh check clears it | W6, criterion 9 | question 3 | W6 | `test_brief_gate.py`: a `findings` line records nothing |
+| A faulted brief is not launched until a fresh check clears it | W6, criterion 9 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b), approving the proposal's "A hook makes sure it ran" | W6 | `test_brief_gate.py`: a `findings` line records nothing |
+| The words file is written from the transcript and keeps words typed before a compaction | W1, criterion 3 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W1 | `test_users_words.py`: the compaction fixture |
+| The claim-checker flags scope narrowing, in briefs and in question boxes | W8, "The claim-checker's page" | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W8 | The reviewer reads the page against the hook, W8 criterion 2 |
+| Step 9 of the code review gains its mirror, and the plan review page says an exclusion needs the user's words | W7 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W7 | The reviewer reads each page against its owner, W7 criterion 2 |
 | A code reviewer shows where each thing the user asked for was delivered | W4, criterion 1 | "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: no ASKED line refuses the stamp |
 | Every exclusion in a plan carries the user's words or a numbered question | W5, criteria 2 and 3 | "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W5 | `test_premise_evidence.py`: the 97245ab7 fixture is refused |
 | A plan reviewer states each place the plan narrows the proposal | W4, criterion 5 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: no NARROWS line refuses the stamp |
