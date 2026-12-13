@@ -63,20 +63,20 @@ GuiPick gui_of(const TestPick& p, const std::string& folder) {
     return {};
 }
 
-std::vector<std::string> names_of(const GuiPick& g) {
+std::vector<std::string> gui_names(const GuiPick& g) {
     std::vector<std::string> out;
     for (const GuiTest& t : g.tests) out.push_back(t.name);
     return out;
 }
 
-std::vector<std::string> reasons_of(const GuiPick& g, const std::string& name) {
+std::vector<std::string> gui_reasons(const GuiPick& g, const std::string& name) {
     for (const GuiTest& t : g.tests)
         if (t.name == name) return t.reasons;
     return {};
 }
 
 // The line pick_lines prints for the runner of `folder`.
-std::string line_of(const TestPick& p, const std::string& folder) {
+std::string runner_line(const TestPick& p, const std::string& folder) {
     const std::string start = label_of(folder) + ":";
     for (const std::string& l : pick_lines(p))
         if (hydra::starts_with(l, start)) return l;
@@ -89,7 +89,7 @@ void check_all(const TestPick& p, const std::string& folder) {
     const GuiPick g = gui_of(p, folder);
     CHECK_FALSE(g.all.empty());
     CHECK(g.tests.empty());
-    CHECK(line_of(p, folder) == label_of(folder) + ": --all");
+    CHECK(runner_line(p, folder) == label_of(folder) + ": --all");
 }
 
 // Checks the runner of `folder` runs nothing.
@@ -97,7 +97,7 @@ void check_none(const TestPick& p, const std::string& folder) {
     const GuiPick g = gui_of(p, folder);
     CHECK(g.all.empty());
     CHECK(g.tests.empty());
-    CHECK(line_of(p, folder) == label_of(folder) + ": (none)");
+    CHECK(runner_line(p, folder) == label_of(folder) + ": (none)");
 }
 
 const std::string kPanelH =
@@ -183,14 +183,14 @@ TEST_CASE("precheck pick gui: a key in one GUI test function picks that test and
 
     const GuiPick ui = gui_of(p, kUi);
     CHECK(ui.all.empty());
-    CHECK(names_of(ui) == std::vector<std::string>{"one"});
-    CHECK(reasons_of(ui, "one") == std::vector<std::string>{"draw_panel"});
-    CHECK(line_of(p, kUi) == label_of(kUi) + ": --test one");
+    CHECK(gui_names(ui) == std::vector<std::string>{"one"});
+    CHECK(gui_reasons(ui, "one") == std::vector<std::string>{"draw_panel"});
+    CHECK(runner_line(p, kUi) == label_of(kUi) + ": --test one");
 
     const GuiPick pb = gui_of(p, kPb);
     CHECK(pb.all.empty());
-    CHECK(names_of(pb) == std::vector<std::string>{"pb-one"});
-    CHECK(line_of(p, kPb) == label_of(kPb) + ": --test pb-one");
+    CHECK(gui_names(pb) == std::vector<std::string>{"pb-one"});
+    CHECK(runner_line(p, kPb) == label_of(kPb) + ": --test pb-one");
 
     // Each picked test has its own why line, naming the key.
     const std::vector<std::string> lines = pick_lines(p);
@@ -208,10 +208,10 @@ TEST_CASE("precheck pick gui: a key in a helper picks every test that reaches th
     // "two" calls open_panel; "four" calls open_twice, which calls it.
     const GuiPick ui = gui_of(p, kUi);
     CHECK(ui.all.empty());
-    CHECK(names_of(ui) == std::vector<std::string>{"four", "two"});
-    CHECK(reasons_of(ui, "two") == std::vector<std::string>{"draw_other via open_panel"});
-    CHECK(reasons_of(ui, "four") == std::vector<std::string>{"draw_other via open_panel"});
-    CHECK(line_of(p, kUi) == label_of(kUi) + ": --test four --test two");
+    CHECK(gui_names(ui) == std::vector<std::string>{"four", "two"});
+    CHECK(gui_reasons(ui, "two") == std::vector<std::string>{"draw_other via open_panel"});
+    CHECK(gui_reasons(ui, "four") == std::vector<std::string>{"draw_other via open_panel"});
+    CHECK(runner_line(p, kUi) == label_of(kUi) + ": --test four --test two");
     check_none(p, kPb);
 }
 
@@ -270,7 +270,7 @@ TEST_CASE("precheck pick gui: what the picker cannot read runs every test of tha
         const TestPick p = fx.pick({{"src/ui/panel.cpp", panel_changing("draw_panel")}});
         REQUIRE_FALSE(p.whole_suite);
         check_all(p, kPb);
-        CHECK(names_of(gui_of(p, kUi)) == std::vector<std::string>{"one"});
+        CHECK(gui_names(gui_of(p, kUi)) == std::vector<std::string>{"one"});
     }
     SUBCASE("a key named outside every function") {
         std::map<std::string, std::string> base = gui_base();
@@ -283,7 +283,7 @@ TEST_CASE("precheck pick gui: what the picker cannot read runs every test of tha
         const TestPick p = fx.pick({{"src/ui/panel.cpp", panel_changing("draw_panel")}});
         REQUIRE_FALSE(p.whole_suite);
         check_all(p, kUi);
-        CHECK(names_of(gui_of(p, kPb)) == std::vector<std::string>{"pb-one"});
+        CHECK(gui_names(gui_of(p, kPb)) == std::vector<std::string>{"pb-one"});
     }
 }
 
@@ -294,7 +294,7 @@ TEST_CASE("precheck pick gui: a changed GUI test file picks the tests whose func
         tip.replace(tip.find("int q = 3;"), 10, "int q = 4;");
         const TestPick p = fx.pick({{"tests/ui/uitest_a.cpp", tip}});
         REQUIRE_FALSE(p.whole_suite);
-        CHECK(names_of(gui_of(p, kUi)) == std::vector<std::string>{"three"});
+        CHECK(gui_names(gui_of(p, kUi)) == std::vector<std::string>{"three"});
         check_none(p, kPb);
     }
     SUBCASE("a changed helper picks the tests that reach it") {
@@ -302,7 +302,7 @@ TEST_CASE("precheck pick gui: a changed GUI test file picks the tests whose func
         std::string tip = kUiTests;
         tip.replace(tip.find("{ open_panel(ctx); }"), 20, "{ open_panel(ctx); open_panel(ctx); }");
         const TestPick p = fx.pick({{"tests/ui/uitest_a.cpp", tip}});
-        CHECK(names_of(gui_of(p, kUi)) == std::vector<std::string>{"four"});
+        CHECK(gui_names(gui_of(p, kUi)) == std::vector<std::string>{"four"});
     }
     SUBCASE("a line outside every function picks every test the file registers") {
         // A using line declares no name, so it sits in no function. (A
@@ -313,6 +313,6 @@ TEST_CASE("precheck pick gui: a changed GUI test file picks the tests whose func
                                                    "using ::draw_other;\nvoid open_panel(int ctx);\n");
         const TestPick p = fx.pick({{"tests/ui/uitest_a.cpp", tip}});
         CHECK(gui_of(p, kUi).all.empty());
-        CHECK(names_of(gui_of(p, kUi)) == std::vector<std::string>{"four", "one", "three", "two"});
+        CHECK(gui_names(gui_of(p, kUi)) == std::vector<std::string>{"four", "one", "three", "two"});
     }
 }
