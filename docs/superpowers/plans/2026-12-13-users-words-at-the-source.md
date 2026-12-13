@@ -411,7 +411,7 @@ The end-of-turn pass of W10 gains one test: the turn's last message must have a 
 
 A turn that ends with no text owes nothing. Every other turn of the main session owes a read, with no exception by kind, because any rule that picked which messages matter would be a hook guessing at prose. This costs one claim-checker for each message the main session sends the user; "Questions" says so to the user, and W9 measures it.
 
-A next-step box of the turn is part of the turn's last message. The end-of-turn pass reads the box call's `recap`, `ask` and `actions` from the transcript record that holds it (P47), and the checker owes an OPTION line for each button, whatever LS4 finds about the call-time hook. So the question the user said narrowed the scope of what they asked for, sent through that box, is read at the end of the turn even if W2's fourth part cannot refuse it at the call.
+A next-step box of the turn is part of the turn's last message. The end-of-turn pass reads the box call's `recap`, `ask` and `actions` from the transcript record that holds it (P47), and the checker owes an OPTION line for each button, whatever LS4 finds about the call-time hook. So the box question of record 1226, which the user answered with "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b), is read at the end of the turn even if W2's fourth part cannot refuse it at the call.
 
 **Acceptance criteria.**
 
@@ -481,7 +481,7 @@ The next section's five items are the ones the main session's proposal put under
 
 ## Questions
 
-None. The first version's two questions are withdrawn, and the one the revision left is withdrawn too. Each asked the user to accept less than the approved proposal and the revision: a quote check for marked quotes only, chat text left to an optional check, and a later "option B" that built only the marked-quote chat check. The user's words on the first two are "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b), and this plan's own rule, stated above, is that no question asks the user to accept less. An option that gives up part of the user's words, with no code or harness line that blocks the full scope, is not a choice the user would want either way, so it is not asked. Cost is not a blocker. The plan builds the full scope: W10 and W11.
+None. The first version's two questions are withdrawn, and the one the revision left is withdrawn too. Each asked the user to accept less than the proposal and the revision: a quote check for marked quotes only, chat text left to an optional check, and a later "option B" that built only the marked-quote chat check. The user's words on the first two are "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b), and this plan's own rule, stated above, is that no question asks the user to accept less. An option that gives up part of the user's words, with no code or harness line that blocks the full scope, is not a choice the user would want either way, so it is not asked. Cost is not a blocker. The plan builds the full scope: W10 and W11.
 
 **What you will see once this is built (a statement, not a question).**
 
