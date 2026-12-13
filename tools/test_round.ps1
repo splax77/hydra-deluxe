@@ -4,7 +4,7 @@
 #
 # It asks the folder's own hydra_precheck which tests the range needs, runs
 # exactly the lines it prints, and writes every failure, whole, into one file.
-# docs/superpowers/plans/2026-12-13-test-loop.md, task B2, says why.
+# docs/superpowers/plans/2026-12-13-test-loop.md (removed; git show d05efc2ba:docs/superpowers/plans/2026-12-13-test-loop.md), task B2, says why.
 #
 # The steps:
 #   1. hydra_precheck --repo <folder> --tests <range>. Its lines are the round:
