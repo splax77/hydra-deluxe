@@ -2,8 +2,9 @@
 // docs/development.md, "The merge test picker", steps 2, 4, 5 and 6.
 // It reads the range's changed names (changed_names.h), follows one level
 // of callers, finds the test files that name any of those keys, and decides
-// when the whole suite runs instead. It prints nothing; the exe's --tests
-// mode prints the result.
+// when the whole suite runs instead. The same keys pick each GUI runner's
+// tests by name (the GUI steps of that section). It prints nothing; the
+// exe's --tests mode prints the result.
 #pragma once
 
 #include <optional>
@@ -79,13 +80,54 @@ struct WholeSuite {
     int count = 0;
 };
 
+// One GUI test a range picks, by the name its runner's --test takes, and
+// every reason it was picked, in the order found.
+struct GuiTest {
+    std::string name;
+    std::vector<std::string> reasons;
+};
+
+// What one GUI runner runs for a range (docs/development.md, "The merge test
+// picker", the GUI steps). `label` is the line's first word, which the
+// round's tooling reads.
+struct GuiPick {
+    std::string label;           // kGuiRunners' label: "uitest" or "pb_uitest"
+    std::string all;             // not empty: run every test, and this is why
+    std::vector<GuiTest> tests;  // in byte order of name; empty with `all` empty: run none
+};
+
 struct TestPick {
     std::vector<PickedTest> tests;  // in byte order of file name
     std::vector<PickName> names;
     std::vector<CallerKey> callers;
     std::vector<CommonName> common;
     std::optional<WholeSuite> whole_suite;  // set: run everything, `tests` is empty
+    std::vector<GuiPick> gui;               // one per GUI runner, in kGuiRunners' order
 };
+
+// How a runner's test files register a test under the name --test takes.
+// Each runner has one form: hydra_uitest's register_test calls register the
+// live mode and the script runner, which --test and --all never run
+// (tests/ui/uitest_main.cpp), so only its table rows are tests.
+enum class Registration {
+    TableRow,      // {"name", function} in a list of tests
+    RegisterCall,  // register_test(harness, "name", function)
+};
+
+// One GUI runner: the label its line starts with, the folder its own test
+// files sit in and how they register a test.
+struct GuiRunner {
+    const char* label;
+    const char* folder;  // ends in '/'
+    Registration form;
+};
+
+constexpr GuiRunner kGuiRunners[] = {{"uitest", "tests/ui/", Registration::TableRow},
+                                     {"pb_uitest", "tests/pb_ui/", Registration::RegisterCall}};
+
+// The CMake library both GUI runners link: a change to one of its files runs
+// every test of both.
+constexpr const char* kGuiEngineLibrary = "hydra_uitest_engine";
 
 // The reason ("build file", "test harness", or the header-includer rule
 // with its count) the change of `file` runs the whole suite, or nothing.
@@ -101,7 +143,9 @@ std::optional<WholeSuite> shared_code(Repo& repo, const std::string& rev, const 
 TestPick pick_tests(Repo& repo, const Range& range, const PickLimits& limits = {});
 
 // The lines `hydra_precheck --tests` prints for `pick`, in the shape of
-// docs/development.md, "The merge test picker", step 6: tests, always, names, callers, common, then the why lines.
+// docs/development.md, "The merge test picker", step 6 and the GUI steps:
+// tests, always, each GUI runner's line with its why lines, names, callers,
+// common, then the why lines of the tests line.
 std::vector<std::string> pick_lines(const TestPick& pick);
 
 }  // namespace precheck

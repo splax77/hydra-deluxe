@@ -376,6 +376,149 @@ bool defines_constant(const std::string& cmake, const std::string& constant) {
     return false;
 }
 
+// The files `add_library(<target> ...)` lists in `cmake` (comments blanked),
+// or nothing when `cmake` has no such call.
+std::optional<std::vector<std::string>> library_files(const std::string& cmake, const std::string& target) {
+    static const std::set<std::string> kKeywords = {"STATIC", "SHARED", "MODULE",           "OBJECT",
+                                                    "INTERFACE", "IMPORTED", "EXCLUDE_FROM_ALL"};
+    for (size_t h : word_hits(cmake, "add_library")) {
+        const size_t open = skip_space(cmake, h + std::string("add_library").size());
+        if (open >= cmake.size() || cmake[open] != '(') continue;
+        const size_t close = cmake.find(')', open);
+        if (close == std::string::npos) continue;
+        std::istringstream words(cmake.substr(open + 1, close - open - 1));
+        std::string name;
+        if (!(words >> name) || name != target) continue;
+        std::vector<std::string> out;
+        for (std::string w; words >> w;)
+            if (!kKeywords.count(w)) out.push_back(w);
+        return out;
+    }
+    return std::nullopt;
+}
+
+// One test a GUI test file registers: the name --test takes, the function
+// that runs it, and the line the registration sits on.
+struct Registered {
+    std::string name;
+    std::string fn;
+    int line = 0;
+};
+
+struct Registrations {
+    std::vector<Registered> list;
+    std::optional<int> unreadable;  // the line of a registration the picker cannot read
+};
+
+// A test name the runner's line can carry: the line separates its words by
+// spaces, so a name holding one is no test name.
+bool test_name_ok(const std::string& name) {
+    if (name.empty()) return false;
+    for (char c : name)
+        if (hydra::is_ascii_space(c) || c == '"' || c == '\\') return false;
+    return true;
+}
+
+// The string literal starting at `at` in `text` (a view with its strings
+// kept): its inside, with `at` moved past the closing quote.
+bool read_literal(const std::string& text, size_t& at, std::string& out) {
+    if (at >= text.size() || text[at] != '"') return false;
+    const size_t close = text.find('"', at + 1);
+    if (close == std::string::npos) return false;
+    out = text.substr(at + 1, close - at - 1);
+    at = close + 1;
+    return true;
+}
+
+// The function named from `at` on, after any "&": a plain or qualified name,
+// whose last part is kept. `at` moves past it.
+bool read_function(const std::string& text, size_t& at, std::string& out) {
+    at = skip_space(text, at);
+    if (at < text.size() && text[at] == '&') at = skip_space(text, at + 1);
+    for (;;) {
+        if (at >= text.size() || !ident_start(text[at])) return false;
+        size_t e = at;
+        while (e < text.size() && word_char(text[e])) ++e;
+        out = text.substr(at, e - at);
+        const size_t colon = skip_space(text, e);
+        if (text.compare(colon, 2, "::") != 0) {
+            at = e;
+            return true;
+        }
+        at = skip_space(text, colon + 2);
+    }
+}
+
+// The tests `view` registers in `form`. A register_test call whose arguments
+// are not a harness, a name and a function is unreadable.
+Registrations registrations(const View& view, Registration form) {
+    Registrations out;
+    const std::string& code = view.code;
+    const std::string& text = view.no_comments;
+    if (form == Registration::TableRow) {
+        for (size_t i = code.find('{'); i != std::string::npos; i = code.find('{', i + 1)) {
+            size_t at = skip_space(text, i + 1);
+            std::string name, fn;
+            if (!read_literal(text, at, name)) continue;
+            at = skip_space(text, at);
+            if (at >= text.size() || text[at] != ',') continue;
+            ++at;
+            if (!read_function(text, at, fn)) continue;
+            at = skip_space(text, at);
+            if (at >= text.size() || text[at] != '}' || !test_name_ok(name)) continue;
+            out.list.push_back({name, fn, view.line_of(i)});
+        }
+        return out;
+    }
+    for (size_t h : paren_hits(code, "register_test")) {
+        // The first argument ends at the first "," outside brackets.
+        size_t i = code.find('(', h) + 1;
+        for (int depth = 0; i < code.size(); ++i) {
+            const char c = code[i];
+            if (c == '(' || c == '[' || c == '{') ++depth;
+            else if (c == ')' || c == ']' || c == '}') {
+                if (depth == 0) break;
+                --depth;
+            } else if (c == ',' && depth == 0)
+                break;
+        }
+        std::string name, fn;
+        bool ok = i < code.size() && code[i] == ',';
+        size_t at = ok ? skip_space(text, i + 1) : 0;
+        ok = ok && read_literal(text, at, name) && test_name_ok(name);
+        if (ok) {
+            at = skip_space(text, at);
+            ok = at < text.size() && text[at] == ',';
+        }
+        if (ok) {
+            ++at;
+            ok = read_function(text, at, fn);
+        }
+        if (ok) {
+            at = skip_space(text, at);
+            ok = at < text.size() && text[at] == ')';
+        }
+        if (!ok) {
+            if (!out.unreadable) out.unreadable = view.line_of(h);
+            continue;
+        }
+        out.list.push_back({name, fn, view.line_of(h)});
+    }
+    return out;
+}
+
+// The names of what `found` (changed_names' output for one spot) sits in:
+// the functions and types whose body holds the spot, or, at file level,
+// what the declaration holding it declares. `self` is left out.
+std::vector<std::string> holders(const std::vector<ChangedName>& found, const std::string& self) {
+    std::vector<std::string> body, other;
+    for (const ChangedName& c : found) {
+        if (c.name == self) continue;
+        (c.kind == NameKind::Body ? body : other).push_back(c.name);
+    }
+    return body.empty() ? other : body;
+}
+
 // Whether a masked line opens with an if, else if or case.
 bool guard_line(const std::string& line) {
     std::string t = trim(line);
@@ -394,25 +537,31 @@ public:
         : repo_(repo), range_(range), limits_(limits), views_(repo), tip_includes_(repo, views_, range.tip) {}
 
     TestPick run() {
-        const std::vector<std::string> changed =
-            repo_.git({"diff", "--name-only", "--no-color", "--no-renames", range_.base, range_.tip});
+        changed_ = repo_.git({"diff", "--name-only", "--no-color", "--no-renames", range_.base, range_.tip});
+        pick_hydra_tests();
+        pick_gui();
+        return out_;
+    }
+
+private:
+    // Steps 2 to 6: the tests line.
+    void pick_hydra_tests() {
         // Step 2: shared code decides before any name work. A version bump
         // alone in the root build file is the one build-file edit that does
         // not: the tests naming the version's constants run instead.
-        std::vector<std::string> version_keys;
-        for (const std::string& f : changed) {
+        for (const std::string& f : changed_) {
             if (f == kRootCmake) {
-                version_keys = version_bump_constants();
-                if (!version_keys.empty()) continue;
+                version_keys_ = version_bump_constants();
+                if (!version_keys_.empty()) continue;
             }
             if (std::optional<WholeSuite> w = shared_code_in(f, tip_includes_, limits_.header_includers)) {
                 out_.whole_suite = w;
-                return out_;
+                return;
             }
         }
         collect_names();
         collect_callers();
-        for (const std::string& f : changed) {
+        for (const std::string& f : changed_) {
             if (!tip_includes_.has(f)) continue;  // deleted at the tip
             if (runnable_test(f)) add_reason(f, "changed in range");
             if (helper_header(f))
@@ -420,7 +569,7 @@ public:
                     if (runnable_test(inc)) add_reason(inc, f + " changed in range");
         }
         grep_tests();
-        for (const std::string& key : version_keys)
+        for (const std::string& key : version_keys_)
             for (const std::string& t : tests_naming(key))
                 add_reason(t, key + " (version bump in " + kRootCmake + ")");
         if (!out_.whole_suite && static_cast<int>(picks_.size()) > limits_.pick_size)
@@ -429,16 +578,235 @@ public:
                            static_cast<int>(picks_.size())};
         if (!out_.whole_suite)
             for (const auto& [file, reasons] : picks_) out_.tests.push_back({file, reasons});
-        return out_;
     }
 
-private:
+    // ------------------------------------------------------- GUI steps
+
+    // The files of the GUI engine library both runners link: each file its
+    // add_library lists, and each file in a runner's folder one of those
+    // includes directly. Nothing when CMakeLists.txt lists no such library.
+    std::optional<std::set<std::string>> engine_files() {
+        const std::optional<std::vector<std::string>> listed = library_files(cmake_text(), kGuiEngineLibrary);
+        if (!listed) return std::nullopt;
+        std::set<std::string> out(listed->begin(), listed->end());
+        for (const std::string& f : *listed)
+            for (const std::string& h : tip_includes_.included_by(f))
+                for (const GuiRunner& r : kGuiRunners)
+                    if (starts_with(h, r.folder)) out.insert(h);
+        return out;
+    }
+
+    // The keys the GUI tests are searched for: the tests line's keys, less
+    // the common ones, which pick nothing there either.
+    std::vector<std::string> gui_keys() const {
+        std::set<std::string> common;
+        for (const CommonName& c : out_.common) common.insert(c.name);
+        std::vector<std::string> keys;
+        auto add = [&](const std::string& k) {
+            if (!common.count(k) && std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+        };
+        for (const PickName& n : out_.names) add(n.name);
+        for (const CallerKey& k : out_.callers) add(k.key);
+        for (const std::string& k : version_keys_) add(k);
+        return keys;
+    }
+
+    // The GUI steps: one GuiPick per runner. The whole hydra_tests suite
+    // running is the first of the three cases that run every GUI test.
+    void pick_gui() {
+        for (const GuiRunner& r : kGuiRunners) out_.gui.push_back(GuiPick{r.label, "", {}});
+        if (out_.whole_suite) {
+            for (GuiPick& g : out_.gui) g.all = "the whole hydra_tests suite runs (" + out_.whole_suite->rule + ")";
+            return;
+        }
+        const std::optional<std::set<std::string>> engine = engine_files();
+        if (!engine) {
+            for (GuiPick& g : out_.gui)
+                g.all = std::string("CMakeLists.txt lists no ") + kGuiEngineLibrary + " library to tell its files apart";
+            return;
+        }
+        size_t i = 0;
+        for (const GuiRunner& r : kGuiRunners) {
+            GuiRunnerPick pick(*this, r, *engine, out_.gui[i++]);
+            pick.run();
+        }
+    }
+
+    // One runner's pick, the GUI steps in order.
+    class GuiRunnerPick {
+    public:
+        GuiRunnerPick(Picker& p, const GuiRunner& runner, const std::set<std::string>& engine, GuiPick& out)
+            : p_(p), runner_(runner), engine_(engine), out_(out) {}
+
+        void run() {
+            // The runner's own test files at the tip and what each registers.
+            for (const std::string& f : p_.tip_includes_.files()) {
+                if (!starts_with(f, runner_.folder) || !is_cpp(f) || engine_.count(f)) continue;
+                const Registrations regs = registrations(p_.views_.get(p_.range_.tip, f), runner_.form);
+                if (regs.unreadable) {
+                    out_.all = f + ":" + std::to_string(*regs.unreadable) + " registers a test the picker cannot read";
+                    return;
+                }
+                files_.push_back(f);
+                regs_[f] = regs.list;
+                for (const Registered& x : regs.list) tests_of_[x.fn].push_back(x.name);
+            }
+            // A file of the runner itself: an engine file, or a file in the
+            // runner's folder that registers no test.
+            for (const std::string& f : p_.changed_) {
+                if (engine_.count(f)) {
+                    out_.all = f + " is a file of " + kGuiEngineLibrary + ", which both GUI runners link";
+                    return;
+                }
+                if (!starts_with(f, runner_.folder)) continue;
+                const auto it = regs_.find(f);
+                if (it == regs_.end() || it->second.empty()) {
+                    out_.all = f + (p_.tip_includes_.has(f) ? " registers no test" : " is deleted") +
+                               ", so it is the runner's own file";
+                    return;
+                }
+            }
+            if (!changed_test_files() || !key_hits()) return;
+            for (const auto& [name, reasons] : picks_) out_.tests.push_back({name, reasons});
+        }
+
+    private:
+        Picker& p_;
+        const GuiRunner& runner_;
+        const std::set<std::string>& engine_;
+        GuiPick& out_;
+        std::vector<std::string> files_;                                // the runner's own test files
+        std::map<std::string, std::vector<Registered>> regs_;           // by file
+        std::map<std::string, std::vector<std::string>> tests_of_;      // function -> test names
+        std::map<std::string, std::vector<std::string>> picks_;         // test name -> reasons
+        std::map<std::string, std::vector<std::string>> callers_;       // callers_of, by function
+
+        void add(const std::string& name, const std::string& reason) {
+            std::vector<std::string>& r = picks_[name];
+            if (std::find(r.begin(), r.end(), reason) == r.end()) r.push_back(reason);
+        }
+
+        // Every test whose function is one of `start` or calls one, through
+        // helpers that call helpers, in the runner's own test files. A test
+        // reached through a helper says which helper.
+        void walk(const std::vector<std::string>& start, const std::string& reason) {
+            std::set<std::string> seen;
+            std::vector<std::pair<std::string, std::string>> todo;  // function, the helper it came from
+            for (const std::string& fn : start) todo.push_back({fn, ""});
+            while (!todo.empty()) {
+                const auto [fn, from] = todo.back();
+                todo.pop_back();
+                if (!seen.insert(fn).second) continue;
+                const auto t = tests_of_.find(fn);
+                if (t != tests_of_.end())
+                    for (const std::string& name : t->second) add(name, from.empty() ? reason : reason + " via " + from);
+                const std::string via = from.empty() ? fn : from;
+                for (const std::string& caller : callers_of(fn))
+                    if (!seen.count(caller)) todo.push_back({caller, via});
+            }
+        }
+
+        // What each mention of `fn` in the runner's own test files sits in;
+        // found once per function.
+        const std::vector<std::string>& callers_of(const std::string& fn) {
+            const auto memo = callers_.find(fn);
+            if (memo != callers_.end()) return memo->second;
+            std::vector<std::string> out;
+            for (const std::string& f : files_) {
+                const View& v = p_.views_.get(p_.range_.tip, f);
+                for (size_t h : word_hits(v.code, fn))
+                    for (const std::string& caller : holders(names_at(v, h), fn))
+                        if (std::find(out.begin(), out.end(), caller) == out.end()) out.push_back(caller);
+            }
+            return callers_[fn] = out;
+        }
+
+        // Step 4 of the GUI steps: a test file the range changes picks the
+        // tests whose functions hold a changed line, and a changed
+        // registration its own test; a changed line outside every function
+        // picks every test the file registers.
+        bool changed_test_files() {
+            const ChangedLines& lines = *p_.lines_;
+            for (const std::string& f : files_) {
+                const bool added = lines.added.has_file(f);
+                const auto gone = lines.deleted.find(f);
+                if (!added && gone == lines.deleted.end()) continue;
+                const std::string reason = f + " changed in range";
+                bool whole_file = false;
+                if (added) {
+                    const View& v = p_.views_.get(p_.range_.tip, f);
+                    const Braces braces(v.code);
+                    for (int n : lines.added.lines(f, v.line_count())) {
+                        bool registration = false;
+                        for (const Registered& x : regs_[f])
+                            if (x.line == n) {
+                                add(x.name, reason);
+                                registration = true;
+                            }
+                        const std::vector<std::string> in = holders(changed_names(v, braces, {n}), "");
+                        if (!in.empty()) walk(in, reason);
+                        else if (!registration) whole_file = true;
+                    }
+                }
+                if (gone != lines.deleted.end() && !gone->second.empty()) {
+                    const View& v = p_.views_.get(p_.range_.base, f);
+                    const Braces braces(v.code);
+                    for (int n : gone->second) {
+                        const std::vector<std::string> in = holders(changed_names(v, braces, {n}), "");
+                        if (!in.empty()) walk(in, reason);
+                        else whole_file = true;
+                    }
+                }
+                if (whole_file)
+                    for (const Registered& x : regs_[f]) add(x.name, f + " changed outside every function");
+            }
+            return true;
+        }
+
+        // Steps 1 to 3 of the GUI steps: each key the runner's test files
+        // name picks the tests that reach the function it is named in. A
+        // file must reach the key's declaring header, as on the tests line.
+        // A mention the picker cannot place in a function or declaration
+        // runs every test of the runner.
+        bool key_hits() {
+            for (const std::string& key : p_.gui_keys()) {
+                const std::optional<std::set<std::string>> scope = p_.test_scope(key);
+                for (const std::string& f : files_) {
+                    if (scope && !scope->count(f)) continue;
+                    const View& v = p_.views_.get(p_.range_.tip, f);
+                    for (size_t h : word_hits(v.code, key)) {
+                        const std::vector<std::string> in = holders(names_at(v, h), key);
+                        if (in.empty()) {
+                            out_.all = f + ":" + std::to_string(v.line_of(h)) + " names " + key +
+                                       " outside any function the picker can place";
+                            return false;
+                        }
+                        walk(in, key);
+                    }
+                }
+            }
+            return true;
+        }
+    };
+
+    // CMakeLists.txt at the tip, comments blanked; read once.
+    const std::string& cmake_text() {
+        if (!cmake_) {
+            const std::optional<std::string> raw = repo_.files().raw(range_.tip, "CMakeLists.txt");
+            cmake_ = raw ? cmake_code(tip_text_form(*raw)) : std::string();
+        }
+        return *cmake_;
+    }
+
     Repo& repo_;
     const Range& range_;
     PickLimits limits_;
     ViewCache views_;
     IncludeMap tip_includes_;
     TestPick out_;
+    std::vector<std::string> changed_;             // every file the range changes, deleted ones too
+    std::vector<std::string> version_keys_;        // version_bump_constants, when the bump is alone
+    std::optional<ChangedLines> lines_;            // the range's changed lines; set by collect_names
     std::map<std::string, size_t> name_index_;
     std::map<std::string, std::vector<std::string>> picks_;
     // Every production file each changed name came from, either side.
@@ -519,14 +887,10 @@ private:
         if (!tip_includes_.has(file) || !is_cpp_implementation(file) ||
             !defines_main(views_.get(range_.tip, file).code))
             return nullptr;
-        if (!cmake_) {
-            const std::optional<std::string> raw = repo_.files().raw(range_.tip, "CMakeLists.txt");
-            cmake_ = raw ? cmake_code(tip_text_form(*raw)) : std::string();
-        }
-        const std::vector<std::string> targets = exe_targets_listing(*cmake_, file);
+        const std::vector<std::string> targets = exe_targets_listing(cmake_text(), file);
         if (targets.size() != 1) return nullptr;  // two exes share the file: their tests are not told apart
         const std::string constant = exe_constant(targets.front());
-        if (!defines_constant(*cmake_, constant)) return nullptr;
+        if (!defines_constant(cmake_text(), constant)) return nullptr;
         std::vector<std::string> tests = tests_naming(constant);
         if (tests.empty()) return nullptr;
         slot = ExeTests{targets.front(), tests};
@@ -582,7 +946,8 @@ private:
     }
 
     void collect_names() {
-        const ChangedLines lines = ChangedLines::from_diff(repo_, range_.base, range_.tip);
+        lines_ = ChangedLines::from_diff(repo_, range_.base, range_.tip);
+        const ChangedLines& lines = *lines_;
         for (const std::string& f : lines.added.files()) {
             if (test_file(f) || !is_cpp(f)) continue;
             const View& view = views_.get(range_.tip, f);
@@ -870,6 +1235,23 @@ std::vector<std::string> pick_lines(const TestPick& pick) {
     // filter, so each check is its own command.
     lines.push_back("always: \"-sf=*single_owner*\"");
     lines.push_back("always: \"-sf=*test_precheck*\"");
+
+    // Each GUI runner's arguments, then why each test was picked. They come
+    // before the names so the tests line's why lines stay last.
+    for (const GuiPick& g : pick.gui) {
+        std::string line = g.label + ":";
+        if (!g.all.empty()) line += " --all";
+        else if (g.tests.empty()) line += " (none)";
+        else
+            for (const GuiTest& t : g.tests) line += " --test " + t.name;
+        lines.push_back(line);
+        if (!g.all.empty()) lines.push_back("why: " + g.label + " --all  " + g.all);
+        for (const GuiTest& t : g.tests) {
+            std::string why = "why: " + g.label + " " + t.name + " ";
+            for (size_t i = 0; i < t.reasons.size(); ++i) why += (i ? "; " : " ") + t.reasons[i];
+            lines.push_back(why);
+        }
+    }
 
     std::string names = "names:";
     for (const PickName& n : pick.names)

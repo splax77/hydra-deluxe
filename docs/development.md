@@ -676,6 +676,37 @@ in short; the code named at each step owns the exact rule.
    range changes is always picked.
 6. It applies the two size rules, then prints (`pick_lines`).
 
+The same run picks the GUI tests. It prints one more line for each GUI
+runner: `uitest:` for `hydra_uitest` and `pb_uitest:` for
+`hydra_pathbuilder_uitest`. A line holds `--all`, `--test <name>` once per
+picked test, or `(none)`, and a round runs the runner with those arguments.
+A `why:` line under it says why each test was picked. The runners, their
+folders and how each registers a test are `kGuiRunners` in
+`tools/precheck/test_pick.h`; the steps are `GuiRunnerPick` in
+`tools/precheck/test_pick.cpp`.
+
+1. Each key from steps 3 and 4 that is not a common name is looked for in the
+   runner's own test files, with the same declaring-header rule as the tests
+   line (`test_scope`).
+2. A mention picks the test whose function it sits in. A test's name is read
+   from its registration beside the function (`registrations`).
+3. A mention in a helper picks every test whose function calls that helper,
+   through helpers that call helpers (`walk`).
+4. A GUI test file the range changes picks the tests whose functions hold a
+   changed line, and a changed registration picks its own test. A changed
+   line outside every function picks every test the file registers
+   (`changed_test_files`).
+
+Three cases run every test of a runner, and nothing else does. The first is
+the whole `hydra_tests` suite running (`pick_gui`). The second is a change to
+the runner's own code: a file in its folder that registers no test, or a
+file of the engine library both runners link (`kGuiEngineLibrary`), which
+runs both. The third is what the picker cannot read: a registration it
+cannot parse, or a mention it cannot place in a function. A change to screen
+code that no GUI test names picks no GUI test. The user chose this, "Names
+only", in session 0c531333-c9c0-432a-bc4c-c52578e64dde. The cases are tested
+in `tests/test_precheck_pick_gui.cpp`.
+
 The user set the three limits on 2026-10-25, in their words: "Approved with
 the recommended answers: Q1 30, Q2 40, Q3 20, Q4 one level with selector
 values, Q5 C++ only now." Q1: a name mentioned by more than 30 test files
