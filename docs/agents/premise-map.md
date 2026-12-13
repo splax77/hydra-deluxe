@@ -1,6 +1,6 @@
 # Premise maps: what a plan's facts and choices stand on
 
-This page covers both of a plan's maps. The Premise map proves the facts a plan stands on. The Promise map's "Chosen by" column says who chose each promise; "Who chose each promise" below is the one home of that rule.
+This page covers both of a plan's maps, and the table of what a plan leaves out. The Premise map proves the facts a plan stands on. The Promise map's "Chosen by" column says who chose each promise; "Who chose each promise" below is the one home of that rule. "The Out of scope table" below gives the shape of that table.
 
 A premise is a fact a plan uses but does not build. "A kit on Player1 makes a drums player" is one. "Window Map has Star Power phrases" is another. Both once sat in a plan as flat sentences with their source never opened, and both were false. Facts like these cost live runs. A plan already proves every promise it makes in its Promise map (a table that ties each promise to a task and a check). The Premise map is the other half: it proves the facts the plan stands on.
 
@@ -77,16 +77,34 @@ A fact needs a source, and so does a choice. A plan can set a binding rule nobod
 
 So the Promise map has five columns: Promise, Plan line, Chosen by, Task, and The check that proves it. The Chosen by cell holds one of two things.
 
-1. The user's own words, written as a Confirmed ruling line is written but without its date: `"<exact words>" (session <id>)` for words the user typed, or `chose "<label>" to "<whole question>" (session <id>)` for a label the user clicked. The hook gives the cell to the ruling gate's words test, so a quote passes only when the user typed it in that session, and a label only when the user chose it for that exact question. A next-step-box click is a chosen label, never typed words. Words copied from a ruling line or a session card pass too, because the words test reads the transcript, or the card when the transcript is gone, for the session named.
-2. `question N`, where N is a numbered item under the plan's own heading that starts `## Questions`.
+1. The user's own words, written as a Confirmed ruling line is written but without its date: `"<exact words>" (session <id>)` for words the user typed, or `chose "<label>" to "<whole question>" (session <id>)` for a label the user clicked. The hook gives the cell to the ruling gate's words test, so a quote passes only when the user typed it in that session, and a label only when the user chose it for that exact question. A next-step-box click is a chosen label, never typed words. The words test reads the transcript of the session named, and its card only when that transcript is gone. So words copied from a ruling line or a session card pass only when the user typed them in the transcript, or, with the transcript gone, when the card holds them.
+2. `question N`, where N is a numbered item under the plan's own heading that starts `## Questions`. This is only for a real choice between options the user would want either way.
 
 Anything else is refused: an empty cell, the plan's own text, another plan, a handoff, an agent's message, a paraphrase.
 
+**A question never narrows the request.** `question N` never passes a line that removes or narrows something the user asked for. That covers a row of the Out of scope table, a reviewer's line naming a place where the plan does less than the proposal, and a Promise row that does less than the proposal. The hook refuses `question N` in the first two: `premise_evidence.py` on an Out of scope row, and `handback_lines.py` on the reviewer's line. It cannot tell from a Promise row whether the promise does less than the proposal, so the plan's reviewer finds that (`docs/agents/doc-review.md`, step 2, "Plans"). When the plan cannot deliver part of what the user asked for, it names a cited blocker: the code or harness line that blocks the part, quoted, and what would remove it. `handback_lines.py` owns the cited blocker's form. An item under `## Questions` that would narrow the request states that blocker and asks the user how to remove it, with the full scope as the default. It never asks the user to accept less.
+
 **Standing rules get no row.** A promise is a must, never or limit the plan itself sets. A rule the plan obeys because a rules page already says it, such as "A step holds at most one `(never tried)` call" from "The call list of a live step" below, is not a promise of the plan. The plan names that page and line in its text and gives it no Promise row.
 
-**What the hook checks.** When a reviewer stamps a range that changes a plan under `docs/plans/` or `docs/superpowers/plans/`, the hook judges each Promise row the range added or changed. A map with no Chosen by column fails every judged row. A failure refuses the stamp, and the refusal names each row with its fix. A plan that already existed at Hydra commit `336c65bac` is not judged for Chosen by, because the user chose to hold only new plans to it ("Only new plans", session 75f70577); its Premise rows are still judged. `premise_evidence.py` in the hooks' gates folder owns this check.
+**What the hook checks.** When a reviewer stamps a range that changes a plan under `docs/plans/` or `docs/superpowers/plans/`, the hook judges each Promise row the range added or changed. A map with no Chosen by column fails every judged row. A failure refuses the stamp, and the refusal names each row with its fix. A plan that already existed at Hydra commit `336c65bac` is not judged for its Promise rows' Chosen by, because the user chose to hold only new plans to it ("Only new plans", session 75f70577); its Premise rows and its Out of scope rows are still judged. The hook also sends every quote marked as the user's, on any plan line the range added or changed, to the same words test. `premise_evidence.py` in the hooks' gates folder owns this check.
 
 **What the reviewer checks.** The hook checks a cell's form, not its meaning. A quote or a question can be real and still not be about the choice it is cited for, such as a question that took the choice as given instead of asking it. The plan's reviewer reads each cell against its promise, and checks each standing rule the plan names against the line it cites. `docs/agents/doc-review.md`, step 2, "Plans", says how, together with the reviewer's comparison of the plan with the proposal the user answered.
+
+## The Out of scope table
+
+Everything a plan leaves out of what the user asked for sits in one table. That covers each "out of scope", "deferred" and "approved as drawn" item: each is a row, with its kind written in the Item cell. The plan's reviewer treats such an item written anywhere else in the plan as a finding, because no hook can find it in prose (`docs/agents/doc-review.md`, step 2, "Plans").
+
+The table sits under a heading that is exactly `## Out of scope`. The hook also reads a heading of that level that starts with those words, in any case, so renaming the heading does not hide what is under it. The table's first column is the Item. It also has a "Chosen by" column, which the hook finds by its header name.
+
+| Item | Chosen by |
+|---|---|
+| the thing left out, and whether it is out of scope, deferred or approved as drawn | the user's words that left it out, or a cited blocker |
+
+The Chosen by cell holds one of two things. The first is the user's own words, written and tested the same way as item 1 of "Who chose each promise" above. The second is a cited blocker, whose form `handback_lines.py` owns: the code or harness line that keeps the item out, quoted, and what would remove it. A numbered question never passes a row, even one the plan asks ("A question never narrows the request" above). When an item has neither the user's words nor a blocker, it is not out of scope: give it a task.
+
+Every other line under the heading, such as a list item or a sentence, is read as an exclusion with no Chosen by cell, so it is refused. Keep explaining text outside the section. A line that says only "None" or "None." is the one exception: it says the plan leaves nothing out. A table with no Chosen by column fails every row the hook judges. A plan with no Out of scope heading is not refused for lacking one.
+
+The hook judges each row the reviewed range added or changed, in every plan under `docs/plans/` or `docs/superpowers/plans/`, old plans included, and a failing row refuses the stamp. `premise_evidence.py` in the hooks' gates folder owns this check.
 
 ## The call list of a live step
 
@@ -114,7 +132,7 @@ A blind list is a second reading of the job, written by someone who never saw th
 
 **Where it goes.** The main session pastes the scout's paragraph and table into the plan, unchanged, under a heading that is exactly `## Blind list`, before the plan goes to review.
 
-**Who answers it.** The plan's reviewer answers every item. Each one is either a fact the map already has a row for, a fact the reviewer adds as a new row, or an item the plan does not need, with the reason. The reviewer's hand-back holds one line per item, in the form `handback_lines.py` in `C:\Users\Patrick\.claude\gates\` owns, and the hook refuses the reviewer's stamp line when an item has no line.
+**Who answers it.** The plan's reviewer answers every item. Each one is either a fact the map already has a row for, a fact the reviewer adds as a new row, or an item the plan does not need, with the reason. A reason alone never dismisses an item. The reason carries a cited line with its quote, or the user's words in the marked form of "Who chose each promise" above, and the hook checks either one: the quote against the cited lines on disk, and the words against the session's transcript, or its card when the transcript is gone. The reviewer's hand-back holds one line per item, in the form `handback_lines.py` in `C:\Users\Patrick\.claude\gates\` owns, and the hook refuses the reviewer's stamp line when an item has no line, or when a dismissal carries only a reason.
 
 A plan reviewed with no blind list is not refused, because a small plan the user asked for directly is normal work. The user is shown one line saying the plan had none.
 
