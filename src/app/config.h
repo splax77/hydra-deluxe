@@ -63,6 +63,11 @@ const GameRules& game_rules(GameMode mode);
 // The mode's settings file takes only these names.
 const std::vector<Difficulty>& offered_difficulties(GameMode mode);
 
+// The difficulty a mode's fresh settings start on. The mode's game names it
+// (GameRules::default_difficulty); this is that field's one reader.
+// Settings::defaults is its one caller.
+Difficulty default_difficulty(GameMode mode);
+
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
 // saves it; the app keeps which mode it opens in. Every function in this
 // file that takes no mode and reads a mode's file or limits reads this one,
@@ -238,6 +243,7 @@ struct Settings {
     std::vector<std::string> chartfolders;
     bool is_rescan = false;
 
+    // A mode's own starting difficulty is the one Settings::defaults sets.
     std::string view_difficulty = "Expert";
     bool view_prodrums = true;
     bool view_bass2x = true;
@@ -329,6 +335,12 @@ struct Settings {
     // user's to edit, the app only reads it.
     core::Rules rules = core::default_rules();
 
+    // The settings `mode` starts on: a default-constructed Settings with the
+    // mode's own default_difficulty. A missing file loads these, and the
+    // reset and analysis_changes compare against the open mode's. Read a
+    // mode's defaults here, never from a default-constructed Settings.
+    static Settings defaults(GameMode mode);
+
     static Settings load();
     // The settings a command-line run works under: load()'s, except the fill
     // rule, which comes from the run's own kLegacyFillsFlag and never from
@@ -342,7 +354,7 @@ struct Settings {
 
     // Explicit-path forms, so tests can round-trip through a temp file
     // without touching the real INI. load/save delegate here. A missing file
-    // loads the defaults. A line the file can't hold throws
+    // loads the mode's defaults (defaults). A line the file can't hold throws
     // SettingsFileError naming the file, the key and the value (D270 call 4);
     // a retired key (kRetiredSettingsKeys) is skipped. `mode` is the game
     // whose file it is: its limits hold the numbers (clamp), its difficulties
@@ -407,13 +419,13 @@ struct Settings {
     // std::runtime_error, naming the text, when no choice spells it.
     Settings with_known_chartmode(const std::string& chartmode) const;
 
-    // These settings with every field in kAnalysisFields put back to a
-    // default-constructed Settings'; the rest (folders, volume, rules) are
+    // These settings with every field in kAnalysisFields put back to the open
+    // mode's defaults (defaults); the rest (folders, volume, rules) are
     // kept. The panel's "Reset to defaults" button applies it.
     Settings with_analysis_defaults() const;
 
-    // The panel settings with a field in kAnalysisFields that differs from a
-    // default-constructed Settings', each once, in the panel's order: what
+    // The panel settings with a field in kAnalysisFields that differs from
+    // the open mode's defaults (defaults), each once, in the panel's order: what
     // with_analysis_defaults would undo. The settings button's summary words
     // these, so it only names what a reset undoes.
     std::vector<AnalysisSetting> analysis_changes() const;
@@ -467,8 +479,8 @@ int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag);
 inline constexpr const char* kResetToDefaultsLabel = "Reset to defaults";
 
 // One field of the analysis set: the Settings member, the panel setting it
-// belongs to and the key part it is filed under. Its default is the one a
-// default-constructed Settings holds.
+// belongs to and the key part it is filed under. Its default is the one
+// Settings::defaults holds for the open mode.
 struct AnalysisField {
     std::variant<std::string Settings::*, bool Settings::*, int Settings::*> member;
     AnalysisSetting setting;
