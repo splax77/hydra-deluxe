@@ -14,7 +14,8 @@
 #include "app/config.h"          // game_rules, GameMode
 #include "app/display_format.h"  // format_duration: the length line's owner
 #include "app/stagetour_library.h"
-#include "core/model.h"  // counted, group_thousands: the heading's count writers
+#include "core/model.h"    // counted, group_thousands: the heading's count writers
+#include "core/strutil.h"  // ends_with
 #include "core/winstr.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -100,21 +101,23 @@ TEST_CASE("stage tour list: the heading is the count alone, in each game's own w
     // the one count writer) and nothing after it; a narrowed list puts the
     // shown number and " of " in front. Stage Tour's fails if a game name
     // or any other tail follows the count.
+    // A whole list of several rows, a narrowed one, and a list of one row.
+    const size_t total = 95;
+    const size_t shown = 5;
+    const size_t one = 1;
     for (const app::GameMode mode : {app::GameMode::StageTour, app::GameMode::CloneHero}) {
         const hydra::GameRules& game = app::game_rules(mode);
         CAPTURE(game.game_name);
-        const std::string whole = hydra::counted(95, game.song_word, game.songs_word);
-        const std::string heading = hydra::ui::library_heading_count(95, 95, game);
+        const std::string whole = hydra::counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
+        const std::string heading = hydra::ui::library_heading_count(total, total, game);
         CHECK(heading == whole);
-        CHECK(hydra::ui::library_heading_count(5, 95, game) ==
-              hydra::group_thousands(5) + " of " + whole);
-        CHECK(hydra::ui::library_heading_count(1, 1, game) ==
-              hydra::counted(1, game.song_word, game.songs_word));
+        CHECK(hydra::ui::library_heading_count(shown, total, game) ==
+              hydra::group_thousands(static_cast<int64_t>(shown)) + " of " + whole);
+        CHECK(hydra::ui::library_heading_count(one, one, game) ==
+              hydra::counted(static_cast<int64_t>(one), game.song_word, game.songs_word));
         // The count's word is still the game's own: the heading ends with it,
         // and names no game.
-        const std::string many = game.songs_word;
-        REQUIRE(heading.size() >= many.size());
-        CHECK(heading.compare(heading.size() - many.size(), many.size(), many) == 0);
+        CHECK(hydra::ends_with(heading, game.songs_word));
         CHECK(heading.find(game.game_name) == std::string::npos);
     }
 }
