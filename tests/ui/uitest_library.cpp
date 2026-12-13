@@ -1374,17 +1374,19 @@ void test_library_layout(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.width, 1280);
+    IM_CHECK_EQ_NO_RET(h.width, 1280);
 
     // A long title opens the song panel, clicked by its title as every test
     // finds a row; then the library goes as narrow as it gets.
     const std::string title = "Tapestry of the Starless Abstract (Shortened)";
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(3);
 
     // Score range holds six digits beside its step buttons, in the open
@@ -1393,25 +1395,30 @@ void test_library_layout(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     // The click analyzed (and saved) this song (D87), and the setting change
     // re-analyzes it (D90): let that settle, so the chip counts below stand still.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     const std::string widest = hydra::ui::widest_digits(6);
     // The sample is six digits.
-    IM_CHECK_EQ(widest.size(), size_t{6});
-    IM_CHECK(widest.find_first_not_of("0123456789") == std::string::npos);
-    IM_CHECK_GE(ctx->ItemInfo("**/##depthvalue").RectFull.GetWidth(),
+    IM_CHECK_EQ_NO_RET(widest.size(), size_t{6});
+    IM_CHECK_NO_RET(widest.find_first_not_of("0123456789") == std::string::npos);
+    if (ctx->IsError()) return;
+    IM_CHECK_GE_NO_RET(ctx->ItemInfo("**/##depthvalue").RectFull.GetWidth(),
                 hydra::ui::button_slot_width(widest.c_str()));
-    IM_CHECK_LE(ctx->ItemInfo("**/##depthvalue/+").RectFull.Max.x,
+    if (ctx->IsError()) return;
+    IM_CHECK_LE_NO_RET(ctx->ItemInfo("**/##depthvalue/+").RectFull.Max.x,
                 ctx->ItemInfo(settings_control(ctx, "##mslimit", "##depthmode")).RectFull.Min.x);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     // The four chips stay inside the library, wrapping as they must: at
     // 320 px "Analyzed (0)" no longer fits after the other three.
     ImGuiWindow* lib = ctx->WindowInfo("//Hydra/##library").Window;
-    IM_CHECK(lib != nullptr);
+    IM_CHECK_NO_RET(lib != nullptr);
     if (lib == nullptr) return;
-    IM_CHECK_LE(lib->Size.x, hydra::ui::px(hydra::ui::kMinLibraryW) + 1.0f);
+    IM_CHECK_LE_NO_RET(lib->Size.x, hydra::ui::px(hydra::ui::kMinLibraryW) + 1.0f);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     // The labels carry the library's own counts (what the chips draw), which
     // moved when the click analyzed the open song.
@@ -1422,23 +1429,26 @@ void test_library_layout(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < 4; ++i)
         chips[i] = "**/" + hydra::ui::chip_label(chip_order[i],
                                                   h.app->library.counts().of(chip_order[i]));
-    for (const std::string& chip : chips)
-        IM_CHECK_LE(ctx->ItemInfo(chip.c_str()).RectFull.Max.x,
-                    lib->ContentRegionRect.Max.x + 0.5f);
-    IM_CHECK_GT(ctx->ItemInfo(chips[3].c_str()).RectFull.Min.y,
+    for (const std::string& chip : chips) {
+        IM_CHECK_LE_NO_RET(ctx->ItemInfo(chip.c_str()).RectFull.Max.x,
+                           lib->ContentRegionRect.Max.x + 0.5f);
+        if (ctx->IsError()) return;
+    }
+    IM_CHECK_GT_NO_RET(ctx->ItemInfo(chips[3].c_str()).RectFull.Min.y,
                 ctx->ItemInfo(chips[0].c_str()).RectFull.Min.y);
 
     // The long title ends inside its cell: nothing in the Title column lays
     // out past the column's edge, while the row stays one click target
     // across every column.
     ImGuiTable* table = library_table();
-    IM_CHECK(table != nullptr);
+    IM_CHECK_NO_RET(table != nullptr);
     if (table == nullptr) return;
     const ImGuiTableColumn& title_col = table->Columns[0];
-    IM_CHECK_LT(title_col.WorkMaxX - title_col.WorkMinX, ImGui::CalcTextSize(title.c_str()).x);
-    IM_CHECK_LE(title_col.ContentMaxXUnfrozen, title_col.WorkMaxX + 0.5f);
+    IM_CHECK_LT_NO_RET(title_col.WorkMaxX - title_col.WorkMinX, ImGui::CalcTextSize(title.c_str()).x);
+    IM_CHECK_LE_NO_RET(title_col.ContentMaxXUnfrozen, title_col.WorkMaxX + 0.5f);
+    if (ctx->IsError()) return;
     const ImRect row = ctx->ItemInfo(("**/" + escape_ref(title)).c_str()).RectFull;
-    IM_CHECK_GE(row.Max.x, table->Columns[table->RightMostEnabledColumn].WorkMaxX);
+    IM_CHECK_GE_NO_RET(row.Max.x, table->Columns[table->RightMostEnabledColumn].WorkMaxX);
 }
 
 // Every column is as wide as the one width rule (ui/column_widths.h) says for
@@ -1456,17 +1466,17 @@ void test_library_column_widths(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(table != nullptr && table->InnerWindow != nullptr, );
     const hydra::ui::LibraryViewState::ColumnWidths& cache = h.app->library_ui.column_widths;
     IM_CHECK_EQ(cache.specs.size(), static_cast<size_t>(hydra::ui::kLibraryColumnCount));
-    IM_CHECK(hydra::ui::text_shares_sum_to_100(cache.specs));  // the real list
+    IM_CHECK_NO_RET(hydra::ui::text_shares_sum_to_100(cache.specs));  // the real list
     // The headers left to right are the specs' headers, in the specs' order.
     IM_CHECK_EQ(table->ColumnsCount, static_cast<int>(cache.specs.size()));
     for (int c = 0; c < table->ColumnsCount && c < static_cast<int>(cache.specs.size()); ++c)
-        IM_CHECK_STR_EQ(ImGui::TableGetColumnName(table, c),
+        IM_CHECK_STR_EQ_NO_RET(ImGui::TableGetColumnName(table, c),
                         cache.specs[static_cast<size_t>(c)].header.c_str());
     // A header is measured in the font it is drawn in. The Best path cells
     // draw as Notation, but TableHeadersRow draws the header as Label.
     const std::string& best_header =
         cache.specs[static_cast<size_t>(hydra::ui::kColumnBestPath)].header;
-    IM_CHECK_EQ(cache.measured.header_widths[hydra::ui::kColumnBestPath],
+    IM_CHECK_EQ_NO_RET(cache.measured.header_widths[hydra::ui::kColumnBestPath],
                 hydra::ui::text_size(hydra::ui::TextRole::Label, best_header.c_str()).x);
     hydra::ui::ColumnLayout layout;
     auto check_rule_widths = [&] {
@@ -1475,24 +1485,26 @@ void test_library_column_widths(ImGuiTestContext* ctx) {
             if (!table->Columns[c].IsEnabled) continue;
             ctx->LogInfo("column %d: %.1f, rule %.1f", c, table->Columns[c].WidthGiven,
                          layout.widths[static_cast<size_t>(c)]);
-            IM_CHECK_EQ(table->Columns[c].WidthGiven, layout.widths[static_cast<size_t>(c)]);
+            IM_CHECK_EQ_NO_RET(table->Columns[c].WidthGiven, layout.widths[static_cast<size_t>(c)]);
         }
     };
-    for (int c = 0; c < table->ColumnsCount; ++c) IM_CHECK(table->Columns[c].IsEnabled);
+    for (int c = 0; c < table->ColumnsCount; ++c) IM_CHECK_NO_RET(table->Columns[c].IsEnabled);
     check_rule_widths();
     if (ctx->IsError()) return;
-    IM_CHECK(!table->InnerWindow->ScrollbarX);  // the wide library fits every column
+    IM_CHECK_NO_RET(!table->InnerWindow->ScrollbarX);  // the wide library fits every column
 
     // The song panel opens and the library goes as narrow as it gets. The
     // panel hides Album, Charter and Folder; they come back from the header
     // menu, so the six headers alone are wider than the library.
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     const std::string title = h.app->library_row_at(0).title;
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;  // the split sets its width next frame
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     // Each enable opens the header menu on the rightmost header. The columns
     // take their new widths over a few frames, so the table settles before
@@ -1503,14 +1515,14 @@ void test_library_column_widths(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     ctx->TableSetColumnEnabled(table->ID, "Folder", true);
     ctx->Yield(3);
-    for (int c = 0; c < table->ColumnsCount; ++c) IM_CHECK(table->Columns[c].IsEnabled);
+    for (int c = 0; c < table->ColumnsCount; ++c) IM_CHECK_NO_RET(table->Columns[c].IsEnabled);
     check_rule_widths();
     if (ctx->IsError()) return;
     const float title_w = table->Columns[hydra::ui::kColumnTitle].WidthGiven;
-    IM_CHECK_GE(title_w, cache.measured.header_widths[hydra::ui::kColumnTitle]);
-    IM_CHECK_EQ(layout.inner_width, layout.min_inner_width);  // every text column at its floor
-    IM_CHECK_GT(layout.inner_width, cache.room.available);
-    IM_CHECK(table->InnerWindow->ScrollbarX);
+    IM_CHECK_GE_NO_RET(title_w, cache.measured.header_widths[hydra::ui::kColumnTitle]);
+    IM_CHECK_EQ_NO_RET(layout.inner_width, layout.min_inner_width);  // every text column at its floor
+    IM_CHECK_GT_NO_RET(layout.inner_width, cache.room.available);
+    IM_CHECK_NO_RET(table->InnerWindow->ScrollbarX);
 }
 
 // Every shown column's width as ImGui gave it this frame.
@@ -1537,7 +1549,7 @@ void test_library_widths_hold(ImGuiTestContext* ctx) {
         const std::vector<float> now = given_widths(table);
         for (size_t c = 0; c < before.size(); ++c) {
             ctx->LogInfo("%s, column %zu: %.1f, before %.1f", when, c, now[c], before[c]);
-            IM_CHECK_EQ(now[c], before[c]);
+            IM_CHECK_EQ_NO_RET(now[c], before[c]);
         }
     };
 
@@ -1548,32 +1560,40 @@ void test_library_widths_hold(ImGuiTestContext* ctx) {
     }, 300), );
     dismiss_done(ctx);
     const size_t analyzed = h.app->library.counts().analyzed;
-    IM_CHECK_GT(analyzed, size_t{0});
+    IM_CHECK_GT_NO_RET(analyzed, size_t{0});
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     check_held("after the batch");
 
     // 2x Bass off: no record matches the new settings, so the cells change back.
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->settings.view_bass2x);  // the default the test relies on
+    IM_CHECK_NO_RET(h.app->settings.view_bass2x);  // the default the test relies on
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.view_bass2x; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_bass2x; }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->view_settled() && h.app->library.counts().analyzed != analyzed;
     }, 30));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     check_held("after 2x Bass off");
 
     // And back on, which brings the batch's results back.
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_bass2x; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_bass2x; }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->view_settled() && h.app->library.counts().analyzed == analyzed;
     }, 30));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     check_held("after 2x Bass on");
 }
@@ -1643,11 +1663,13 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     ImGuiTable* table = library_table();
     ImGuiWindow* list = library_table_window();
     IM_CHECK_RETV(table != nullptr && list != nullptr, );
-    IM_CHECK_GT(list->ScrollMax.y, 0.0f);  // the corpus is taller than the list
+    IM_CHECK_GT_NO_RET(list->ScrollMax.y, 0.0f);  // the corpus is taller than the list
     ImGui::SetScrollY(list, IM_TRUNC(list->ScrollMax.y * 0.5f));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK_GT(list->Scroll.y, 0.0f);
+    IM_CHECK_GT_NO_RET(list->Scroll.y, 0.0f);
 
+    if (ctx->IsError()) return;
     const std::optional<size_t> k = row_in_lower_half(ctx, list, 0);
     IM_CHECK_RETV(k.has_value(), );
     const std::string title = h.app->library_row_at(*k).title;
@@ -1671,18 +1693,19 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
                      "row height %.1f, before %.1f",
                      when, y_now, y_before, now->GetHeight(), before.GetHeight());
         if (taller) {
-            IM_CHECK_GT(now->GetHeight(), before.GetHeight());
+            IM_CHECK_GT_NO_RET(now->GetHeight(), before.GetHeight());
         } else {
-            IM_CHECK_EQ(now->GetHeight(), before.GetHeight());
+            IM_CHECK_EQ_NO_RET(now->GetHeight(), before.GetHeight());
         }
-        IM_CHECK_LE(ImAbs(y_now - y_before), tolerance);
+        IM_CHECK_LE_NO_RET(ImAbs(y_now - y_before), tolerance);
     };
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
                         5));
     // The panel hides Album, which puts it under the artist: two-line rows.
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_until(ctx, [&] { return table->RowMinHeight > row_h_before; }, 5), );
     ctx->Yield(3);  // the list's new scroll lands a frame after the rows change
     check_in_place("panel open", true);
@@ -1691,7 +1714,8 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/X##closepanel");
     IM_CHECK_RETV(wait_until(ctx, [&] { return table->RowMinHeight == row_h_before; }, 5), );
     ctx->Yield(3);
-    IM_CHECK(h.app->selected && h.app->selected->title == title);  // still selected
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == title);  // still selected
+    if (ctx->IsError()) return;
     check_in_place("panel closed", false);
 }
 
@@ -1713,8 +1737,9 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     const std::string title = h.app->library_row_at(*start).title;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
                         5));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
 
     // Next, one row at a time, until the list moves. Every row it passes on
@@ -1733,7 +1758,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
         if (list->Scroll.y != scroll) {
             ctx->LogInfo("row %zu moved the list from %.1f to %.1f (it was %s)", k, scroll,
                          list->Scroll.y, was_shown ? "on screen" : "off screen");
-            IM_CHECK(!was_shown);
+            IM_CHECK_NO_RET(!was_shown);
             moved_at = k;
             break;
         }
@@ -1741,21 +1766,24 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(moved_at.has_value(), );
 
     // The row came in at the bottom edge, not the middle.
+    if (ctx->IsError()) return;
     const ImRect row = row_rect(ctx, *moved_at);
     const float spacing = ImGui::GetStyle().ItemSpacing.y;
     ctx->LogInfo("row bottom %.1f, list bottom %.1f, spacing %.1f", row.Max.y,
                  list->InnerRect.Max.y, spacing);
-    IM_CHECK(fully_shown(list, row));
-    IM_CHECK_GE(row.Max.y, list->InnerRect.Max.y - spacing);
+    IM_CHECK_NO_RET(fully_shown(list, row));
+    IM_CHECK_GE_NO_RET(row.Max.y, list->InnerRect.Max.y - spacing);
 
     // Previous goes to the row above, which is on screen: nothing moves.
     const float scroll = list->Scroll.y;
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/<##prevsong");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->selected && h.app->selected->notespath == h.app->view_row(*moved_at - 1).notespath;
     }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK_EQ(list->Scroll.y, scroll);
+    IM_CHECK_EQ_NO_RET(list->Scroll.y, scroll);
 }
 
 // A hydra_ui.ini that only records a sort on Best path (what sorting by it,
@@ -1768,7 +1796,7 @@ void test_library_column_order(ImGuiTestContext* ctx) {
     scan_library(ctx);
     if (ctx->IsError()) return;
     ImGuiTable* table = library_table();
-    IM_CHECK(table != nullptr);
+    IM_CHECK_NO_RET(table != nullptr);
     if (table == nullptr) return;
     const int best = hydra::ui::kColumnBestPath;
     auto load_sort = [&](int column, char dir) {
@@ -1783,15 +1811,17 @@ void test_library_column_order(ImGuiTestContext* ctx) {
         ctx->Yield(3);
     };
 
+    if (ctx->IsError()) return;
     load_sort(best, '^');
-    IM_CHECK_EQ(table->Columns[best].SortOrder, 0);  // the line loaded
+    IM_CHECK_EQ_NO_RET(table->Columns[best].SortOrder, 0);  // the line loaded
     for (int n = 0; n < table->ColumnsCount; ++n)
-        IM_CHECK_EQ(table->Columns[n].DisplayOrder, n);
+        IM_CHECK_EQ_NO_RET(table->Columns[n].DisplayOrder, n);
 
     // Back to Title ascending: the table (and so its sort) outlives this test.
+    if (ctx->IsError()) return;
     load_sort(0, 'v');
-    IM_CHECK_EQ(table->Columns[0].SortOrder, 0);
-    IM_CHECK_EQ(table->Columns[best].SortOrder, -1);
+    IM_CHECK_EQ_NO_RET(table->Columns[0].SortOrder, 0);
+    IM_CHECK_EQ_NO_RET(table->Columns[best].SortOrder, -1);
 }
 
 // Charter and Folder show with the song panel closed, even when hydra_ui.ini
@@ -1839,9 +1869,9 @@ void test_library_columns_at_start(ImGuiTestContext* ctx) {
         return table != nullptr;
     };
     IM_CHECK_RETV(start_with(ini), );
-    IM_CHECK(!h.app->details_open());
-    IM_CHECK(table->Columns[hydra::ui::kColumnCharter].IsEnabled);
-    IM_CHECK(table->Columns[hydra::ui::kColumnFolder].IsEnabled);
+    IM_CHECK_NO_RET(!h.app->details_open());
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnCharter].IsEnabled);
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnFolder].IsEnabled);
 
     // A hydra_ui.ini with no Album column: five columns, Artist hidden
     // and the sort on Best path, highest first. ImGui keys each saved column
@@ -1859,14 +1889,15 @@ void test_library_columns_at_start(ImGuiTestContext* ctx) {
                       ImHashStr(old_headers[c]));
         ini += line;
     }
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(start_with(ini), );
-    IM_CHECK(!table->Columns[hydra::ui::kColumnArtist].IsEnabled);
-    IM_CHECK(table->Columns[hydra::ui::kColumnAlbum].IsEnabled);
-    IM_CHECK(table->Columns[hydra::ui::kColumnCharter].IsEnabled);
-    IM_CHECK(table->Columns[hydra::ui::kColumnFolder].IsEnabled);
-    IM_CHECK(table->Columns[hydra::ui::kColumnBestPath].IsEnabled);
-    IM_CHECK(h.app->library.sort_column() == hydra::ui::LibrarySort::BestPath);
-    IM_CHECK(!h.app->library.ascending());
+    IM_CHECK_NO_RET(!table->Columns[hydra::ui::kColumnArtist].IsEnabled);
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnAlbum].IsEnabled);
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnCharter].IsEnabled);
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnFolder].IsEnabled);
+    IM_CHECK_NO_RET(table->Columns[hydra::ui::kColumnBestPath].IsEnabled);
+    IM_CHECK_NO_RET(h.app->library.sort_column() == hydra::ui::LibrarySort::BestPath);
+    IM_CHECK_NO_RET(!h.app->library.ascending());
     // The next test starts from the table's own defaults.
     ImGui::TableRemove(table);
     ImGui::ClearIniSettings();
@@ -2669,57 +2700,69 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     const std::string note(hydra::app::search_tips_note());
     const auto popup_shows_every_tip = [&] {
         for (const hydra::app::SearchTip& tip : hydra::app::search_tips()) {
-            IM_CHECK(on_screen(h, std::string(tip.example)));
-            IM_CHECK(on_screen(h, std::string(tip.meaning)));
+            IM_CHECK_NO_RET(on_screen(h, std::string(tip.example)));
+            IM_CHECK_NO_RET(on_screen(h, std::string(tip.meaning)));
         }
-        IM_CHECK(on_screen(h, note));
+        IM_CHECK_NO_RET(on_screen(h, note));
     };
 
     // The empty box shows its placeholder and no hint line.
-    IM_CHECK(on_screen(h, hydra::app::html::search_hint({"song", "artist", "album", "charter", "folder"})));
-    IM_CHECK(!on_screen(h, "Narrow with"));
-    IM_CHECK(on_screen(h, hydra::ui::detail::kSearchLineText));
-    IM_CHECK(ctx->ItemExists("**/Search tips##searchtips"));
-    IM_CHECK(!on_screen(h, note));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::html::search_hint({"song", "artist", "album", "charter", "folder"})));
+    IM_CHECK_NO_RET(!on_screen(h, "Narrow with"));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kSearchLineText));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Search tips##searchtips"));
+    IM_CHECK_NO_RET(!on_screen(h, note));
 
     // The link opens the popup over a typed search; Escape closes it and
     // leaves the search as it was.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "chair");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "chair"; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "chair"; }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Search tips##searchtips");
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
     popup_shows_every_tip();
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(h.app->search == "chair");
-    IM_CHECK(std::strcmp(h.app->library_ui.search_buf, "chair") == 0);
+    IM_CHECK_NO_RET(h.app->search == "chair");
+    IM_CHECK_NO_RET(std::strcmp(h.app->library_ui.search_buf, "chair") == 0);
 
     // A filter it can't read still says so under the box.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "stars:9");
     IM_CHECK(wait_until(ctx, [&] { return !h.app->library.query().errors.empty(); }, 5));
-    IM_CHECK(on_screen(h, h.app->library.query().errors[0]));
-    IM_CHECK(on_screen(h, hydra::ui::detail::kSearchLineText));
+    IM_CHECK_NO_RET(on_screen(h, h.app->library.query().errors[0]));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kSearchLineText));
 
     // With a song open the library is narrow; the line, the link and the
     // popup still show, and the Escape that closes the popup leaves the song
     // panel open.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "chair");
     IM_CHECK(wait_until(ctx, [&] { return h.app->search == "chair" && h.app->library_shown_count() > 0; }, 5));
     h.app->select(h.app->library_row_at(0).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK(wait_until(ctx, [&] { return !ctx->ItemExists("**/Folder"); }, 5));
-    IM_CHECK(on_screen(h, hydra::ui::detail::kSearchLineText));
-    IM_CHECK(ctx->ItemExists("**/Search tips##searchtips"));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !ctx->ItemExists("**/Folder"); }, 5));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kSearchLineText));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Search tips##searchtips"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Search tips##searchtips");
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, note); }, 5));
     popup_shows_every_tip();
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !on_screen(h, note); }, 5));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(h.app->details_open());
-    IM_CHECK(h.app->search == "chair");
+    IM_CHECK_NO_RET(h.app->details_open());
+    IM_CHECK_NO_RET(h.app->search == "chair");
     h.app->close_details();
-    IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
 }
 
 }  // namespace
