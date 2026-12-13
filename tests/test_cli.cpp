@@ -654,11 +654,11 @@ TEST_CASE("hydra_batch names the cap with the one count rule") {
     for (const int cap : {kSingularCap, kFirstGroupedCap}) {
         hydra::app::Settings settings{};
         settings.sp_cap = cap;
-        REQUIRE(settings.save_file((box.dir / "hydra_settings.ini").u8string()));
+        CHECK(settings.save_file((box.dir / "hydra_settings.ini").u8string()));
         const std::string db_name = "cap" + std::to_string(cap) + ".db";
         RunResult r = run_exe(box.batch, {"--db", box.db(db_name.c_str()), box.folder()});
         INFO("cap " << cap << " printed: " << r.output);
-        REQUIRE(r.exit_code == 0);
+        CHECK(r.exit_code == 0);
         const std::string words =
             hydra::app::describe_settings(settings.batch_run().settings).cap;
         CHECK(contains(r.output, "SP cap     : " + words + "\r\n"));
@@ -898,7 +898,7 @@ TEST_CASE("hydra_replay --speed times the chart at that song speed") {
     bool any_time_moved = false;
     for (size_t i = 0; i < normal_chords.size(); ++i) {
         INFO("chord " << i);
-        REQUIRE(fast_chords[i]["tick"].get<int64_t>() == normal_chords[i]["tick"].get<int64_t>());
+        CHECK(fast_chords[i]["tick"].get<int64_t>() == normal_chords[i]["tick"].get<int64_t>());
         const double normal_ms = normal_chords[i]["ms"].get<double>();
         const double fast_ms = fast_chords[i]["ms"].get<double>();
         CHECK(fast_ms == doctest::Approx(normal_ms / ratio));
@@ -940,7 +940,8 @@ TEST_CASE("hydra_replay refuses --speed 0 and text, and pulls a speed outside th
         const std::string typed = std::to_string(p.typed);
         const RunResult r = run_exe(replay, {"score", "--chart", chart, "--speed", typed, "--out", out});
         INFO("--speed " << typed << " printed: " << r.output);
-        REQUIRE(r.exit_code == 0);
+        CHECK(r.exit_code == 0);
+        if (r.exit_code != 0) continue;
         CHECK(read_json_file(out)["speed_percent"].get<int>() == p.lands_on);
         std::error_code ec;
         fs::remove(fs::u8path(out), ec);
@@ -964,7 +965,8 @@ TEST_CASE("hydra_replay --safe-paths sets the Safe paths setting") {
             if (flag) args.push_back("--safe-paths");
             const RunResult r = run_exe(replay, args);
             INFO(command << (flag ? " --safe-paths" : "") << " printed: " << r.output);
-            REQUIRE(r.exit_code == 0);
+            CHECK(r.exit_code == 0);
+            if (r.exit_code != 0) continue;
             CHECK(read_json_file(out)["safe_paths"].get<bool>() == (flag ? true : default_safe_paths));
             std::error_code ec;
             fs::remove(fs::u8path(out), ec);
@@ -1081,10 +1083,11 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
         size_t i = 0;
         for (const hydra::Activation& act : stored[p]->walk_activations()) {
             INFO("path " << p << " activation " << i);
-            REQUIRE(i < acts.size());
+            CHECK(i < acts.size());
+            if (i >= acts.size()) { ++i; continue; }
             const nlohmann::json& a = acts[i];
             // The same activation: its start is the stored one's.
-            REQUIRE(a["act_tick"].get<int64_t>() == act.timecode.ticks());
+            CHECK(a["act_tick"].get<int64_t>() == act.timecode.ticks());
             CHECK(a["bank_rise_ticks"].get<std::vector<int64_t>>() == act.bank_rise_ticks);
             if (!act.bank_rise_ticks.empty()) ++with_arrivals;
             // The dump writes -1 for an activation with no end, as it does for
@@ -1108,7 +1111,8 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
         const RunResult scored = run_exe(replay, {"score", "--chart", chart, "--path", dump_out, "--index",
                                                   "0", "--bass2x", bass2x ? "1" : "0", "--out", score_out});
         INFO("score printed: " << scored.output);
-        REQUIRE(scored.exit_code == 0);
+        CHECK(scored.exit_code == 0);
+        if (scored.exit_code != 0) continue;
         const nlohmann::json doc = read_json_file(score_out);
 
         // The owners, at the settings the score run built.
@@ -1121,16 +1125,18 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
 
         // B1: every chord's shown multiplier and paying windows.
         const nlohmann::json& chords = doc["chords"];
-        REQUIRE(chords.size() == r.chords.size());
+        CHECK(chords.size() == r.chords.size());
+        if (chords.size() != r.chords.size()) continue;
         size_t paid = 0;
         for (size_t i = 0; i < r.chords.size(); ++i) {
             const hydra::ReplayChord& c = r.chords[i];
             const nlohmann::json& j = chords[i];
             INFO("chord " << i);
-            REQUIRE(j["index"].get<int>() == c.index);
+            CHECK(j["index"].get<int>() == c.index);
             CHECK(j["multiplier_shown"].get<int>() == c.multiplier_shown);
             const nlohmann::json& by = j["paid_by"];
-            REQUIRE(by.size() == c.paid_by.size());
+            CHECK(by.size() == c.paid_by.size());
+            if (by.size() != c.paid_by.size()) continue;
             for (size_t k = 0; k < c.paid_by.size(); ++k) {
                 CHECK(by[k]["act_tick"].get<int64_t>() == c.paid_by[k].act_tick);
                 CHECK(by[k]["deact_tick"].get<int64_t>() == c.paid_by[k].deact_tick);
