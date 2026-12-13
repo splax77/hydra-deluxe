@@ -226,12 +226,15 @@ int setting_flag_number(const std::string& flag, const std::string& v) {
 // app's default, so this tool keys and prices a run exactly as the app does.
 app::Settings settings_from(const Args& a) {
     using app::Settings;
-    Settings s;  // the app's defaults
+    // The app's defaults for the run's game, so a run with no --difficulty
+    // starts on that game's own difficulty.
+    Settings s = Settings::defaults(a.game);
     s.rules = a.rules;
     if (a.prodrums) s.view_prodrums = *a.prodrums;
     if (a.bass2x) s.view_bass2x = *a.bass2x;
     if (a.noteshuffle) s.view_noteshuffle = *a.noteshuffle;
-    // Settings::difficulty() reads the word, an unknown one as Expert.
+    // Settings::difficulty() reads the word, an unknown one as the open
+    // mode's default.
     if (a.difficulty) s.view_difficulty = *a.difficulty;
 
     if (a.cap) {

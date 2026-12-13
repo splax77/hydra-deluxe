@@ -65,7 +65,7 @@ const std::vector<Difficulty>& offered_difficulties(GameMode mode);
 
 // The difficulty a mode's fresh settings start on. The mode's game names it
 // (GameRules::default_difficulty); this is that field's one reader.
-// Settings::defaults is its one caller.
+// Settings::defaults starts on it, and Settings::difficulty falls back to it.
 Difficulty default_difficulty(GameMode mode);
 
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
@@ -206,10 +206,12 @@ const PathOverrides& path_overrides();
 // Settings::reading() and Settings::with_reading read it off and write it onto
 // the settings.
 
-// The stored chart mode a reading is filed under: "Expert Pro Drums, 2x
-// Bass". With Note Shuffle on it gains an ending (D104); with it off it has
-// none.
-std::string chartmode_key(const ChartReading& reading);
+// The stored chart mode a reading is filed under in a game with `rules`:
+// "Expert Pro Drums, 2x Bass". With Note Shuffle on it gains an ending
+// (D104); with it off it has none. A game whose rules offer no 2x Bass or
+// Note Shuffle choice (GameRules::chart_modifier_rows) names neither, so a
+// reading that differs only in those two gets the same key there.
+std::string chartmode_key(const ChartReading& reading, const GameRules& rules);
 
 // The instrument a reading plays, in the words chartmode_key stores and the
 // Stage Tour Stars tab prints: "Pro Drums" with Pro Drums on, "Drums" with it
@@ -249,7 +251,8 @@ struct Settings {
     bool view_bass2x = true;
     // Score the chart as Clone Hero 1.1's Note Shuffle modifier rearranges
     // it (D104). Off by default. Part of a result's key through
-    // chartmode_key(), like Pro Drums and 2x Bass. INI line:
+    // chartmode_key(), like Pro Drums and 2x Bass, in a game that offers
+    // it. INI line:
     // view_noteshuffle=0.
     bool view_noteshuffle = false;
 
@@ -387,7 +390,8 @@ struct Settings {
     // view_difficulty as the parsers' enum, among the open mode's
     // offered_difficulties. The name matches in any case ("hard" reads as
     // Hard). An unrecognized string, which only a caller setting the field
-    // can leave (load_file refuses one), reads as Expert.
+    // can leave (load_file refuses one), reads as the open mode's
+    // default_difficulty.
     // chartmode_key() names the difficulty through here, so a junk word never
     // reaches a key.
     Difficulty difficulty() const;
@@ -406,13 +410,16 @@ struct Settings {
     // place a whole reading is written onto the settings.
     Settings with_reading(const ChartReading& reading) const;
 
-    // app::chartmode_key of reading().
+    // app::chartmode_key of reading(), under the open mode's game_rules.
     std::string chartmode_key() const;
 
     // These settings with the Difficulty, Pro Drums, 2x Bass and Note Shuffle
-    // choices that make chartmode_key() spell `chartmode`, the rest (the song
-    // speed among them) kept as they are. When several choices spell it, the
-    // first one this function tries wins. nullopt when no choice spells it.
+    // choices that make chartmode_key() spell `chartmode` in Clone Hero, the
+    // rest (the song speed among them) kept as they are. Only Clone Hero
+    // results are read back this way (the leaderboard compare), so the keys
+    // tried are Clone Hero's whatever mode is open. When several choices
+    // spell it, the first one this function tries wins. nullopt when no
+    // choice spells it.
     std::optional<Settings> with_chartmode(const std::string& chartmode) const;
 
     // with_chartmode for a caller that cannot go on without the mode: throws

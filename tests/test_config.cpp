@@ -1113,7 +1113,9 @@ TEST_CASE("batch_run bundles one Settings' profile and search settings") {
         CAPTURE(key);
         const hydra::app::BatchRun run = s.batch_run();
         // The record's key and the search it files read the same settings.
-        CHECK(run.profile.chartmode == hydra::app::chartmode_key(run.settings.reading()));
+        CHECK(run.profile.chartmode ==
+              hydra::app::chartmode_key(run.settings.reading(),
+                                        hydra::app::game_rules(hydra::app::game_mode())));
         CHECK(run.profile.cap == hydra::store::CapQuery::at(run.settings.sp_cap));
     }
 }

@@ -409,7 +409,7 @@ float Settings::volume_gain(int percent) {
 
 Difficulty Settings::difficulty() const {
     return difficulty_from_name(view_difficulty, offered_difficulties(game_mode()))
-        .value_or(Difficulty::Expert);
+        .value_or(default_difficulty(game_mode()));
 }
 
 // 2x Bass applies at every difficulty, as Clone Hero's Double Kick modifier
@@ -421,12 +421,16 @@ bool Settings::effective_bass2x() const { return view_bass2x; }
 // would no longer find the results already in the store.
 const char* drums_name(bool prodrums) { return prodrums ? "Pro Drums" : "Drums"; }
 
-std::string chartmode_key(const ChartReading& reading) {
+std::string chartmode_key(const ChartReading& reading, const GameRules& rules) {
     const std::string prodrums = drums_name(reading.prodrums);
+    std::string key = std::string(difficulty_name(reading.difficulty)) + " " + prodrums;
+    // A game that offers no 2x Bass or Note Shuffle choice files its results
+    // under the difficulty and the drums word alone, so a choice it does not
+    // offer never reaches its results' names.
+    if (!rules.chart_modifier_rows) return key;
     // These words are stored with every result, so a new spelling would no
     // longer find the results already in the store.
-    std::string bass = reading.bass2x ? "2x Bass" : "1x Bass";
-    std::string key = std::string(difficulty_name(reading.difficulty)) + " " + prodrums + ", " + bass;
+    key += reading.bass2x ? ", 2x Bass" : ", 1x Bass";
     // Only an ending, so a key stored before Note Shuffle existed still names
     // the unshuffled result (D104).
     if (reading.noteshuffle) key += ", Note Shuffle";
@@ -450,7 +454,9 @@ Settings Settings::with_reading(const ChartReading& r) const {
     return out;
 }
 
-std::string Settings::chartmode_key() const { return app::chartmode_key(reading()); }
+std::string Settings::chartmode_key() const {
+    return app::chartmode_key(reading(), game_rules(game_mode()));
+}
 
 Settings Settings::with_analysis_defaults() const {
     const Settings d = defaults(game_mode());
@@ -473,6 +479,9 @@ std::vector<AnalysisSetting> Settings::analysis_changes() const {
 }
 
 std::optional<Settings> Settings::with_chartmode(const std::string& chartmode) const {
+    // Only Clone Hero results are read back this way (config.h), so the keys
+    // tried are Clone Hero's.
+    const GameRules& clone_hero = game_rules(GameMode::CloneHero);
     for (Difficulty d : kAllDifficulties) {
         for (bool prodrums : {true, false}) {
             for (bool bass2x : {true, false}) {
@@ -482,7 +491,7 @@ std::optional<Settings> Settings::with_chartmode(const std::string& chartmode) c
                     // speed is no part of the chart mode, so it is this
                     // reading's own, kept.
                     const ChartReading r{d, prodrums, bass2x, noteshuffle, speed_percent};
-                    if (app::chartmode_key(r) == chartmode) return with_reading(r);
+                    if (app::chartmode_key(r, clone_hero) == chartmode) return with_reading(r);
                 }
             }
         }
