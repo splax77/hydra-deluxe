@@ -1972,32 +1972,36 @@ void test_startup_screen(ImGuiTestContext* ctx) {
                    std::string::npos &&
                text.find("Updating the results table...") != std::string::npos;
     }, 10);
-    IM_CHECK(upgrade_screen_drawn);
+    IM_CHECK_NO_RET(upgrade_screen_drawn);
     // Frames kept coming while the open was held, and it is still held.
-    IM_CHECK(ImGui::GetFrameCount() > frame_before);
-    IM_CHECK(!h.app->store_ready());
-    IM_CHECK(gate.started() > 0);
+    IM_CHECK_NO_RET(ImGui::GetFrameCount() > frame_before);
+    IM_CHECK_NO_RET(!h.app->store_ready());
+    IM_CHECK_NO_RET(gate.started() > 0);
     // The bar under the words is fed by the store's own count of rows to
     // convert.
     const hydra::ui::StoreOpenProgress held = h.app->store_open_progress();
-    IM_CHECK(held.step == hydra::ui::StoreOpenProgress::Step::ConvertingRecords);
-    IM_CHECK(held.upgrading);
-    IM_CHECK(held.rows_total > 0);
+    IM_CHECK_NO_RET(held.step == hydra::ui::StoreOpenProgress::Step::ConvertingRecords);
+    IM_CHECK_NO_RET(held.upgrading);
+    IM_CHECK_NO_RET(held.rows_total > 0);
 
     gate.open();
-    IM_CHECK(wait_until(ctx, [&] { return h.app->store_ready(); }, 30));
-    IM_CHECK(!h.app->store_open_failed());
-    IM_CHECK_EQ(h.app->library.rows().size(), size_t{2});
-    for (const char* title : kStartupTitles)
-        IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(title) != std::string::npos; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store_ready(); }, 30));
+    IM_CHECK_NO_RET(!h.app->store_open_failed());
+    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
+    for (const char* title : kStartupTitles) {
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(
+            wait_until(ctx, [&] { return visible_text(h).find(title) != std::string::npos; }, 5));
+    }
     // A file that converts is never set aside.
     for (const std::string& file :
          hydra::store::with_side_files(hydra::store::set_aside_path(h.db_path)))
-        IM_CHECK(!fs::exists(fs::u8path(file)));
+        IM_CHECK_NO_RET(!fs::exists(fs::u8path(file)));
     // The two results with stars became records; the one without did not.
     // The results table is gone.
-    IM_CHECK_EQ(number_in_file(h.db_path, hydra::test::kResultsRowCountSql), int64_t{2});
-    IM_CHECK_EQ(number_in_file(h.db_path,
+    IM_CHECK_EQ_NO_RET(number_in_file(h.db_path, hydra::test::kResultsRowCountSql), int64_t{2});
+    IM_CHECK_EQ_NO_RET(number_in_file(h.db_path,
                                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'results'"),
                 int64_t{0});
 }
@@ -2042,21 +2046,23 @@ void test_startup_library_read_bar(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(wait_until(ctx, [&] { return on_screen(h, first_line) && on_screen(h, count); },
                              10), );
     const hydra::ui::StoreOpenProgress held = h.app->store_open_progress();
-    IM_CHECK(held.step == Step::ReadingCharts);
-    IM_CHECK(!held.upgrading);
-    IM_CHECK_EQ(held.rows_done, uint64_t{0});
-    IM_CHECK_EQ(held.rows_total, static_cast<uint64_t>(charts));
-    IM_CHECK(!on_screen(h, "Updating your library file for this version of Hydra"));
-    IM_CHECK(!h.app->store_ready());
-    IM_CHECK(screenshot(ctx, "startup-library-read.png"));
+    IM_CHECK_NO_RET(held.step == Step::ReadingCharts);
+    IM_CHECK_NO_RET(!held.upgrading);
+    IM_CHECK_EQ_NO_RET(held.rows_done, uint64_t{0});
+    IM_CHECK_EQ_NO_RET(held.rows_total, static_cast<uint64_t>(charts));
+    IM_CHECK_NO_RET(!on_screen(h, "Updating your library file for this version of Hydra"));
+    IM_CHECK_NO_RET(!h.app->store_ready());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(screenshot(ctx, "startup-library-read.png"));
 
     // Now the gate learns the box was drawn, and lets go after its hold.
+    if (ctx->IsError()) return;
     const DrawnStart opened = wait_store_drawing(
         ctx, h, kHoldS + std::chrono::duration<double>(testwait::kWaitCap).count());
-    IM_CHECK_STR_EQ(opened.failure.c_str(), "");
-    IM_CHECK(!opened.still_starting);
-    IM_CHECK_EQ(gate.started(), 1);
-    IM_CHECK_EQ(h.app->library.rows().size(), static_cast<size_t>(charts));
+    IM_CHECK_STR_EQ_NO_RET(opened.failure.c_str(), "");
+    IM_CHECK_NO_RET(!opened.still_starting);
+    IM_CHECK_EQ_NO_RET(gate.started(), 1);
+    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), static_cast<size_t>(charts));
 }
 
 // Removes the set-aside copy of the harness's library file when it goes, so
@@ -2094,32 +2100,36 @@ void test_old_library_set_aside(ImGuiTestContext* ctx) {
     reset_app(h);
     h.seed_db = seed_before;
 
-    IM_CHECK(h.app->store_ready());
-    IM_CHECK(fs::exists(fs::u8path(hydra::store::set_aside_path(h.db_path))));
-    IM_CHECK(h.app->library.rows().empty());
-    IM_CHECK_STR_EQ(h.app->startup_notice().c_str(),
+    IM_CHECK_NO_RET(h.app->store_ready());
+    IM_CHECK_NO_RET(fs::exists(fs::u8path(hydra::store::set_aside_path(h.db_path))));
+    IM_CHECK_NO_RET(h.app->library.rows().empty());
+    IM_CHECK_STR_EQ_NO_RET(h.app->startup_notice().c_str(),
                     hydra::app::old_library_set_aside_notice(h.db_path).c_str());
     // Frames draw while the box is up, and no scan starts behind it.
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK(!h.app->startup_notice().empty());
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->startup_notice().empty());
 
     h.app->startup_notice_closed();
-    IM_CHECK(h.app->startup_notice().empty());
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job != nullptr; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
+    IM_CHECK_NO_RET(h.app->startup_notice().empty());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job != nullptr; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
     // The scan found every chart the ini's folders hold, as the scan's own
     // discovery reads them, and the fresh library shows each of them.
     const size_t in_folders =
         hydra::app::discover_charts(h.app->settings.chartfolders).first.size();
     IM_CHECK_RETV(in_folders > 0, );  // the harness's ini names the corpus
-    IM_CHECK_EQ(static_cast<size_t>(h.app->scan_job->snapshot().charts_found), in_folders);
+    IM_CHECK_EQ_NO_RET(static_cast<size_t>(h.app->scan_job->snapshot().charts_found), in_folders);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Scanning charts");
     ctx->ItemClick("Continue");
     ctx->Yield(2);
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK_EQ(h.app->library.rows().size(), in_folders);
-    IM_CHECK_EQ(h.app->library_shown_count(), in_folders);
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), in_folders);
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), in_folders);
 }
 
 // Scans the corpus, then restarts the app on a copy of that library as an
@@ -2162,27 +2172,31 @@ void test_rescan_on_open(ImGuiTestContext* ctx) {
     const size_t rows = restart_on_out_of_date_library(ctx, h);
     if (rows == 0) return;
 
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job != nullptr; }, 5));
-    IM_CHECK(on_screen(h, hydra::app::library_rescan_notice()));
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job != nullptr; }, 5));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::library_rescan_notice()));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, "Done: "));
-    IM_CHECK(on_screen(h, hydra::app::library_rescan_notice()));
+    IM_CHECK_NO_RET(on_screen(h, "Done: "));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::library_rescan_notice()));
+    if (ctx->IsError()) return;
     ctx->SetRef("//Scanning charts");
     ctx->ItemClick("Continue");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK(!h.app->scan_started_by_open);
-    IM_CHECK(!h.app->store->chart_library_out_of_date());
-    IM_CHECK(h.app->library_shown_count() == rows);
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->scan_started_by_open);
+    IM_CHECK_NO_RET(!h.app->store->chart_library_out_of_date());
+    IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
     bool any_album = false;
     for (const auto& r : h.app->library.rows()) any_album = any_album || !r.album.empty();
-    IM_CHECK(any_album);
+    IM_CHECK_NO_RET(any_album);
 
     // A scan the user starts says nothing about an older version.
+    if (ctx->IsError()) return;
     scan_library(ctx);
-    IM_CHECK(!h.app->scan_started_by_open);
+    IM_CHECK_NO_RET(!h.app->scan_started_by_open);
 }
 
 // Holds every scan job built while it lives on its own thread, before the
@@ -2229,27 +2243,30 @@ void test_rescan_on_open_cancel(ImGuiTestContext* ctx) {
 
     // The scan is held, or it ended without reaching the hold, and the
     // cancel below can no longer happen.
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return hold->held() > 0 ||
                (h.app->scan_job != nullptr && h.app->scan_job->snapshot().finished);
     }, 5));
     IM_CHECK_RETV(hold->held() == 1 && h.app->scan_job != nullptr, );
-    IM_CHECK(!h.app->scan_job->snapshot().finished);
+    IM_CHECK_NO_RET(!h.app->scan_job->snapshot().finished);
+    if (ctx->IsError()) return;
     ctx->Yield(3);  // the scan window opens and settles
     ctx->SetRef("//Scanning charts");
     ctx->ItemClick("Cancel");
     hold->release();
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
-    IM_CHECK(h.app->scan_job->snapshot().cancelled);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job->snapshot().finished; }, 60));
+    IM_CHECK_NO_RET(h.app->scan_job->snapshot().cancelled);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, "Scan cancelled. The library was left unchanged."));
+    IM_CHECK_NO_RET(on_screen(h, "Scan cancelled. The library was left unchanged."));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Continue");
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK(!h.app->scan_started_by_open);
-    IM_CHECK(h.app->library_shown_count() == rows);
-    IM_CHECK(h.app->store->chart_library_out_of_date());
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!h.app->scan_started_by_open);
+    IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
+    IM_CHECK_NO_RET(h.app->store->chart_library_out_of_date());
 }
 
 // D266 (user ruling "Refuse, like on open"): a click on Scan library with a
@@ -2263,29 +2280,31 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_details(ctx, 0);  // its analysis saves one result
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return h.app->store->record_count() > 0; }, 60));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store->record_count() > 0; }, 60));
     const int64_t records = h.app->store->record_count();
     const size_t rows = h.app->library_shown_count();
 
     const std::string missing = h.temp_dir + "\\scan_missing_folder";
     std::error_code ec;
     fs::remove_all(fs::u8path(missing), ec);
-    IM_CHECK(!fs::exists(fs::u8path(missing)));
+    IM_CHECK_NO_RET(!fs::exists(fs::u8path(missing)));
     h.app->settings.chartfolders.push_back(missing);
 
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
-    IM_CHECK((ctx->ItemInfo("Scan library").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("Scan library").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Scan library");
     ctx->Yield(2);
-    IM_CHECK(h.app->scan_job == nullptr);
-    IM_CHECK(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // no scan window
-    IM_CHECK(h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // no scan window
+    IM_CHECK_NO_RET(h.app->status_is_problem);
     const std::string notice =
         hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User);
-    IM_CHECK(h.app->status_message == notice);
-    IM_CHECK(on_screen(h, notice));
-    IM_CHECK(h.app->library_shown_count() == rows);
-    IM_CHECK(h.app->store->record_count() == records);
+    IM_CHECK_NO_RET(h.app->status_message == notice);
+    IM_CHECK_NO_RET(on_screen(h, notice));
+    IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
+    IM_CHECK_NO_RET(h.app->store->record_count() == records);
 }
 
 // ---- the version bar ----------------------------------------------------------
@@ -2395,13 +2414,13 @@ void restart_app(UpdateSeams& seams, const std::function<void(hydra::app::Settin
     if (edit) {
         hydra::app::Settings s = hydra::app::Settings::load_file(h.ini_path);
         edit(s);
-        IM_CHECK(s.save_file(h.ini_path));
+        IM_CHECK_NO_RET(s.save_file(h.ini_path));
     }
     IM_CHECK(update_folder_is_scratch(seams.temp));
     h.app = std::make_unique<hydra::ui::AppState>();
     h.app->set_render_device(h.device.Get(), h.context.Get());
     h.app->wait_store_open();
-    IM_CHECK(!h.app->store_open_failed());
+    IM_CHECK_NO_RET(!h.app->store_open_failed());
 }
 
 bool item_disabled(ImGuiTestContext* ctx, const char* ref) {
