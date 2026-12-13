@@ -197,7 +197,7 @@ The main session stops writing briefs by hand. It runs this script, which writes
 
 A job with no plan, such as a scout or a small direct request, is built with no plan parts. Its brief holds the user's words and the main session's reading.
 
-A card writer works on past sessions, not on this session's request, and its own page says its prompt only names its batch (`C:\Users\Patrick\.claude\agents\card-writer.md`, lines 9-10). Its brief is built with no user's-words part and no plan parts: `## Where the work is` holds the batch the start-of-session hook names, and nothing else. The brief check (W6) reads it like any other brief.
+A card writer works on past sessions, not on this session's request, and its own page says its prompt only names its batch (`C:\Users\Patrick\.claude\agents\card-writer.md`, lines 9-10, P60). Its brief is built with no user's-words part and no plan parts: `## Where the work is` holds the batch the start-of-session hook names, and nothing else. The brief check (W6) reads it like any other brief.
 
 The script records each brief it builds by its fingerprint, in the session's state folder. A brief edited by hand afterwards has a new fingerprint, so it is no longer a built brief. The script prints the one sentence the launch must use, which names the brief's path.
 
@@ -209,7 +209,7 @@ The script records each brief it builds by its fingerprint, in the session's sta
 4. A brief with no plan builds and is recorded. This is the row "The step the gate was built for sitting outside the plan's phase table".
 5. A plan read from a worktree path builds the same brief as from the main checkout at the same commit.
 6. A built brief changed by one character no longer matches any recorded fingerprint.
-7. A task of a plan that holds an `## Owner map` is built with no reading part, and a non-empty reading file is refused with a sentence. The user's rule for such briefs is "gives the user's requirement in the user's own words and names the engine values it points at. It never adds the main session's own sentence about how to apply them" (`docs/agents/agent-rules.md:25`), and the reading part would break it.
+7. A task of a plan that holds an `## Owner map` is built with no reading part, and a non-empty reading file is refused with a sentence. The user's rule for such briefs is "gives the user's requirement in the user's own words and names the engine values it points at. It never adds the main session's own sentence about how to apply them" (`docs/agents/agent-rules.md:25`, P57), and the reading part would break it.
 8. A card-writer brief builds with only the batch under `## Where the work is`, is recorded, and passes W6. This fails if the builder demands a words file for it.
 9. Every built brief that has a reading part holds the fixed sentence as that part's first line, and the test reads the sentence from the script's own constant. A brief built from the real b1bd4715 planner brief's text, passed as the reading, holds "Time the setup step first" only under that sentence. This fails if the main session's text can sit in a brief with no label saying whose it is.
 
@@ -233,7 +233,7 @@ A blind-list item can no longer be dismissed with a reason alone (P14). `not nee
 
 A claim-checker owes one BRIEF line per brief it read, naming the brief's fingerprint and ending `clean` or `findings`. The check confirms each fingerprint is a built brief of some session and returns the clean ones, so W6 can record them.
 
-Every `not delivered` line and every NARROWS line that names a place must reach the user's screen. Today it would not: the notice a passing hand-back leaves holds only its `STOPPED:` lines, the rules it listed as unsourced and the lines missing at the cap, and the user's screen gets only the first and last (P37). So this task also changes the record writer in `agent_stop.py` and `handback_lines.user_notice`, the owner of that split, so these two kinds of line are written into the notice of a passing reviewer hand-back and are part of what the user's screen gets. The reviewer fixes none of them, as its page already says for a finding that needs the user (`docs/agents/doc-review.md:102`). The proposal promised "Scope findings go to you", and this is the code that does it.
+Every `not delivered` line and every NARROWS line that names a place must reach the user's screen. Today it would not: the notice a passing hand-back leaves holds only its `STOPPED:` lines, the rules it listed as unsourced and the lines missing at the cap, and the user's screen gets only the first and last (P37). So this task also changes the record writer in `agent_stop.py` and `handback_lines.user_notice`, the owner of that split, so these two kinds of line are written into the notice of a passing reviewer hand-back and are part of what the user's screen gets. The reviewer fixes none of them, as its page already says for a finding that needs the user (`docs/agents/doc-review.md:102`, P59). The proposal promised "Scope findings go to you", and this is the code that does it. These added lines cost the reviewer calls, and P61 is unchecked: the main session reports the call count of the first plan range reviewed with them. The adversarial pass stays inside the one review, never a second checker (P58).
 
 **Acceptance criteria.**
 
