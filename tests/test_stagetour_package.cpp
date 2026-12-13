@@ -241,7 +241,7 @@ TEST_CASE("stagetour key assets: a song naming an MD5 no asset has refuses the p
     // changed. It is checked against all three, so it cannot be one by chance.
     st::Md5 unknown = read.assets[0].md5;
     unknown[0] = static_cast<uint8_t>(unknown[0] ^ 0xFF);
-    for (const st::KeyAsset& asset : read.assets) REQUIRE(asset.md5 != unknown);
+    for (const st::KeyAsset& asset : read.assets) CHECK(asset.md5 != unknown);
 
     // The first song is fine, so the refusal comes from the second.
     const st::PackageIndex index = package_naming({read.assets[1].md5, unknown});

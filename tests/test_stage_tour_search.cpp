@@ -117,7 +117,7 @@ TEST_CASE("Stage Tour: analyze_chart files all-0 paths, and none of their activa
         CHECK(p->is_allzero());
         CHECK(path_identity(*p) != path_identity(best));
         for (const Activation& act : p->walk_activations()) {
-            REQUIRE(&act.chord.game_rules() == &kStageTourRules);
+            CHECK(&act.chord.game_rules() == &kStageTourRules);
             CHECK(act.skips() == 0);
         }
     }

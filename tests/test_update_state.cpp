@@ -595,7 +595,7 @@ TEST_CASE("the next start deletes the kept download folder") {
     std::filesystem::create_directories(hydra::os_path(sub));
     for (const std::string& path : left) {
         testtemp::write_bytes(path, {1, 2, 3});
-        REQUIRE(exists(path));
+        CHECK(exists(path));
     }
     std::unique_ptr<AppState> app = w.app();
     for (const std::string& path : left) {

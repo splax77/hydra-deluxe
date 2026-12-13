@@ -132,7 +132,7 @@ TEST_CASE("stage tour window: Clone Hero's window has no speed term") {
     for (const int percent : {kCloneHeroRules.min_speed_percent, kCloneHeroRules.max_speed_percent}) {
         CAPTURE(percent);
         const double speed = speed_ratio_at(percent);
-        REQUIRE(speed != speed_ratio_at(kNormalSpeedPercent));
+        CHECK(speed != speed_ratio_at(kNormalSpeedPercent));
         for (size_t g = 0; g < kGaps.size(); ++g) {
             CAPTURE(g);
             const std::optional<double> before = kGaps[g].first;

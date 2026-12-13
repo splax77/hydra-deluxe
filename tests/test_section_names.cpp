@@ -22,7 +22,8 @@ TEST_CASE("section names: the generated table agrees with the TSV row for row") 
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line.front() == '#') continue;
         const size_t tab = line.find('\t');
-        REQUIRE(tab != std::string::npos);
+        CHECK(tab != std::string::npos);
+        if (tab == std::string::npos) continue;
         INFO(line);
         CHECK(rows.emplace(line.substr(0, tab), line.substr(tab + 1)).second);
     }

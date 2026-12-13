@@ -236,7 +236,8 @@ TEST_CASE("xlsx: the zip holds every part a workbook needs") {
     for (const char* name : {"[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
                              "xl/worksheets/sheet1.xml", "xl/styles.xml"}) {
         CAPTURE(name);
-        REQUIRE(zip_holds(bytes, name));
+        CHECK(zip_holds(bytes, name));
+        if (!zip_holds(bytes, name)) continue;
         CHECK(well_formed(part(bytes, name)));
     }
     const std::string types = part(bytes, "[Content_Types].xml");
