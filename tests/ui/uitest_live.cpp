@@ -405,7 +405,7 @@ void test_command_open_unknown(ImGuiTestContext* ctx) {
 // A live session on one corpus chart copied into two folders beside a second
 // chart, the library test_library_twin_rows builds, ref on //Hydra. `title`
 // is the title the two copies share, `other` the second chart's. With
-// `twin_open`, the copy the store lists second is open, so the list holds its
+// `twin_open`, the copy lower in view order is open, so the list holds its
 // row in place when the search changes (list_scroll.cpp).
 struct TwinSession {
     CommandSession session;
@@ -442,12 +442,21 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
     }
     IM_CHECK_RETV(t.title != t.other, std::nullopt);
     if (twin_open) {
-        const std::vector<hydra::store::ChartLibraryEntry> copies =
-            h.app->store->list_chart_library_copies(twin_md5);
-        IM_CHECK_RETV(copies.size() == 2, std::nullopt);
-        h.app->select(copies[1], hydra::ui::SelectionSource::Click);
+        // The copy lower in view order, so the row an open must pick is not
+        // the one already open.
+        std::optional<size_t> lower;
+        for (size_t i = 0; i < 3; ++i)
+            if (h.app->library_row_at(i).entry.md5 == twin_md5) lower = i;
+        IM_CHECK_RETV(lower.has_value(), std::nullopt);
+        const std::string notespath = h.app->library_row_at(*lower).entry.notespath;
+        std::optional<hydra::store::ChartLibraryEntry> entry;
+        for (const hydra::store::ChartLibraryEntry& copy : h.app->store->list_chart_library_copies(twin_md5))
+            if (copy.notespath == notespath) entry = copy;
+        IM_CHECK_RETV(entry.has_value(), std::nullopt);
+        h.app->select(*entry, hydra::ui::SelectionSource::Click);
         ctx->Yield(3);
         IM_CHECK_RETV(h.app->details_open(), std::nullopt);
+        IM_CHECK_RETV(h.app->selected && h.app->selected->notespath == notespath, std::nullopt);
     }
     ctx->SetRef("//Hydra");
     t.session.live = true;
