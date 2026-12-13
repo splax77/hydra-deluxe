@@ -1,26 +1,36 @@
 // The Paths tab's views in Stage Tour's words (app/path_view.h): the score
 // breakdown's rows and the activation rows' length, on records the engine
-// worked out for test-written Stage Tour songs (stage_tour_songs.h).
+// worked out for test-written Stage Tour songs (stage_tour_songs.h). The
+// squeeze badges' tags are checked on a chart written with the Stage Tour
+// chart byte builder (stagetour_install.h), and on the Clone Hero corpus.
 
 #include "doctest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "app/config.h"  // GameMode, bars_text
+#include "app/analysis.h"  // AnalysisSettings
+#include "app/config.h"  // GameMode, bars_text, Settings
 #include "app/display_format.h"  // kFactSeparator, kAverageMultiplierLabel, format_avg_mult
 #include "app/path_view.h"
-#include "core/game_rules.h"  // kStageTourRules, can_have_multiplier_squeeze
-#include "core/model.h"
-#include "core/note_window.h"  // ChordTimes
+#include "core/game_rules.h"  // kStageTourRules, can_have_multiplier_squeeze, has_per_note_window
+#include "core/model.h"        // format_ms, badge_timings
+#include "core/note_window.h"  // ChordTimes, chord_times, squeeze_window_ends
 #include "core/rules.h"
 #include "core/stars.h"        // score_without_solo
+#include "core/timing.h"       // kSpActivationBars, sp_bars_to_measures
+#include "corpus_util.h"       // corpus::chart_paths, song, analyzed
+#include "parse/stagetour_chart.h"
+#include "search/graph.h"      // fill_rule_for
 #include "search/pather.h"     // analyze_chart, SearchSettings
 #include "stage_tour_songs.h"  // stage_tour_song, stage_tour_test_plans
 #include "store/record_store.h"  // record_of
+#include "stagetour_install.h"   // stchart, the chart byte builder
 
 using namespace hydra;
 using namespace hydra::app;
@@ -203,7 +213,8 @@ TEST_CASE("Stage Tour activation rows: the length in bars, and with no chart cou
     });
 }
 
-TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window row and no badge tag") {
+// The badges' safe or short tags are the next case's: Stage Tour keeps them.
+TEST_CASE("Stage Tour activation rows hold no early fill and no Dynamic Hit Window row") {
     const ChordTimes no_chords;
     for_each_stage_tour_record([&](const HydraRecord& rec) {
         for (const Path* p : rec.all_paths()) {
@@ -215,7 +226,6 @@ TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window 
                 CHECK_FALSE(a.early_fill_window.has_value());
                 for (const std::optional<WindowRowView>& w : a.squeeze_windows)
                     CHECK_FALSE(w.has_value());
-                for (const ActivationBadge& b : a.badges) CHECK_FALSE(b.tag.has_value());
             }
             PathsTabCache cache;
             CHECK(cache.details(*p, rec, 1, nullptr, no_chords, GameMode::StageTour, std::nullopt,
@@ -223,6 +233,149 @@ TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window 
                       .squeezes.empty());
         }
     });
+}
+
+namespace {
+
+// A Stage Tour chart whose best path squeezes a phrase chord in or out at its
+// last activation's Stage Power end. It is song_with_late_rich_fills in
+// tests/ui/uitest_stagetour.cpp, built here the same way, because the GUI
+// test's file is not part of hydra_tests; that function says why the chart
+// holds the squeeze.
+stchart::Chart late_rich_fills_chart() {
+    const int64_t beat = stchart::kUsPerQuarter;
+    constexpr int64_t kFills = 7;
+    constexpr int64_t kFirstFillEnd = 32;  // in beats
+    constexpr int64_t kFillGap = 32;       // eight measures of 4/4
+    constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
+    const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
+                          stchart::kGreenPad;
+    stchart::Chart chart;
+    const int64_t beats_per_measure = chart.sigs.front().numerator;
+    const int64_t sp_beats = sp_bars_to_measures(kSpActivationBars) * beats_per_measure;
+    const int64_t last_fill_end = kFirstFillEnd + (kFills - 1) * kFillGap;
+    const int64_t squeeze_beat = last_fill_end + sp_beats;
+    const int64_t beats = squeeze_beat + sp_bars_to_measures(1) * beats_per_measure;
+    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
+    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}, {squeeze_beat * beat, (squeeze_beat + 1) * beat}};
+    for (int64_t i = 0; i < kFills; ++i) {
+        const int64_t end = kFirstFillEnd + i * kFillGap;
+        chart.fills.push_back({(end - 4) * beat, end * beat});
+        for (int64_t k = 1; k <= i * kChordsPerFill; ++k) lanes[static_cast<size_t>(end + k)] = chord;
+    }
+    for (int64_t n = 0; n < beats; ++n) chart.notes[3].push_back({n * beat, lanes[static_cast<size_t>(n)]});
+    return chart;
+}
+
+// The badge of squeeze `k` of `act`: the badges run one per
+// Activation::badge_timings entry, and that list keeps the squeezes in
+// sqinouts order. Unset when the list has no squeeze `k`.
+std::optional<size_t> squeeze_badge(const Activation& act, size_t k) {
+    const std::vector<ActivationTiming> timings = act.badge_timings();
+    size_t squeeze = 0;
+    for (size_t b = 0; b < timings.size(); ++b) {
+        if (timings[b].part == TimingPart::EarlyFill) continue;
+        if (squeeze++ == k) return b;
+    }
+    return std::nullopt;
+}
+
+// Every squeeze of `path`'s rows in `view`, against the engine's own row for
+// it (squeeze_window_ends). A squeeze with a row has a tag on its badge that
+// starts with the row's safe sum as format_ms writes it and is short exactly
+// when the row is (WindowEnds::is_short); a squeeze with no row has no tag.
+// With `window_rows` the view also holds the row as the squeeze's Dynamic Hit
+// Window row, with the badge's tag; without, it holds no such row. Returns
+// how many rows the engine gave, so a caller can see the check was not empty.
+int check_squeeze_tags(const Path& path, const ActivationsView& view, const ChordTimes& chords,
+                       const SongTiming& timing, core::SqOutRule sqout_rule, bool window_rows) {
+    std::vector<Activation> acts;
+    for (const Activation& act : path.walk_activations()) acts.push_back(act);
+    REQUIRE(view.acts.size() == acts.size());
+    int rows = 0;
+    for (size_t i = 0; i < acts.size(); ++i) {
+        CAPTURE(i);
+        const Activation& act = acts[i];
+        const ActivationRowView& av = view.acts[i];
+        REQUIRE(av.squeeze_windows.size() == act.sqinouts.size());
+        REQUIRE(av.badges.size() == act.badge_timings().size());
+        for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+            CAPTURE(k);
+            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing, sqout_rule);
+            const std::optional<size_t> b = squeeze_badge(act, k);
+            REQUIRE(b.has_value());
+            const std::optional<BadgeTag>& tag = av.badges[*b].tag;
+            if (!row) {
+                CHECK_FALSE(tag.has_value());
+                CHECK_FALSE(av.squeeze_windows[k].has_value());
+                continue;
+            }
+            ++rows;
+            REQUIRE(tag.has_value());
+            CHECK(tag->is_short == row->is_short());
+            const std::string figure = format_ms(std::fabs(row->safe_ms));
+            CHECK(tag->text.compare(0, figure.size(), figure) == 0);
+            if (window_rows) {
+                REQUIRE(av.squeeze_windows[k].has_value());
+                CHECK(av.squeeze_windows[k]->tag == tag->text);
+                CHECK(av.squeeze_windows[k]->is_short == tag->is_short);
+            } else {
+                CHECK_FALSE(av.squeeze_windows[k].has_value());
+            }
+        }
+    }
+    return rows;
+}
+
+}  // namespace
+
+// The user's words: "why is there no safe/short badge? i never asked for that
+// to be removed". A squeeze's badge carries its tag in every game; only a game
+// that prices each note's window (has_per_note_window) also draws the Dynamic
+// Hit Window row.
+TEST_CASE("Every squeeze badge carries its row's safe or short tag: Stage Tour with no Dynamic Hit Window row, Clone Hero with one") {
+    SUBCASE("Stage Tour") {
+        REQUIRE_FALSE(has_per_note_window(kStageTourRules));
+        const Settings settings{};
+        const Song song = stagetour::read_stagetour_chart(stchart::song_file(late_rich_fills_chart()),
+                                                          settings.reading(), settings.rules,
+                                                          fill_rule_for(settings.legacy_fills))
+                              .song;
+        REQUIRE(song.game_rules == &kStageTourRules);
+        const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
+        REQUIRE_FALSE(rec.paths.empty());
+        const ChordTimes chords = chord_times(song);
+        int rows = 0;
+        for (const Path* p : rec.all_paths()) {
+            CAPTURE(p->pathstring());
+            const ActivationsView st = build_activations(*p, rec, &song.timing(), chords, GameMode::StageTour,
+                                                         std::nullopt, settings.rules);
+            rows += check_squeeze_tags(*p, st, chords, song.timing(), settings.rules.sqout_rule, false);
+        }
+        // The chart is built so its best path holds a squeeze with a row.
+        CHECK(rows > 0);
+    }
+    SUBCASE("Clone Hero, every corpus chart") {
+        REQUIRE(has_per_note_window(kCloneHeroRules));
+        const AnalysisSettings cfg = Settings().to_analysis_settings();
+        int rows = 0;
+        for (const std::string& chart : corpus::chart_paths()) {
+            CAPTURE(chart);
+            const Song& song = corpus::song(chart, cfg.reading(), cfg.rules);
+            // A chart with no notes at this difficulty is one the app refuses
+            // to analyze (require_notes).
+            if (song.is_empty()) continue;
+            const HydraRecord& rec = corpus::analyzed(chart, cfg);
+            const ChordTimes chords = chord_times(song);
+            for (const Path& path : rec.paths) {
+                CAPTURE(path.pathstring());
+                const ActivationsView ch = build_activations(path, rec, &song.timing(), chords,
+                                                             GameMode::CloneHero, std::nullopt, cfg.rules);
+                rows += check_squeeze_tags(path, ch, chords, song.timing(), cfg.rules.sqout_rule, true);
+            }
+        }
+        CHECK(rows > 0);
+    }
 }
 
 TEST_CASE("Path buttons: a path in a fold carries its score and notation as one line") {

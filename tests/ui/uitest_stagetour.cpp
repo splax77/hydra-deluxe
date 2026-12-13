@@ -6,6 +6,7 @@
 // expected value is the engine's stored record or the owner function that
 // builds the label, never a typed copy of what the screen says.
 
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -25,7 +26,8 @@
 #include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
-#include "core/model.h"             // group_thousands, counted
+#include "core/model.h"             // group_thousands, counted, format_ms, badge_timings
+#include "core/note_window.h"       // squeeze_window_ends, WindowEnds
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
 #include "core/timing.h"            // kSpActivationBars, sp_bars_to_measures
@@ -506,6 +508,71 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     // empty one draws.
     IM_CHECK(!ctx->ItemExists("**/Multiplier squeeze##mult"));
     IM_CHECK(!on_screen(h, "Multiplier squeeze"));
+
+    // ---- The squeeze's safe or short tag ----
+    // The user's words: "why is there no safe/short badge? i never asked for
+    // that to be removed". The shown path's first squeeze the engine gives a
+    // row for (squeeze_window_ends), its activation opened: the squeeze's
+    // badge carries a tag that starts with the row's safe sum as format_ms
+    // writes it and is short exactly when the row is (WindowEnds::is_short),
+    // the tag is on screen, and Stage Tour draws no Dynamic Hit Window row.
+    {
+        const hydra::Path* path = h.app->details_ui.selected_path;
+        IM_CHECK(path != nullptr && h.app->viewed.chords.has_value());
+        if (ctx->IsError()) return;
+        std::vector<hydra::Activation> acts;
+        for (const hydra::Activation& act : path->walk_activations()) acts.push_back(act);
+        const hydra::SongTiming* timing = h.app->viewed.timing ? &*h.app->viewed.timing : nullptr;
+        size_t found_act = acts.size();
+        size_t found_k = 0;
+        std::optional<hydra::WindowEnds> row;
+        for (size_t i = 0; i < acts.size() && !row; ++i)
+            for (size_t k = 0; k < acts[i].sqinouts.size() && !row; ++k) {
+                row = hydra::squeeze_window_ends(acts[i], k, *h.app->viewed.chords, timing,
+                                                 h.app->settings.rules.sqout_rule);
+                if (row) {
+                    found_act = i;
+                    found_k = k;
+                }
+            }
+        // The song is built so the best path's last activation squeezes a
+        // phrase chord (song_with_late_rich_fills); without a row this case
+        // would check nothing.
+        IM_CHECK(row.has_value());
+        if (ctx->IsError()) return;
+        const hydra::app::PathsTabCache::Details* d = h.app->details_ui.paths_tab.built_details();
+        IM_CHECK(d != nullptr && d->activations.acts.size() == acts.size());
+        if (ctx->IsError()) return;
+        // A click on an open row closes it, so only a closed row is clicked.
+        const hydra::app::PathsTabUi& ui = h.app->details_ui.paths_tab.ui();
+        if (found_act >= ui.act_open.size() || !ui.act_open[found_act]) {
+            const std::string row_ref = "**/##act" + std::to_string(d->activations.acts[found_act].number);
+            ctx->ItemClick(row_ref.c_str());
+            ctx->Yield(2);
+        }
+        const hydra::app::PathsTabCache::Details* open = h.app->details_ui.paths_tab.built_details();
+        IM_CHECK(open != nullptr && open->activations.acts.size() == acts.size());
+        if (ctx->IsError()) return;
+        // The squeeze's badge: the badges run one per badge_timings entry, and
+        // that list keeps the squeezes in sqinouts order.
+        const std::vector<hydra::ActivationTiming> timings = acts[found_act].badge_timings();
+        const hydra::app::ActivationRowView& av = open->activations.acts[found_act];
+        IM_CHECK_EQ(av.badges.size(), timings.size());
+        if (ctx->IsError()) return;
+        size_t badge = timings.size();
+        for (size_t b = 0, squeeze = 0; b < timings.size() && badge == timings.size(); ++b)
+            if (timings[b].part != hydra::TimingPart::EarlyFill && squeeze++ == found_k) badge = b;
+        IM_CHECK(badge < timings.size());
+        if (ctx->IsError()) return;
+        const std::optional<hydra::app::BadgeTag>& tag = av.badges[badge].tag;
+        IM_CHECK(tag.has_value());
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ(tag->is_short, row->is_short());
+        const std::string figure = hydra::format_ms(std::fabs(row->safe_ms));
+        IM_CHECK(tag->text.compare(0, figure.size(), figure) == 0);
+        IM_CHECK(on_screen(h, tag->text));
+        IM_CHECK(!on_screen(h, hydra::app::kDynamicHitWindowLabel));
+    }
 
     // ---- Stars: Clone Hero's layout, Stage Tour's factors ----
     ctx->ItemClick("##DetailsTabs/Stars");

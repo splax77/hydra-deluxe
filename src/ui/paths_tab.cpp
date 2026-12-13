@@ -389,8 +389,8 @@ void render_timeline(const app::ActivationsView& view) {
 // One activation's line: a full-width Selectable (##act<number>) with the fold
 // arrow, the number in a circle, the notation, the measure, the bars and the
 // badges laid over it. While the row is open (PathsTabUi::act_open), a badge
-// with a Dynamic Hit Window tag has it drawn under it; a closed row is laid
-// out and drawn with no tags. A click opens it alone, or
+// with a safe or short tag (ActivationBadge::tag) has it drawn under it; a
+// closed row is laid out and drawn with no tags. A click opens it alone, or
 // closes it. The bars start
 // after `widest_measure_w`, the widest measure in the path's list, so a long
 // measure never runs into them and every row's bars line up
@@ -444,7 +444,7 @@ void render_activation_row(size_t i, const app::ActivationRowView& a, app::Paths
     text_at(ImVec2(top.x + l.measure_x, text_y), text_color(), a.measure.c_str(), TextRole::Figure);
     text_at(ImVec2(top.x + l.bars_x, text_y), dim_color(), a.bars.c_str(), TextRole::Figure);
     // Each badge drawn by its owner (badge_pill.h), in its own colour, and its
-    // Dynamic Hit Window tag under it where the layout put one (only on an
+    // safe or short tag under it where the layout put one (only on an
     // open row, above), in the tag's
     // own colours (window_tag_pill).
     for (size_t k = 0; k < a.badges.size(); ++k) {

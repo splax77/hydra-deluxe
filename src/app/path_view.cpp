@@ -243,8 +243,8 @@ std::string overfill_hint(GameMode game) {
 
 namespace {
 
-// One Dynamic Hit Window row's text from the owner's ends, in the owner's
-// order. Each end's word is role_word's, and each end names its note by the
+// One window row's text from the owner's ends, in the owner's order: the
+// Dynamic Hit Window row's pieces and the tag under the timing's badge. Each end's word is role_word's, and each end names its note by the
 // chord on its tick. An end with no word starts at its window. The tag
 // prints the safe sum's size; is_short says which side of zero it is on
 // (safe_is_short). The overlap note names the chord the owner recorded
@@ -428,28 +428,31 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         for (const BackendRating& br : rate.backends)
             if (br.squeezed_out) squeezed_out = &br;
         av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms, game);
+        // Each squeeze's row, in every game, in sqinouts order: its tag goes
+        // on the squeeze's badge whatever the game's window is.
+        std::vector<std::optional<WindowRowView>> squeeze_rows(act.sqinouts.size());
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            squeeze_rows[k] = squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
         av.squeeze_windows.resize(act.sqinouts.size());
         // The Dynamic Hit Window rows price a note's window from its
         // neighbours, so a game whose window is one fixed size
-        // (has_per_note_window) has none, and the early fill's row needs an
+        // (has_per_note_window) draws none, and the early fill's row needs an
         // early fill too.
         if (window_rows) {
-            for (size_t k = 0; k < act.sqinouts.size(); ++k)
-                av.squeeze_windows[k] =
-                    squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
+            av.squeeze_windows = squeeze_rows;
             if (early_fills) av.early_fill_window = early_fill_window_view(act, chords);
         }
-        // Each badge carries its own timing's row tag. The badges are one per
+        // Each badge carries its own timing's tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says
         // which part each entry is and keeps the squeezes in sqinouts order,
-        // the order squeeze_windows is in. With no rows there is no tag.
-        if (window_rows) {
+        // the order squeeze_rows is in. A timing with no row has no tag.
+        {
             const std::vector<ActivationTiming> timings = act.badge_timings();
             size_t squeeze = 0;
             for (size_t b = 0; b < timings.size(); ++b) {
                 const std::optional<WindowRowView>& w =
                     timings[b].part == TimingPart::EarlyFill ? av.early_fill_window
-                                                             : av.squeeze_windows.at(squeeze++);
+                                                             : squeeze_rows.at(squeeze++);
                 if (w) av.badges.at(b).tag = BadgeTag{w->tag, w->is_short};
             }
         }

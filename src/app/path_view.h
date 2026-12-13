@@ -109,8 +109,9 @@ std::vector<InkRun> rating_runs(const BackendRowView& row, bool effective_figure
 // Effective figures switch is on, empty (no note) when it is off.
 std::string timing_hover_note(const BackendRowView& row, bool effective_figures);
 
-// The Dynamic Hit Window tag a badge carries: its timing's
-// WindowRowView::tag and is_short.
+// The safe or short tag a badge carries: its timing's WindowRowView::tag and
+// is_short. A squeeze's badge carries it in every game, a game with no
+// Dynamic Hit Window row too (build_activations).
 struct BadgeTag {
     std::string text;
     bool is_short = false;
@@ -120,9 +121,9 @@ struct BadgeTag {
 struct ActivationBadge {
     std::string text;
     bool warn = false;
-    // The tag of this badge's own Dynamic Hit Window row, drawn under the
-    // badge. build_activations pairs each badge with its row; unset when the
-    // timing has no row, and always unset from activation_badges alone.
+    // The tag of this badge's own window row, drawn under the badge.
+    // build_activations pairs each badge with its row; unset when the timing
+    // has no row, and always unset from activation_badges alone.
     std::optional<BadgeTag> tag;
 };
 
@@ -279,12 +280,13 @@ struct ActivationsView {
 // timeline_end. With none there is no timeline.
 // `pro_drums` is the Pro Drums setting the record was analyzed with; the
 // chord rows name their notes in its words (note_label).
-// `chords` is the analysed song's chord_times; each Dynamic Hit Window row
+// `chords` is the analysed song's chord_times; each window row and badge tag
 // reads its notes from them (core::squeeze_window_ends,
 // core::early_fill_window_end).
 // `game` is the mode the record was analyzed in; its table (game_rules) says
 // whether rows hold an early fill (has_early_fill) and Dynamic Hit Window rows
-// (has_per_note_window), and its names word the rows.
+// (has_per_note_window), and its names word the rows. A squeeze's badge
+// carries its tag in every game.
 // `chart` is the analysed chart's counts; the summary prints them only where
 // `game`'s table says so (GameRules::activations_chart_counts).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
