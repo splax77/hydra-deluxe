@@ -125,7 +125,7 @@ try {
     $buildOne = { param($name, $nativeArgs) & $cmake @baseArgs --target $name @nativeArgs }
     # The preset's folder keeps the forward slash of its binaryDir; GetFullPath
     # gives one plain Windows path for MSBuild and for the last line below.
-    $logDir = [IO.Path]::GetFullPath((Join-Path $buildDir "build_log"))
+    $logDir = Get-BuildLogDir $buildDir
     # Only MSBuild has the low-priority switch.
     $result = Invoke-BuildTargets -Targets $buildTargets -BuildDir $buildDir -LogDir $logDir `
         -Ninja:$ninja -LowPriority:($pass.Gated -and -not $ninja) -BuildOne $buildOne -CompileOne $buildOne

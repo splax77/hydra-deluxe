@@ -213,7 +213,9 @@ its own file in a `test_round` folder inside the build folder.
 The tool then writes `fix_brief.md` in that folder. The brief holds the
 precheck's lines, then each command with its exit code and wall time, then the
 whole output of every failed command. It also holds the build's errors-only
-files from `build_log`, and a failed Ninja target's whole log. So unit test,
+files from `build_log` that hold an error (MSBuild leaves a file with no text
+in it for a call with no error, and that file is left out), and the whole log
+of a failed target with no such file, such as a failed Ninja target. So unit test,
 GUI test and compile failures are all in one file. A failed round goes to one
 fresh executor with that brief. The tool prints only the brief's path, its line
 count, one line per program, and a line for anything it could not run or
