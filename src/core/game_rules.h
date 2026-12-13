@@ -90,6 +90,14 @@ enum class DifficultyList {
     Six,   // the owner's kStageTourDifficulties branch
 };
 
+// Which difficulty a fresh settings file starts on. app::default_difficulty
+// (app/config.cpp) is the owner, and turns it into a Difficulty, since the
+// difficulty type lives in the parse library.
+enum class DefaultDifficulty {
+    Expert,      // Difficulty::Expert
+    ExpertPlus,  // Difficulty::ExpertPlus
+};
+
 // Where the library's songs come from. The library table, its heading and
 // search hint (ui/library_table.cpp, ui/library_model.cpp) and the search
 // tips (app/library_query.cpp) read it.
@@ -179,6 +187,11 @@ struct GameRules {
     // Rests on: game fact, section 2, "The chart" (Beginner plays the Easy
     // notes, Expert+ the Expert notes) and "Kicks".
     DifficultyList difficulty_list;
+    // Which difficulty a fresh settings file starts on (DefaultDifficulty).
+    // Rests on: the user's choice. Offered "Make Expert+ Stage Tour's default,
+    // which matches Clone Hero's default of 2x Bass on.", the user answered
+    // "plan all of the fixes." (session b1bd4715).
+    DefaultDifficulty default_difficulty;
     // The word for the streak in the Score breakdown's bonus row.
     // build_score_breakdown (app/path_view.cpp) is the owner.
     // Rests on: today's screen; the game's own word is the streak (section

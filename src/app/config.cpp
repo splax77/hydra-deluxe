@@ -96,6 +96,14 @@ const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
     throw std::logic_error("offered_difficulties: a difficulty list with no reading");
 }
 
+Difficulty default_difficulty(GameMode mode) {
+    switch (game_rules(mode).default_difficulty) {
+        case DefaultDifficulty::Expert: return Difficulty::Expert;
+        case DefaultDifficulty::ExpertPlus: return Difficulty::ExpertPlus;
+    }
+    throw std::logic_error("default_difficulty: a default difficulty with no reading");
+}
+
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
 GameMode game_mode() { return g_game_mode.load(); }
 
@@ -143,6 +151,12 @@ std::unique_ptr<store::RecordStore> open_store(const std::string& db,
 std::string asset_dir() {
     if (!g_overrides.asset_dir.empty()) return g_overrides.asset_dir;
     return join_folder(join_folder(exe_dir(), "assets"), "preview");
+}
+
+Settings Settings::defaults(GameMode mode) {
+    Settings s;
+    s.view_difficulty = difficulty_name(default_difficulty(mode));
+    return s;
 }
 
 Settings Settings::load() { return load_file(ini_path(), game_mode()); }
@@ -228,8 +242,8 @@ Key only_with_early_fill(Key k) {
     return k;
 }
 
-// In the order save_file writes them. Each key's default is its field's
-// initializer in config.h; the boxes and clamp take their ranges from here.
+// In the order save_file writes them. Each key's default is the file's
+// mode's Settings::defaults; the boxes and clamp take their ranges from here.
 const std::vector<Key>& keys() {
     static const std::vector<Key> k = {
         on_off("is_rescan", &Settings::is_rescan),
@@ -325,7 +339,7 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
 Settings Settings::load_file(const std::string& path) { return load_file(path, game_mode()); }
 
 Settings Settings::load_file(const std::string& path, GameMode mode) {
-    Settings s;
+    Settings s = defaults(mode);
     std::ifstream f(os_path(path));
     if (!f) return s;  // defaults
 
@@ -439,7 +453,7 @@ Settings Settings::with_reading(const ChartReading& r) const {
 std::string Settings::chartmode_key() const { return app::chartmode_key(reading()); }
 
 Settings Settings::with_analysis_defaults() const {
-    const Settings d;
+    const Settings d = defaults(game_mode());
     Settings out = *this;
     for (const AnalysisField& f : kAnalysisFields)
         std::visit([&](auto member) { out.*member = d.*member; }, f.member);
@@ -447,7 +461,7 @@ Settings Settings::with_analysis_defaults() const {
 }
 
 std::vector<AnalysisSetting> Settings::analysis_changes() const {
-    const Settings d;
+    const Settings d = defaults(game_mode());
     std::vector<AnalysisSetting> out;
     for (const AnalysisField& f : kAnalysisFields) {
         const bool differs =

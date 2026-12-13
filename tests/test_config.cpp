@@ -25,6 +25,7 @@
 #include "core/winstr.h"
 #include "db_file_util.h"  // scalar_on_file
 #include "parse/song.h"  // difficulty_name
+#include "scoped_game_mode.h"
 #include "scratch_paths.h"
 #include "search/pather.h"  // kDefaultDepthValue, SearchSettings
 #include "source_tree.h"  // sourcetree::root
@@ -272,6 +273,66 @@ TEST_CASE("a missing INI yields defaults") {
     check_same_settings(r, d);
     CHECK(r.skipped_update_version == d.skipped_update_version);
     CHECK(r.last_run_version == d.last_run_version);
+}
+
+namespace {
+
+// Each game and the difficulty its fresh settings start on: Expert for Clone
+// Hero, and Expert+ for Stage Tour, the user's choice
+// (GameRules::default_difficulty).
+struct ModeDefault {
+    hydra::app::GameMode mode;
+    hydra::Difficulty difficulty;
+};
+constexpr ModeDefault kModeDefaults[] = {
+    {hydra::app::GameMode::CloneHero, hydra::Difficulty::Expert},
+    {hydra::app::GameMode::StageTour, hydra::Difficulty::ExpertPlus},
+};
+
+}  // namespace
+
+TEST_CASE("a missing settings file starts each game on its own difficulty") {
+    const std::string path = testtemp::temp_path("missing_mode_difficulty", ".ini");
+    REQUIRE_FALSE(std::filesystem::exists(hydra::os_path(path)));
+    for (const ModeDefault& c : kModeDefaults) {
+        CAPTURE(hydra::app::game_name(c.mode));
+        const ScopedGameMode open(c.mode);
+        const Settings s = Settings::load_file(path, c.mode);
+        CHECK(s.difficulty() == c.difficulty);
+        CHECK(s.reading().difficulty == c.difficulty);
+        // Only the difficulty is the game's own; every other field is a
+        // default-constructed Settings'.
+        Settings want;
+        want.view_difficulty = hydra::difficulty_name(c.difficulty);
+        check_same_settings(s, want);
+
+        // The game's own file takes its starting difficulty back.
+        const std::string saved = testtemp::temp_path("mode_default_saved", ".ini");
+        REQUIRE(s.save_file(saved, c.mode));
+        CHECK(Settings::load_file(saved, c.mode).difficulty() == c.difficulty);
+        std::remove(saved.c_str());
+    }
+}
+
+TEST_CASE("settings reset: each game's reset lands on its own difficulty") {
+    for (const ModeDefault& c : kModeDefaults) {
+        CAPTURE(hydra::app::game_name(c.mode));
+        const ScopedGameMode open(c.mode);
+        const Settings d = Settings::defaults(c.mode);
+        // A game's own defaults are what the panel calls defaults.
+        CHECK(d.analysis_changes().empty());
+        CHECK(settings_at_defaults(d));
+
+        // Another difficulty both games offer, so the change is a real one.
+        Settings t = d;
+        t.view_difficulty = hydra::difficulty_name(hydra::Difficulty::Hard);
+        REQUIRE(t.difficulty() == hydra::Difficulty::Hard);
+        CHECK(t.analysis_changes() ==
+              std::vector<hydra::app::AnalysisSetting>{hydra::app::AnalysisSetting::Difficulty});
+        const Settings reset = t.with_analysis_defaults();
+        CHECK(reset.difficulty() == c.difficulty);
+        CHECK(reset.analysis_changes().empty());
+    }
 }
 
 TEST_CASE("early_fill_window_ms: round-trips, and a file without the line loads the default") {
@@ -984,6 +1045,8 @@ TEST_CASE("each retired settings key loads silently and is never written back") 
             if (!hydra::app::is_retired_key(hydra::app::kRetiredSettingsKeys, r.name, mode)) continue;
             ++games;
             CAPTURE(hydra::app::game_name(mode));
+            // analysis_changes compares against the open mode's defaults.
+            const ScopedGameMode open(mode);
             const std::string path = testtemp::temp_path("retired_key", ".ini");
             {
                 std::ofstream f(path, std::ios::trunc);
