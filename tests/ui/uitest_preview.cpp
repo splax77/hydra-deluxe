@@ -1617,34 +1617,37 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
         });
 
     ctx->ItemClick("##DetailsTabs/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
     // The copied song.ogg is the Preview's audio, opened once by the first load.
-    IM_CHECK(pc.has_audio());
-    IM_CHECK_EQ(devices->built, 1);
-    IM_CHECK(pc.has_audio_device());
-    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(pc.has_audio());
+    IM_CHECK_EQ_NO_RET(devices->built, 1);
+    IM_CHECK_NO_RET(pc.has_audio_device());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
 
     // The panel's muted line, read by name from preview_panel.h: the same
     // constant draw_preview_panel draws when has_audio_warning() is true.
     const std::string muted_line = hydra::ui::kAudioMutedLine;
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
-    IM_CHECK(devices->newest->running());
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(devices->newest->running());
 
     // The device stops by itself while the song plays. The next frame's poll
     // sees it and opens a fresh device; the frame after shows the result.
     devices->newest->stop_for_test();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(devices->built, 2);
-    IM_CHECK(pc.has_audio_device());
+    IM_CHECK_EQ_NO_RET(devices->built, 2);
+    IM_CHECK_NO_RET(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(devices->newest->running());
-    IM_CHECK(!pc.has_audio_warning());
-    IM_CHECK(!on_screen(h, muted_line));
-    IM_CHECK(pc.playing());
-    IM_CHECK(ctx->ItemExists("**/Pause"));
+    IM_CHECK_NO_RET(devices->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(!on_screen(h, muted_line));
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
 
     // Now the fresh device will not start. The stop comes again, the reopen's
     // start() throws, and the muted line shows over the highway, which still
@@ -1656,36 +1659,42 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
         ~StartFailsRestore() { hydra::audio::set_start_fails(old); }
     } restore{hydra::audio::set_start_fails(true)};
     devices->newest->stop_for_test();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_GE(devices->built, 3);
-    IM_CHECK(!pc.has_audio_device());
-    IM_CHECK(pc.has_audio_warning());
-    IM_CHECK(on_screen(h, muted_line));
-    IM_CHECK(ctx->ItemExists("**/##highway_image"));
-    IM_CHECK(pc.playing());
+    IM_CHECK_GE_NO_RET(devices->built, 3);
+    IM_CHECK_NO_RET(!pc.has_audio_device());
+    IM_CHECK_NO_RET(pc.has_audio_warning());
+    IM_CHECK_NO_RET(on_screen(h, muted_line));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/##highway_image"));
+    IM_CHECK_NO_RET(pc.playing());
 
     // The next frames keep trying while start() keeps failing, and the line
     // stays.
     const int built_while_failing = devices->built;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_GT(devices->built, built_while_failing);
-    IM_CHECK(!pc.has_audio_device());
-    IM_CHECK(on_screen(h, muted_line));
+    IM_CHECK_GT_NO_RET(devices->built, built_while_failing);
+    IM_CHECK_NO_RET(!pc.has_audio_device());
+    IM_CHECK_NO_RET(on_screen(h, muted_line));
 
     // The device starts again, as when the Windows audio service is back: the
     // next try holds a running device, the line leaves the screen, and the
     // song still plays.
     hydra::audio::set_start_fails(false);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(pc.has_audio_device());
+    IM_CHECK_NO_RET(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(devices->newest->running());
-    IM_CHECK(!pc.has_audio_warning());
-    IM_CHECK(!on_screen(h, muted_line));
-    IM_CHECK(pc.playing());
-    IM_CHECK(ctx->ItemExists("**/Pause"));
+    IM_CHECK_NO_RET(devices->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(!on_screen(h, muted_line));
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 }
 
 // The devices the headless-mute test's factory built, and how many times any
