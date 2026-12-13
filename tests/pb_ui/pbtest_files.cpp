@@ -29,47 +29,48 @@ void test_paste_refused_keeps_path(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     h.chart_arg = corpus::burnout_notes();
     reset_app(h);
-    IM_CHECK(wait_idle(ctx));
+    IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     const hydra::pathbuilder::OpenChart* chart = h.app->state.chart();
-    IM_CHECK(chart != nullptr);
-    if (!chart) return;
+    IM_CHECK_RETV(chart != nullptr, );
     const hydra::Path& best = chart->record.best_path();
 
     const std::string best_text = hydra::pathbuilder::copy_text(chart->record, best);
     ImGui::SetClipboardText(best_text.c_str());
     ctx->SetRef(h.home_ref.c_str());
     ctx->MenuClick("Edit/Paste");
-    IM_CHECK(wait_idle(ctx));
+    IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     const hydra::pathbuilder::PathHistory& history = h.app->state.history();
-    IM_CHECK(history.current().path.has_value());
-    IM_CHECK(h.app->refusal().empty());
+    IM_CHECK_NO_RET(history.current().path.has_value());
+    IM_CHECK_NO_RET(h.app->refusal().empty());
     if (!history.current().path) return;
-    IM_CHECK_STR_EQ(history.current().path->pathstring().c_str(), best.pathstring().c_str());
+    IM_CHECK_STR_EQ_NO_RET(history.current().path->pathstring().c_str(), best.pathstring().c_str());
     const uint64_t generation = history.generation();
 
     // Copy writes the pasted path back as the same text.
     ImGui::SetClipboardText("");
+    if (ctx->IsError()) return;
     ctx->MenuClick("Edit/Copy");
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(ImGui::GetClipboardText(), best_text.c_str());
+    IM_CHECK_STR_EQ_NO_RET(ImGui::GetClipboardText(), best_text.c_str());
 
     ImGui::SetClipboardText("99");
+    if (ctx->IsError()) return;
     ctx->MenuClick("Edit/Paste");
     ctx->Yield(2);
     // The refusal is the sentence for a path text that does not fit, and its
     // detail names the pasted window.
     const hydra::KindedError refused(hydra::ErrorKind::PathTextRefused, "");
     const std::string refused_sentence = hydra::app::plain_error(refused);
-    IM_CHECK_STR_EQ(h.app->refusal().c_str(), refused_sentence.c_str());
-    IM_CHECK(h.app->refusal_detail().find("\"99\"") != std::string::npos);
-    IM_CHECK(on_screen(h, h.app->refusal()));
-    IM_CHECK(on_screen(h, h.app->refusal_detail()));
-    IM_CHECK(history.generation() == generation);
-    IM_CHECK(history.current().path.has_value());
+    IM_CHECK_STR_EQ_NO_RET(h.app->refusal().c_str(), refused_sentence.c_str());
+    IM_CHECK_NO_RET(h.app->refusal_detail().find("\"99\"") != std::string::npos);
+    IM_CHECK_NO_RET(on_screen(h, h.app->refusal()));
+    IM_CHECK_NO_RET(on_screen(h, h.app->refusal_detail()));
+    IM_CHECK_NO_RET(history.generation() == generation);
+    IM_CHECK_NO_RET(history.current().path.has_value());
     if (!history.current().path) return;
-    IM_CHECK_STR_EQ(history.current().path->pathstring().c_str(), best.pathstring().c_str());
+    IM_CHECK_STR_EQ_NO_RET(history.current().path->pathstring().c_str(), best.pathstring().c_str());
 }
 
 }  // namespace

@@ -151,23 +151,24 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
     const std::vector<std::string> line = app::path_builder_args({app::GameMode::StageTour, kSongId});
     h.app->open_command_line(app::read_path_builder_args(line));
     IM_CHECK_RETV(wait_idle(ctx), );
-    IM_CHECK_STR_EQ(h.app->state.error().c_str(), "");
+    IM_CHECK_STR_EQ_NO_RET(h.app->state.error().c_str(), "");
     const hydra::pathbuilder::OpenChart* chart = h.app->state.chart();
     IM_CHECK_RETV(chart != nullptr, );
 
     // The song was read under Stage Tour's rules.
-    IM_CHECK(chart->song.game_rules == &hydra::kStageTourRules);
+    IM_CHECK_NO_RET(chart->song.game_rules == &hydra::kStageTourRules);
     IM_CHECK_RETV(chart->has_star_power() && !chart->record.paths.empty(), );
 
     // The builder's best path totals what the main app's analysis does.
-    IM_CHECK_EQ(chart->record.best_path().totalscore(), *expected);
+    IM_CHECK_EQ_NO_RET(chart->record.best_path().totalscore(), *expected);
     // The frame that draws the opened song asks for the decision list's best
     // finish, which fills the head's best scores; once it is in, the screen
     // shows that total.
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, hydra::group_thousands(*expected)));
+    IM_CHECK_NO_RET(on_screen(h, hydra::group_thousands(*expected)));
 }
 
 }  // namespace

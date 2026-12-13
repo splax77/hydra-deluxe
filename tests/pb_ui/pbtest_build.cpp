@@ -254,15 +254,16 @@ void refused_fill_changes_nothing(ImGuiTestContext* ctx, FillRefusal kind) {
     const uint64_t generation = h.app->state.history().generation();
     const size_t windows = player_windows(h).size();
     const std::string score = figure_under(h, kYourScoreLabel);
+    if (ctx->IsError()) return;
     ctx->ItemClick(fill_ref(tick).c_str());
     ctx->Yield(2);
     ctx->MouseMove(fill_ref(tick).c_str());
     IM_CHECK_RETV(wait_text(ctx, reason), );
     move_off_timeline(ctx);
-    IM_CHECK_EQ(h.app->state.history().generation(), generation);
-    IM_CHECK_EQ(player_windows(h).size(), windows);
-    IM_CHECK(all_step_rows_drawn(h));
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), score.c_str());
+    IM_CHECK_EQ_NO_RET(h.app->state.history().generation(), generation);
+    IM_CHECK_EQ_NO_RET(player_windows(h).size(), windows);
+    IM_CHECK_NO_RET(all_step_rows_drawn(h));
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), score.c_str());
 }
 
 void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
@@ -278,17 +279,18 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     // as the player's score, and Hydra's best path's total as both the best
     // possible and the best still in reach.
     IM_CHECK_RETV(wait_text(ctx, kNoStepsText), );
-    IM_CHECK(on_screen(h, chart_title_line(*chart)));
+    IM_CHECK_NO_RET(on_screen(h, chart_title_line(*chart)));
     const std::string empty_score = figure_under(h, kYourScoreLabel);
-    IM_CHECK_STR_EQ(empty_score.c_str(), expected_your_score(h).c_str());
+    IM_CHECK_STR_EQ_NO_RET(empty_score.c_str(), expected_your_score(h).c_str());
     const std::string best_total = hydra::group_thousands(chart->record.best_path().totalscore());
-    IM_CHECK_STR_EQ(figure_under(h, kBestPossibleLabel).c_str(), best_total.c_str());
-    IM_CHECK_STR_EQ(figure_under(h, kBestReachLabel).c_str(), best_total.c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kBestPossibleLabel).c_str(), best_total.c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kBestReachLabel).c_str(), best_total.c_str());
 
     // Before any click, the fills that cost nothing each say "best" under
     // them: as many as the decision list's candidates that lose nothing,
     // and at least one, Hydra's own next activation.
-    IM_CHECK(uitest::wait_until(
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(uitest::wait_until(
         ctx, [&] { return best_candidate_count(h) > 0 && best_words_under_fills(h) == best_candidate_count(h); },
         kTextWaitSeconds));
 
@@ -299,15 +301,17 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     const int64_t first_tick = scene_of(h).fills[*first].chord_tick;
     const double first_dot_ms = fill_dot_ms(h, first_tick);
     int64_t first_finish = 0;
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(card_shows_candidate(ctx, *first, first_finish), );
     const std::string first_heading = fill_hover_card(scene_of(h), *first, std::nullopt).heading;
     move_off_timeline(ctx);
-    IM_CHECK(!on_screen(h, first_heading));
+    IM_CHECK_NO_RET(!on_screen(h, first_heading));
 
     // The click on it: one window, at that fill; its compact row, open
     // because the click selected the step it made; the score is the engine's
     // path for that window, and the best still in reach is the best finish
     // the card offered.
+    if (ctx->IsError()) return;
     ctx->ItemClick(fill_ref(first_tick).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     move_off_timeline(ctx);
@@ -315,19 +319,20 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->SetRef(h.home_ref.c_str());
     IM_CHECK_RETV(player_windows(h).size() == 1, );
-    IM_CHECK_EQ(player_windows(h)[0].act_tick, first_tick);
+    IM_CHECK_EQ_NO_RET(player_windows(h)[0].act_tick, first_tick);
     const std::vector<std::string> one_step_spans = step_spans(h);
     IM_CHECK_RETV(one_step_spans.size() == 1, );
     const std::string step_one_row = one_step_spans[0];
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_text(ctx, step_one_row), );
-    IM_CHECK(open_step_remove_reads(ctx, kRemoveLastLabel));
-    IM_CHECK(!on_screen(h, kOldSentenceStart));
-    IM_CHECK(!on_screen(h, kNoStepsText));
+    IM_CHECK_NO_RET(open_step_remove_reads(ctx, kRemoveLastLabel));
+    IM_CHECK_NO_RET(!on_screen(h, kOldSentenceStart));
+    IM_CHECK_NO_RET(!on_screen(h, kNoStepsText));
     const std::string one_step_score = figure_under(h, kYourScoreLabel);
-    IM_CHECK(one_step_score != empty_score);
-    IM_CHECK_STR_EQ(one_step_score.c_str(), expected_your_score(h).c_str());
+    IM_CHECK_NO_RET(one_step_score != empty_score);
+    IM_CHECK_STR_EQ_NO_RET(one_step_score.c_str(), expected_your_score(h).c_str());
     const std::string first_finish_text = hydra::group_thousands(first_finish);
-    IM_CHECK_STR_EQ(figure_under(h, kBestReachLabel).c_str(), first_finish_text.c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kBestReachLabel).c_str(), first_finish_text.c_str());
 
     // The next fill the player can activate on, which the list names.
     // Hovering its row leaves the Preview's clock on the first fill's dot,
@@ -338,18 +343,22 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     const int64_t second_tick = scene_of(h).fills[*second].chord_tick;
     const double second_dot_ms = fill_dot_ms(h, second_tick);
     const std::string clock_after_one = clock_text_at(h, first_dot_ms);
-    IM_CHECK(on_screen(h, clock_after_one));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_one));
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(scroll_side_to(ctx, choice_ref(second_tick)), );
     ctx->MouseMove(choice_ref(second_tick).c_str());
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, clock_after_one));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_one));
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
-    IM_CHECK(on_screen(h, clock_after_one));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_one));
     ctx->SetRef(h.home_ref.c_str());
-    IM_CHECK(play_button_reads(ctx, kPlayWord));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(play_button_reads(ctx, kPlayWord));
 
     // The click on that row makes the second activation at that fill: its
     // compact row, open, while the first step's compact row stays.
+    if (ctx->IsError()) return;
     ctx->ItemClick(choice_ref(second_tick).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     move_off_timeline(ctx);
@@ -357,79 +366,86 @@ void test_build_a_path_by_clicking(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     ctx->SetRef(h.home_ref.c_str());
     IM_CHECK_RETV(player_windows(h).size() == 2, );
-    IM_CHECK_EQ(player_windows(h)[1].act_tick, second_tick);
+    IM_CHECK_EQ_NO_RET(player_windows(h)[1].act_tick, second_tick);
     const std::vector<std::string> two_step_spans = step_spans(h);
     IM_CHECK_RETV(two_step_spans.size() == 2, );
     const std::string step_two_row = two_step_spans[1];
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_text(ctx, step_two_row), );
-    IM_CHECK(open_step_remove_reads(ctx, kRemoveLastLabel));
-    IM_CHECK(!on_screen(h, kOldSentenceStart));
-    IM_CHECK(on_screen(h, step_one_row));
+    IM_CHECK_NO_RET(open_step_remove_reads(ctx, kRemoveLastLabel));
+    IM_CHECK_NO_RET(!on_screen(h, kOldSentenceStart));
+    IM_CHECK_NO_RET(on_screen(h, step_one_row));
     const std::string two_step_score = figure_under(h, kYourScoreLabel);
-    IM_CHECK(two_step_score != one_step_score);
-    IM_CHECK_STR_EQ(two_step_score.c_str(), expected_your_score(h).c_str());
+    IM_CHECK_NO_RET(two_step_score != one_step_score);
+    IM_CHECK_STR_EQ_NO_RET(two_step_score.c_str(), expected_your_score(h).c_str());
 
     // The row click left the clock on the second fill's dot. "< Act" jumps
     // the Preview from there back to the first activation's, and "Act >"
     // forward again to the second's.
     const std::string clock_after_two = clock_text_at(h, second_dot_ms);
-    IM_CHECK(on_screen(h, clock_after_two));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_two));
+    if (ctx->IsError()) return;
     ctx->ItemClick(kPrevActRef);
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, clock_after_one));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_one));
+    if (ctx->IsError()) return;
     ctx->ItemClick(kNextActRef);
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, clock_after_two));
+    IM_CHECK_NO_RET(on_screen(h, clock_after_two));
 
     // A click on the first step's row opens it and closes the second: the
     // open step's button is the one an earlier step draws, and both rows
     // stay.
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(click_step(ctx, 0), );
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     ctx->SetRef(h.home_ref.c_str());
-    IM_CHECK(open_step_remove_reads(ctx, kRemoveEarlierLabel));
-    IM_CHECK(!on_screen(h, kOldSentenceStart));
-    IM_CHECK(on_screen(h, step_one_row));
-    IM_CHECK(on_screen(h, step_two_row));
+    IM_CHECK_NO_RET(open_step_remove_reads(ctx, kRemoveEarlierLabel));
+    IM_CHECK_NO_RET(!on_screen(h, kOldSentenceStart));
+    IM_CHECK_NO_RET(on_screen(h, step_one_row));
+    IM_CHECK_NO_RET(on_screen(h, step_two_row));
 
     // A fill with too few phrases saved, and a fill before the last
     // activation: each card gives fill_reason's sentence, and the path stays
     // as it was.
     refused_fill_changes_nothing(ctx, FillRefusal::UnderBars);
     refused_fill_changes_nothing(ctx, FillRefusal::BeforeLast);
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), two_step_score.c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), two_step_score.c_str());
 
     // Undo takes the second step back.
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kUndoLabel).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
-    IM_CHECK_EQ(player_windows(h).size(), size_t{1});
-    IM_CHECK(!on_screen(h, step_two_row));
-    IM_CHECK(on_screen(h, step_one_row));
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), one_step_score.c_str());
+    IM_CHECK_EQ_NO_RET(player_windows(h).size(), size_t{1});
+    IM_CHECK_NO_RET(!on_screen(h, step_two_row));
+    IM_CHECK_NO_RET(on_screen(h, step_one_row));
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), one_step_score.c_str());
 
     // "Finish the rest for me": the first step stays, the engine's path for
     // the finished windows draws every step row, and the player's score
     // becomes the best they could still reach.
     const std::string reach_before_finish = figure_under(h, kBestReachLabel);
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kFinishForMeLabel).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     IM_CHECK_RETV(wait_idle(ctx), );
     IM_CHECK(player_windows(h).size() > 1);
-    IM_CHECK_EQ(player_windows(h)[0].act_tick, first_tick);
-    IM_CHECK(all_step_rows_drawn(h));
+    IM_CHECK_EQ_NO_RET(player_windows(h)[0].act_tick, first_tick);
+    IM_CHECK_NO_RET(all_step_rows_drawn(h));
     const std::string finished_score = figure_under(h, kYourScoreLabel);
-    IM_CHECK_STR_EQ(finished_score.c_str(), expected_your_score(h).c_str());
-    IM_CHECK_STR_EQ(finished_score.c_str(), reach_before_finish.c_str());
-    IM_CHECK_STR_EQ(finished_score.c_str(), figure_under(h, kBestReachLabel).c_str());
+    IM_CHECK_STR_EQ_NO_RET(finished_score.c_str(), expected_your_score(h).c_str());
+    IM_CHECK_STR_EQ_NO_RET(finished_score.c_str(), reach_before_finish.c_str());
+    IM_CHECK_STR_EQ_NO_RET(finished_score.c_str(), figure_under(h, kBestReachLabel).c_str());
 
     // Start over: back to no steps.
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kStartOverLabel).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     IM_CHECK_RETV(wait_text(ctx, kNoStepsText), );
-    IM_CHECK(player_windows(h).empty());
-    IM_CHECK(!on_screen(h, step_one_row));
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), empty_score.c_str());
+    IM_CHECK_NO_RET(player_windows(h).empty());
+    IM_CHECK_NO_RET(!on_screen(h, step_one_row));
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), empty_score.c_str());
 }
 
 // A click that makes an activation never blanks the screen: every frame
@@ -466,9 +482,9 @@ void test_click_never_blanks_the_screen(ImGuiTestContext* ctx) {
             return moved && drawn && player_windows(h).size() == 1;
         },
         kTextWaitSeconds);
-    IM_CHECK(landed);
-    IM_CHECK(!blank);
-    IM_CHECK(!moved_early);
+    IM_CHECK_NO_RET(landed);
+    IM_CHECK_NO_RET(!blank);
+    IM_CHECK_NO_RET(!moved_early);
 }
 
 // Opens the long song (long_song_notes) with nothing hovered, and leaves the
@@ -525,7 +541,7 @@ void test_build_a_path_on_a_long_song(ImGuiTestContext* ctx) {
     const std::string forward = any_ref(hydra::ui::kScrollForwardLabel);
     const std::string back = any_ref(hydra::ui::kScrollBackLabel);
     IM_CHECK_RETV(readout_reads(ctx, window_readout(h, open)), );
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), expected_your_score(h).c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), expected_your_score(h).c_str());
 
     // The first fill the player can activate on whose dot is past the
     // opening window: it has no item yet.
@@ -533,11 +549,13 @@ void test_build_a_path_on_a_long_song(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(far_fill.has_value(), );
     const int64_t far_tick = scene_of(h).fills[*far_fill].chord_tick;
     const double far_dot_ms = fill_dot_ms(h, far_tick);
-    IM_CHECK(ctx->ItemInfo(fill_ref(far_tick).c_str(), ImGuiTestOpFlags_NoError).ID == 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo(fill_ref(far_tick).c_str(), ImGuiTestOpFlags_NoError).ID == 0);
 
     // One window forward (ui::page), held inside the song.
     const hydra::ui::TimelineView ahead = hydra::ui::page(open, 1, length_ms);
     IM_CHECK_RETV(hydra::ui::in_view(ahead, far_dot_ms), );
+    if (ctx->IsError()) return;
     ctx->ItemClick(forward.c_str());
     IM_CHECK_RETV(readout_reads(ctx, window_readout(h, ahead)), );
 
@@ -553,35 +571,39 @@ void test_build_a_path_on_a_long_song(ImGuiTestContext* ctx) {
     move_off_timeline(ctx);
     IM_CHECK_RETV(wait_idle(ctx), );
     IM_CHECK_RETV(player_windows(h).size() == 1, );
-    IM_CHECK_EQ(player_windows(h)[0].act_tick, far_tick);
+    IM_CHECK_EQ_NO_RET(player_windows(h)[0].act_tick, far_tick);
     const std::vector<std::string> spans = step_spans(h);
     IM_CHECK_RETV(spans.size() == 1, );
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_text(ctx, spans[0]), );
-    IM_CHECK_STR_EQ(figure_under(h, kYourScoreLabel).c_str(), expected_your_score(h).c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kYourScoreLabel).c_str(), expected_your_score(h).c_str());
     const std::string far_finish_text = hydra::group_thousands(far_finish);
-    IM_CHECK_STR_EQ(figure_under(h, kBestReachLabel).c_str(), far_finish_text.c_str());
+    IM_CHECK_STR_EQ_NO_RET(figure_under(h, kBestReachLabel).c_str(), far_finish_text.c_str());
 
     // The click left the clock on the fill's dot; the forward jump carries
     // it on by kJumpForwardMs, and the window goes where ui::show puts it.
-    IM_CHECK(on_screen(h, clock_text_at(h, far_dot_ms)));
+    IM_CHECK_NO_RET(on_screen(h, clock_text_at(h, far_dot_ms)));
+    if (ctx->IsError()) return;
     ctx->ItemClick(jump_forward_ref().c_str());
     const double jumped_ms = far_dot_ms + kJumpForwardMs;
     const hydra::ui::TimelineView after_jump = hydra::ui::show(ahead, jumped_ms, length_ms);
-    IM_CHECK(readout_reads(ctx, window_readout(h, after_jump)));
-    IM_CHECK(on_screen(h, clock_text_at(h, jumped_ms)));
+    IM_CHECK_NO_RET(readout_reads(ctx, window_readout(h, after_jump)));
+    IM_CHECK_NO_RET(on_screen(h, clock_text_at(h, jumped_ms)));
     // One window back: the clock stays where it was.
+    if (ctx->IsError()) return;
     ctx->ItemClick(back.c_str());
     const hydra::ui::TimelineView behind = hydra::ui::page(after_jump, -1, length_ms);
-    IM_CHECK(readout_reads(ctx, window_readout(h, behind)));
-    IM_CHECK(on_screen(h, clock_text_at(h, jumped_ms)));
+    IM_CHECK_NO_RET(readout_reads(ctx, window_readout(h, behind)));
+    IM_CHECK_NO_RET(on_screen(h, clock_text_at(h, jumped_ms)));
     // "< Act" jumps the clock back to the activation, and the window goes
     // where ui::show puts it for that moment.
     const std::vector<hydra::app::PreviewActivation>& acts = scene_of(h).activations;
     IM_CHECK_RETV(acts.size() == 1, );
     const double act_ms = acts[0].ms;
+    if (ctx->IsError()) return;
     ctx->ItemClick(kPrevActRef);
-    IM_CHECK(readout_reads(ctx, window_readout(h, hydra::ui::show(behind, act_ms, length_ms))));
-    IM_CHECK(on_screen(h, clock_text_at(h, act_ms)));
+    IM_CHECK_NO_RET(readout_reads(ctx, window_readout(h, hydra::ui::show(behind, act_ms, length_ms))));
+    IM_CHECK_NO_RET(on_screen(h, clock_text_at(h, act_ms)));
 }
 
 // One reading of the screen on the long song: the readout's start and end
@@ -687,11 +709,12 @@ void test_follow_the_playhead(ImGuiTestContext* ctx) {
         (hydra::ui::kFollowTurnShare - hydra::ui::kPlayheadLeadShare) * open.span_ms;
     const double latest_ms =
         hydra::ui::follow_playing(open, first.clock_ms, length_ms).start_ms;
-    IM_CHECK_GE(first.start_s, static_cast<int>(earliest_ms / 1000.0));
-    IM_CHECK_LE(first.start_s, static_cast<int>(latest_ms / 1000.0));
+    IM_CHECK_GE_NO_RET(first.start_s, static_cast<int>(earliest_ms / 1000.0));
+    IM_CHECK_LE_NO_RET(first.start_s, static_cast<int>(latest_ms / 1000.0));
 
     // A wheel notch down over the rows, away from the Fills row, moves the
     // window by one notch (ui::wheel) and stops the following.
+    if (ctx->IsError()) return;
     const ImRect rows = ctx->ItemInfo(any_ref("##timeline").c_str()).RectFull;
     ctx->MouseMoveToPos(ImVec2(rows.GetCenter().x, rows.Min.y + rows.GetHeight() * 0.4f));
     ctx->MouseWheelY(-1.0f);
@@ -700,8 +723,9 @@ void test_follow_the_playhead(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(wheeled.start_s >= 0 && wheeled.clock_ms >= 0.0, );
     const int notch_s =
         static_cast<int>(hydra::ui::wheel(open, 1.0, length_ms).start_ms / 1000.0);
-    IM_CHECK_EQ(wheeled.start_s, first.start_s + notch_s);
-    IM_CHECK_EQ(wheeled.end_s, first.end_s + notch_s);
+    IM_CHECK_EQ_NO_RET(wheeled.start_s, first.start_s + notch_s);
+    IM_CHECK_EQ_NO_RET(wheeled.end_s, first.end_s + notch_s);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(play_button_reads(ctx, kPauseWord), );
 
     // The forward jump until the playhead is past the window's right edge:
@@ -713,20 +737,23 @@ void test_follow_the_playhead(ImGuiTestContext* ctx) {
                       [&] { return read_long_song(h).clock_ms > past_end_ms; },
                       "the playhead never left the window"), );
     IM_CHECK_RETV(play_button_reads(ctx, kPauseWord), );
-    IM_CHECK_STR_EQ(read_long_song(h).readout.c_str(), wheeled.readout.c_str());
+    IM_CHECK_STR_EQ_NO_RET(read_long_song(h).readout.c_str(), wheeled.readout.c_str());
 
     // A pause moves nothing; a second Play turns following back on, and the
     // window comes to the playhead, held at the song's end: the window
     // ui::clamp makes of one that starts where the song ends.
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kPauseWord).c_str());
     ctx->Yield(2);
-    IM_CHECK(play_button_reads(ctx, kPlayWord));
-    IM_CHECK_STR_EQ(read_long_song(h).readout.c_str(), wheeled.readout.c_str());
+    IM_CHECK_NO_RET(play_button_reads(ctx, kPlayWord));
+    IM_CHECK_STR_EQ_NO_RET(read_long_song(h).readout.c_str(), wheeled.readout.c_str());
     hydra::ui::TimelineView at_end = open;
     at_end.start_ms = length_ms;
     const std::string last_window = window_readout(h, hydra::ui::clamp(at_end, length_ms));
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kPlayWord).c_str());
-    IM_CHECK(readout_reads(ctx, last_window));
+    IM_CHECK_NO_RET(readout_reads(ctx, last_window));
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref(kPauseWord).c_str());
     ctx->Yield(2);
 }
