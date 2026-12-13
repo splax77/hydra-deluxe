@@ -1,6 +1,6 @@
 # How to run an audit
 
-An audit here means agents reading Hydra's code to find places where it breaks its own rules. Two parts that answer one question differently, a number nobody chose, and a display that guesses a fact the engine knows are typical finds. Each finding then has to leave the audit in a way the user can trust: it gets fixed, it goes to the user as a question, or a user ruling already covers it.
+An audit here means agents reading Hydra's code to find places where it breaks its own rules. Two parts that answer one question differently, a number nobody chose, and a display that guesses a fact the engine knows are typical finds. Each finding then has to leave the audit in a way the user can trust: it gets fixed, it goes to the user as a question, a user ruling already covers it, or the main session decides it by its recommendation with the reason written down.
 
 This page is for the main session when it plans an audit, and for every brief it writes during one. Each rule below is here because an earlier audit broke it. "What went wrong before" at the end tells those stories. An audit of the tests also asks every test the questions in `docs/agents/test-rubric.md`, and it checks each test's own account of what should happen against the engine's record before it judges how the test is written.
 
@@ -12,18 +12,19 @@ A **finding** is one problem an audit confirmed against the code.
 
 A **split** is a finding where two parts of Hydra answer one question differently. The Paths tab's backend rows were an example until D269 gave them one rule. A plain row read "Standard" from -10 ms to under 3 ms, and the squeezed-out row read "Standard SqOut" from -10 ms to under 10 ms. Both sides of a split are things the user sees or relies on.
 
-An **exit** is the way a finding leaves the audit. There are four, listed in the next section.
+An **exit** is the way a finding leaves the audit. There are five, listed in the next section.
 
 A **closure** is any exit other than a question to the user. Closures are where past audits leaked.
 
-## The four exits
+## The five exits
 
 Every finding leaves by exactly one of these. An audit that reports a finding with no exit is not finished.
 
 1. **Fixed.** The code no longer has the problem. The evidence is the commit that removed it, and a read of the code at that commit. Giving a number a name, moving it to a constant, or rewording a comment does not remove a split. Finding 306 was marked "fixed" because the 10 ms got the name kBackendInnerBandMs (a constant D269 has since deleted), and both edges stayed.
-2. **A question to the user.** This is the default for every split and for every finding whose fix changes what the user sees, a stored record, a score or a count. "How to write a question" below says how.
+2. **A question to the user.** Every split, and every finding whose fix changes what the user sees, a stored record, a score or a count, needs a question unless exit 1, 3 or 4 holds. Only some of those reach the user: they are grouped into fewer than 10 questions, and each question holds only the highest-priority items that would change a value a user would see. Stage 5 quotes the user's words behind that. Every other finding that needs a question leaves by exit 5. Stage 7 says how to write a question.
 3. **Covered by a ruling.** The user already decided this exact thing. The evidence is a verbatim quote of their ruling, with its file and line, and the quote names both sides of the split. When the user answered a batch with "all recommended", their words are the question's own text and its Recommended line. So that text must name both sides. A ruling about the same topic is not enough. D50 covered "two ladders" (report tiers against row labels), and M39 was a different pair of ladders, so D50 does not cover M39.
-4. **Not a problem.** The two parts look alike but answer different questions, or the "copy" is a call to the owner. The evidence is one sentence saying what each side answers, which a fresh agent agrees with. "On purpose", "by design", "deliberately" and "kept" are not evidence. They are claims about what someone wanted, so they need a ruling (exit 3) or they become a question (exit 2).
+4. **Not a problem.** The two parts look alike but answer different questions, or the "copy" is a call to the owner. The evidence is one sentence saying what each side answers, which a fresh agent agrees with. "On purpose", "by design", "deliberately" and "kept" are not evidence. They are claims about what someone wanted, so they need a ruling (exit 3) or they need a question (exit 2, or exit 5 when it is not among the items brought to the user).
+5. **Decided by the main session's recommendation.** The finding needs a question, but it is not among the items brought to the user (stage 5 says which are). The main session decides it by its own recommendation. The evidence is written beside the finding in the audit's record of exits (stage 8): the recommendation, what it changes on a screen, in a stored record, a score or a count (or that it changes none of them), and the reason the finding was not brought to the user.
 
 "Code-only" is not an exit. It describes a fix that changes no displayed word, no stored field, no score or count, and picks no behaviour over another. A code-only finding still leaves by exit 1 once fixed. A split is never code-only, because fixing it picks one side.
 
@@ -31,7 +32,7 @@ Every finding leaves by exactly one of these. An audit that reports a finding wi
 
 ### 1. Plan
 
-The plan says what the audit reads and what it leaves out, and why. It names the kinds of finding it looks for, the four exits above, each agent's caps and the stop rule. It goes to the user and waits for their yes (CLAUDE.md agent rule 3).
+The plan says what the audit reads and what it leaves out, and why. It names the kinds of finding it looks for, the five exits above, each agent's caps and the stop rule. It goes to the user and waits for their yes (CLAUDE.md agent rule 3).
 
 The scope is the user's words, not a narrower version of them. Narrowing it is its own question to the user. The user has set audit scope wide each time: "the first pass should cover everything" (the words behind D113, from card `2026-10-11-8bffee2b`), and "Leave nothing in a "pre-existing, left alone" pile." (D119).
 
@@ -70,18 +71,21 @@ This is the step where past audits leaked. For each finding, and for each split 
 - for **fixed**, the commit, and what the code at that commit does at the input where the homes used to differ;
 - for **a question**, a pointer to the question;
 - for **covered by a ruling**, the verbatim quote, its file and line, and the two sides the quote names;
-- for **not a problem**, the sentence saying what each side answers.
+- for **not a problem**, the sentence saying what each side answers;
+- for **the main session's recommendation**, the recommendation, what it changes, and why the finding was not brought to the user.
 
-A closure needs a ruling that names both values. If the main session can't find one, the finding becomes a question. That is the whole rule, and the main session does not get to bend it to keep the question list short. A long question list is the audit working. A short one with silent closures is the failure this page exists to stop.
+Exit 3 needs a ruling that names both values. If the main session can't find one, and neither exit 1 (fixed) nor exit 4 (not a problem) holds, the finding needs a question. How many of those reach the user is the user's rule, in their words of 2026-11-26: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." (session 75aa6e2a-9bbd-496d-9cef-5c37805af1e6). It holds for every audit: chose "Every audit" to "For an audit, audit-method.md and CLAUDE.md say every split with no ruling goes to you as a question, and the main session may not bend that to keep the list short. On 2026-11-26 you wrote: "im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation." (session 75aa6e2a-9bbd-496d-9cef-5c37805af1e6). Was that for that audit only, or every audit?" (session 0c531333-c9c0-432a-bc4c-c52578e64dde).
 
-When the plan has no exit for a case, the finding becomes a question. The concept audit's plan said every K2 finding (same word, different rules) gets a question. Its questions file then added an "Already decided, no question" section, which the plan never defined. M39 left the audit through that section.
+So the questions an audit brings the user are grouped into fewer than 10. Each one holds only the highest-priority items that would change a value a user would see. Every other finding that needs a question leaves by exit 5, the main session's recommendation, with its reason written beside the finding. A short question list is the user's rule. A silent closure is still the failure this page exists to stop: every finding has an exit and written evidence, and a fresh agent checks every exit 5 like any other closure (stage 6).
+
+When the plan has no exit for a case, the finding needs a question, and the rule above picks exit 2 or exit 5 for it. The concept audit's plan said every K2 finding (same word, different rules) gets a question. Its questions file then added an "Already decided, no question" section, which the plan never defined. M39 left the audit through that section.
 
 ### 6. Check every closure
 
-A fresh agent checks every closure: every finding that left by exit 1, 3 or 4. The agent that found or verified a finding never checks its closure. The checker reads the evidence against the code and the cited ruling. It returns one of three verdicts per closure:
+A fresh agent checks every closure: every finding that left by exit 1, 3, 4 or 5. The agent that found or verified a finding never checks its closure. The checker reads the evidence against the code and the cited ruling. It returns one of three verdicts per closure:
 
-- **PASS:** the evidence holds. For exit 3, the quote names both sides.
-- **REOPEN:** it doesn't hold. The finding becomes a question.
+- **PASS:** the evidence holds. For exit 3, the quote names both sides. For exit 5, what the record says the recommendation changes matches the code.
+- **REOPEN:** it doesn't hold. The finding needs a question, and stage 5's rule picks exit 2 or exit 5 for it again.
 - **GONE:** the code no longer has the split. The checker names the commit that removed it.
 
 Then the main session checks each exit 3 PASS itself: it greps the quoted words in the cited file. A quote that isn't there turns the PASS into REOPEN. This check needs no judgment, so it gets no exceptions. A script can do the grep for every block at once; `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) is one. A checker that shortens file names must write a legend for them at the top of its file, or the script can't tell which file a quote claims to come from.
@@ -105,20 +109,20 @@ Send splits alone or in small groups. The user approved that rule on 2026-10-29 
 
 ### 8. Record
 
-Each answer becomes a D-record in `docs/audit/2026-10-03-fix-decisions.md`. A record for a split names both sides and quotes the question's text, so a later audit can test "does this ruling name both sides?" by reading one entry. A triage file that tracks findings (such as `docs/audit/2026-10-03-fix-triage.json` (removed; `git show b2287e562:docs/audit/2026-10-03-fix-triage.json`)) records each finding's exit and its evidence, not just a status word. "fixed" alone is the kind of status that hid finding 306.
+Each answer becomes a D-record in `docs/audit/2026-10-03-fix-decisions.md`. A record for a split names both sides and quotes the question's text, so a later audit can test "does this ruling name both sides?" by reading one entry. A triage file that tracks findings (such as `docs/audit/2026-10-03-fix-triage.json` (removed; `git show b2287e562:docs/audit/2026-10-03-fix-triage.json`)) records each finding's exit and its evidence, not just a status word. "fixed" alone is the kind of status that hid finding 306. A finding that left by exit 5 has no answer from the user, so it gets no D-record; its row in that file holds the recommendation and its reason.
 
 The merge that fixes a finding updates its row in the same step. On 2026-10-05 the triage file still showed 192 of 396 findings open after phase 6 had fixed its share, because no merge had marked its rows.
 
 ### 9. Fix
 
-Fixes go to executors on Opus, one worktree each, grouped so that no two of them own the same file. Each merge gets one fresh reviewer (D107). A fix that changes what the user sees cites the D-record behind it.
+Fixes go to executors on Opus, one worktree each, grouped so that no two of them own the same file. Each merge gets one fresh reviewer (D107). A fix that changes what the user sees cites the D-record behind it. For an exit 5 finding, it cites the finding's row instead, and the user's words quoted in stage 5 are the words that asked for the change (agent rule 12).
 
 ## What every audit brief carries
 
 Every finder, verifier and closure-checker brief starts with `docs/agents/brief-preamble.md`. Then it says:
 
 - the agent's task id, the session id, its files or batch, its caps, and the status rule;
-- the four exits, with the rule that only the main session picks an exit;
+- the five exits, with the rule that only the main session picks an exit;
 - that every split in a table is its own line in the report;
 - that "on purpose", "by design", "deliberately" and "kept" are claims, not evidence;
 - that a search that finds nothing proves nothing on its own (the preamble's rule);
@@ -183,7 +187,7 @@ The audit also found a question that described code which had already changed (p
 
 ### What these have in common
 
-The finding step worked in every story above. Each miss happened later: a question written about something next to the problem, a closure matched by topic, a batch answer stretched past what its text said, a decision or note nobody read, or a status word standing in for evidence. That is why the four exits and the closure check are the core of this page.
+The finding step worked in every story above. Each miss happened later: a question written about something next to the problem, a closure matched by topic, a batch answer stretched past what its text said, a decision or note nobody read, or a status word standing in for evidence. That is why the exits and the closure check are the core of this page.
 
 ## Sources
 

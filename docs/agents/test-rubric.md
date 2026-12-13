@@ -122,7 +122,7 @@ One line, one of four.
 - **Keep.** The claim agrees with the owner's answer on a real chart, and every other question holds for every assertion. One answer of "no", "partly", "not read" or "claim not checked", on any question or any line, rules Keep out. A fault that the record admits is still a fault.
 - **Rewrite.** The promise is worth keeping, but the claim is the display's own rule, or a check is a snapshot, a constant pin, an echo, cited non-code, a copy, a stand-in or a raw result. Say what the test should check instead, as the behaviour stated directly. A rewrite never keeps a value that question 3 showed to be wrong, under a new name or any other way.
 - **Remove.** Another test already makes the same promise (name it), or the failure can no longer happen (say why).
-- **Investigate.** You cannot say what the test should promise, or the engine's record and a decision disagree, or a value has no reason you can find. This goes to the user as a question (exit 2 in `docs/agents/audit-method.md`). Do not assume the current code is right.
+- **Investigate.** You cannot say what the test should promise, or the engine's record and a decision disagree, or a value has no reason you can find. This needs a question, and `docs/agents/audit-method.md`, stage 5, picks whether it goes to the user (exit 2) or is decided by the main session's recommendation (exit 5). Do not assume the current code is right.
 
 "Keep, with a flag" is not a verdict. A flag is an open question, and an open question is rewrite or investigate.
 
@@ -208,7 +208,7 @@ Naming is also never the whole fix. Giving 13440 the name "old_end" leaves the c
 
 ## Running it as an audit
 
-An audit with this rubric is read-only. It changes no test and no code. Each verdict leaves by one of the four exits in `docs/agents/audit-method.md`, and a fresh agent checks every closure. That page's calibration stage applies: before the auditors start, one agent gets a file whose bad tests are known, with no hint of what they are. Do not use `tests/test_sp_end.cpp`, `tests/test_sp_meter_curve.cpp` or any other file the examples page quotes, because an agent that read the examples knows the answers. The answer key must hold at least one test whose framing is the bug, so the calibration shows whether an auditor does questions 1 to 3 or skips to the checks.
+An audit with this rubric is read-only. It changes no test and no code. Each verdict leaves by one of the five exits in `docs/agents/audit-method.md`, and a fresh agent checks every closure. That page's calibration stage applies: before the auditors start, one agent gets a file whose bad tests are known, with no hint of what they are. Do not use `tests/test_sp_end.cpp`, `tests/test_sp_meter_curve.cpp` or any other file the examples page quotes, because an agent that read the examples knows the answers. The answer key must hold at least one test whose framing is the bug, so the calibration shows whether an auditor does questions 1 to 3 or skips to the checks.
 
 Display tests go first: every test that builds a scene, a report or a label. Then files that loop over `testdata/input` and compare against literals. Every other file still gets every question.
 
