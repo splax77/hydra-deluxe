@@ -66,8 +66,8 @@ stchart::Chart drum_chart(std::vector<stchart::Span> fills) {
 }
 
 // Two fills that hold notes, and one inside the gap that holds none.
-const stchart::Span kFillA{14 * kQ, 16 * kQ};
-const stchart::Span kFillC{56 * kQ, 58 * kQ};
+const stchart::Span kNoteFillA{14 * kQ, 16 * kQ};
+const stchart::Span kNoteFillC{56 * kQ, 58 * kQ};
 const stchart::Span kEmptyFill{kGapFirstBeat * kQ + kQ / 4,
                                (kGapFirstBeat + kGapBeats - 1) * kQ - kQ / 4};
 
@@ -84,8 +84,8 @@ Song read_panel_song(const stchart::Chart& c, const Settings& settings) {
 
 TEST_CASE("Song::fill_count counts only the fills that hold an activation note") {
     const Settings settings{};
-    const Song all = read_panel_song(drum_chart({kFillA, kEmptyFill, kFillC}), settings);
-    const Song without_empty = read_panel_song(drum_chart({kFillA, kFillC}), settings);
+    const Song all = read_panel_song(drum_chart({kNoteFillA, kEmptyFill, kNoteFillC}), settings);
+    const Song without_empty = read_panel_song(drum_chart({kNoteFillA, kNoteFillC}), settings);
     const Song empty_only = read_panel_song(drum_chart({kEmptyFill}), settings);
 
     // Each of the two fills with notes inside marks one activation note.
@@ -113,7 +113,7 @@ TEST_CASE("Stage Tour Activations line: the count, then the chart's fills and St
     // and Stage Tour's says yes.
     REQUIRE(kStageTourRules.activations_chart_counts);
     const Settings settings{};
-    const Song song = read_panel_song(drum_chart({kFillA, kEmptyFill, kFillC}), settings);
+    const Song song = read_panel_song(drum_chart({kNoteFillA, kEmptyFill, kNoteFillC}), settings);
     const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
     REQUIRE_FALSE(rec.paths.empty());
     const Path& best = rec.best_path();
@@ -152,7 +152,7 @@ TEST_CASE("Clone Hero's Activations line does not read the chart's counts") {
     // and Clone Hero's says no.
     REQUIRE_FALSE(kCloneHeroRules.activations_chart_counts);
     const Settings settings{};
-    const Song song = read_panel_song(drum_chart({kFillA, kFillC}), settings);
+    const Song song = read_panel_song(drum_chart({kNoteFillA, kNoteFillC}), settings);
     const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
     REQUIRE_FALSE(rec.paths.empty());
     const Path& best = rec.best_path();
