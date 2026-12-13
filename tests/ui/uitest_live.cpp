@@ -404,7 +404,11 @@ void test_command_open_unknown(ImGuiTestContext* ctx) {
 
 // A live session on one corpus chart copied into two folders beside a second
 // chart, the library test_library_twin_rows builds, ref on //Hydra. `title`
-// is the title the two copies share, `other` the second chart's. With
+// is the title the two copies share, `other` the second chart's. The second
+// chart's title sorts above the copies', so it is row 0 of the whole list and
+// the copies are rows 1 and 2; once a search for the shared title applies it
+// drops out and they move up to rows 0 and 1. A row picked by its place in the
+// list read before the search applied is therefore the wrong one. With
 // `twin_open`, the copy lower in view order is open, so the list holds its
 // row in place when the search changes (list_scroll.cpp).
 struct TwinSession {
@@ -424,7 +428,7 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
     const fs::path twin = tier / "Allister - Overrated";
     fs::copy(twin, songs / "a", fs::copy_options::recursive);
     fs::copy(twin, songs / "b", fs::copy_options::recursive);
-    fs::copy(tier / "Hawthorne Heights - Saying Sorry", songs / "other", fs::copy_options::recursive);
+    fs::copy(tier / "Evans Blue - Beg [highfine]", songs / "other", fs::copy_options::recursive);
     h.app->settings.chartfolders = {songs.u8string()};
     scan_library(ctx);
     if (ctx->IsError()) return std::nullopt;
@@ -441,6 +445,8 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
         (row.entry.md5 == twin_md5 ? t.title : t.other) = row.title;
     }
     IM_CHECK_RETV(t.title != t.other, std::nullopt);
+    // The stale-list test needs the other chart above the copies.
+    IM_CHECK_RETV(h.app->library_row_at(0).title == t.other, std::nullopt);
     if (twin_open) {
         // The copy lower in view order, so the row an open must pick is not
         // the one already open.

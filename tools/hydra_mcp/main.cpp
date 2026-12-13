@@ -791,7 +791,7 @@ public:
             notes.push_back("refused: " + e.message);
             return failed(join(notes));
         }
-        const fs::path exe =exe_dir / (mode == "headless" ? kHeadlessExe : kWindowExe);
+        const fs::path exe = exe_dir / (mode == "headless" ? kHeadlessExe : kWindowExe);
         if (!fs::is_regular_file(hydra::os_path(exe))) {
             notes.push_back(path_utf8(exe.filename()) + " is not built (looked in " + path_utf8(exe_dir) +
                             "). Ask the main session to build the " +

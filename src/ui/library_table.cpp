@@ -540,8 +540,9 @@ void render_table(AppState& app, ImVec2 size) {
             ImGui::PushID(static_cast<int>(index));
 
             // The row's Selectable goes first, spanning every column, so the
-            // whole row is one click target. Its label is the title, which is
-            // also how GUI tests click a row ("**/<title>").
+            // whole row is one click target. Its label is the title; GUI tests
+            // click a row by its own ID path (library_row_ref), since rows
+            // that share a title share the label.
             ImGui::TableSetColumnIndex(kColumnTitle);
             const ImVec2 title_pos = ImGui::GetCursorScreenPos();
             const float title_w = ImGui::GetContentRegionAvail().x;
