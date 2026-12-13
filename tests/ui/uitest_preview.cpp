@@ -1068,7 +1068,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
     }
     h.app->selected->notespath = chart;
     h.app->selected->md5 = "0123456789abcdef0123456789abcdef";
-    IM_CHECK(wait_until(ctx, [&] { return pc.has_error(); }, 30));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
 
     // That sentence is wider than any of the song panel's windows, so on one
@@ -1079,11 +1080,11 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
     // piece. The words the panel puts before it are preview_tab.cpp's own,
     // with no owner to read them from, so the check is on the sentence.
     const std::string message = pc.error();
-    IM_CHECK(!message.empty());
-    IM_CHECK(on_screen(h, message));
+    IM_CHECK_NO_RET(!message.empty());
+    IM_CHECK_NO_RET(on_screen(h, message));
     // The sentence already quotes the chart's refusal, so no details line
     // repeats it (app::plain_error_detail; the user's rule of 2026-10-15).
-    IM_CHECK(pc.error_detail().empty());
+    IM_CHECK_NO_RET(pc.error_detail().empty());
     // The song panel's windows, the message's among them.
     int checked = 0;
     int overflowing = 0;
@@ -1101,9 +1102,9 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
                          w->ContentSize.x, w->ContentRegionRect.GetWidth());
         }
     }
-    IM_CHECK_GT(checked, 0);
-    IM_CHECK_GT(ImGui::CalcTextSize(message.c_str()).x, widest_room);
-    IM_CHECK_EQ(overflowing, 0);
+    IM_CHECK_GT_NO_RET(checked, 0);
+    IM_CHECK_GT_NO_RET(ImGui::CalcTextSize(message.c_str()).x, widest_room);
+    IM_CHECK_EQ_NO_RET(overflowing, 0);
 }
 
 // A mode change on the open chart reloads the Preview's notes (D48, Q22) and
@@ -1125,58 +1126,67 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     auto& pc = *h.app->preview;
     // A notes reload is not a load (the highway stays up), so wait on every
     // Preview thread.
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
 
     // A spot 30 s in, paused.
     const double spot = 30000.0;
-    IM_CHECK_GT(pc.playback_end_ms(), spot);
+    IM_CHECK_GT_NO_RET(pc.playback_end_ms(), spot);
     pc.pause();
     pc.seek_ms(spot);
 
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy() && pc.has_error(); }, 120));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy() && pc.has_error(); }, 120));
     const std::string no_hard =
         hydra::no_notes_message(hydra::Difficulty::Hard, h.app->settings.view_prodrums);
-    IM_CHECK_STR_EQ(pc.error().c_str(), no_hard.c_str());
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), no_hard.c_str());
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(visible_text(h).find(no_hard) != std::string::npos);
-    IM_CHECK(!pc.playing());
-    IM_CHECK_LT(std::abs(pc.position_ms() - spot), 1.0);
+    IM_CHECK_NO_RET(visible_text(h).find(no_hard) != std::string::npos);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - spot), 1.0);
 
+    if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Expert");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy() && !pc.has_error() && pc.playback_end_ms() > 0.0; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy() && !pc.has_error() && pc.playback_end_ms() > 0.0; },
                         120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
-    IM_CHECK(!pc.playing());
-    IM_CHECK_LT(std::abs(pc.position_ms() - spot), 1.0);
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - spot), 1.0);
 
     // Pro Drums off while playing: still playing, from about the same spot.
     // It plays on while the notes reload, so the playhead only moves forward,
     // and by no more than the wait.
     pc.play();
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
     const double before = pc.position_ms();
-    IM_CHECK(h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
-    IM_CHECK(!h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(!h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
     ctx->Yield(2);  // the Preview tab's next frame sees the new mode
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
-    IM_CHECK(pc.playing());
-    IM_CHECK_GE(pc.position_ms(), before);
-    IM_CHECK_LT(pc.position_ms(), before + 10000.0);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_GE_NO_RET(pc.position_ms(), before);
+    IM_CHECK_LT_NO_RET(pc.position_ms(), before + 10000.0);
 
     // Back to Pro Drums on, as the other tests expect.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
-    IM_CHECK(h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     pc.pause();
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
 }
 
 // A setting change re-analyzes the open song, and the song panel holds still
@@ -1192,8 +1202,9 @@ void test_settings_change_holds_layout(ImGuiTestContext* ctx) {
     IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
     if (!h.app->preview) return;
     auto& pc = *h.app->preview;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 
     // Found by ID, so they can be read while the settings popup has the ref.
@@ -1204,44 +1215,57 @@ void test_settings_change_holds_layout(ImGuiTestContext* ctx) {
     const float tab0 = tab_y();
     const float scrub0 = scrub_y();
     const std::string score0 = hydra::group_thousands(h.app->viewed.record->best_path().totalscore());
-    IM_CHECK(on_screen(h, score0));
+    IM_CHECK_NO_RET(on_screen(h, score0));
 
     // Held while it re-analyzes: the same places, no score.
     auto check_held = [&](const char* step) {
-        IM_CHECK(wait_until(ctx, [&] { return h.app->view_running(); }, 5));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_running(); }, 5));
+        if (ctx->IsError()) return;
         ctx->Yield(3);
-        IM_CHECK(h.app->viewed.state == hydra::ui::ViewedSong::State::Analyzing);
+        IM_CHECK_NO_RET(h.app->viewed.state == hydra::ui::ViewedSong::State::Analyzing);
+        if (ctx->IsError()) return;
         std::fprintf(stderr, "%s: tabs y %.1f (was %.1f), scrubber y %.1f (was %.1f)\n", step,
                      tab_y(), tab0, scrub_y(), scrub0);
-        IM_CHECK_EQ(tab_y(), tab0);
-        IM_CHECK_EQ(scrub_y(), scrub0);
-        IM_CHECK(!on_screen(h, score0));
+        IM_CHECK_EQ_NO_RET(tab_y(), tab0);
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ_NO_RET(scrub_y(), scrub0);
+        IM_CHECK_NO_RET(!on_screen(h, score0));
     };
+    if (ctx->IsError()) return;
     {
         ViewGate gate;
         open_settings_panel(ctx);
         if (ctx->IsError()) return;
         const int cap = h.app->settings.sp_cap + 1;
         ctx->ItemInputValue("**/##spcap", cap);
-        IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+        if (ctx->IsError()) return;
         check_held("SP cap");
         const bool prodrums = h.app->settings.view_prodrums;
+        if (ctx->IsError()) return;
         ctx->ItemClick("**/##prodrums");
-        IM_CHECK(h.app->settings.view_prodrums != prodrums);
+        IM_CHECK_NO_RET(h.app->settings.view_prodrums != prodrums);
+        if (ctx->IsError()) return;
         check_held("Pro Drums");
         gate.open();
     }
 
     // Landed: the same places, and the new record's score is back.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
     IM_CHECK(h.app->viewed.ready());
     if (!h.app->viewed.ready()) return;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     const std::string score1 = hydra::group_thousands(h.app->viewed.record->best_path().totalscore());
-    IM_CHECK(on_screen(h, score1));
-    IM_CHECK_EQ(tab_y(), tab0);
-    IM_CHECK_EQ(scrub_y(), scrub0);
+    IM_CHECK_NO_RET(on_screen(h, score1));
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(tab_y(), tab0);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(scrub_y(), scrub0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
@@ -1256,39 +1280,45 @@ void test_preview_overlay_steady(ImGuiTestContext* ctx) {
     for (float share : {0.5f, 0.99f}) {
         hydra::ui::remember_library_share(share);
         h.app->library_ui.panel_was_open = false;
+        if (ctx->IsError()) return;
         ctx->Yield(3);
         pc.seek_ms(0.0);
         ctx->Yield(2);
         const float scale = pc.overlay_scale();
-        IM_CHECK(scale >= hydra::render::kOverlayMinScale);
+        IM_CHECK_NO_RET(scale >= hydra::render::kOverlayMinScale);
         std::fprintf(stderr, "library share %.2f: overlay scale %.4f\n", share, scale);
         // Every activation of the drawn path, in turn: the jump lands on the
         // record's chord, all five boxes draw, and the scale holds.
         const hydra::Path& best = h.app->viewed.record->best_path();
         const size_t count = pc.scene().activations.size();
         for (size_t i = 0; i < count; ++i) {
-            IM_CHECK(pc.jump_activation(+1));
+            IM_CHECK_NO_RET(pc.jump_activation(+1));
+            if (ctx->IsError()) return;
             ctx->Yield(2);
             IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), checked_activation(ctx, best, i).ms, 0.5);
-            IM_CHECK(pc.next_act_box().shown);
-            IM_CHECK_EQ(check_overlay_boxes(ctx), boxes_showing(pc));
+            IM_CHECK_NO_RET(pc.next_act_box().shown);
+            if (ctx->IsError()) return;
+            IM_CHECK_EQ_NO_RET(check_overlay_boxes(ctx), boxes_showing(pc));
             if (i == 1) {
                 // Burnout's long second chord, its box wrapped beside the lane.
-                IM_CHECK(screenshot(ctx, share > 0.9f ? "overlay-steady-narrow.png"
+                if (ctx->IsError()) return;
+                IM_CHECK_NO_RET(screenshot(ctx, share > 0.9f ? "overlay-steady-narrow.png"
                                                       : "overlay-steady-split.png"));
             }
-            IM_CHECK_EQ(pc.overlay_scale(), scale);
+            IM_CHECK_EQ_NO_RET(pc.overlay_scale(), scale);
         }
         // No activation after the last.
-        IM_CHECK(!pc.jump_activation(+1));
+        IM_CHECK_NO_RET(!pc.jump_activation(+1));
         // Past the last activation the box is gone; the scale stays.
         pc.seek_ms(pc.playback_end_ms());
+        if (ctx->IsError()) return;
         ctx->Yield(2);
-        IM_CHECK(!pc.next_act_box().shown);
-        IM_CHECK_EQ(pc.overlay_scale(), scale);
+        IM_CHECK_NO_RET(!pc.next_act_box().shown);
+        IM_CHECK_EQ_NO_RET(pc.overlay_scale(), scale);
     }
     hydra::ui::remember_library_share(0.5f);
     h.app->library_ui.panel_was_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(3);
 }
 
