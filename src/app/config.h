@@ -99,6 +99,14 @@ std::string ini_path();
 std::string db_path(GameMode mode);
 std::string ini_path(GameMode mode);
 
+// The folder that holds Hydra's stored Stage Tour charts
+// (app/stagetour_chart_store.h): a folder of this name in the folder that
+// holds Stage Tour's database, db_path(GameMode::StageTour), so it moves with
+// that database, a harness's override included. The one place the folder's
+// name and place are written. Nothing is read or made.
+inline constexpr std::string_view kStageTourChartFolderName = "hydra_stagetour_charts";
+std::string stage_tour_chart_folder();
+
 // A line of hydra_settings.ini that can't be read. Its text comes from
 // app/ini_errors.h, the wording hydra_rules.ini's errors share; its kind is
 // SettingsFile.

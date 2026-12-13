@@ -1,11 +1,22 @@
 // hydra_stcheck: checks, on a machine with Stage Tour installed, that Hydra
 // can read every song of the user's own install through the game's own
 // AssetLoading.dll (stagetour/decryptor.h). It finds the install from Steam's
-// folder, reads the package index and the key assets, then decrypts every
-// chart and every song's whole audio stream in memory, and prints one line per
-// song.
+// folder and reads the package index and the key assets. Then it runs the
+// library scan twice (app::StageTourSongs::scan), which also fills Hydra's
+// store of decrypted charts (app/stagetour_chart_store.h), and prints after
+// each scan how many charts it decrypted, how many times it opened the
+// decryptor, how long it took, and the store folder's file count and size.
+// Last it reads every chart through StageTourSongs::song_file, which reads it
+// from the store when the store holds it, and every song's whole audio stream
+// in memory, and prints one line per song.
 //
-// usage: hydra_stcheck --scratch <empty folder> [--decode] [--flams] [--song <id>]...
+// usage: hydra_stcheck --scratch <empty folder> [--fresh-store] [--decode] [--flams] [--song <id>]...
+//
+// With --fresh-store, Stage Tour's database path (app::PathOverrides) is put
+// in the scratch folder, so the store (app::stage_tour_chart_folder, which
+// follows that path) starts empty there and the user's own store is not
+// touched. Without it, the scans fill the user's own store and remove the
+// stored charts the package no longer holds, as the app's own scan does.
 //
 // With --song (app::kSongFlag), the tool checks only the songs named, each by
 // its package index id; it may be given more than once.
@@ -38,12 +49,13 @@
 // rebuild prints the rebuild's own reason. A song passes this check only when
 // every one of its tracks does.
 //
-// The tool itself writes nothing but its report. While the DLL is loaded, the
-// process's current folder and its TEMP and TMP folders are the scratch
-// folder, so a file the DLL might leave behind lands there; the tool then
-// reports whether the folder is still empty. Exit 0 when every song passed and
-// the folder is empty, 1 when a song failed or a file was left, 2 when the
-// check could not start.
+// The tool itself writes nothing but its report and the store's files. While
+// the DLL is loaded, the process's current folder and its TEMP and TMP folders
+// are the scratch folder, so a file the DLL might leave behind lands there;
+// the tool then reports whether the folder is still empty, the store folder
+// --fresh-store put there aside. Exit 0 when every song passed and the folder
+// is empty, 1 when a song failed or a file was left, 2 when the check could
+// not start.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -64,6 +76,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/config.h"     // PathOverrides, stage_tour_chart_folder
 #include "app/game_flag.h"  // kSongFlag
 #include "app/stagetour_library.h"
 #include "app/stagetour_song.h"  // open_stage_tour_songs, release_stage_tour_songs
@@ -263,18 +276,48 @@ RebuiltTrack check_rebuilt(const std::vector<uint8_t>& bank, const st::Fsb5Strea
     return r;
 }
 
+// One library scan through `songs` (StageTourSongs::scan), timed, and one line
+// saying what it cost by the handle's own counts and what the store folder
+// `store_folder` holds after it: its files and their bytes. `which` numbers the
+// scan in the line.
+hydra::app::StageTourScan scan_and_say(hydra::app::StageTourSongs& songs, const std::string& store_folder,
+                                       int which) {
+    const uint64_t opens = songs.decryptor_opens();
+    const uint64_t decrypted = songs.charts_decrypted();
+    const auto t0 = std::chrono::steady_clock::now();
+    hydra::app::StageTourScan scan = songs.scan();
+    const double took = seconds_since(t0);
+    const uint64_t opened_now = songs.decryptor_opens() - opens;
+    const uint64_t decrypted_now = songs.charts_decrypted() - decrypted;
+    size_t files = 0;
+    uint64_t bytes = 0;
+    for (const hydra::DirEntry& e : hydra::list_dir(store_folder))
+        if (!e.is_dir) {
+            ++files;
+            bytes += e.size;
+        }
+    say("scan " + std::to_string(which) + ": decrypted " + std::to_string(decrypted_now) + " of the " +
+        std::to_string(songs.index().songs.size()) + " charts in the package index, opened the decryptor " +
+        hydra::counted(static_cast<int64_t>(opened_now), "time", "times") + ", in " + std::to_string(took) +
+        " s; the store folder holds " + hydra::counted(static_cast<int64_t>(files), "file", "files") + ", " +
+        std::to_string(bytes) + " bytes");
+    return scan;
+}
+
 int run(const std::vector<std::string>& args) {
-    bool decode = false, flams = false, options_ok = args.size() >= 3 && args[1] == "--scratch";
+    bool decode = false, flams = false, fresh_store = false,
+         options_ok = args.size() >= 3 && args[1] == "--scratch";
     std::unordered_set<std::string> wanted;  // the --song ids; empty means every song
     for (size_t k = 3; options_ok && k < args.size(); ++k) {
         if (args[k] == "--decode") decode = true;
         else if (args[k] == "--flams") flams = true;
+        else if (args[k] == "--fresh-store") fresh_store = true;
         else if (args[k] == hydra::app::kSongFlag && k + 1 < args.size() && !args[k + 1].empty())
             wanted.insert(args[++k]);
         else options_ok = false;
     }
     if (!options_ok) {
-        say("usage: hydra_stcheck --scratch <empty folder> [--decode] [--flams] [" +
+        say("usage: hydra_stcheck --scratch <empty folder> [--fresh-store] [--decode] [--flams] [" +
             std::string(hydra::app::kSongFlag) + " <id>]...");
         return 2;
     }
@@ -296,6 +339,14 @@ int run(const std::vector<std::string>& args) {
     }
     const st::InstallFiles files = st::install_files(install.folder);
     say("install: " + install.folder);
+    if (fresh_store) {
+        hydra::app::PathOverrides over = hydra::app::path_overrides();
+        over.stagetour_db_path = hydra::join_folder(
+            scratch, std::string(hydra::app::database_file_name(hydra::app::GameMode::StageTour)));
+        hydra::app::set_path_overrides(std::move(over));
+    }
+    const std::string store_folder = hydra::app::stage_tour_chart_folder();
+    say("chart store: " + store_folder);
 
     // Anything the DLL writes to the current folder or the temp folder lands
     // in the scratch folder. The install's open below loads the DLL, so this
@@ -314,6 +365,7 @@ int run(const std::vector<std::string>& args) {
     size_t songs_decoded = 0, streams_total = 0, streams_match = 0;
     size_t songs_rebuilt = 0, tracks_total = 0, tracks_rebuilt = 0;
     double chart_seconds = 0, audio_seconds = 0, decode_seconds = 0, rebuild_seconds = 0;
+    uint64_t charts_decrypted_again = 0;  // chart reads after the scans that the store did not serve
     {
         // The install as the app opens it (app::open_stage_tour_songs): its
         // package index, its key assets and the game's decryptor.
@@ -338,22 +390,28 @@ int run(const std::vector<std::string>& args) {
         }
         if (!wanted.empty()) say("songs checked: " + std::to_string(checked.size()));
 
+        // The library scan, twice: the first fills the store with every chart
+        // it lacks, the second finds each one there.
+        const hydra::app::StageTourScan first_scan = scan_and_say(*songs, store_folder, 1);
+        scan_and_say(*songs, store_folder, 2);
+
         std::unique_ptr<st::FmodDecoder> fmod;
         if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
-        // The ids of the songs the game lists: the library listing's entries,
-        // each named by its song's package id (ChartLibraryEntry::md5).
+        // The ids of the songs the game lists: the first scan's entries, each
+        // named by its song's package id (ChartLibraryEntry::md5).
         std::unordered_set<std::string> listed_ids;
-        if (flams)
-            for (const hydra::store::ChartLibraryEntry& e : songs->scan().entries) listed_ids.insert(e.md5);
+        for (const hydra::store::ChartLibraryEntry& e : first_scan.entries) listed_ids.insert(e.md5);
         for (const size_t i : checked) {
             const st::PackageSong& song = index.songs[i];
             FlamTally& tally = listed_ids.count(song.id) ? flams_listed : flams_unlisted;
             ++tally.songs;
             std::string line = song.id;
             try {
+                const uint64_t decrypted_before = songs->charts_decrypted();
                 const auto t0 = std::chrono::steady_clock::now();
                 const std::vector<uint8_t> chart = songs->song_file(song.id);
                 chart_seconds += seconds_since(t0);
+                charts_decrypted_again += songs->charts_decrypted() - decrypted_before;
                 line += "\tchart " + std::to_string(chart.size()) + " bytes" + (chart.empty() ? ": empty" : "");
                 if (!chart.empty()) ++charts_ok;
                 // What the bytes hold is the chart reader's to check: every
@@ -443,16 +501,21 @@ int run(const std::vector<std::string>& args) {
             say(line);
         }
     }
-    // Each read loaded and freed the decryptor DLL itself, and the FMOD DLL
+    // Each read that opened the decryptor loaded and freed its DLL itself, and the FMOD DLL
     // went with the block; the process also lets go of the install's cached
     // index and keys before the scratch folder is checked.
     hydra::app::release_stage_tour_songs();
 
-    const std::vector<hydra::DirEntry> left = hydra::list_dir(scratch);
+    // What is left in the scratch folder, the store folder --fresh-store put
+    // there aside: that folder is the tool's own, not the DLL's.
+    std::vector<hydra::DirEntry> left;
+    for (const hydra::DirEntry& e : hydra::list_dir(scratch))
+        if (!(fresh_store && e.is_dir && e.name == hydra::app::kStageTourChartFolderName)) left.push_back(e);
     for (const hydra::DirEntry& e : left) say("left in the scratch folder: " + e.name);
     const size_t n = checked.size();
-    say("charts decrypted: " + std::to_string(charts_ok) + " of " + std::to_string(n) +
-        ", in " + std::to_string(chart_seconds) + " s");
+    say("charts read: " + std::to_string(charts_ok) + " of " + std::to_string(n) + ", in " +
+        std::to_string(chart_seconds) + " s; " + std::to_string(charts_decrypted_again) +
+        " of them decrypted, the rest read from the store");
     say("charts parsed with no bytes left over: " + std::to_string(charts_parsed) + " of " + std::to_string(n));
     say("audio streams read whole with the FSB5 header: " + std::to_string(audio_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(audio_seconds) + " s");

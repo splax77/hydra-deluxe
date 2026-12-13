@@ -596,29 +596,37 @@
     },
     {
       "question": "Which test helper builds a .sng?",
-      "owner": "make_sng in tests/sng_util.h",
-      "owner_file": "tests/sng_util.h",
-      "owner_symbol": "make_sng",
+      "owner": "sng_write in src/parse/sng.cpp (the tests' make_sng in tests/sng_util.h calls it)",
+      "owner_file": "src/parse/sng.cpp",
+      "owner_symbol": "sng_write",
       "date": "2026-10-04",
-      "decision": "audit finding 117; phase 6 task J1-5 (D53)",
+      "decision": "audit finding 117; phase 6 task J1-5 (D53); the writer moved into src/parse/sng.cpp by the Stage Tour chart cache plan, task ST-CACHE-T1",
       "added_by": "J1-5",
-      "pattern": "\"SNGPKG\"|\\bstd::vector<uint8_t>\\s+make_sng\\s*\\(",
+      "pattern": "\"SNGPKG\"|\\bstd::vector<uint8_t>\\s+(make_sng|sng_write)\\s*\\(",
       "owner_files": [
+        "src/parse/sng.h",
+        "src/parse/sng.cpp",
         "tests/sng_util.h"
       ],
       "must_match": [
         "std::string header = \"SNGPKG\";",
+        "constexpr std::string_view kSngTag = \"SNGPKG\";",
         "std::vector<uint8_t> make_sng(",
-        "inline std::vector<uint8_t> make_sng("
+        "inline std::vector<uint8_t> make_sng(",
+        "std::vector<uint8_t> sng_write("
       ],
       "must_not_match": [
         "std::vector<uint8_t> buf = make_sng({{\"name\", \"Song\"}}, {});",
-        "const std::vector<uint8_t> whole = make_sng({{\"name\", \"Song\"}}, {});"
+        "const std::vector<uint8_t> whole = make_sng({{\"name\", \"Song\"}}, {});",
+        "const std::vector<uint8_t> buf = sng_write(pairs, files);",
+        "return hydra::sng_write(meta, files);"
       ],
       "scope": [
-        "tests"
+        "src",
+        "tests",
+        "tools"
       ],
-      "note": "A .sng's magic, or a make_sng definition (the return type right before the name; a call assigns to a variable in between)."
+      "note": "A .sng's tag, or a definition of a .sng writer (the return type right before the name; a call assigns to a variable in between). Hydra's own writer is sng_write; make_sng only calls it."
     },
     {
       "question": "What fields does a phrase-end note carry in a hand-built Song?",

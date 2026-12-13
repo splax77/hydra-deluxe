@@ -7,11 +7,12 @@
 #include "app/path_view.h"  // power_name
 #include "app/preview_source.h"
 #include "app/rules_file.h"
-#include "app/stagetour_library.h"  // scan_stage_tour_package
 #include "app/stagetour_song.h"
-#include "core/winstr.h"  // read_file_bytes
+#include "core/rules.h"   // RulesStamp
+#include "core/winstr.h"  // read_file_bytes, file_exists_utf8
 #include "parse/song.h"
 #include "stagetour/install.h"  // InstallSearch
+#include "store/record_store.h"  // RecordStore
 
 namespace hydra::pathbuilder {
 
@@ -78,6 +79,25 @@ ui::StageTourPlace stage_tour_install_for(stagetour::Decrypt decrypt) {
     return ui::StageTourPlace{found.folder, decrypt, found.build_id};
 }
 
+// The song's row in Stage Tour's saved library (app::save_scan_as_library),
+// read from the open game's database (app::db_path; load_game_settings has
+// made Stage Tour the open game) as hydra_batch opens it (app::open_store), so the song list costs no decrypt. Throws
+// app::unscanned_song_error when the database file is not there, which opens
+// nothing and so makes no file, and when it holds no row for `song_id`.
+app::ScanItem saved_library_row(const ui::StageTourPlace& install, const std::string& song_id,
+                                const app::AnalysisSettings& run) {
+    const std::string db = app::db_path();
+    if (!file_exists_utf8(db)) throw app::unscanned_song_error(song_id);
+    std::vector<app::ScanItem> rows;
+    {
+        const std::unique_ptr<store::RecordStore> library =
+            app::open_store(db, core::RulesStamp::of(run.rules), install.build_id);
+        rows = library->list_chart_library_copies(song_id);
+    }
+    if (rows.empty()) throw app::unscanned_song_error(song_id);
+    return std::move(rows.front());
+}
+
 }  // namespace
 
 std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& install,
@@ -85,19 +105,15 @@ std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& instal
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel) {
     const app::AnalysisSettings run = settings.batch_run().settings;
+    app::ScanItem entry = saved_library_row(install, song_id, run);
     const std::shared_ptr<app::StageTourSongs> songs =
         app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id);
-    // The library's own entry for the song: the scan reads the manifest, not
-    // the chart, and lists only the songs the game lists.
-    const app::StageTourScan scan = songs->scan();
-    const app::ScanItem* listed = app::find_listed_song(scan.entries, song_id);
-    if (!listed) throw app::unlisted_song_error(song_id);
     auto chart = std::make_unique<OpenChart>(app::read_stage_tour_song(songs->song_file(song_id), run));
     OpenChart& c = *chart;
     c.chart_path = song_id;
     c.stage_tour_install = install;
     c.settings = run;
-    c.entry = *listed;
+    c.entry = std::move(entry);
     search_open_chart(c, cancel);
     return chart;
 }

@@ -24,7 +24,7 @@
       "exempt": [
         {
           "file": "tools/bench.cpp",
-          "why": "--stagetour-click's phase pass times, one at a time, each file read and the decryptor load a first click makes through open_stage_tour_songs, so it makes them itself; its whole-click line goes through open_stage_tour_songs"
+          "why": "--stagetour-click's phase pass reads the package index file itself (read_package_index_file) so it can time that read apart from the whole click; the whole-click line, and a store-served click's chart read when the stored copy is gone, go through open_stage_tour_songs, and the decrypt phases through stagetour::with_package_open"
         },
         {
           "file": "tests/test_stagetour_package.cpp",

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <stdexcept>
 
 #include "core/bounds.h"
 #include "core/error_kind.h"
@@ -152,6 +153,60 @@ SngNotes sng_read_notes(const ByteSource& src, const std::vector<uint8_t>& head)
     std::optional<std::vector<uint8_t>> bytes = sng_read_file(src, head, entries[pick->index]);
     if (!bytes) throw KindedError(ErrorKind::ChartUnreadable, "Truncated SNG file.");
     return SngNotes{std::move(*bytes), pick->format};
+}
+
+std::vector<uint8_t> sng_write(
+    const std::vector<std::pair<std::string, std::string>>& metadata,
+    const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files) {
+    std::vector<uint8_t> out(kSngTag.begin(), kSngTag.end());
+    core::append_le_u32(out, kSngVersion);
+    out.insert(out.end(), kSngWriteMask.begin(), kSngWriteMask.end());
+
+    // The metadata block: the pair count, then each key and value as a u32
+    // length and its bytes.
+    std::vector<uint8_t> block;
+    core::append_le_u64(block, metadata.size());
+    const auto put_text = [&block](const std::string& text) {
+        if (text.size() > UINT32_MAX)
+            throw std::invalid_argument("A .sng metadata key or value is too long for its length field.");
+        core::append_le_u32(block, text.size());
+        block.insert(block.end(), text.begin(), text.end());
+    };
+    for (const auto& [key, value] : metadata) {
+        put_text(key);
+        put_text(value);
+    }
+    core::append_le_u64(out, block.size());
+    out.insert(out.end(), block.begin(), block.end());
+
+    // The file table: its length (the count and the entries), the count, then
+    // one entry per file. The files start right where the table ends.
+    uint64_t table_len = 8;
+    for (const auto& file : files) {
+        if (file.first.size() > UINT8_MAX)
+            throw std::invalid_argument("A .sng file name is too long for its length field: " +
+                                        file.first);
+        table_len += 1 + file.first.size() + 16;
+    }
+    core::append_le_u64(out, table_len);
+    uint64_t offset = out.size() + table_len;
+    core::append_le_u64(out, files.size());
+    for (const auto& [name, bytes] : files) {
+        out.push_back(static_cast<uint8_t>(name.size()));
+        out.insert(out.end(), name.begin(), name.end());
+        core::append_le_u64(out, bytes.size());
+        core::append_le_u64(out, offset);
+        offset += bytes.size();
+    }
+
+    // Masking is the same XOR as unmasking, so unmask stores each file.
+    for (const auto& file : files) {
+        const std::vector<uint8_t>& bytes = file.second;
+        const size_t at = out.size();
+        out.resize(at + bytes.size());
+        unmask(kSngWriteMask.data(), bytes.data(), bytes.size(), out.data() + at);
+    }
+    return out;
 }
 
 }  // namespace hydra
