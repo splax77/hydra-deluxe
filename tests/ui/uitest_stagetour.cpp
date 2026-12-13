@@ -6,6 +6,7 @@
 // expected value is the engine's stored record or the owner function that
 // builds the label, never a typed copy of what the screen says.
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>  // strstr
@@ -21,6 +22,7 @@
 #include "uitest_harness.h"
 
 #include "../stagetour_install.h"  // after the harness: its Windows headers come first
+#include "../wait_util.h"          // testwait::kWaitCap
 #include "imgui_internal.h"        // ImGuiItemStatusFlags_Checked
 
 #include "app/config.h"             // GameMode, game_rules, database_file_name
@@ -986,7 +988,10 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(!old_title.empty(), );
     const StageTourInstalled install(h);
     constexpr double kDelay = hydra::ui::AppState::kViewProgressDelaySeconds;
-    constexpr int kMaxFrames = 100000;
+    // Each frame-by-frame loop below gives up after the shared wait cap.
+    const auto in_time = [](std::chrono::steady_clock::time_point from) {
+        return std::chrono::steady_clock::now() - from < testwait::kWaitCap;
+    };
 
     // A frame drawn while the open had run less than the delay: the open's
     // time is read after the frame, so it is at least what it was when the
@@ -999,8 +1004,9 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     {
         OpenGate gate(OpenHold::LibraryRead);
         IM_CHECK_RETV(h.app->set_game_mode(GameMode::StageTour), );
+        const auto held_from = std::chrono::steady_clock::now();
         int frames = 0;
-        for (; frames < kMaxFrames && !(h.app->store_open_shown() && gate.started() > 0); ++frames) {
+        for (; in_time(held_from) && !(h.app->store_open_shown() && gate.started() > 0); ++frames) {
             ctx->Yield();
             if (ctx->IsError()) return;
             if (drawn_before_delay() && open_box_on_screen(h)) {
@@ -1008,7 +1014,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
                 return;
             }
         }
-        IM_CHECK_RETV(frames < kMaxFrames, );
+        IM_CHECK_RETV(in_time(held_from), );
         const std::string label = h.app->store_open_progress().label();
         IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, label) && on_screen(h, old_title); }, 10));
         IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero && h.app->mode_switch_pending());
@@ -1019,8 +1025,9 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
 
     // ---- Let go at once: no box on any frame drawn before the delay ----
     IM_CHECK_RETV(h.app->set_game_mode(GameMode::CloneHero), );
+    const auto fast_from = std::chrono::steady_clock::now();
     int frames = 0;
-    for (; frames < kMaxFrames && !switched_to(h, GameMode::CloneHero); ++frames) {
+    for (; in_time(fast_from) && !switched_to(h, GameMode::CloneHero); ++frames) {
         ctx->Yield();
         if (ctx->IsError()) return;
         if (drawn_before_delay() && open_box_on_screen(h)) {
@@ -1028,7 +1035,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
             return;
         }
     }
-    IM_CHECK_NO_RET(frames < kMaxFrames);
+    IM_CHECK_NO_RET(in_time(fast_from));
     ctx->Yield();
     IM_CHECK_NO_RET(!open_box_on_screen(h));
 }
