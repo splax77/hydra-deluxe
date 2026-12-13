@@ -290,7 +290,7 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     hydra::app::set_game_mode(hydra::app::GameMode::CloneHero);
     // Stage Tour's two test seams and the install the test wrote, so the next
     // test reads the real decryptor, launches for real and finds no install.
-    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::SongSource::Decrypt::Dll);
+    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::Decrypt::Dll);
     hydra::app::set_sibling_launch_for_test({});
     fs::remove_all(fs::u8path(h.stagetour_dir), ec);
 

@@ -83,7 +83,7 @@ struct StageTourApp {
           }),
           folder(hydra::app::path_overrides().stagetour_install_folder),
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
-          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
+          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
         stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
         app.wait_store_open();
@@ -161,7 +161,7 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     const hydra::app::BatchRun run = t.app.settings.batch_run();
     const hydra::app::ScanItem item = t.stored_entry();
     const hydra::app::AnalysisResult expected = hydra::app::stage_tour_item_analyzer(hydra::app::open_stage_tour_songs(
-        t.folder, st::SongSource::Decrypt::PassThrough, t.app.stage_tour_install().build_id))(item, run.settings, {});
+        t.folder, st::Decrypt::PassThrough, t.app.stage_tour_install().build_id))(item, run.settings, {});
 
     const hydra::ui::BatchJob::SavedRows saved = t.app.batch_job->take_saved_rows();
     REQUIRE(saved.answers.size() == 1);
@@ -198,7 +198,7 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     const hydra::ui::StageTourFinder finder = t.app.stage_tour_finder();
     REQUIRE(finder);
     CHECK(finder().folder == t.folder);
-    CHECK(finder().decrypt == st::SongSource::Decrypt::PassThrough);
+    CHECK(finder().decrypt == st::Decrypt::PassThrough);
     hydra::ChartReading expert;
     expert.difficulty = hydra::Difficulty::Expert;
     t.app.preview->open(entry, expert, hydra::kTestFillRule, nullptr, "", 4);
@@ -208,7 +208,7 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
 }
 
 TEST_CASE("app stage tour: an install is opened once, and another build id opens anew") {
-    using Decrypt = st::SongSource::Decrypt;
+    using Decrypt = st::Decrypt;
     hydra::app::release_stage_tour_songs();  // whatever an earlier test left held
     const std::string first = testtemp::temp_dir("st_songs_once");
     const std::vector<uint8_t> first_song = stinstall::snare_song_file();
@@ -249,13 +249,13 @@ TEST_CASE("app stage tour: the Path Builder hands its Preview the install it ope
     stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
     hydra::pathbuilder::PbState s;
     CHECK_FALSE(s.stage_tour_finder());  // nothing open
-    s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"},
+    s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough, "1"},
                            "song_a", scratch_settings());
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
     REQUIRE(s.error().empty());
     const hydra::ui::StageTourFinder finder = s.stage_tour_finder();
     REQUIRE(finder);
     CHECK(finder().folder == folder);
-    CHECK(finder().decrypt == st::SongSource::Decrypt::PassThrough);
+    CHECK(finder().decrypt == st::Decrypt::PassThrough);
     testtemp::remove_dir(folder);
 }

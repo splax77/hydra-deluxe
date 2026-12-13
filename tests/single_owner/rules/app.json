@@ -8,7 +8,7 @@
       "date": "2026-12-12",
       "decision": "plan docs/plans/2026-12-12-stage-tour-fixes.md, T2 acceptance 1 and 4; the user: \"this is insanely inefficient, what the hell? 64 times?\"",
       "added_by": "ST-FIX-T2",
-      "pattern": "SongSource\\s+\\w+\\s*[({]|SongSource>\\s*\\(|DllDecryptor\\s+\\w+\\s*[({]|DllDecryptor>\\s*\\(|read_key_assets_files\\s*\\(|read_package_index_file\\s*\\(|(\\.|->)decryptor\\(\\)",
+      "pattern": "DllDecryptor\\s+\\w+\\s*[({]|DllDecryptor>\\s*\\(|read_key_assets_files\\s*\\(|read_package_index_file\\s*\\(|(\\.|->)decryptor\\(\\)",
       "owner_files": [
         "src/app/stagetour_song.cpp",
         "src/app/stagetour_song.h",
@@ -29,10 +29,6 @@
         {
           "file": "tests/test_stagetour_package.cpp",
           "why": "tests the package index and key-asset file readers themselves, which open_stage_tour_songs calls"
-        },
-        {
-          "file": "tests/ui/uitest_stagetour.cpp",
-          "why": "its Preview check still builds its own stagetour::SongSource for the audio half's reason; moving it onto open_stage_tour_songs is that file's own change"
         }
       ],
       "scope": [
@@ -41,8 +37,7 @@
         "tests"
       ],
       "must_match": [
-        "stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);",
-        "source = std::make_unique<st::SongSource>(install.folder, st::SongSource::Decrypt::Dll);",
+        "decryptor = std::make_unique<st::DllDecryptor>(files.decryptor_dll, files.package);",
         "const st::KeyAssets assets = st::read_key_assets_files(data);",
         "const st::PackageIndex index = st::read_package_index_file(package);",
         "st::DllDecryptor decryptor(dll, package);",
@@ -50,9 +45,9 @@
       ],
       "must_not_match": [
         "return app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan();",
-        "const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();",
+        "const stagetour::Decrypt decrypt = app::stage_tour_decrypt();",
         "Decryptor& decryptor() { return *decryptor_; }",
-        "StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);"
+        "reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id).error;"
       ],
       "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its index and key files are read once while the process runs, and the package and DLL are open only during a read. Tests open the install through open_stage_tour_songs too, so the scan reads them."
     },

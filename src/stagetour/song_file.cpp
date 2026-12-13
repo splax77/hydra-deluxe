@@ -102,9 +102,9 @@ namespace {
 
 // A decryptor of the kind `decrypt` names on the install's `files`. The
 // pass-through one reads `package`, which must outlive it.
-std::unique_ptr<Decryptor> open_decryptor(const InstallFiles& files, SongSource::Decrypt decrypt,
+std::unique_ptr<Decryptor> open_decryptor(const InstallFiles& files, Decrypt decrypt,
                                           const ByteSource& package) {
-    if (decrypt == SongSource::Decrypt::PassThrough) return std::make_unique<PassThroughDecryptor>(package);
+    if (decrypt == Decrypt::PassThrough) return std::make_unique<PassThroughDecryptor>(package);
     return std::make_unique<DllDecryptor>(files.decryptor_dll, files.package);
 }
 
@@ -118,18 +118,7 @@ InstallIndex read_install_index(const std::string& install_folder_utf8) {
     return out;
 }
 
-SongSource::SongSource(const std::string& install_folder_utf8, Decrypt decrypt)
-    : install_(read_install_index(install_folder_utf8)), decrypt_(decrypt) {}
-
-std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) const {
-    std::vector<uint8_t> out;
-    with_package_open(install_.files, decrypt_, [&](const ByteSource&, Decryptor& decryptor) {
-        out = read_song_audio(install_.index, install_.keys, decryptor, song_id);
-    });
-    return out;
-}
-
-void with_package_open(const InstallFiles& files, SongSource::Decrypt decrypt,
+void with_package_open(const InstallFiles& files, Decrypt decrypt,
                        const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use) {
     const ByteSource package = file_byte_source(files.package);
     const std::unique_ptr<Decryptor> decryptor = open_decryptor(files, decrypt, package);

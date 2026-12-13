@@ -88,37 +88,19 @@ struct InstallIndex {
 // game reads.
 InstallIndex read_install_index(const std::string& install_folder_utf8);
 
-// A song's audio read from an install a test opens itself. The app and every
-// tool read an install through app::open_stage_tour_songs
-// (app/stagetour_song.h), and so do the tests that read a song file or run an
-// analysis; Decrypt is the one name every reader uses for how songs are
-// decrypted.
-class SongSource {
-public:
-    // How songs are decrypted. Dll is the install's own AssetLoading.dll.
-    // PassThrough hands each blob back as the package holds it
-    // (PassThroughDecryptor): for files a test wrote, which hold plain bytes.
-    enum class Decrypt { Dll, PassThrough };
-
-    // The install at `install_folder_utf8` (read_install_index). Throws what
-    // read_install_index throws.
-    SongSource(const std::string& install_folder_utf8, Decrypt decrypt);
-
-    // read_song_audio on this install, through a package and a decryptor of
-    // the kind `decrypt` names, both opened for this one read and closed after
-    // it (with_package_open).
-    std::vector<uint8_t> song_audio(std::string_view song_id) const;
-
-private:
-    InstallIndex install_;
-    Decrypt decrypt_;
-};
+// How songs are decrypted. Dll is the install's own AssetLoading.dll.
+// PassThrough hands each blob back as the package holds it
+// (PassThroughDecryptor): for files a test wrote, which hold plain bytes.
+// Every reader of an install names how it decrypts with this one type; the app,
+// every tool and the tests read an install through app::open_stage_tour_songs
+// (app/stagetour_song.h).
+enum class Decrypt { Dll, PassThrough };
 
 // Runs `use` with the install's package and a decryptor of the kind `decrypt`
 // names, both opened for this one call and closed when it returns, so nothing
 // of the game's stays open or loaded between calls. Throws what opening them
 // throws, and whatever `use` throws.
-void with_package_open(const InstallFiles& files, SongSource::Decrypt decrypt,
+void with_package_open(const InstallFiles& files, Decrypt decrypt,
                        const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use);
 
 }  // namespace hydra::stagetour

@@ -73,7 +73,7 @@ namespace {
 
 // The user's install (app::require_stage_tour_install), decrypted as
 // `decrypt` says.
-ui::StageTourPlace stage_tour_install_for(stagetour::SongSource::Decrypt decrypt) {
+ui::StageTourPlace stage_tour_install_for(stagetour::Decrypt decrypt) {
     const stagetour::InstallSearch found = app::require_stage_tour_install();
     return ui::StageTourPlace{found.folder, decrypt, found.build_id};
 }
@@ -180,7 +180,7 @@ void PbState::open_with(const std::string& notespath, const app::Settings& setti
 void PbState::open_stage_tour(const std::string& song_id) {
     const app::Settings settings = load_game_settings(app::GameMode::StageTour);
     // Read here, so the worker never reads the seam while a test sets it.
-    const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();
+    const stagetour::Decrypt decrypt = app::stage_tour_decrypt();
     start_open(song_id, settings, [song_id, settings, decrypt](const std::atomic<bool>* cancel) {
         return load_stage_tour_song(stage_tour_install_for(decrypt), song_id, settings, cancel);
     });

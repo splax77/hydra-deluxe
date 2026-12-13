@@ -469,7 +469,7 @@ Song load_run_song(const Args& a, const app::Settings& s) {
         install = app::require_stage_tour_install();
     else
         install.folder = a.install;
-    using Decrypt = stagetour::SongSource::Decrypt;
+    using Decrypt = stagetour::Decrypt;
     const std::shared_ptr<app::StageTourSongs> songs = app::open_stage_tour_songs(
         install.folder, a.pass_through ? Decrypt::PassThrough : Decrypt::Dll, install.build_id);
     return app::read_stage_tour_song(songs->song_file(a.song), s.to_analysis_settings());

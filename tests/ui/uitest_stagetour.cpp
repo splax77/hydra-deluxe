@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>  // strstr
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,7 +27,7 @@
 #include "app/path_view.h"          // build_activations, PathsTabCache, PathButtonView, kBestAllZeroLabel
 #include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
-#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
+#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, open_stage_tour_songs
 #include "core/model.h"             // group_thousands, counted, format_ms, badge_timings
 #include "core/note_window.h"       // squeeze_window_ends, WindowEnds
 #include "core/stars.h"             // star_cutoffs, path_stars
@@ -36,7 +37,7 @@
 #include "parse/song.h"             // difficulty_name
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
-#include "stagetour/song_file.h"    // install_files, SongSource
+#include "stagetour/song_file.h"    // install_files, Decrypt
 #include "store/record_store.h"     // record_of
 #include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
 #include "ui/theme.h"               // kBestPathColor
@@ -162,7 +163,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
                                                        std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
     const bool clone_hero_safe_paths = h.app->settings.safe_paths;
 
     // ---- Stage Tour, found through Steam ----
@@ -294,8 +295,14 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     {
         std::string reason;
         {
-            st::SongSource source(install.folder, st::SongSource::Decrypt::PassThrough);
-            reason = hydra::app::resolve_stagetour_preview_stems(source, song_id).error;
+            // The install the Preview's load read from: the place the app
+            // hands its Preview (AppState::stage_tour_finder), opened through
+            // the one install opener under that same key, so this reads the
+            // app's held install and does not replace it.
+            const hydra::ui::StageTourPlace place = h.app->stage_tour_finder()();
+            const std::shared_ptr<hydra::app::StageTourSongs> songs =
+                hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
+            reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id).error;
         }
         IM_CHECK(!reason.empty());
         IM_CHECK_STR_EQ(pc.song_audio_error().c_str(), reason.c_str());
@@ -418,7 +425,7 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     const MadeUpSong song{"paths_song", "Paths Tab Song"};
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_late_rich_fills(), {song});
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
     switch_mode(ctx, "Stage Tour", GameMode::StageTour);
     if (ctx->IsError()) return;
     scan_library(ctx);
@@ -572,7 +579,7 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
                                  R"( "Chart": {"Author": ["Pat Example", "Lee Example"]}}}})";
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}, manifest);
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
     switch_mode(ctx, "Stage Tour", GameMode::StageTour);
     if (ctx->IsError()) return;
     scan_library(ctx);
@@ -635,7 +642,7 @@ void test_stage_tour_row_height(ImGuiTestContext* ctx) {
     const MadeUpSong song{"row_song", "Row Height Song"};
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song});
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
     switch_mode(ctx, "Stage Tour", GameMode::StageTour);
     if (ctx->IsError()) return;
     scan_library(ctx);
@@ -690,7 +697,7 @@ void test_stage_tour_bad_settings_file(ImGuiTestContext* ctx) {
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
                                                        std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
     // The case tells the two apart only while Stage Tour's defaults differ
     // from a bare Settings.
     const hydra::app::Settings stage_tour_defaults = hydra::app::Settings::defaults(GameMode::StageTour);

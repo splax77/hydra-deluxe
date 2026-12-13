@@ -13,7 +13,7 @@ namespace hydra::app {
 
 namespace {
 
-stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Decrypt::Dll;
+stagetour::Decrypt g_stage_tour_decrypt = stagetour::Decrypt::Dll;
 
 // The install open_stage_tour_songs holds, with the three values it was opened
 // with. Guarded by its own lock, which an open holds while it reads, so two
@@ -21,7 +21,7 @@ stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Dec
 struct HeldInstall {
     std::mutex lock;
     std::string folder;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+    stagetour::Decrypt decrypt = stagetour::Decrypt::Dll;
     std::string build_id;
     std::shared_ptr<StageTourSongs> songs;
 };
@@ -33,12 +33,12 @@ HeldInstall& held_install() {
 
 }  // namespace
 
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) {
+void set_stage_tour_decrypt_for_test(stagetour::Decrypt decrypt) {
     g_stage_tour_decrypt = decrypt;
     release_stage_tour_songs();
 }
 
-stagetour::SongSource::Decrypt stage_tour_decrypt() { return g_stage_tour_decrypt; }
+stagetour::Decrypt stage_tour_decrypt() { return g_stage_tour_decrypt; }
 
 stagetour::InstallSearch find_stage_tour_install() {
     return stagetour::find_user_install(path_overrides().stagetour_install_folder);
@@ -83,7 +83,7 @@ AnalysisResult analyze_song_file(const std::vector<uint8_t>& file, const Analysi
 
 }  // namespace
 
-StageTourSongs::StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt,
+StageTourSongs::StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt,
                                std::string build_id)
     : build_id_(std::move(build_id)), decrypt_(decrypt), install_(stagetour::read_install_index(folder)) {}
 
@@ -119,7 +119,7 @@ StageTourScan StageTourSongs::scan() {
 }
 
 std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
-                                                      stagetour::SongSource::Decrypt decrypt,
+                                                      stagetour::Decrypt decrypt,
                                                       const std::string& build_id) {
     HeldInstall& held = held_install();
     const std::lock_guard<std::mutex> hold(held.lock);
