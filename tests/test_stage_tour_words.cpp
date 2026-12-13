@@ -36,7 +36,7 @@ bool has(const std::string& text, const std::string& part) {
 
 // Two tutorials, marked as the game marks them (Artist "Tutorial"), one other
 // hidden song, and one listed song.
-const char* kManifest = R"({
+const char* kTutorialsManifest = R"({
   "Songs": {
     "tut_drums": {
       "Song": { "Name": "Drums 1", "Artist": "Tutorial", "Album": "Stage Tour Tutorials - Drums" },
@@ -71,7 +71,7 @@ st::PackageIndex manifest_index() {
 }
 
 std::vector<uint8_t> manifest_bytes() {
-    const std::string text = kManifest;
+    const std::string text = kTutorialsManifest;
     return std::vector<uint8_t>(text.begin(), text.end());
 }
 

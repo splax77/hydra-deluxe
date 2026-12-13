@@ -30,7 +30,7 @@ namespace {
 
 // Three listed songs, one of them with no SongLength, so the list has a row
 // with no length to show.
-const char* kManifest = R"({
+const char* kListedSongsManifest = R"({
   "Source": "Base",
   "Songs": {
     "song_a": { "Song": { "Name": "First Song", "Artist": "Band A", "Album": "Album A", "SongLength": 245153 },
@@ -48,7 +48,7 @@ std::vector<hydra::store::ChartLibraryEntry> stage_tour_scan_entries() {
     p.version = st::kPackageVersion;
     p.manifest_key_asset_md5 = stbytes::bytes16(0x10);
     p.manifest_salt = stbytes::bytes16(0x20);
-    const std::string manifest = kManifest;
+    const std::string manifest = kListedSongsManifest;
     p.manifest.assign(manifest.begin(), manifest.end());
     p.songs.push_back({"song_a", stbytes::bytes16(0x30), {stbytes::bytes16(0x40), 4096, 64}, {stbytes::bytes16(0x50), 8192, 64}});
     p.songs.push_back({"song_b", stbytes::bytes16(0x30), {stbytes::bytes16(0x41), 12288, 64}, {stbytes::bytes16(0x51), 16384, 64}});

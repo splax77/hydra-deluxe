@@ -210,7 +210,7 @@ void fail_each(const std::vector<std::string>& problems) {
 const std::string& walked_file_text(const std::vector<SourceText>& files, const std::string& rel) {
     for (const SourceText& f : files)
         if (f.rel == rel) return f.text;
-    FAIL("the source walk did not find " + rel);
+    FAIL("the source walk did not find " << rel);
     static const std::string none;
     return none;
 }
@@ -232,7 +232,7 @@ TEST_CASE("single-owner: every game rules field is read, and every search switch
     const std::string rules_cpp = "src/core/game_rules.cpp";
     const std::string& rules_header = walked_file_text(files, rules_h);
     const std::vector<Field> rules = struct_fields(rules_header, "GameRules");
-    REQUIRE_MESSAGE(!rules.empty(), "no field of struct GameRules was read from " + rules_h);
+    REQUIRE_MESSAGE(!rules.empty(), "no field of struct GameRules was read from " << rules_h);
     const std::vector<Field> search = struct_fields(walked_file_text(files, "src/search/pather.h"), "SearchSettings");
     REQUIRE_MESSAGE(!search.empty(), "no field of struct SearchSettings was read from src/search/pather.h");
 
