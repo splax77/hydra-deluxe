@@ -72,15 +72,17 @@ namespace fs = std::filesystem;
 void test_scan(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    IM_CHECK(h.app->library.rows().empty());
+    IM_CHECK_NO_RET(h.app->library.rows().empty());
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
     // The first row's title is drawn in the table.
     const std::string& title = h.app->library_row_at(0).title;
-    IM_CHECK(visible_text(h).find(title) != std::string::npos);
+    IM_CHECK_NO_RET(visible_text(h).find(title) != std::string::npos);
     // The scan flipped the button to its rescan label and persisted that.
-    IM_CHECK(h.app->settings.is_rescan);
-    IM_CHECK(ctx->ItemInfo("Scan library").ID != 0);
+    IM_CHECK_NO_RET(h.app->settings.is_rescan);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("Scan library").ID != 0);
 }
 
 // One chart in two folders is two rows (row_key). One corpus chart is copied
@@ -103,7 +105,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     h.app->settings.chartfolders = {songs.u8string()};
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.app->library_shown_count(), size_t{3});
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), size_t{3});
     if (h.app->library_shown_count() != 3) return;
 
     // The chart two rows share, and its copies in the order a click picks from.
@@ -112,20 +114,20 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
         for (size_t j = i + 1; j < 3; ++j)
             if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)
                 twin_md5 = h.app->library_row_at(i).entry.md5;
-    IM_CHECK(!twin_md5.empty());
+    IM_CHECK_NO_RET(!twin_md5.empty());
     const std::vector<hydra::store::ChartLibraryEntry> copies =
         h.app->store->list_chart_library_copies(twin_md5);
-    IM_CHECK_EQ(copies.size(), size_t{2});
+    IM_CHECK_EQ_NO_RET(copies.size(), size_t{2});
     if (copies.size() != 2) return;
-    IM_CHECK(copies[0].notespath != copies[1].notespath);
+    IM_CHECK_NO_RET(copies[0].notespath != copies[1].notespath);
 
     std::optional<size_t> second_row;
     for (size_t i = 0; i < 3; ++i)
         if (h.app->library_row_at(i).entry.notespath == copies[1].notespath) second_row = i;
-    IM_CHECK(second_row.has_value());
+    IM_CHECK_NO_RET(second_row.has_value());
     if (!second_row) return;
     h.app->select(h.app->library_row_at(*second_row).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK(h.app->selected && h.app->selected->notespath == copies[1].notespath);
+    IM_CHECK_NO_RET(h.app->selected && h.app->selected->notespath == copies[1].notespath);
     h.app->close_details();
 
     // Table order, not the store's (which lists by name): titles descending.
@@ -144,21 +146,21 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
         return out;
     };
     const std::vector<hydra::store::ChartLibraryEntry> listed = h.app->store->list_chart_library(0, 10);
-    IM_CHECK_EQ(listed.size(), size_t{3});
+    IM_CHECK_EQ_NO_RET(listed.size(), size_t{3});
     std::vector<std::string> matched = paths_of(h.app->library_matches());
-    IM_CHECK(matched == table_paths(""));
+    IM_CHECK_NO_RET(matched == table_paths(""));
     // The two orders differ here, so a batch that kept the store's would fail.
-    IM_CHECK(matched != paths_of(listed));
+    IM_CHECK_NO_RET(matched != paths_of(listed));
 
     // The store drops the first copy; the rows are not reloaded yet.
     std::vector<hydra::store::ChartLibraryEntry> kept;
     for (const hydra::store::ChartLibraryEntry& e : listed)
         if (e.notespath != copies[0].notespath) kept.push_back(e);
-    IM_CHECK_EQ(kept.size(), size_t{2});
+    IM_CHECK_EQ_NO_RET(kept.size(), size_t{2});
     h.app->store->rebuild_chart_library(kept);
-    IM_CHECK_EQ(h.app->library_shown_count(), size_t{3});
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), size_t{3});
     matched = paths_of(h.app->library_matches());
-    IM_CHECK(matched == table_paths(copies[0].notespath));
+    IM_CHECK_NO_RET(matched == table_paths(copies[0].notespath));
     h.app->library.set_sort(hydra::ui::LibrarySort::Title, true);
 }
 
@@ -184,64 +186,78 @@ void test_difficulty(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
 
-    IM_CHECK(h.app->settings.view_bass2x);  // the default the test relies on
-    IM_CHECK((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET(h.app->settings.view_bass2x);  // the default the test relies on
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
 
+    if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
-    IM_CHECK_STR_EQ(hydra::app::Settings::load_file(h.ini_path).view_difficulty.c_str(),
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
+    IM_CHECK_STR_EQ_NO_RET(hydra::app::Settings::load_file(h.ini_path).view_difficulty.c_str(),
                     "Hard");
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, true));
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, true));
 
     // Live at Hard: unticking it changes Hard's key, and ticking it restores it.
-    IM_CHECK((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
-    IM_CHECK(h.app->settings.effective_bass2x());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET(h.app->settings.effective_bass2x());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.view_bass2x; }, 5));
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, false));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_bass2x; }, 5));
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, false));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##bass2x");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_bass2x; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_bass2x; }, 5));
 
     // Back on Expert the box still carries the user's own setting. (Checked
     // here rather than at the end of the test: the details modal opened below
     // has no close button the harness can address.)
+    if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Expert");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
-    IM_CHECK((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
-    IM_CHECK(h.app->settings.effective_bass2x());
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Expert, true));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET(h.app->settings.effective_bass2x());
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Expert, true));
 
+    if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
 
     // Narrow to a chart that actually has a [HardDrums] section, so the
     // analysis below has notes to work with.
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     ctx->ItemInputValue("**/##search", "Pokemon Theme");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "Pokemon Theme"; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return h.app->library_shown_count() > 0; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "Pokemon Theme"; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->library_shown_count() > 0; }, 5));
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     // The settings, not the song panel, name the difficulty now.
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, true));
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), drums_key(hydra::Difficulty::Hard, true));
 
     // The click analyzed it under Hard (D87 item 1).
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     IM_CHECK(!h.app->viewed.record->paths.empty());
     std::string best = h.app->viewed.record->best_path().pathstring();
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
     // The Hard record is filed under the Hard chartmode, so the library row
     // now reads Ready under it.
-    IM_CHECK(h.app->library_row_at(0).status ==
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status ==
              hydra::store::RecordStatus::Ready);
 
     // The Preview follows the selected difficulty: Hard's notes must load,
     // with no "Preview failed".
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
-    IM_CHECK_STR_EQ(h.app->preview->error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
 }
 
 // The settings panel's "Note Shuffle" box: off by default, ticking it saves
@@ -260,44 +276,51 @@ void test_note_shuffle_switch(ImGuiTestContext* ctx) {
     const std::string plain_key = drums_key(hydra::Difficulty::Expert, true);
     const std::string shuffled_key = drums_key(hydra::Difficulty::Expert, true, true);
     // The tick must change the key, or the checks below prove nothing.
-    IM_CHECK(shuffled_key != plain_key);
+    IM_CHECK_NO_RET(shuffled_key != plain_key);
 
-    IM_CHECK(!h.app->settings.view_noteshuffle);
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), plain_key);
-    IM_CHECK(hydra::app::dm_report::why_not_comparable(h.app->settings).empty());
-    IM_CHECK(!compare_disabled());
+    IM_CHECK_NO_RET(!h.app->settings.view_noteshuffle);
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), plain_key);
+    IM_CHECK_NO_RET(hydra::app::dm_report::why_not_comparable(h.app->settings).empty());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!compare_disabled());
 
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK((ctx->ItemInfo("**/##noteshuffle").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##noteshuffle").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
     ctx->ItemCheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_noteshuffle; }, 5));
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).view_noteshuffle);
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), shuffled_key);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_noteshuffle; }, 5));
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).view_noteshuffle);
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), shuffled_key);
     // The board refuses now, and only because of Note Shuffle: the same
     // settings unshuffled compare.
     const std::string refused = hydra::app::dm_report::why_not_comparable(h.app->settings);
-    IM_CHECK(!refused.empty());
+    IM_CHECK_NO_RET(!refused.empty());
     hydra::app::Settings unshuffled = h.app->settings;
     unshuffled.view_noteshuffle = false;
-    IM_CHECK(hydra::app::dm_report::why_not_comparable(unshuffled).empty());
+    IM_CHECK_NO_RET(hydra::app::dm_report::why_not_comparable(unshuffled).empty());
 
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
-    IM_CHECK(wait_until(ctx, compare_disabled, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, compare_disabled, 5));
     // The tooltip shows on a disabled button too, after the hover delay.
+    if (ctx->IsError()) return;
     ctx->MouseMove("Compare with dmleaderboards...", ImGuiTestOpFlags_NoCheckHoveredId);
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(refused) != std::string::npos; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(refused) != std::string::npos; },
                         5));
 
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).view_noteshuffle);
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), plain_key);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).view_noteshuffle);
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), plain_key);
     // The open popup outlives the test, so the next test could hover nothing.
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
-    IM_CHECK(wait_until(ctx, [&] { return !compare_disabled(); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !compare_disabled(); }, 5));
 }
 
 // Whether the settings button reads its owner's label for `s`
@@ -313,8 +336,9 @@ void reset_app_at_default_settings(ImGuiTestContext* ctx, Harness& h) {
     reset_app(h);
     h.app->settings.depth_value = hydra::app::Settings{}.depth_value;
     h.app->commit_settings();
-    IM_CHECK(hydra::ui::detail::settings_at_defaults(h.app->settings));
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, h.app->settings); }, 5));
+    IM_CHECK_NO_RET(hydra::ui::detail::settings_at_defaults(h.app->settings));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, h.app->settings); }, 5));
 }
 
 // The settings button (settings summary button handoff, 2026-10-09): it
@@ -327,21 +351,25 @@ void test_settings_button(ImGuiTestContext* ctx) {
     hydra::app::Settings shuffled = at_defaults;
     shuffled.view_noteshuffle = true;
     // The tick must change the words, or the wait below proves nothing.
-    IM_CHECK(hydra::ui::detail::settings_button_label(shuffled, false) !=
+    IM_CHECK_NO_RET(hydra::ui::detail::settings_button_label(shuffled, false) !=
              hydra::ui::detail::settings_button_label(at_defaults, false));
 
+    if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemCheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.view_noteshuffle && button_reads(h, shuffled);
     }, 5));
     // Ticking a box leaves the panel open, still the window with focus.
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
-    IM_CHECK(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    IM_CHECK_NO_RET(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
+    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##noteshuffle");
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
@@ -352,14 +380,18 @@ void test_settings_button(ImGuiTestContext* ctx) {
 void test_engine_wildcard_patches(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     const ImGuiID bass2x = ctx->ItemInfo("**/##bass2x").ID;  // under the panel, open_settings_panel's SetRef
-    IM_CHECK(bass2x != 0);
-    IM_CHECK(ctx->ItemInfo("//$FOCUSED/**/##bass2x", ImGuiTestOpFlags_NoError).ID == bass2x);
+    IM_CHECK_NO_RET(bass2x != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("//$FOCUSED/**/##bass2x", ImGuiTestOpFlags_NoError).ID == bass2x);
 
+    if (ctx->IsError()) return;
     ctx->ItemCheck("**/###nosuchitem", ImGuiTestOpFlags_NoError);
-    IM_CHECK(ctx->ItemInfo("//Hydra/**/###analysissettings", ImGuiTestOpFlags_NoError).ID != 0);
+    IM_CHECK_NO_RET(ctx->ItemInfo("//Hydra/**/###analysissettings", ImGuiTestOpFlags_NoError).ID != 0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
@@ -379,31 +411,38 @@ void test_settings_reset(ImGuiTestContext* ctx) {
     changed.view_prodrums = false;
     changed.sp_cap = 5;
     changed.early_fill_window_ms = 85;
-    IM_CHECK_EQ(changed.analysis_changes().size(), size_t{3});
+    IM_CHECK_EQ_NO_RET(changed.analysis_changes().size(), size_t{3});
 
+    if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(reset_off());
+    IM_CHECK_NO_RET(reset_off());
+    if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##prodrums");
     ctx->ItemInputValue("**/##spcap", changed.sp_cap);
     ctx->ItemInputValue("**/##earlyfillwindow", changed.early_fill_window_ms);
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, changed); }, 5));
-    IM_CHECK(!reset_off());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, changed); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!reset_off());
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Reset to defaults");
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
     const hydra::app::Settings defaults;
-    IM_CHECK(h.app->settings.view_prodrums);
-    IM_CHECK(h.app->settings.sp_cap == hydra::kCloneHeroSpCap);
-    IM_CHECK(h.app->settings.early_fill_window_ms == defaults.early_fill_window_ms);
-    IM_CHECK(h.app->settings.chartfolders == folders);
+    IM_CHECK_NO_RET(h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(h.app->settings.sp_cap == hydra::kCloneHeroSpCap);
+    IM_CHECK_NO_RET(h.app->settings.early_fill_window_ms == defaults.early_fill_window_ms);
+    IM_CHECK_NO_RET(h.app->settings.chartfolders == folders);
     const hydra::app::Settings saved = hydra::app::Settings::load_file(h.ini_path);
-    IM_CHECK(saved.view_prodrums);
-    IM_CHECK(saved.sp_cap == hydra::kCloneHeroSpCap);
-    IM_CHECK(saved.early_fill_window_ms == defaults.early_fill_window_ms);
+    IM_CHECK_NO_RET(saved.view_prodrums);
+    IM_CHECK_NO_RET(saved.sp_cap == hydra::kCloneHeroSpCap);
+    IM_CHECK_NO_RET(saved.early_fill_window_ms == defaults.early_fill_window_ms);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(ctx->GetWindowByRef("//$FOCUSED") == panel);
-    IM_CHECK(reset_off());
+    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(reset_off());
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
@@ -417,48 +456,56 @@ void test_settings_safe_paths(ImGuiTestContext* ctx) {
     using hydra::ui::detail::kSafePathsName;
     const hydra::app::Settings at_defaults = h.app->settings;
     // A: off on a fresh settings file.
-    IM_CHECK(!at_defaults.safe_paths);
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    IM_CHECK_NO_RET(!at_defaults.safe_paths);
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
 
+    if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, kSafePathsName));
+    IM_CHECK_NO_RET(on_screen(h, kSafePathsName));
+    if (ctx->IsError()) return;
     const ImGuiTestItemInfo box = ctx->ItemInfo("**/##safepaths");
     if (ctx->IsError()) return;
-    IM_CHECK((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
-    IM_CHECK((box.StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
+    IM_CHECK_NO_RET((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((box.StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
 
     // B and D: the tick names the switch, and leaves the Path limit alone.
     hydra::app::Settings safe = at_defaults;
     safe.safe_paths = true;
-    IM_CHECK(!button_reads(h, safe));  // the tick must change the words
+    IM_CHECK_NO_RET(!button_reads(h, safe));  // the tick must change the words
+    if (ctx->IsError()) return;
     ctx->ItemCheck("**/##safepaths");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.safe_paths && button_reads(h, safe); }, 5));
-    IM_CHECK(hydra::ui::detail::settings_button_label(h.app->settings, false).find(kSafePathsName) !=
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.safe_paths && button_reads(h, safe); }, 5));
+    IM_CHECK_NO_RET(hydra::ui::detail::settings_button_label(h.app->settings, false).find(kSafePathsName) !=
              std::string::npos);
-    IM_CHECK(hydra::ui::detail::reset_settings_tooltip(h.app->settings, false).find(kSafePathsName) !=
+    IM_CHECK_NO_RET(hydra::ui::detail::reset_settings_tooltip(h.app->settings, false).find(kSafePathsName) !=
              std::string::npos);
-    IM_CHECK(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
-    IM_CHECK(h.app->settings.mslimit_value == at_defaults.mslimit_value);
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    IM_CHECK_NO_RET(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
+    IM_CHECK_NO_RET(h.app->settings.mslimit_value == at_defaults.mslimit_value);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).safe_paths);
 
     // D, the other way round: the Path limit's checkbox leaves the switch on.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/##mslimit");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.mslimit_enabled != at_defaults.mslimit_enabled;
     }, 5));
-    IM_CHECK(h.app->settings.safe_paths);
-    IM_CHECK(h.app->settings.mslimit_value == at_defaults.mslimit_value);
+    IM_CHECK_NO_RET(h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(h.app->settings.mslimit_value == at_defaults.mslimit_value);
 
     // B: Reset unticks it.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Reset to defaults");
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
-    IM_CHECK(!h.app->settings.safe_paths);
-    IM_CHECK(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
+    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(ctx->GetWindowByRef("//$FOCUSED") == panel);
-    IM_CHECK((ctx->ItemInfo("**/##safepaths").StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
+    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##safepaths").StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
 
@@ -470,15 +517,17 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     const std::string help = hydra::ui::detail::early_fill_window_help_text();
-    IM_CHECK(help.find(hydra::app::report::timing_step_text() + " ms is the most it allows") !=
+    IM_CHECK_NO_RET(help.find(hydra::app::report::timing_step_text() + " ms is the most it allows") !=
              std::string::npos);
 
+    if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, hydra::ui::detail::kEarlyFillWindowName));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kEarlyFillWindowName));
+    if (ctx->IsError()) return;
     const ImGuiTestItemInfo box = ctx->ItemInfo("**/##earlyfillwindow");
     if (ctx->IsError()) return;
-    IM_CHECK((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
 
     // The (?) has no ID to find it by. It sits on the box's line, after the
     // row's name, which starts at the panel's left edge (begin_row; the form
@@ -488,8 +537,9 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
                            ImGui::CalcTextSize(hydra::ui::detail::kEarlyFillWindowName).x +
                            style.ItemInnerSpacing.x +
                            ImGui::CalcTextSize("(?)").x * 0.5f;
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(ImVec2(marker_x, box.RectFull.GetCenter().y));
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, help); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, help); }, 5));
 
     // The range's ends, from the key table's bounds (config.cpp, 0 to
     // kMaxEarlyFillWindowMs); the button's label for each comes from its owner.
@@ -499,21 +549,27 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
     hydra::app::Settings at_zero = h.app->settings;
     at_zero.early_fill_window_ms = 0;
     // The default sits inside the range, so each wait below sees a change.
-    IM_CHECK(!button_reads(h, at_top) && !button_reads(h, at_zero));
+    IM_CHECK_NO_RET(!button_reads(h, at_top) && !button_reads(h, at_zero));
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##earlyfillwindow", top);
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_top); }, 5));
-    IM_CHECK(h.app->settings.early_fill_window_ms == top);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_top); }, 5));
+    IM_CHECK_NO_RET(h.app->settings.early_fill_window_ms == top);
 
     // Below the range first, so the value above it has something to move from.
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##earlyfillwindow", -5);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.early_fill_window_ms == 0; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_zero); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.early_fill_window_ms == 0; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_zero); }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##earlyfillwindow", top + 100);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.early_fill_window_ms == top; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, at_top); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.early_fill_window_ms == top; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_top); }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     h.app->flush_settings();
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).early_fill_window_ms == top);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).early_fill_window_ms == top);
 }
 
 // The panel's "Song speed" box keys a result like the early-fill window: set
@@ -524,24 +580,28 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
 void test_settings_song_speed(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
-    IM_CHECK(h.app->settings.speed_percent == hydra::kNormalSpeedPercent);
+    IM_CHECK_NO_RET(h.app->settings.speed_percent == hydra::kNormalSpeedPercent);
 
     // Past either end of the range, the box lands on that end. No song is
     // open yet, so neither end starts an analysis.
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##songspeed", hydra::kMaxSpeedPercent + 100);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.speed_percent == hydra::kMaxSpeedPercent;
     }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##songspeed", hydra::kMinSpeedPercent - 5);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.speed_percent == hydra::kMinSpeedPercent;
     }, 5));
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##songspeed", hydra::kNormalSpeedPercent);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return hydra::ui::detail::settings_at_defaults(h.app->settings);
     }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     scan_library(ctx);
@@ -550,36 +610,41 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->viewed.record->speed_percent == hydra::kNormalSpeedPercent);
-    IM_CHECK(h.app->store->record_count() == 1);
+    IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == hydra::kNormalSpeedPercent);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 1);
 
     const int speed = 150;
     hydra::app::Settings faster = h.app->settings;
     faster.speed_percent = speed;
-    IM_CHECK_STR_EQ(hydra::ui::detail::settings_button_label(faster, false).c_str(),
+    IM_CHECK_STR_EQ_NO_RET(hydra::ui::detail::settings_button_label(faster, false).c_str(),
                     "Analysis settings: Song speed 150%");
     // Nothing is filed at the new key yet, so the open song has to ask for it.
     const std::string md5 = h.app->library_row_at(0).entry.md5;
-    IM_CHECK(h.app->store->lookup_one(md5, faster.profile()).status ==
+    IM_CHECK_NO_RET(h.app->store->lookup_one(md5, faster.profile()).status ==
              hydra::store::RecordStatus::NotAnalyzed);
 
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, hydra::ui::detail::kSongSpeedName));
-    IM_CHECK((ctx->ItemInfo("**/##songspeed").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kSongSpeedName));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##songspeed").ItemFlags & ImGuiItemFlags_Disabled) == 0);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##songspeed", speed);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.speed_percent == speed; }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return button_reads(h, faster); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.speed_percent == speed; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, faster); }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->viewed.record->speed_percent == speed);
-    IM_CHECK(h.app->store->lookup_one(md5, h.app->settings.profile()).status ==
+    IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == speed);
+    IM_CHECK_NO_RET(h.app->store->lookup_one(md5, h.app->settings.profile()).status ==
              hydra::store::RecordStatus::Ready);
-    IM_CHECK(h.app->store->record_count() == 2);  // the 100% result is still there
+    IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the 100% result is still there
     h.app->flush_settings();
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).speed_percent == speed);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).speed_percent == speed);
 }
 
 // A bad hydra_rules.ini: the app still opens and scans, the error naming the
@@ -590,33 +655,36 @@ void test_rules_error(ImGuiTestContext* ctx) {
     // The one bad line the scratch hydra_rules.ini holds, and the key it sets.
     const std::string key = "max_tied_paths";
     reset_app(h, key + " = 0\n");
-    IM_CHECK(h.app->analysis_blocked());
-    IM_CHECK(h.app->rules_error.find(key) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(h.app->rules_error.find(key) != std::string::npos);
     // One line on screen: the rules file's sentence and the loader's error.
     const std::vector<hydra::ui::AnalysisOffLine> lines = h.app->analysis_off_lines();
-    IM_CHECK_EQ(lines.size(), size_t{1});
+    IM_CHECK_EQ_NO_RET(lines.size(), size_t{1});
     if (lines.size() != 1) return;
-    IM_CHECK_STR_EQ(lines[0].sentence.c_str(), hydra::app::kAnalysisOffSentence);
-    IM_CHECK(lines[0].error == h.app->rules_error);
+    IM_CHECK_STR_EQ_NO_RET(lines[0].sentence.c_str(), hydra::app::kAnalysisOffSentence);
+    IM_CHECK_NO_RET(lines[0].error == h.app->rules_error);
+    if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
 
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return visible_text(h).find(hydra::app::kAnalysisOffSentence) != std::string::npos;
     }, 5));
-    IM_CHECK(visible_text(h).find(h.app->rules_error) != std::string::npos);
-    IM_CHECK((ctx->ItemInfo("Analyze library...").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET(visible_text(h).find(h.app->rules_error) != std::string::npos);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET((ctx->ItemInfo("Analyze library...").ItemFlags & ImGuiItemFlags_Disabled) != 0);
 
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::AnalysisOff;
     }, 60));
-    IM_CHECK(!h.app->viewed.record.has_value());
-    IM_CHECK(h.app->library_row_at(0).status == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::NotAnalyzed);
     // The state refuses as well: a batch starts nothing.
     h.app->start_batch(false);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
 }
 
 // A bad hydra_settings.ini: the app opens on its defaults, its sentence and
@@ -630,27 +698,31 @@ void test_settings_error(ImGuiTestContext* ctx) {
     const std::string word = "yes";
     const std::string bad = key + "=" + word + "\n";
     reset_app(h, "", true, bad);
-    IM_CHECK(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(h.app->analysis_blocked());
     // The loader's error names the key and the word it refused.
-    IM_CHECK(h.app->settings_error.find(key) != std::string::npos);
-    IM_CHECK(h.app->settings_error.find(word) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->settings_error.find(key) != std::string::npos);
+    IM_CHECK_NO_RET(h.app->settings_error.find(word) != std::string::npos);
 
-    IM_CHECK(wait_until(ctx, [&] {
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return visible_text(h).find(hydra::app::settings_off_sentence()) != std::string::npos;
     }, 5));
-    IM_CHECK(visible_text(h).find(h.app->settings_error) != std::string::npos);
-    IM_CHECK(!h.app->can_analyze());
+    IM_CHECK_NO_RET(visible_text(h).find(h.app->settings_error) != std::string::npos);
+    IM_CHECK_NO_RET(!h.app->can_analyze());
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
-    IM_CHECK((ctx->ItemInfo("Analyze library...").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("Analyze library...").ItemFlags & ImGuiItemFlags_Disabled) != 0);
 
     const bool prodrums_before = h.app->settings.view_prodrums;
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.view_prodrums != prodrums_before; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_prodrums != prodrums_before; }, 5));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
     h.app->flush_settings();
-    IM_CHECK(hydra::read_file_text(h.ini_path) == bad);
+    IM_CHECK_NO_RET(hydra::read_file_text(h.ini_path) == bad);
 }
 
 // The library view's own state belongs to the AppState, so the next test's
@@ -672,8 +744,8 @@ void test_library_state_per_app(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->search.empty());
-    IM_CHECK_EQ(h.app->library_shown_count(), all);
+    IM_CHECK_NO_RET(h.app->search.empty());
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), all);
     IM_CHECK(visible_text(h).find("zzqx") == std::string::npos);
 }
 
@@ -689,15 +761,15 @@ void test_view_settings(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##prodrums");
-    IM_CHECK(!h.app->settings.view_prodrums);
-    IM_CHECK(!hydra::app::Settings::load_file(h.ini_path).view_prodrums);
+    IM_CHECK_NO_RET(!h.app->settings.view_prodrums);
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).view_prodrums);
     // Expert with 2x Bass, as the scratch settings start, but Pro Drums off.
     hydra::ChartReading plain_drums;
     plain_drums.difficulty = hydra::Difficulty::Expert;
     plain_drums.prodrums = false;
     plain_drums.bass2x = true;
     plain_drums.noteshuffle = false;
-    IM_CHECK_EQ(h.app->settings.chartmode_key(),
+    IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(),
                 hydra::app::chartmode_key(plain_drums, hydra::kCloneHeroRules));
     IM_CHECK(h.app->settings.chartmode_key() != drums_key(hydra::Difficulty::Expert, true));
     ctx->ItemClick("**/##prodrums");
@@ -708,11 +780,11 @@ void test_view_settings(ImGuiTestContext* ctx) {
     ctx->ItemClick("Analyze library...");
     ctx->SetRef("//Analyze library");
     // The confirm asks its owner's question for the plan it counted.
-    IM_CHECK(h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
     IM_CHECK(on_screen(h, h.app->batch_question(h.app->batch_redo)));
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
     IM_CHECK(!h.app->batch_confirm_pending);
 
     // Removing a song folder goes through a confirm. Cancel keeps it;
@@ -731,8 +803,8 @@ void test_view_settings(ImGuiTestContext* ctx) {
     ctx->SetRef("//Remove folder?");
     ctx->ItemClick("Remove");
     ctx->Yield(2);
-    IM_CHECK(h.app->settings.chartfolders.empty());
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).chartfolders.empty());
+    IM_CHECK_NO_RET(h.app->settings.chartfolders.empty());
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).chartfolders.empty());
     IM_CHECK(!h.app->settings.is_rescan);
     ctx->SetRef("//Song folders");
     ctx->ItemClick("Close");
@@ -796,7 +868,7 @@ void test_library_search(ImGuiTestContext* ctx) {
     ctx->ItemInputValue("**/##search", "\"tier 4\"");
     IM_CHECK(wait_until(ctx, [&] { return h.app->search == "\"tier 4\""; }, 5));
     IM_CHECK(wait_until(ctx, [&] { return shown_paths_sorted(h) == tier4; }, 5));
-    IM_CHECK(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
+    IM_CHECK_NO_RET(ctx->ItemExists(chip_ref(hydra::ui::StatusChip::All, tier4.size()).c_str()));
     std::string text = visible_text(h);
     for (size_t i = 0; i < shown(); ++i)
         IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
