@@ -2090,6 +2090,11 @@
           "why": "P3: ini_path"
         },
         {
+          "file": "src/app/config.cpp",
+          "line_text": "return join_folder(parent_folder(db_path(GameMode::StageTour)), std::string(kStageTourChartFolderName));",
+          "why": "P3: stage_tour_chart_folder, the stored Stage Tour charts sit beside Stage Tour's database file whatever game is open, so the call names Stage Tour's database and asks no which-game-is-open question"
+        },
+        {
           "file": "src/app/game_flag.h",
           "line_text": "if (word == kCloneHeroGameWord) return GameMode::CloneHero;",
           "why": "P2: game_from_word reads the --game flag"
