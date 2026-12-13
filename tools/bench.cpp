@@ -1802,6 +1802,7 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
 
         size_t whole_keys = 0;
         size_t whole_paths = 0;
+        int64_t whole_score = 0;
         auto t = clk::now();
         {
             const std::shared_ptr<app::StageTourSongs> songs =
@@ -1809,10 +1810,11 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
             const app::AnalysisResult result = app::stage_tour_item_analyzer(songs)(item, settings, no_progress);
             whole_keys = songs->keys().assets.size();
             whole_paths = result.record.all_paths().size();
+            whole_score = result.record.optimal_score().value_or(0);
         }
         const double whole_s = secs_since(t);
-        // The first click opens the install (app::open_stage_tour_songs); every
-        // later one reuses the handle the process holds.
+        // The first click reads the install's index and keys
+        // (app::open_stage_tour_songs); every later one finds them cached.
         const bool first_open = run == 1;
         if (first_open)
             std::printf("  whole click, first open (open_stage_tour_songs, stage_tour_item_analyzer)  %8.3f s\n",
@@ -1821,6 +1823,9 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
             std::printf("  whole click, install already open (open_stage_tour_songs, stage_tour_item_analyzer)"
                         "  %8.3f s\n",
                         whole_s);
+        // What the analysis found, so the time is shown to be a real analysis.
+        std::printf("    the whole click found %zu path(s); best score %lld\n", whole_paths,
+                    static_cast<long long>(whole_score));
 
         // The second pass. The two file names are the ones
         // stagetour::read_key_assets_files reads; the key count check below
@@ -1870,7 +1875,9 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
         std::printf("    load the DLL and open the package     %8.3f s\n", dll_s);
         std::printf("    decrypt the song file                 %8.3f s\n", decrypt_s);
         std::printf("    read the chart                        %8.3f s\n", read_s);
-        std::printf("    analyze it                            %8.3f s\n", analyze_s);
+        std::printf("    analyze it                            %8.3f s  (%zu path(s) found; best score %lld)\n",
+                    analyze_s, record.all_paths().size(),
+                    static_cast<long long>(record.optimal_score().value_or(0)));
         std::printf("    close the package and free the DLL    %8.3f s\n", close_s);
         const double sum_s = index_s + files_s + search_s + dll_s + decrypt_s + read_s + analyze_s + close_s;
         std::printf("    sum of the phases                     %8.3f s  (whole click minus this: %.3f s)\n",

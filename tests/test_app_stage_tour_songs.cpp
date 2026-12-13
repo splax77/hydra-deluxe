@@ -226,6 +226,8 @@ TEST_CASE("app stage tour: an install is opened once, and another build id opens
         hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
     CHECK(again == opened);
     CHECK(again->song_file("song_a") == first_song);
+    // Between reads the handle holds no game file open, so the package can go.
+    CHECK(std::filesystem::remove(hydra::os_path(st::install_files(first).package)));
 
     // A second install, under another build id, with another song file.
     const std::string second = testtemp::temp_dir("st_songs_second");

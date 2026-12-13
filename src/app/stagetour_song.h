@@ -75,59 +75,59 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
 // `source_lock` must outlive the analyzer.
 ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex& source_lock);
 
-// A Stage Tour install opened for reading songs, shared by every reader in the
-// process: one stagetour::SongSource (the package index, the key assets and the
-// game's decryptor) and the one lock every read through its decryptor takes.
-// open_stage_tour_songs is the one place it is made. Its decryptor is handed to
-// nobody.
+// A Stage Tour install read for songs, shared by every reader in the process.
+// It keeps what was read once, the package index and the key assets
+// (stagetour::read_install_index), and holds no game file open between reads:
+// each read opens the package and loads the game's decryptor for that read and
+// closes both after (stagetour::with_package_open). open_stage_tour_songs is
+// the one place it is made.
 class StageTourSongs {
 public:
     StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt, std::string build_id);
     StageTourSongs(const StageTourSongs&) = delete;
     StageTourSongs& operator=(const StageTourSongs&) = delete;
 
-    // The decrypted song file of `song_id` (SongSource::song_file), under the
-    // lock.
+    // The decrypted song file of `song_id` (stagetour::read_song_file), under
+    // the lock.
     std::vector<uint8_t> song_file(std::string_view song_id);
 
-    // The decrypted audio of `song_id` (SongSource::song_audio), on a
-    // decryptor opened for this one read, so it takes no lock.
+    // The decrypted audio of `song_id` (stagetour::read_song_audio), on a
+    // decryptor of its own, so it takes no lock, as the Preview's audio read
+    // took none before.
     std::vector<uint8_t> song_audio(std::string_view song_id) const;
 
     // The library listing (app::scan_stage_tour_package), under the lock.
     StageTourScan scan();
 
-    // The package index and the key assets, as the install was opened with them.
-    const stagetour::PackageIndex& index() const { return source_.index(); }
-    const stagetour::KeyAssets& keys() const { return source_.keys(); }
-
-    // stage_tour_item_analyzer on this install's source and lock.
-    friend ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs);
+    // The package index and the key assets, read when the install was opened.
+    const stagetour::PackageIndex& index() const { return install_.index; }
+    const stagetour::KeyAssets& keys() const { return install_.keys; }
 
 private:
     std::string build_id_;
-    std::mutex lock_;
-    stagetour::SongSource source_;
+    stagetour::SongSource::Decrypt decrypt_;
+    stagetour::InstallIndex install_;
+    std::mutex lock_;  // one decrypting read at a time through this handle
 };
 
 // The install at `folder` (InstallSearch::folder), decrypted as `decrypt` says,
-// under the build id `build_id` (InstallSearch::build_id). The first call opens
-// it; every later call with the same three values returns the same handle, so
-// the install's files are read and its decryptor loaded once while the process
-// runs. A call with any other value opens that install and lets the old one go
-// once its last holder drops it. Throws what the SongSource constructor throws;
-// a failed open is not kept, so the next call tries again.
+// under the build id `build_id` (InstallSearch::build_id). The first call reads
+// its package index and key assets; every later call with the same three
+// values returns the same handle, so those are read once while the process
+// runs. A call with any other value reads that install and lets the old one go
+// once its last holder drops it. Throws what stagetour::read_install_index
+// throws; a failed open is not kept, so the next call tries again.
 std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
                                                       stagetour::SongSource::Decrypt decrypt,
                                                       const std::string& build_id);
 
 // Lets go of the install open_stage_tour_songs holds; a holder keeps its own
-// handle until it drops it. hydra_stcheck calls it before it checks that the
-// game's DLL left no file behind.
+// handle until it drops it.
 void release_stage_tour_songs();
 
-// What analyzes one entry of a Stage Tour run over `songs`: the analyzer
-// above on the handle's source and lock. It keeps `songs` alive.
+// What analyzes one entry of a Stage Tour run over `songs`, as the analyzer
+// above does, with the song file read by StageTourSongs::song_file. It keeps
+// `songs` alive.
 ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs);
 
 }  // namespace hydra::app

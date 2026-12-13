@@ -70,6 +70,19 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
         .song;
 }
 
+namespace {
+
+// An entry's analysis from its decrypted song file: read_stage_tour_song, then
+// analyze_chart. Both analyzers below end here.
+AnalysisResult analyze_song_file(const std::vector<uint8_t>& file, const AnalysisSettings& settings,
+                                 const std::function<void(float)>& on_progress) {
+    Song song = read_stage_tour_song(file, settings);
+    HydraRecord record = analyze_chart(song, settings, on_progress);
+    return AnalysisResult{std::move(record), std::move(song)};
+}
+
+}  // namespace
+
 ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex& source_lock) {
     return [&source, &source_lock](const ScanItem& item, const AnalysisSettings& settings,
                                    const std::function<void(float)>& on_progress) {
@@ -78,28 +91,43 @@ ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex&
             const std::lock_guard<std::mutex> hold(source_lock);
             file = source.song_file(item.md5);
         }
-        Song song = read_stage_tour_song(file, settings);
-        HydraRecord record = analyze_chart(song, settings, on_progress);
-        return AnalysisResult{std::move(record), std::move(song)};
+        return analyze_song_file(file, settings, on_progress);
     };
 }
 
 StageTourSongs::StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt,
                                std::string build_id)
-    : build_id_(std::move(build_id)), source_(folder, decrypt) {}
+    : build_id_(std::move(build_id)), decrypt_(decrypt), install_(stagetour::read_install_index(folder)) {}
 
 std::vector<uint8_t> StageTourSongs::song_file(std::string_view song_id) {
     const std::lock_guard<std::mutex> hold(lock_);
-    return source_.song_file(song_id);
+    std::vector<uint8_t> out;
+    stagetour::with_package_open(install_.files, decrypt_,
+                                 [&](const ByteSource&, stagetour::Decryptor& decryptor) {
+                                     out = stagetour::read_song_file(install_.index, install_.keys, decryptor,
+                                                                     song_id);
+                                 });
+    return out;
 }
 
 std::vector<uint8_t> StageTourSongs::song_audio(std::string_view song_id) const {
-    return source_.song_audio(song_id);
+    std::vector<uint8_t> out;
+    stagetour::with_package_open(install_.files, decrypt_,
+                                 [&](const ByteSource&, stagetour::Decryptor& decryptor) {
+                                     out = stagetour::read_song_audio(install_.index, install_.keys, decryptor,
+                                                                      song_id);
+                                 });
+    return out;
 }
 
 StageTourScan StageTourSongs::scan() {
     const std::lock_guard<std::mutex> hold(lock_);
-    return scan_stage_tour_package(source_.package(), source_.keys(), source_.decryptor(), build_id_);
+    StageTourScan out;
+    stagetour::with_package_open(install_.files, decrypt_,
+                                 [&](const ByteSource& package, stagetour::Decryptor& decryptor) {
+                                     out = scan_stage_tour_package(package, install_.keys, decryptor, build_id_);
+                                 });
+    return out;
 }
 
 std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
@@ -126,10 +154,10 @@ void release_stage_tour_songs() {
 }
 
 ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs) {
-    StageTourSongs& open = *songs;
-    return [songs = std::move(songs), inner = stage_tour_item_analyzer(open.source_, open.lock_)](
-               const ScanItem& item, const AnalysisSettings& settings,
-               const std::function<void(float)>& on_progress) { return inner(item, settings, on_progress); };
+    return [songs = std::move(songs)](const ScanItem& item, const AnalysisSettings& settings,
+                                      const std::function<void(float)>& on_progress) {
+        return analyze_song_file(songs->song_file(item.md5), settings, on_progress);
+    };
 }
 
 }  // namespace hydra::app

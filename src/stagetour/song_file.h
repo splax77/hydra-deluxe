@@ -9,6 +9,7 @@
 #define HYDRA_STAGETOUR_SONG_FILE_H
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -114,6 +115,28 @@ private:
     KeyAssets keys_;
     std::unique_ptr<Decryptor> decryptor_;
 };
+
+// What an install holds that a read needs and that stays the same between
+// reads: its files' paths, its package index and its key assets. Nothing in
+// it holds a file open or a DLL loaded.
+struct InstallIndex {
+    InstallFiles files;
+    PackageIndex index;
+    KeyAssets keys;
+};
+
+// The install at `install_folder_utf8` (install_files): its package index and
+// key assets, read now, with every file closed again when this returns. Throws
+// std::runtime_error when a file cannot be read or the package is not one the
+// game reads.
+InstallIndex read_install_index(const std::string& install_folder_utf8);
+
+// Runs `use` with the install's package and a decryptor of the kind `decrypt`
+// names, both opened for this one call and closed when it returns, so nothing
+// of the game's stays open or loaded between calls. Throws what opening them
+// throws, and whatever `use` throws.
+void with_package_open(const InstallFiles& files, SongSource::Decrypt decrypt,
+                       const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use);
 
 }  // namespace hydra::stagetour
 

@@ -2,7 +2,7 @@
   "rules": [
     {
       "question": "Which code opens a Stage Tour install's files (package index, key assets, decryptor) and uses its shared decryptor?",
-      "owner": "open_stage_tour_songs (src/app/stagetour_song.cpp), which holds one StageTourSongs per install for the whole process and hands its decryptor to nobody",
+      "owner": "open_stage_tour_songs (src/app/stagetour_song.cpp), which keeps one StageTourSongs per install for the whole process, holding its index and keys only, and opens the package and decryptor for each read alone (stagetour::with_package_open)",
       "owner_file": "src/app/stagetour_song.cpp",
       "owner_symbol": "open_stage_tour_songs",
       "date": "2026-12-12",
@@ -41,7 +41,7 @@
         "Decryptor& decryptor() { return *decryptor_; }",
         "StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);"
       ],
-      "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its files are read and its DLL loaded once while the process runs. Tests build their own SongSource and are outside the scan."
+      "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its index and key files are read once while the process runs, and the package and DLL are open only during a read. Tests build their own SongSource and are outside the scan."
     },
     {
       "question": "Which code launches the Windows shell?",

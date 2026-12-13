@@ -125,11 +125,28 @@ std::vector<uint8_t> SongSource::song_file(std::string_view song_id) {
 }
 
 std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) const {
-    // The pass-through read gets its own open of the package too, so nothing
-    // of this read is shared with song_file's.
-    const ByteSource package = decrypt_ == Decrypt::PassThrough ? file_byte_source(files_.package) : ByteSource{};
-    const std::unique_ptr<Decryptor> decryptor = open_decryptor(files_, decrypt_, package);
-    return read_song_audio(index_, keys_, *decryptor, song_id);
+    // The read gets its own open of the package and its own decryptor, so
+    // nothing of it is shared with song_file's.
+    std::vector<uint8_t> out;
+    with_package_open(files_, decrypt_, [&](const ByteSource&, Decryptor& decryptor) {
+        out = read_song_audio(index_, keys_, decryptor, song_id);
+    });
+    return out;
+}
+
+InstallIndex read_install_index(const std::string& install_folder_utf8) {
+    InstallIndex out;
+    out.files = install_files(install_folder_utf8);
+    out.index = read_package_index_file(out.files.package);
+    out.keys = read_key_assets_files(out.files.data_folder);
+    return out;
+}
+
+void with_package_open(const InstallFiles& files, SongSource::Decrypt decrypt,
+                       const std::function<void(const ByteSource& package, Decryptor& decryptor)>& use) {
+    const ByteSource package = file_byte_source(files.package);
+    const std::unique_ptr<Decryptor> decryptor = open_decryptor(files, decrypt, package);
+    use(package, *decryptor);
 }
 
 }  // namespace hydra::stagetour

@@ -443,8 +443,9 @@ int run(const std::vector<std::string>& args) {
             say(line);
         }
     }
-    // The process lets go of the install, so the DLL is unloaded here, before
-    // the scratch folder is checked.
+    // Each read loaded and freed the decryptor DLL itself, and the FMOD DLL
+    // went with the block; the process also lets go of the install's cached
+    // index and keys before the scratch folder is checked.
     hydra::app::release_stage_tour_songs();
 
     const std::vector<hydra::DirEntry> left = hydra::list_dir(scratch);
