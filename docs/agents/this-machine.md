@@ -4,9 +4,11 @@ This page says where the tools live on the user's Windows machine, and how to lo
 
 ## Python
 
-Agents start no Python: a hook refuses every shell command of theirs that starts it. A main session starts only two kinds: the hooks' own test command, in the form "Running the tests" in `C:\Users\Patrick\.claude\gates\README.md` gives, and a Python file git lists in Hydra, its side repos or the hooks repo. Inline code (`-c`) and code on stdin are neither, so they are refused too. `_python_refusal` in `C:\Users\Patrick\.claude\gates\percall.py` owns which commands pass, with `_is_hook_test` and `_starts_listed` beside it.
+Python stays out of the repos, but sessions and agents may run Python scripts in their scratch folders. The user asked for this on 2026-12-13: "no python allowed in the main repo but sessions and agents can run python scripts in their scratch folders" (session 2e18f162).
 
-When the main session runs a listed Python file, it runs it as `py`. That starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4). The hooks' `publish.ps1` calls that same file by its full path.
+So an agent or a main session may run a script file that already exists inside its own scratch folder. Write the script in one call and run it in a later one. A main session may also run the hooks' own test command, in the form "Running the tests" in `C:\Users\Patrick\.claude\gates\README.md` gives, and a Python file git lists in Hydra, its side repos or the hooks repo (only the hooks repo still holds any). Inline code (`-c`), code on stdin and `-m` modules are not scripts in a scratch folder, so an agent is refused them. `_python_refusal` in `C:\Users\Patrick\.claude\gates\percall.py` owns which commands pass, with `_starts_scratch_script`, `_is_hook_test` and `_starts_listed` beside it. The ref gate's no-Python wall (`ref_judge.py`) refuses any commit that adds a Python file to Hydra or its side repos.
+
+Run every Python script as `py`. That starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4). The hooks' `publish.ps1` calls that same file by its full path.
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
@@ -94,7 +96,7 @@ Hydra keeps its library in `hydra.db`, next to the program that opened it (`db_p
 
 Copy the database to your scratch folder and read the copy. The store runs SQLite in WAL mode (write-ahead logging: recent writes sit in a side file until SQLite folds them into the main one). So copy `hydra.db-wal` and `hydra.db-shm` along with `hydra.db` whenever they are there. The bare `hydra.db` alone can miss the newest writes.
 
-Read the copy from PowerShell, with Windows' own SQLite in `C:\Windows\System32\winsqlite3.dll`, which PowerShell calls through `Add-Type`. Python is not the way: an agent starts none, and a query typed inline is not a file git lists, so the main session's call is refused too (see "Python" above). There is no `sqlite3` command-line tool here.
+Read the copy from PowerShell, with Windows' own SQLite in `C:\Windows\System32\winsqlite3.dll`, which PowerShell calls through `Add-Type`. A Python script in your scratch folder can read it too, with the `sqlite3` module, but a query typed inline with `-c` is refused (see "Python" above). There is no `sqlite3` command-line tool here.
 
 The tables today are `charts`, `meta`, `profiles`, `records` and `record_paths` (read from a copy of the development build's file). Their columns are defined once, in `src/store/record_store.cpp`: the `charts` and `meta` tables in `RecordStore::set_up_schema`, and the result tables in `record_tables_sql()`. Read the columns there, not from an old note. The record layout has changed more than once. One join has held through it: a result row's `song_id` is the chart's `md5` (the hyhash, the chart's id; `docs/adr/0028-a-chart-id-is-clone-heros-song-id.md`). A join on those two columns works on a copy of the development build's file.
 
