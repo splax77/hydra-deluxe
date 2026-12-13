@@ -161,7 +161,8 @@ std::vector<EndCase> corpus_end_cases() {
     std::vector<EndCase> out;
     for (const ScanItem& item : items) {
         CAPTURE(item.notespath);
-        REQUIRE(item.timing.has_value());
+        CHECK(item.timing.has_value());
+        if (!item.timing.has_value()) continue;
         if (!hydra::app::stated_length_ms(item.timing->length_ms)) continue;
         const hydra::Song& song = corpus::song(item.notespath, kExpert2x);
         if (!song.last_note_end_tick || !hydra::app::end_event_counts(song)) continue;
@@ -207,7 +208,8 @@ TEST_CASE("song length: with no stated length and no end event, the last note en
         CAPTURE(ini);
         const std::string notes = chart_with_ini("sl_fallback", ini);
         const std::optional<double> length = length_after_scan(notes);
-        REQUIRE(length.has_value());
+        CHECK(length.has_value());
+        if (!length.has_value()) continue;
         CHECK(*length == last_note_ms(song_at(notes)) + kSongEndPadMs);
     }
 }
@@ -306,7 +308,8 @@ TEST_CASE("song length: an end event before the stated length caps it") {
     for (const EndCase& c : corpus_end_cases()) {
         if (c.end_event_ms >= c.stated_ms) continue;
         CAPTURE(c.notespath);
-        REQUIRE(c.length.has_value());
+        CHECK(c.length.has_value());
+        if (!c.length.has_value()) continue;
         CHECK(*c.length == c.end_event_ms + kSongEndPadMs);
         ++capped;
     }
@@ -318,7 +321,8 @@ TEST_CASE("song length: an end event past the stated length leaves it") {
     for (const EndCase& c : corpus_end_cases()) {
         if (c.end_event_ms < c.stated_ms) continue;
         CAPTURE(c.notespath);
-        REQUIRE(c.length.has_value());
+        CHECK(c.length.has_value());
+        if (!c.length.has_value()) continue;
         CHECK(*c.length == c.stated_ms + kSongEndPadMs);
         ++left;
     }
@@ -426,7 +430,8 @@ TEST_CASE("song length: a .sng's song_length key and a .srb's song_length_ms fie
     REQUIRE(items.size() == 2);
     for (const ScanItem& item : items) {
         CAPTURE(item.notespath);
-        REQUIRE(item.timing.has_value());
+        CHECK(item.timing.has_value());
+        if (!item.timing.has_value()) continue;
         // The backfill's own read agrees with the scan's.
         CHECK(hydra::app::read_chart_timing_meta(item.notespath) == *item.timing);
         const hydra::Song song = song_at(item.notespath);
@@ -435,7 +440,8 @@ TEST_CASE("song length: a .sng's song_length key and a .srb's song_length_ms fie
                 ? ChartTimingMeta{150000.0, 100.0}
                 : ChartTimingMeta{196905.0, std::nullopt};
         const std::optional<double> length = hydra::app::song_length_ms(*item.timing, song);
-        REQUIRE(length.has_value());
+        CHECK(length.has_value());
+        if (!length.has_value()) continue;
         CHECK(*length == stated_chart_ms(stated, song) + kSongEndPadMs);
     }
 
@@ -477,8 +483,10 @@ TEST_CASE("song length: at 50% an end event or last note length is twice its 100
         const std::optional<double> at_100 = hydra::app::song_length_ms({}, song_of(chart));
         const hydra::Song half = song_of_at_speed(chart, 50);
         const std::optional<double> at_50 = hydra::app::song_length_ms({}, half);
-        REQUIRE(at_100.has_value());
-        REQUIRE(at_50.has_value());
+        CHECK(at_100.has_value());
+        if (!at_100.has_value()) continue;
+        CHECK(at_50.has_value());
+        if (!at_50.has_value()) continue;
         CHECK(*at_50 == doctest::Approx(2.0 * *at_100));
         const double end_ms = more.empty() ? last_note_ms(half) : end_event_ms(half);
         CHECK(*at_50 - end_ms == doctest::Approx(2.0 * kSongEndPadMs));
@@ -561,7 +569,8 @@ TEST_CASE("song length: the library keeps what the scan read, so a stored row gi
 
     std::map<std::string, ChartTimingMeta> scanned;
     for (const ScanItem& item : items) {
-        REQUIRE(item.timing.has_value());
+        CHECK(item.timing.has_value());
+        if (!item.timing.has_value()) continue;
         scanned[item.notespath] = *item.timing;
     }
     const hydra::store::ChartLibraryCache cache = store.chart_library_cache();
@@ -570,10 +579,14 @@ TEST_CASE("song length: the library keeps what the scan read, so a stored row gi
     int stated = 0;
     for (const hydra::store::ChartLibraryEntry& row : listed) {
         CAPTURE(row.notespath);
-        REQUIRE(scanned.count(row.notespath) == 1);
-        REQUIRE(row.timing.has_value());
-        REQUIRE(cache.count(row.notespath) == 1);
-        REQUIRE(cache.at(row.notespath).timing.has_value());
+        CHECK(scanned.count(row.notespath) == 1);
+        if (scanned.count(row.notespath) != 1) continue;
+        CHECK(row.timing.has_value());
+        if (!row.timing.has_value()) continue;
+        CHECK(cache.count(row.notespath) == 1);
+        if (cache.count(row.notespath) != 1) continue;
+        CHECK(cache.at(row.notespath).timing.has_value());
+        if (!cache.at(row.notespath).timing.has_value()) continue;
         const ChartTimingMeta& read = scanned.at(row.notespath);
         const hydra::Song& song = corpus::song(row.notespath, kExpert2x);
         const std::optional<double> want = hydra::app::song_length_ms(read, song);
