@@ -151,11 +151,10 @@ std::string library_cell_text(const LibraryRow& row, int column);
 std::string length_line(const LibraryRow& row);
 
 // The words after "Library" in the pane's heading, in `game`'s words: the
-// rows counted by its song_word and songs_word, then, for a game whose songs
-// come from its install (song_source), " from " and its game_name. Clone
-// Hero's reads "97 charts", Stage Tour's "95 songs from Stage Tour"; while the
-// search or a chip narrows the table, "5 of " goes in front. `shown` is the
-// rows on screen, `total` every row.
+// rows counted (counted) by its song_word and songs_word, and nothing more:
+// no game's name follows. While the search or a chip narrows the
+// table, the shown number and " of " go in front. `shown` is the rows on
+// screen, `total` every row.
 std::string library_heading_count(size_t shown, size_t total, const GameRules& game);
 
 // The search box's hint: what make_searchable folds for each row, less the

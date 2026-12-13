@@ -44,11 +44,12 @@ stagetour::InstallSearch search_stage_tour_install() {
 // `mode` becomes the open mode (app::set_game_mode), then its settings plus
 // hydra_rules.ini are read. A bad file is not fatal: the app still opens so
 // the user can read the error, but analysis stays off. A bad settings file
-// leaves the defaults (D276 item 1).
+// leaves `mode`'s defaults (D276 item 1; Settings::defaults).
 StartupSettings load_startup_settings(app::GameMode mode) {
     app::set_game_mode(mode);
     StartupSettings start;
     start.mode = mode;
+    start.settings = Settings::defaults(mode);
     try {
         start.settings = Settings::load();
     } catch (const app::SettingsFileError& e) {
@@ -596,7 +597,6 @@ void AppState::update_view_job() {
             v.state = ViewedSong::State::Ready;
             v.timing = out.analysis->song.timing();
             v.chords = hydra::chord_times(out.analysis->song);
-            v.chart_counts = app::chart_counts(out.analysis->song);
             v.reading = job->settings().reading();
             v.song_length_ms = out.length.ms;
             v.record = std::move(out.analysis->record);

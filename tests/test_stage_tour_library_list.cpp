@@ -14,6 +14,8 @@
 #include "app/config.h"          // game_rules, GameMode
 #include "app/display_format.h"  // format_duration: the length line's owner
 #include "app/stagetour_library.h"
+#include "core/model.h"    // counted, group_thousands: the heading's count writers
+#include "core/strutil.h"  // ends_with
 #include "core/winstr.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -94,20 +96,30 @@ TEST_CASE("stage tour list: the line under a title is the scanned length, and bl
     }
 }
 
-TEST_CASE("stage tour list: the heading counts the game's songs, and Clone Hero's still counts charts") {
-    const hydra::GameRules& stage_tour = app::game_rules(app::GameMode::StageTour);
-    const hydra::GameRules& clone_hero = app::game_rules(app::GameMode::CloneHero);
-    // Stage Tour's heading, in the words the plan's player-visible list
-    // quotes. It fails if the heading stops reading the game's song words or
-    // its name.
-    CHECK(hydra::ui::library_heading_count(95, 95, stage_tour) == "95 songs from Stage Tour");
-    CHECK(hydra::ui::library_heading_count(5, 95, stage_tour) == "5 of 95 songs from Stage Tour");
-    CHECK(hydra::ui::library_heading_count(1, 1, stage_tour) == "1 song from Stage Tour");
-    // Clone Hero's heading, typed out as it has always read: it names no game
-    // and counts charts. It fails if one character of it changes.
-    CHECK(hydra::ui::library_heading_count(95, 95, clone_hero) == "95 charts");
-    CHECK(hydra::ui::library_heading_count(5, 95, clone_hero) == "5 of 95 charts");
-    CHECK(hydra::ui::library_heading_count(1, 1, clone_hero) == "1 chart");
+TEST_CASE("stage tour list: the heading is the count alone, in each game's own words") {
+    // Both games' headings are the count in the game's song words (counted,
+    // the one count writer) and nothing after it; a narrowed list puts the
+    // shown number and " of " in front. Stage Tour's fails if a game name
+    // or any other tail follows the count.
+    // A whole list of several rows, a narrowed one, and a list of one row.
+    const size_t total = 95;
+    const size_t shown = 5;
+    const size_t one = 1;
+    for (const app::GameMode mode : {app::GameMode::StageTour, app::GameMode::CloneHero}) {
+        const hydra::GameRules& game = app::game_rules(mode);
+        CAPTURE(game.game_name);
+        const std::string whole = hydra::counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
+        const std::string heading = hydra::ui::library_heading_count(total, total, game);
+        CHECK(heading == whole);
+        CHECK(hydra::ui::library_heading_count(shown, total, game) ==
+              hydra::group_thousands(static_cast<int64_t>(shown)) + " of " + whole);
+        CHECK(hydra::ui::library_heading_count(one, one, game) ==
+              hydra::counted(static_cast<int64_t>(one), game.song_word, game.songs_word));
+        // The count's word is still the game's own: the heading ends with it,
+        // and names no game.
+        CHECK(hydra::ends_with(heading, game.songs_word));
+        CHECK(heading.find(game.game_name) == std::string::npos);
+    }
 }
 
 TEST_CASE("stage tour list: the search hint leaves out the folder Stage Tour songs do not have") {

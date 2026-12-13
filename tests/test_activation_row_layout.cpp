@@ -2,7 +2,7 @@
 // start after the widest measure with a gap, never before kRowMinBarsX; the
 // badges sit flush right, and when they would reach back into the bars they
 // all move under the measure, wrapping onto more lines when one is too short.
-// A badge's Dynamic Hit Window tag stacks under it, and the row grows for it.
+// A badge's safe or short tag stacks under it, and the row grows for it.
 //
 // Every piece of the row is drawn in the mono font, Courier Prime, which the
 // GUI harness measures at 9.6 px a character ("m1024.1.120" is 105.6 px), on

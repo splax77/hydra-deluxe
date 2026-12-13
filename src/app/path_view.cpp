@@ -243,9 +243,10 @@ std::string overfill_hint(GameMode game) {
 
 namespace {
 
-// One Dynamic Hit Window row's text from the owner's ends, in the owner's
-// order. Each end's word is role_word's, and each end names its note by the
-// chord on its tick. An end with no word starts at its window. The tag
+// One window row's text from the owner's ends, in the owner's order: the
+// Dynamic Hit Window row's pieces and the tag under the timing's badge. Each
+// end's word is role_word's, and each end names its note by the chord on its
+// tick. An end with no word starts at its window. The tag
 // prints the safe sum's size; is_short says which side of zero it is on
 // (safe_is_short). The overlap note names the chord the owner recorded
 // (WindowEnds::overlap_chord); `timing` places it, and the owner records one
@@ -299,16 +300,6 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 
 int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
-ChartCounts chart_counts(const Song& song) {
-    return ChartCounts{song.fill_count(), song.sp_phrase_count()};
-}
-
-std::string chart_counts_text(const ChartCounts& counts, GameMode game) {
-    const std::string phrase = power_name(game) + " phrase";
-    return counted(counts.fills, "fill", "fills") + ", " +
-           counted(counts.sp_phrases, phrase, phrase + "s") + " in the chart";
-}
-
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
@@ -316,8 +307,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums,
-                                  std::optional<ChartCounts> chart) {
+                                  bool pro_drums) {
     ActivationsView view;
     const GameRules& rules_of_game = game_rules(game);
     const bool early_fills = has_early_fill(rules_of_game);
@@ -428,28 +418,31 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         for (const BackendRating& br : rate.backends)
             if (br.squeezed_out) squeezed_out = &br;
         av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms, game);
+        // Each squeeze's row, in every game, in sqinouts order: its tag goes
+        // on the squeeze's badge whatever the game's window is.
+        std::vector<std::optional<WindowRowView>> squeeze_rows(act.sqinouts.size());
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            squeeze_rows[k] = squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
         av.squeeze_windows.resize(act.sqinouts.size());
         // The Dynamic Hit Window rows price a note's window from its
         // neighbours, so a game whose window is one fixed size
-        // (has_per_note_window) has none, and the early fill's row needs an
+        // (has_per_note_window) draws none, and the early fill's row needs an
         // early fill too.
         if (window_rows) {
-            for (size_t k = 0; k < act.sqinouts.size(); ++k)
-                av.squeeze_windows[k] =
-                    squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
+            av.squeeze_windows = squeeze_rows;
             if (early_fills) av.early_fill_window = early_fill_window_view(act, chords);
         }
-        // Each badge carries its own timing's row tag. The badges are one per
+        // Each badge carries its own timing's tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says
         // which part each entry is and keeps the squeezes in sqinouts order,
-        // the order squeeze_windows is in. With no rows there is no tag.
-        if (window_rows) {
+        // the order squeeze_rows is in. A timing with no row has no tag.
+        {
             const std::vector<ActivationTiming> timings = act.badge_timings();
             size_t squeeze = 0;
             for (size_t b = 0; b < timings.size(); ++b) {
                 const std::optional<WindowRowView>& w =
                     timings[b].part == TimingPart::EarlyFill ? av.early_fill_window
-                                                             : av.squeeze_windows.at(squeeze++);
+                                                             : squeeze_rows.at(squeeze++);
                 if (w) av.badges.at(b).tag = BadgeTag{w->tag, w->is_short};
             }
         }
@@ -551,16 +544,12 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         view.acts.push_back(std::move(av));
     }
 
-    // The line beside the heading: how many, and what is left. Where the
-    // game's table says so (GameRules::activations_chart_counts), it then
-    // gives the chart's fills and phrases.
+    // The line beside the heading: how many, and what is left.
     if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
                                      : bars_text(path.leftover_sp()) + " of SP left over";
         view.summary = std::to_string(view.acts.size()) + kFactSeparator + left;
-        if (chart && rules_of_game.activations_chart_counts)
-            view.summary += kFactSeparator + chart_counts_text(*chart, game);
     }
     if (timing && song_length_ms && has_song_length(*song_length_ms)) {
         const int64_t end_tick = timing->display_tick_at_ms(*song_length_ms);
@@ -587,7 +576,7 @@ std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) 
         {std::string(kAverageMultiplierLabel) + ":", format_avg_mult(path.avg_mult(rules)) + "x",
          false},
         {"Notes:", group_thousands(path.notes_points), true},
-        {std::string(rules.streak_word) + " Bonus:", group_thousands(path.score_combo), false},
+        {"Combo Bonus:", group_thousands(path.score_combo), false},
         {power_name(game) + ":", group_thousands(path.score_sp), false},
         {"Solo Bonus:", group_thousands(path.score_solo), false},
     };
@@ -746,12 +735,11 @@ const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
     const SongTiming* timing, const ChordTimes& chords, GameMode game,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums,
-    std::optional<ChartCounts> chart) {
+    std::optional<double> song_length_ms, bool pro_drums) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
-        game != details_game_ || &chords != details_chords_ || chart != details_chart_) {
+        game != details_game_ || &chords != details_chords_) {
         // A game whose chords cannot pay one note more than another has no
         // multiplier squeeze, so there is nothing to fill.
         details_.squeezes = can_have_multiplier_squeeze(game_rules(game))
@@ -759,7 +747,7 @@ const PathsTabCache::Details& PathsTabCache::details(
                                 : std::vector<MultSqueezeView>();
         details_.activations = build_activations(path, record, timing, chords, game,
                                                  backend_limit_ms, rules, song_length_ms,
-                                                 pro_drums, chart);
+                                                 pro_drums);
         details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;
@@ -768,7 +756,6 @@ const PathsTabCache::Details& PathsTabCache::details(
         details_pro_drums_ = pro_drums;
         details_game_ = game;
         details_chords_ = &chords;
-        details_chart_ = chart;
         // What is unfolded belongs to the path; a display setting keeps it.
         if (new_path) ui_.reset(details_.activations.acts.size());
         ++details_builds_;

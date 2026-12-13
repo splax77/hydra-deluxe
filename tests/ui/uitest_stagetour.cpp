@@ -6,7 +6,9 @@
 // expected value is the engine's stored record or the owner function that
 // builds the label, never a typed copy of what the screen says.
 
+#include <cmath>
 #include <cstdint>
+#include <cstring>  // strstr
 #include <iterator>
 #include <optional>
 #include <string>
@@ -21,15 +23,17 @@
 #include "app/config.h"             // GameMode, game_rules, database_file_name
 #include "app/display_format.h"     // kAverageMultiplierLabel
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
-#include "app/path_view.h"          // chart_counts_text, PathButtonView, kBestAllZeroLabel
+#include "app/path_view.h"          // build_activations, PathsTabCache, PathButtonView, kBestAllZeroLabel
 #include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
-#include "core/model.h"             // group_thousands, counted
+#include "core/model.h"             // group_thousands, counted, format_ms, badge_timings
+#include "core/note_window.h"       // squeeze_window_ends, WindowEnds
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
 #include "core/timing.h"            // kSpActivationBars, sp_bars_to_measures
 #include "core/winstr.h"            // join_folder, file_exists_utf8, read_file_bytes
+#include "parse/song.h"             // difficulty_name
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, SongSource
@@ -195,6 +199,28 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     IM_CHECK(!ctx->ItemExists("**/##spcap"));
     IM_CHECK(!ctx->ItemExists("**/##legacyfills"));
     IM_CHECK(!ctx->ItemExists("**/##earlyfillwindow"));
+    // The panel shows its rows only, as Clone Hero's does: no note is drawn
+    // under them. Each of the three notes Stage Tour's panel used to print is
+    // named by a phrase built from the owners its words came from. The note on
+    // the extra difficulties now sits in the Difficulty row's (?), which shows
+    // only on hover (difficulty_help_text); the speed range is in the Song
+    // speed row's (?) (song_speed_help_text), which never says "as the game's
+    // menu allows". The check fails if any of the three is drawn again.
+    {
+        const std::vector<hydra::Difficulty>& offered = hydra::app::offered_difficulties(GameMode::StageTour);
+        IM_CHECK(!offered.empty());
+        if (ctx->IsError()) return;
+        const hydra::GameRules& rules = hydra::app::game_rules(GameMode::StageTour);
+        const std::string difficulty_note = std::string("offers ") + hydra::difficulty_name(offered.back()) +
+                                            " to " + hydra::difficulty_name(offered.front());
+        const std::string speed_note = std::to_string(rules.min_speed_percent) + "% to " +
+                                       std::to_string(rules.max_speed_percent) + "%, as the game's menu allows";
+        const std::string fills_note =
+            "Hitting a fill's activation note starts " + hydra::app::power_name(GameMode::StageTour);
+        IM_CHECK(!on_screen(h, difficulty_note));
+        IM_CHECK(!on_screen(h, speed_note));
+        IM_CHECK(!on_screen(h, fills_note));
+    }
     // A change to Stage Tour's Safe paths, which Clone Hero's must not see.
     const bool stage_tour_safe_paths = h.app->settings.safe_paths;
     ctx->ItemClick("**/##safepaths");
@@ -230,11 +256,22 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     const std::string optimal = hydra::group_thousands(*record.optimal_score());
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, optimal); }, 5));
     IM_CHECK(on_screen(h, best.pathstring()));
-    // The Activations line names the chart's fills and Stage Power phrases in
-    // Stage Tour's words (app::chart_counts_text, over app::power_name).
-    IM_CHECK(h.app->viewed.chart_counts.has_value());
-    if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, hydra::app::chart_counts_text(*h.app->viewed.chart_counts, GameMode::StageTour)));
+    // The Activations line the tab drew is the one Clone Hero's line gives
+    // for the same path (build_activations): the count and what is left over,
+    // with no fact after it.
+    {
+        const hydra::app::PathsTabCache::Details* drawn = h.app->details_ui.paths_tab.built_details();
+        const hydra::Path* shown_path = h.app->details_ui.selected_path;
+        IM_CHECK(drawn != nullptr && shown_path != nullptr && h.app->viewed.chords.has_value());
+        if (ctx->IsError()) return;
+        const std::string& line = drawn->activations.summary;
+        const hydra::app::ActivationsView clone_hero =
+            hydra::app::build_activations(*shown_path, record, nullptr, *h.app->viewed.chords, GameMode::CloneHero);
+        IM_CHECK(!line.empty());
+        IM_CHECK_STR_EQ(line.c_str(), clone_hero.summary.c_str());
+        IM_CHECK(on_screen(h, line));
+        IM_CHECK(!on_screen(h, line + hydra::app::kFactSeparator));
+    }
 
     // ---- Preview: GC8 ----
     ctx->ItemClick("##DetailsTabs/Preview");
@@ -347,65 +384,9 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
 
 // ---- The Paths and Stars tabs, drawn as Clone Hero draws them ----
 
-// A song whose best all-0 path is far down the list. A snare on every beat,
-// two Stage Power phrases at the start, then seven fills eight measures apart.
-// After the first fill's activation note come only snares; after each later
-// fill, more five-lane chords (kick and the four pads) than after the one
-// before. Stage Tour pays every lane the same (GameRules::cymbal_bonus_points,
-// dynamics_pay), so the more lanes Stage Power doubles, the higher the score,
-// and the two phrases pay for one activation. Activating at the first fill,
-// the all-0 path, scores lowest, below six paths that each pass fills over,
-// so the default score range (kDefaultDepthValue) leaves it out of the list
-// and the "Best all-0 path" section draws it (build_path_list).
-//
-// A third phrase, on the beat where the last fill's Stage Power ends, gives
-// the best path a timing to show. A path shows a timing only when one of its
-// activations holds a squeeze that needs hitting (Path::difficulty and
-// Activation::hardest in core/model.cpp). The search adds a squeeze only where
-// core::offered_phrase (core/sqout_chord.h) offers a phrase chord inside the
-// squeeze window around an SP end (Engine::deactivation_type in
-// search/engine.cpp). Where that end falls:
-//  - The activation note is the last fill's last padded chord, the one on the
-//    fill's end (GameRules::fill_landing, LastPaddedChordInside).
-//  - Two phrases run Stage Power two SP bars from that note
-//    (kSpActivationBars), counted in measures (sp_bars_to_measures in
-//    core/timing.h, ScoreGraph::add_act_edge). Stage Tour drains by no other
-//    rule in Hydra: GameRules holds no drain field.
-// The third phrase holds only the chord on that end's beat. The graph collects
-// it inside Stage Power and keeps the end as one the phrase can be squeezed
-// out at (ScoreGraph::build in search/graph.cpp), so the activation squeezes
-// it in or out at 0 ms: a timing that still needs hitting
-// (timing_needs_hitting) and fits the default Path limit. Every earlier
-// activation's Stage Power ends a fill gap or more before that chord, so the
-// phrase is in no other end's window, and it comes after every fill, so it
-// pays for no extra activation. The chart runs one more SP bar past it, so
-// squeezing it in scores more than squeezing it out.
-std::vector<uint8_t> song_with_late_rich_fills() {
-    const int64_t beat = stchart::kUsPerQuarter;
-    constexpr int64_t kFills = 7;
-    constexpr int64_t kFirstFillEnd = 32;  // in beats
-    constexpr int64_t kFillGap = 32;       // eight measures of 4/4
-    constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
-    const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
-                          stchart::kGreenPad;
-    stchart::Chart chart;
-    // The chart's one time signature has quarter-note beats, so a measure is
-    // its numerator in beats.
-    const int64_t beats_per_measure = chart.sigs.front().numerator;
-    const int64_t sp_beats = hydra::sp_bars_to_measures(hydra::kSpActivationBars) * beats_per_measure;
-    const int64_t last_fill_end = kFirstFillEnd + (kFills - 1) * kFillGap;
-    const int64_t squeeze_beat = last_fill_end + sp_beats;
-    const int64_t beats = squeeze_beat + hydra::sp_bars_to_measures(1) * beats_per_measure;
-    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
-    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}, {squeeze_beat * beat, (squeeze_beat + 1) * beat}};
-    for (int64_t i = 0; i < kFills; ++i) {
-        const int64_t end = kFirstFillEnd + i * kFillGap;
-        chart.fills.push_back({(end - 4) * beat, end * beat});
-        for (int64_t k = 1; k <= i * kChordsPerFill; ++k) lanes[static_cast<size_t>(end + k)] = chord;
-    }
-    for (int64_t n = 0; n < beats; ++n) chart.notes[3].push_back({n * beat, lanes[static_cast<size_t>(n)]});
-    return stchart::song_file(chart);
-}
+// The Stage Tour song the Paths tab cases open: stinstall::late_rich_fills_chart
+// says what it holds and why its best path squeezes a phrase chord.
+std::vector<uint8_t> song_with_late_rich_fills() { return stchart::song_file(stinstall::late_rich_fills_chart()); }
 
 // Whether any gold is drawn in the Paths tab's details column above its first
 // activation row: the timeline strip's marks (render_timeline in
@@ -484,6 +465,71 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     IM_CHECK(!ctx->ItemExists("**/Multiplier squeeze##mult"));
     IM_CHECK(!on_screen(h, "Multiplier squeeze"));
 
+    // ---- The squeeze's safe or short tag ----
+    // The user's words: "why is there no safe/short badge? i never asked for
+    // that to be removed". The shown path's first squeeze the engine gives a
+    // row for (squeeze_window_ends), its activation opened: the squeeze's
+    // badge carries a tag that starts with the row's safe sum as format_ms
+    // writes it and is short exactly when the row is (WindowEnds::is_short),
+    // the tag is on screen, and Stage Tour draws no Dynamic Hit Window row.
+    {
+        const hydra::Path* path = h.app->details_ui.selected_path;
+        IM_CHECK(path != nullptr && h.app->viewed.chords.has_value());
+        if (ctx->IsError()) return;
+        std::vector<hydra::Activation> acts;
+        for (const hydra::Activation& act : path->walk_activations()) acts.push_back(act);
+        const hydra::SongTiming* timing = h.app->viewed.timing ? &*h.app->viewed.timing : nullptr;
+        size_t found_act = acts.size();
+        size_t found_k = 0;
+        std::optional<hydra::WindowEnds> row;
+        for (size_t i = 0; i < acts.size() && !row; ++i)
+            for (size_t k = 0; k < acts[i].sqinouts.size() && !row; ++k) {
+                row = hydra::squeeze_window_ends(acts[i], k, *h.app->viewed.chords, timing,
+                                                 h.app->settings.rules.sqout_rule);
+                if (row) {
+                    found_act = i;
+                    found_k = k;
+                }
+            }
+        // The song is built so the best path's last activation squeezes a
+        // phrase chord (song_with_late_rich_fills); without a row this case
+        // would check nothing.
+        IM_CHECK(row.has_value());
+        if (ctx->IsError()) return;
+        const hydra::app::PathsTabCache::Details* d = h.app->details_ui.paths_tab.built_details();
+        IM_CHECK(d != nullptr && d->activations.acts.size() == acts.size());
+        if (ctx->IsError()) return;
+        // A click on an open row closes it, so only a closed row is clicked.
+        const hydra::app::PathsTabUi& ui = h.app->details_ui.paths_tab.ui();
+        if (found_act >= ui.act_open.size() || !ui.act_open[found_act]) {
+            const std::string row_ref = "**/##act" + std::to_string(d->activations.acts[found_act].number);
+            ctx->ItemClick(row_ref.c_str());
+            ctx->Yield(2);
+        }
+        const hydra::app::PathsTabCache::Details* open = h.app->details_ui.paths_tab.built_details();
+        IM_CHECK(open != nullptr && open->activations.acts.size() == acts.size());
+        if (ctx->IsError()) return;
+        // The squeeze's badge: the badges run one per badge_timings entry, and
+        // that list keeps the squeezes in sqinouts order.
+        const std::vector<hydra::ActivationTiming> timings = acts[found_act].badge_timings();
+        const hydra::app::ActivationRowView& av = open->activations.acts[found_act];
+        IM_CHECK_EQ(av.badges.size(), timings.size());
+        if (ctx->IsError()) return;
+        size_t badge = timings.size();
+        for (size_t b = 0, squeeze = 0; b < timings.size() && badge == timings.size(); ++b)
+            if (timings[b].part != hydra::TimingPart::EarlyFill && squeeze++ == found_k) badge = b;
+        IM_CHECK(badge < timings.size());
+        if (ctx->IsError()) return;
+        const std::optional<hydra::app::BadgeTag>& tag = av.badges[badge].tag;
+        IM_CHECK(tag.has_value());
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ(tag->is_short, row->is_short());
+        const std::string figure = hydra::format_ms(std::fabs(row->safe_ms));
+        IM_CHECK(tag->text.substr(0, figure.size()) == figure);
+        IM_CHECK(on_screen(h, tag->text));
+        IM_CHECK(!on_screen(h, hydra::app::kDynamicHitWindowLabel));
+    }
+
     // ---- Stars: Clone Hero's layout, Stage Tour's factors ----
     ctx->ItemClick("##DetailsTabs/Stars");
     ctx->Yield(3);
@@ -547,16 +593,14 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     // shows only in the tooltip the cut cell carries. So, as the library
     // test's folder_under_title does for a cut folder, the mouse rests on the
     // row's Charter cell while the frame's text is read, and is put back after.
-    // A charter that fits is in the frame's text either way. The install's
-    // table has two-line rows (render_table in ui/library_table.cpp) and the
-    // cell's text and tooltip sit on the first line only, so the mouse rests
-    // half a line below the row's top, not at its middle, which falls in the
-    // gap between the lines.
+    // A charter that fits is in the frame's text either way. With no song
+    // open and Album shown the row is one line (render_table's title_line and
+    // artist_line, ui/library_table.cpp), so the mouse rests at its middle.
     const ImGuiTestItemInfo charter_header = ctx->ItemInfo("//Hydra/**/Charter");
     const ImGuiTestItemInfo song_row = ctx->ItemInfo(("//Hydra/**/" + escape_ref(row.title)).c_str());
     if (ctx->IsError()) return;
     const ImVec2 back = ImGui::GetIO().MousePos;
-    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.Min.y + ImGui::GetTextLineHeight() * 0.5f));
+    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.GetCenter().y));
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, charter); }, 5));
     if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
 
@@ -568,6 +612,99 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     IM_CHECK(on_screen(h, album));
 }
 
+// The open game's library table, found by the id render_table gives it
+// (library_table_id) through its scrolling child window.
+ImGuiTable* open_library_table(const Harness& h) {
+    const char* id = hydra::ui::detail::library_table_id(*h.app);
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+        if (ImGuiTable* t = g.Tables.TryGetMapData(i))
+            if (t->InnerWindow && std::strstr(t->InnerWindow->Name, id)) return t;
+    return nullptr;
+}
+
+// Stage Tour's library rows are one line unless a song is open, as Clone
+// Hero's are. With no song open and Album shown, a row is one text line of
+// the table's font and no length is drawn under its title. With a song open,
+// the rows are two lines tall and the length the scan read (length_line)
+// sits under the title. It fails if the install's rows are two lines with
+// no song open.
+void test_stage_tour_row_height(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"row_song", "Row Height Song"};
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song});
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ(h.app->library.rows().size(), size_t{1});
+    if (ctx->IsError()) return;
+    // Copies: the rows may reload while the song opens.
+    const std::string title = h.app->library.rows().front().title;
+    const std::string artist = h.app->library.rows().front().artist;
+    const std::string length = hydra::ui::length_line(h.app->library.rows().front());
+    IM_CHECK(!title.empty() && !artist.empty() && !length.empty());
+    if (ctx->IsError()) return;
+    // Whether the frame's text holds the length after the row's title and
+    // before its artist: the Title cell's second line. The library is drawn
+    // before the song panel, so the panel's own length comes after the row.
+    const auto length_under_title = [&] {
+        const std::string all = visible_text(h);
+        const size_t title_at = all.find(title);
+        if (title_at == std::string::npos) return false;
+        const size_t artist_at = all.find(artist, title_at + title.size());
+        const size_t length_at = all.find(length, title_at + title.size());
+        return artist_at != std::string::npos && length_at != std::string::npos && length_at < artist_at;
+    };
+
+    // No song open, Album shown: one line, and no length under the title.
+    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "Album") && on_screen(h, title); }, 5));
+    ctx->Yield(2);
+    IM_CHECK(!h.app->details_open());
+    ImGuiTable* table = open_library_table(h);
+    IM_CHECK_RETV(table != nullptr, );
+    // The line height of the font the table's rows are drawn in.
+    const float line_h = table->InnerWindow->FontRefSize;
+    IM_CHECK_EQ(table->RowMinHeight, line_h);
+    IM_CHECK(!length_under_title());
+    const float closed_h = table->RowMinHeight;
+
+    // A song open: two lines, with the length under the title.
+    open_titled(ctx, title, title);
+    if (ctx->IsError()) return;
+    IM_CHECK(wait_until(ctx, [&] { return table->RowMinHeight > closed_h; }, 5));
+    ctx->Yield(2);
+    IM_CHECK_GE(table->RowMinHeight, line_h * 2.0f);
+    IM_CHECK(wait_until(ctx, length_under_title, 5));
+}
+
+// A Stage Tour settings file Hydra refuses opens Stage Tour on Stage Tour's
+// own defaults (Settings::defaults), with the file's error, not on a bare
+// Settings.
+void test_stage_tour_bad_settings_file(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    // The case tells the two apart only while Stage Tour's defaults differ
+    // from a bare Settings.
+    const hydra::app::Settings stage_tour_defaults = hydra::app::Settings::defaults(GameMode::StageTour);
+    IM_CHECK(stage_tour_defaults.view_difficulty != hydra::app::Settings{}.view_difficulty);
+    if (ctx->IsError()) return;
+    // A line with no '=' is one the settings reader refuses.
+    testtemp::write_bytes(h.stagetour_ini_path, bytes_of("not a setting\n"));
+
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    IM_CHECK(!h.app->settings_error.empty());
+    IM_CHECK_STR_EQ(h.app->settings.view_difficulty.c_str(), stage_tour_defaults.view_difficulty.c_str());
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -575,6 +712,8 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
+        {"stage-tour-row-height", test_stage_tour_row_height},
+        {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
     };
     return tests;
 }

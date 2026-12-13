@@ -168,8 +168,7 @@ std::string length_line(const LibraryRow& row) {
 }
 
 std::string library_heading_count(size_t shown, size_t total, const GameRules& game) {
-    std::string whole = counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
-    if (game.song_source == LibraryKind::GameInstall) whole += std::string(" from ") + game.game_name;
+    const std::string whole = counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
     if (shown == total) return whole;
     return group_thousands(static_cast<int64_t>(shown)) + " of " + whole;
 }

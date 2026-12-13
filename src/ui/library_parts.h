@@ -66,6 +66,18 @@ inline constexpr const char* kNoteShuffleName = "Note Shuffle";
 // The help text beside the "Early fill window" box. Its top edge is the
 // timing step, as report::timing_step_text prints it.
 std::string early_fill_window_help_text();
+// The help text beside `mode`'s "Difficulty" box. A game whose table offers
+// more difficulties than Clone Hero's (GameRules::difficulty_list) adds what
+// its list holds, read from app::offered_difficulties.
+std::string difficulty_help_text(app::GameMode mode);
+// The help text beside `mode`'s "Song speed" box. The normal speed is
+// core/model.h's; the box's two ends are the mode's GameRules, the ones the
+// key table clamps to.
+std::string song_speed_help_text(app::GameMode mode);
+// The settings button's label at the open mode's defaults
+// (app::Settings::defaults): the button keeps its place on the action row
+// while this label fits there.
+std::string default_settings_button_label();
 
 // library_table.cpp: the whole library pane (heading, search, chips, table).
 // Called every frame inside the "##library" child, even when the library is

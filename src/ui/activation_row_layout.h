@@ -5,7 +5,7 @@
 // by the pill text width the caller passes in (D262; badge_pill.h owns the
 // pill's size and draws each badge in it). When the badges would reach back
 // into the bars, they all move under the measure and wrap onto as many lines
-// as they need (D257). A badge with a tag (its Dynamic Hit Window row's) has
+// as they need (D257). A badge with a tag (its safe or short tag) has
 // the tag's pill stacked under its own, and its line grows to hold it. Pure
 // arithmetic, so the rule is unit-tested (tests/test_activation_row_layout.cpp).
 

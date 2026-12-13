@@ -188,8 +188,6 @@ struct ViewedSong {
     std::optional<HydraRecord> record;     // set only when Ready
     std::optional<SongTiming> timing;      // the analyzed song's, when Ready
     std::optional<ChordTimes> chords;      // the analyzed song's chord_times, when Ready
-    // The analyzed song's fills and SP phrases (app::chart_counts), when Ready.
-    std::optional<app::ChartCounts> chart_counts;
     // The reading the click's job analyzed with (ViewJob::settings), when
     // Ready: the Stage Tour Stars line names its instrument and difficulty.
     std::optional<ChartReading> reading;
@@ -274,8 +272,8 @@ using DmReportSlot = ReportSlot<app::dm_report::GeneratedDmReport>;
 
 // What the app reads before it opens the store: the settings, with
 // hydra_rules.ini already loaded, and each loader's error if its file was
-// bad. A bad hydra_settings.ini leaves `settings` default-constructed.
-// They are the settings of `mode`; `install` is the Stage Tour install the
+// bad. A bad settings file leaves `settings` at `mode`'s defaults
+// (Settings::defaults). They are the settings of `mode`; `install` is the Stage Tour install the
 // store opens for when `mode` is Stage Tour (stagetour::InstallSearch).
 struct StartupSettings {
     app::Settings settings;
