@@ -192,6 +192,7 @@ void test_difficulty(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
     IM_CHECK_STR_EQ_NO_RET(hydra::app::Settings::load_file(h.ini_path).view_difficulty.c_str(),
                     "Hard");
@@ -214,6 +215,7 @@ void test_difficulty(ImGuiTestContext* ctx) {
     // has no close button the harness can address.)
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Expert");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Expert"; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((ctx->ItemInfo("**/##bass2x").ItemFlags & ImGuiItemFlags_Disabled) == 0);
@@ -222,12 +224,14 @@ void test_difficulty(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     settings_combo_pick(ctx, "##prodrums", "##difficulty", "Hard");
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_difficulty == "Hard"; }, 5));
 
     // Narrow to a chart that actually has a [HardDrums] section, so the
     // analysis below has notes to work with.
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "Pokemon Theme");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "Pokemon Theme"; }, 5));
     if (ctx->IsError()) return;
@@ -303,6 +307,7 @@ void test_note_shuffle_switch(ImGuiTestContext* ctx) {
 
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, compare_disabled, 5));
     // The tooltip shows on a disabled button too, after the hover delay.
     if (ctx->IsError()) return;
@@ -320,6 +325,7 @@ void test_note_shuffle_switch(ImGuiTestContext* ctx) {
     // The open popup outlives the test, so the next test could hover nothing.
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !compare_disabled(); }, 5));
 }
 
@@ -603,6 +609,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -636,6 +643,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, faster); }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
@@ -780,6 +788,7 @@ void test_view_settings(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->settings.view_prodrums);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     // "Analyze library..." asks first; Cancel starts nothing.
     ctx->ItemClick("Analyze library...");
@@ -1196,6 +1205,7 @@ void test_analyze_follows_chip(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(batch_search(ctx, "Burnout"));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("**/##search", "");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search.empty(); }, 5));
     const size_t total = h.app->library.rows().size();
@@ -1411,6 +1421,7 @@ void test_library_layout(ImGuiTestContext* ctx) {
                 ctx->ItemInfo(settings_control(ctx, "##mslimit", "##depthmode")).RectFull.Min.x);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     // The four chips stay inside the library, wrapping as they must: at
     // 320 px "Analyzed (0)" no longer fits after the other three.
@@ -1575,6 +1586,7 @@ void test_library_widths_hold(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_bass2x; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->view_settled() && h.app->library.counts().analyzed != analyzed;
     }, 30));
@@ -1590,6 +1602,7 @@ void test_library_widths_hold(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_bass2x; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->view_settled() && h.app->library.counts().analyzed == analyzed;
     }, 30));
@@ -1674,6 +1687,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(k.has_value(), );
     const std::string title = h.app->library_row_at(*k).title;
     const ImRect before = row_rect(ctx, *k);
+    if (ctx->IsError()) return;
     const float y_before = before.Min.y - list->InnerRect.Min.y;
     const float row_h_before = table->RowMinHeight;
     // ImGui keeps a scroll offset in whole pixels (it rounds the target), so
@@ -1768,6 +1782,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     // The row came in at the bottom edge, not the middle.
     if (ctx->IsError()) return;
     const ImRect row = row_rect(ctx, *moved_at);
+    if (ctx->IsError()) return;
     const float spacing = ImGui::GetStyle().ItemSpacing.y;
     ctx->LogInfo("row bottom %.1f, list bottom %.1f, spacing %.1f", row.Max.y,
                  list->InnerRect.Max.y, spacing);
@@ -2699,6 +2714,7 @@ void test_version_bar(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(ctx->ItemExists("**/Reset to defaults"));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
+    if (ctx->IsError()) return;
 
     // B6: with a batch holding the settings, the lock line still shows.
     scan_library(ctx);
@@ -2715,6 +2731,7 @@ void test_version_bar(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(item_disabled(ctx, "**/##prodrums"));
         if (ctx->IsError()) return;
         close_settings_panel(ctx);
+        if (ctx->IsError()) return;
         h.app->batch_job->stop();
         IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
     }
