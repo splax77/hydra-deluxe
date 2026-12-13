@@ -744,7 +744,7 @@ TEST_CASE("build_highway_draws: energy gems inside an SP phrase, tinted floor in
     for (const PreviewNote& n : scene.notes) {
         CAPTURE(n.ms);
         const std::vector<bool> gems = chord_energy(st, cfg, n.ms);
-        REQUIRE_FALSE(gems.empty());
+        CHECK_FALSE(gems.empty());
         const bool inside = in_sp_phrase(scene, n.tick);
         for (const bool e : gems) CHECK(e == inside);
     }
@@ -828,7 +828,7 @@ TEST_CASE("build_highway_draws: each taken fill lights its own lane over its str
         const HighwayView v = view_at(cfg, scene.fills[*a.taken_fill].span.start_ms / 1000.0);
         const std::vector<LaneSpan> stretches =
             st.make_lane_bounds(st.window(v.near_t, v.far_t), v.near_t, v.far_t);
-        REQUIRE_FALSE(stretches.empty());
+        CHECK_FALSE(stretches.empty());
         const std::vector<DrawCommand> cmds = build_highway_draws(st, cfg, v.now, v.speed);
         bool own_lane = false;
         for (const LaneSpan& s : stretches) {
@@ -865,7 +865,8 @@ TEST_CASE("build_highway_draws: an offered fill's strips are dimmed") {
             if (!s.on) continue;
             for (const Pad p : kPads) {
                 const std::vector<const DrawCommand*> on = strips_over(cmds, cfg, v, p, s.t1, s.t2);
-                REQUIRE(on.size() == 1);
+                CHECK(on.size() == 1);
+                if (on.size() != 1) continue;
                 CHECK(is_lane_tex(on[0]->material.texture));
                 CHECK(on[0]->alpha == doctest::Approx(cfg.hydra.fill_offered_alpha));
             }
@@ -906,7 +907,7 @@ TEST_CASE("build_highway_draws: a hidden fill draws no lane strips") {
         const HighwayView v = view_at(cfg, scene.fills[i].span.start_ms / 1000.0);
         const double t1 = std::max(v.near_t, scene.fills[i].span.start_ms / 1000.0);
         const double t2 = std::min(v.far_t, scene.fills[i].span.end_ms / 1000.0);
-        REQUIRE(t2 > t1);
+        CHECK(t2 > t1);
         const double za = time_to_z(cfg, v.now, t1, v.speed);
         const double zb = time_to_z(cfg, v.now, t2, v.speed);
         const double z_lo = std::min(za, zb);
@@ -1120,7 +1121,8 @@ TEST_CASE("build_highway_draws: drum lanes light their own pads in the lane text
             for (const ToggleSpan& s : bounds(st, v, drum_lane_field(p))) {
                 if (!s.on) continue;
                 const std::vector<const DrawCommand*> on = strips_over(cmds, cfg, v, p, s.t1, s.t2);
-                REQUIRE(on.size() == 1);
+                CHECK(on.size() == 1);
+                if (on.size() != 1) continue;
                 CHECK(is_lane_tex(on[0]->material.texture));
                 CHECK(on[0]->alpha == doctest::Approx(1.0f));
                 ++lit;
@@ -1187,7 +1189,7 @@ TEST_CASE("build_highway_draws: drum lane strips come before the fill strips") {
                     }
                 }
                 if (last_lane < 0) continue;  // a kick-only lane lights no pad
-                REQUIRE(first_fill < static_cast<long>(cmds.size()));
+                CHECK(first_fill < static_cast<long>(cmds.size()));
                 CHECK(last_lane < first_fill);
                 ++checked;
             }
@@ -1267,9 +1269,10 @@ OutlineSeen check_ghost_outline(const TrackState& ghosted, const TrackState& pla
         // A real fill is longer than two line widths, so its sides are drawn.
         const double side_near = has_near ? z_near - w : z_near;
         const double side_far = has_far ? z_far + w : z_far;
-        REQUIRE(side_near > side_far);
+        CHECK(side_near > side_far);
         const size_t lines = kPads.size() * ((has_near ? 1 : 0) + (has_far ? 1 : 0)) + 2;
-        REQUIRE(outline.size() >= at + lines);
+        CHECK(outline.size() >= at + lines);
+        if (outline.size() < at + lines) continue;
         for (const Pad p : kPads) {
             float x1, x2;
             pad_x(cfg, p, x1, x2);
@@ -1369,7 +1372,7 @@ TEST_CASE("texture_file names a shipped file for every texture, each its own") {
         CAPTURE(i);
         const std::string name = texture_file(static_cast<TextureId>(i));
         CAPTURE(name);
-        REQUIRE_FALSE(name.empty());
+        CHECK_FALSE(name.empty());
         CHECK(std::filesystem::is_regular_file(dir / std::filesystem::u8path(name)));
         CHECK(seen.insert(name).second);
     }
@@ -1395,13 +1398,14 @@ TEST_CASE("build_highway_draws: the chord after a phrase ends draws plain") {
                 last = &n;
             if (n.tick > ph.end_tick && (next == nullptr || n.tick < next->tick)) next = &n;
         }
-        REQUIRE(last != nullptr);
+        CHECK(last != nullptr);
+        if (last == nullptr) continue;
         const std::vector<bool> inside = chord_energy(st, cfg, last->ms);
-        REQUIRE_FALSE(inside.empty());
+        CHECK_FALSE(inside.empty());
         for (const bool e : inside) CHECK(e);
         if (next == nullptr) continue;  // a phrase on the song's last chord
         const std::vector<bool> after = chord_energy(st, cfg, next->ms);
-        REQUIRE_FALSE(after.empty());
+        CHECK_FALSE(after.empty());
         // The chord after may open the next phrase; only one outside every
         // phrase must draw plain.
         bool in_a_phrase = false;
@@ -1484,7 +1488,8 @@ std::vector<ToggleSpan> check_rails_follow_sp(const TrackState& st, const Previe
     for (bool right : {false, true}) {
         CAPTURE(right);
         const std::vector<DrawCommand> rails = rail_boxes(cmds, right);
-        REQUIRE(rails.size() == sp.size());
+        CHECK(rails.size() == sp.size());
+        if (rails.size() != sp.size()) continue;
         for (size_t k = 0; k < sp.size(); ++k) {
             CAPTURE(k);
             check_rail(rails[k], static_cast<float>(time_to_z(cfg, v.now, sp[k].t1, v.speed)),
@@ -1566,7 +1571,8 @@ TEST_CASE("build_highway_draws: no SP window in view leaves two grey railings") 
         const std::vector<DrawCommand> cmds =
             build_highway_draws(st, cfg, scene.sp_phrases[k].start_ms / 1000.0, 1.0);
         const std::vector<const DrawCommand*> boxes = of_mesh(cmds, MeshId::Box);
-        REQUIRE(boxes.size() == 2);
+        CHECK(boxes.size() == 2);
+        if (boxes.size() != 2) continue;
         CHECK(boxes[0]->lo[0] < 0.0f);
         CHECK(boxes[1]->lo[0] > 0.0f);
         for (const DrawCommand* b : boxes)
@@ -1596,12 +1602,14 @@ TEST_CASE("build_highway_draws: an SP window clipped by the view shows no change
         // The far end just inside the window's start: the farthest box is lit.
         const std::vector<ToggleSpan> far_in =
             check_rails_follow_sp(st, cfg, view_at(cfg, inside_start - at0.far_t));
-        REQUIRE_FALSE(far_in.empty());
+        CHECK_FALSE(far_in.empty());
+        if (far_in.empty()) continue;
         CHECK(far_in.back().on);
         // The near end just inside the window's end: the nearest box is lit.
         const std::vector<ToggleSpan> near_in =
             check_rails_follow_sp(st, cfg, view_at(cfg, inside_end - at0.near_t));
-        REQUIRE_FALSE(near_in.empty());
+        CHECK_FALSE(near_in.empty());
+        if (near_in.empty()) continue;
         CHECK(near_in.front().on);
         ++clips;
     }
@@ -1627,7 +1635,7 @@ TEST_CASE("build_highway_draws: a solo neither cuts nor colours the railings") {
             if (same_color(f.material.color, cfg.track.color_solo)) saw_solo = true;
         CHECK(saw_solo);
         const std::vector<const DrawCommand*> boxes = of_mesh(cmds, MeshId::Box);
-        REQUIRE(boxes.size() == 2);
+        CHECK(boxes.size() == 2);
         for (const DrawCommand* b : boxes)
             check_rail(*b, cfg.track.z_past, cfg.track.z_future, cfg.track.railing_color);
         for (const double t : {solo.start_ms, (solo.start_ms + solo.end_ms) / 2.0, solo.end_ms}) {
@@ -1655,11 +1663,13 @@ TEST_CASE("build_highway_draws: a ghost path's SP windows do not reach the highw
             const std::vector<DrawCommand> want = build_highway_draws(plain, cfg, t / 1000.0, 1.0);
             const std::vector<const DrawCommand*> got_boxes = of_mesh(got, MeshId::Box);
             const std::vector<const DrawCommand*> want_boxes = of_mesh(want, MeshId::Box);
-            REQUIRE(got_boxes.size() == want_boxes.size());
+            CHECK(got_boxes.size() == want_boxes.size());
+            if (got_boxes.size() != want_boxes.size()) continue;
             for (size_t i = 0; i < got_boxes.size(); ++i) CHECK(same_draw(*got_boxes[i], *want_boxes[i]));
             const std::vector<DrawCommand> got_floor = floor_flats(got);
             const std::vector<DrawCommand> want_floor = floor_flats(want);
-            REQUIRE(got_floor.size() == want_floor.size());
+            CHECK(got_floor.size() == want_floor.size());
+            if (got_floor.size() != want_floor.size()) continue;
             for (size_t i = 0; i < got_floor.size(); ++i) CHECK(same_draw(got_floor[i], want_floor[i]));
         }
     }
@@ -1712,7 +1722,8 @@ TEST_CASE("build_highway_draws: nothing marks the SP end on the lanes") {
         const std::vector<DrawCommand> got = beside_floor_and_rails(build_highway_draws(st, cfg, now, 1.0));
         const std::vector<DrawCommand> want =
             beside_floor_and_rails(build_highway_draws(plain, cfg, now, 1.0));
-        REQUIRE(got.size() == want.size());
+        CHECK(got.size() == want.size());
+        if (got.size() != want.size()) continue;
         for (size_t i = 0; i < got.size(); ++i) {
             INFO("draw " << i);
             CHECK(same_draw(got[i], want[i]));

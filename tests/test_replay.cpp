@@ -131,7 +131,7 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
                 // its own passed-over fills; every tied variant is walked too.
                 ReplayOptions full;
                 const PathReplay pr = replay_stored_path(song, p, core::default_rules(), full, rule);
-                REQUIRE(pr.all_windows());
+                CHECK(pr.all_windows());
                 // P22: a passed-over fill's chord is never paid by a Star
                 // Power window, so the loss it pays plain is never a doubled
                 // one. A hit names the chart (in first_diff) and the tick.
@@ -186,7 +186,8 @@ TEST_CASE("replay reproduces the engine's score for every path of the Stage Tour
         const Song song = st::stage_tour_song(named.plan);
         const HydraRecord rec = analyze_chart(song, cfg);
         const std::vector<const Path*> all = rec.all_paths();
-        REQUIRE_FALSE(all.empty());
+        CHECK_FALSE(all.empty());
+        if (all.empty()) continue;
         int activating = 0;
         for (const Path* p : all) {
             CAPTURE(p->pathstring());
@@ -324,7 +325,8 @@ TEST_CASE("solo_figures: each solo's bonus is what the replay pays over it") {
         CAPTURE(k);
         const SoloSection& sec = song.solo_sections[k];
         const SoloFigures& f = figures[k];
-        REQUIRE(f.steps.size() == sec.last - sec.first + 1);
+        CHECK(f.steps.size() == sec.last - sec.first + 1);
+        if (f.steps.size() != sec.last - sec.first + 1) continue;
         int64_t paid = 0;
         for (size_t i = sec.first; i <= sec.last; ++i) {
             CAPTURE(i);
@@ -863,7 +865,8 @@ TEST_CASE("a path JSON names the squeezed-out chord by its tick, the offset only
         if (song.is_empty()) continue;
         const std::vector<const Path*> all = corpus::analyzed(chart, cfg).all_paths();
         const json dumped = paths_json(all, song.timing());
-        REQUIRE(dumped.size() == all.size());
+        CHECK(dumped.size() == all.size());
+        if (dumped.size() != all.size()) continue;
         for (size_t k = 0; k < all.size(); ++k) {
             CAPTURE(chart);
             CAPTURE(all[k]->pathstring());
@@ -872,7 +875,8 @@ TEST_CASE("a path JSON names the squeezed-out chord by its tick, the offset only
             // The dump as written: a squeezed-out window is named by its tick
             // and the offset is not read.
             const std::vector<ReplayWindow> got = windows_from_json(dumped[k]);
-            REQUIRE(got.size() == want.size());
+            CHECK(got.size() == want.size());
+            if (got.size() != want.size()) continue;
             for (size_t i = 0; i < got.size(); ++i) {
                 CHECK(got[i].sqout_tick == want[i].sqout_tick);
                 CHECK_FALSE(got[i].sqout_offset_ms.has_value());
@@ -885,7 +889,8 @@ TEST_CASE("a path JSON names the squeezed-out chord by its tick, the offset only
             json old = dumped[k];
             for (json& act : old["activations"]) act.erase("sqout_tick");
             const std::vector<ReplayWindow> older = windows_from_json(old);
-            REQUIRE(older.size() == want.size());
+            CHECK(older.size() == want.size());
+            if (older.size() != want.size()) continue;
             for (size_t i = 0; i < older.size(); ++i) {
                 CHECK_FALSE(older[i].sqout_tick.has_value());
                 CHECK(older[i].sqout_offset_ms == want[i].sqout_offset_ms);
@@ -973,7 +978,8 @@ TEST_CASE("a dump carries each window's SqIn phrases back to the replay") {
         CAPTURE(all[k]->pathstring());
         const std::vector<ReplayWindow> want = windows_for_path(*all[k]);
         const std::vector<ReplayWindow> got = windows_from_json(dumped[k]);
-        REQUIRE(got.size() == want.size());
+        CHECK(got.size() == want.size());
+        if (got.size() != want.size()) continue;
         std::vector<int64_t> squeezed_in;
         for (size_t i = 0; i < got.size(); ++i) {
             CHECK(got[i].sqin_ticks == want[i].sqin_ticks);
@@ -1128,7 +1134,8 @@ TEST_CASE("paths_json: a constant tempo gives end ratios of 1 and no change on a
         if (song.is_empty() || !steady(song.bpm_changes) || !steady(song.tpm_changes)) continue;
         const std::vector<const Path*> all = corpus::analyzed(chart, cfg).all_paths();
         const json dumped = paths_json(all, song.timing());
-        REQUIRE(dumped.size() == all.size());
+        CHECK(dumped.size() == all.size());
+        if (dumped.size() != all.size()) continue;
         ++charts;
         for (size_t k = 0; k < all.size(); ++k) {
             CAPTURE(chart);
@@ -1348,6 +1355,8 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     REQUIRE(dumped.size() == all.size());
     for (size_t k = 0; k < all.size(); ++k) {
         const ActivationWalk acts = all[k]->walk_activations();
+        // Kept as a REQUIRE: the read of dumped[0]["activations"][0] after this
+        // loop is out of range when the first path's count is wrong.
         REQUIRE(dumped[k]["activations"].size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
             const json& a = dumped[k]["activations"][i];
@@ -1445,14 +1454,16 @@ TEST_CASE("a window ending on a phrase note with no offset is flagged") {
         // Ending on the phrase note itself.
         w.deact_tick = phrase_note->tick;
         const std::vector<std::string> flagged = warnings_for(w);
-        REQUIRE(flagged.size() == 1);
+        CHECK(flagged.size() == 1);
+        if (flagged.size() != 1) continue;
         CHECK(flagged[0].find(std::to_string(phrase_note->tick)) != std::string::npos);
 
         // Ending a hair after it: still the same doubt. This is the case a
         // rule that only looked at the deactivation tick itself would miss.
         w.deact_tick = just_after->tick;
         const std::vector<std::string> after = warnings_for(w);
-        REQUIRE(after.size() == 1);
+        CHECK(after.size() == 1);
+        if (after.size() != 1) continue;
         CHECK(after[0].find(std::to_string(phrase_note->tick)) != std::string::npos);
 
         // Far enough past it that no squeeze could have reached: no doubt left.
@@ -1491,7 +1502,7 @@ TEST_CASE("per-note sp points sum to the chord's sp points") {
 
         for (const ReplayChord& c : r.chords) {
             CHECK(c.in_sp);
-            REQUIRE_FALSE(c.notes.empty());
+            CHECK_FALSE(c.notes.empty());
             int64_t sum = 0;
             for (const ReplayNote& n : c.notes) sum += n.sp_points;
             CHECK(sum == c.points.sp);
@@ -1780,7 +1791,7 @@ TEST_CASE("the squeeze-out warning quotes the whole drop under sqout_rule") {
     for (const core::Rules* rules : {&first, static_cast<const core::Rules*>(&whole)}) {
         const Drop after = drop(w, *rules);
         const Drop ending = drop(on, *rules);
-        REQUIRE(after.phrase_share > 0);
+        CHECK(after.phrase_share > 0);
         // A later chord loses its doubling too, so the drop is more than the
         // phrase chord's share; with no later chord it is exactly that share.
         CHECK(after.total > after.phrase_share);
@@ -2073,7 +2084,8 @@ TEST_CASE("chord_score_table: each row is its chord priced by category_scores, o
         // The chord's notes are the next ones in the table, in the order
         // category_scores priced them.
         CHECK(row.note_end - row.note_begin == per_note.size());
-        REQUIRE(table.notes.size() >= row.note_end);
+        CHECK(table.notes.size() >= row.note_end);
+        if (table.notes.size() < row.note_end) continue;
         for (size_t k = 0; k < per_note.size() && row.note_begin + k < row.note_end; ++k) {
             CAPTURE(k);
             const CategoryScores& got = table.notes[row.note_begin + k];
@@ -2126,7 +2138,8 @@ TEST_CASE("replay multipliers agree with the combo on every corpus chord") {
         INFO(path);
         for (size_t i = 0; i < r.chords.size(); ++i) {
             const ReplayChord& c = r.chords[i];
-            REQUIRE_FALSE(c.notes.empty());
+            CHECK_FALSE(c.notes.empty());
+            if (c.notes.empty()) continue;
             // The chord's multiplier is its first note's; multiplier_after is
             // its last note's.
             CHECK(c.multiplier == c.notes.front().multiplier);
@@ -2253,7 +2266,7 @@ TEST_CASE("passed-over fill: a stored path replays faithfully under the rule it 
                 CAPTURE(legacy_fills);
                 CAPTURE(act);
                 const Path p = pf_pinned(song, {act}, legacy_fills);
-                REQUIRE(lists_fill_a(passed_fill_ticks(p)) == (act == pf::kFillB));
+                CHECK(lists_fill_a(passed_fill_ticks(p)) == (act == pf::kFillB));
                 const PathReplay pr = replay_stored_path(song, p, pf_settings(legacy_fills).rules,
                                                          {}, fill_rule_for(legacy_fills));
                 CHECK(pr.faithful());

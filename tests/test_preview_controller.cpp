@@ -190,7 +190,8 @@ void check_same_track(const hydra::render::TrackState& got,
     for (size_t i = 0; i < g.size(); ++i) {
         CAPTURE(i);
         CHECK(g[i].t == w[i].t);
-        REQUIRE(g[i].notes.size() == w[i].notes.size());
+        CHECK(g[i].notes.size() == w[i].notes.size());
+        if (g[i].notes.size() != w[i].notes.size()) continue;
         for (size_t n = 0; n < g[i].notes.size(); ++n) {
             CHECK(g[i].notes[n].kick == w[i].notes[n].kick);
             CHECK(g[i].notes[n].pad == w[i].notes[n].pad);
@@ -314,7 +315,8 @@ TEST_CASE("the Preview load builds the highway timeline on its worker") {
                            4);
         job.start();
         wait_finished(job);
-        REQUIRE(job.ok());
+        CHECK(job.ok());
+        if (!job.ok()) continue;
         PreviewLoadJob::Result r = job.take_result();
         const hydra::render::TrackStateOptions opts = hydra::ui::track_options(pro);
         CHECK(r.track_opts == opts);
@@ -407,13 +409,15 @@ TEST_CASE("the Preview overlay job builds the highway timeline on its worker") {
                                        hydra::core::default_rules(), "key", opts, std::nullopt);
         job.start();
         wait_finished(job);
-        REQUIRE(job.ok());
+        CHECK(job.ok());
+        if (!job.ok()) continue;
         hydra::ui::PreviewSceneJob::Output out = job.take_output();
         CHECK(out.track_opts == opts);
         CHECK(out.scene.activations.size() == a.best.walk_activations().size());
         check_same_activations(out.scene.activations, want.activations);
         check_same_track(out.track_state, hydra::render::build_track_state(out.scene, opts));
-        REQUIRE(out.base != nullptr);
+        CHECK(out.base != nullptr);
+        if (out.base == nullptr) continue;
         CHECK(out.base != pro_base);
         CHECK(out.base->track_opts == opts);
         CHECK(out.base->scene.activations.empty());
@@ -424,7 +428,8 @@ TEST_CASE("the Preview overlay job builds the highway timeline on its worker") {
                                          hydra::core::default_rules(), "key", opts, std::nullopt);
         again.start();
         wait_finished(again);
-        REQUIRE(again.ok());
+        CHECK(again.ok());
+        if (!again.ok()) continue;
         hydra::ui::PreviewSceneJob::Output out2 = again.take_output();
         CHECK(out2.base == out.base);
         check_same_activations(out2.scene.activations, out.scene.activations);
@@ -456,9 +461,10 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
         hydra::ui::PreviewBaseJob job(song, opts, r.song_length_ms);
         job.start();
         wait_finished(job);
-        REQUIRE(job.ok());
+        CHECK(job.ok());
         std::shared_ptr<const hydra::ui::PreviewSceneBase> base = job.take_base();
-        REQUIRE(base != nullptr);
+        CHECK(base != nullptr);
+        if (base == nullptr) continue;
         CHECK(base->track_opts == opts);
         const hydra::app::PreviewScene want =
             hydra::app::build_preview_base(*song, r.song_length_ms);
@@ -466,10 +472,12 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
         check_same_fills(base->scene.fills, want.fills);
         CHECK(base->scene.activations.empty());
         CHECK(base->scene.sp_meter.segments.empty());
-        REQUIRE_FALSE(want.beats.empty());
+        CHECK_FALSE(want.beats.empty());
+        if (want.beats.empty()) continue;
         const int64_t last_beat_tick = want.beats.back().tick;
         CHECK(want.beats.back().ms <= *r.song_length_ms);  // no line past the song's end
-        REQUIRE_FALSE(base->scene.beats.empty());
+        CHECK_FALSE(base->scene.beats.empty());
+        if (base->scene.beats.empty()) continue;
         CHECK(base->scene.beats.back().tick == last_beat_tick);
         check_same_track(base->track_state, hydra::render::build_track_state(want, opts));
 
@@ -478,12 +486,16 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
                                              r.song_length_ms);
         scene_job.start();
         wait_finished(scene_job);
-        REQUIRE(scene_job.ok());
+        CHECK(scene_job.ok());
+        if (!scene_job.ok()) continue;
         const hydra::ui::PreviewSceneJob::Output out = scene_job.take_output();
-        REQUIRE(out.base != nullptr);
-        REQUIRE_FALSE(out.base->scene.beats.empty());
+        CHECK(out.base != nullptr);
+        if (out.base == nullptr) continue;
+        CHECK_FALSE(out.base->scene.beats.empty());
+        if (out.base->scene.beats.empty()) continue;
         CHECK(out.base->scene.beats.back().tick == last_beat_tick);
-        REQUIRE_FALSE(out.scene.beats.empty());
+        CHECK_FALSE(out.scene.beats.empty());
+        if (out.scene.beats.empty()) continue;
         CHECK(out.scene.beats.back().tick == last_beat_tick);
     }
 }
@@ -844,11 +856,11 @@ TEST_CASE("set_ghost_path: a changed chart draws no ghost, as it draws no path")
         pc.set_audio_device_factory(no_device_factory());
         pc.open(entry, {Difficulty::Expert, true, true}, kTestFillRule, &found.best, best_key, 4);
         wait_loaded(pc);
-        REQUIRE_FALSE(pc.has_error());
-        REQUIRE(pc.chart_changed() == changed);
+        CHECK_FALSE(pc.has_error());
+        CHECK(pc.chart_changed() == changed);
         pc.set_ghost_path(&ghost);
         settle(pc);
-        REQUIRE_FALSE(pc.has_error());
+        CHECK_FALSE(pc.has_error());
         CHECK(pc.scene().ghost_fills.empty() == changed);
         CHECK(pc.scene().activations.empty() == changed);
     }
@@ -1095,7 +1107,7 @@ TEST_CASE("the Preview hides the path when the chart file changed since its reco
         pc.set_audio_device_factory(no_device_factory());
         pc.open(entry, {Difficulty::Expert, true, true}, kTestFillRule, &best, best_key,4);
         wait_loaded(pc);
-        REQUIRE_FALSE(pc.has_error());
+        CHECK_FALSE(pc.has_error());
         CHECK(pc.chart_changed() == changed);
         CHECK(pc.scrub_marks().empty() == changed);
     }
@@ -1141,7 +1153,7 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
         pc.set_audio_device_factory(no_device_factory());
         pc.open(entry, {Difficulty::Expert, true, true}, kTestFillRule, nullptr, "",4);
         wait_loaded(pc);
-        REQUIRE_FALSE(pc.has_error());
+        CHECK_FALSE(pc.has_error());
         CHECK(pc.chart_changed() == changed);
     }
 }
@@ -1227,11 +1239,11 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
         CHECK_FALSE(pc.loading());  // the same chart: only its notes reload
         CHECK(pc.busy());
         settle(pc);
-        REQUIRE_FALSE(pc.has_error());
+        CHECK_FALSE(pc.has_error());
         // Back to the first song for the next part.
         pc.open(entry, reading, kTestFillRule, nullptr, "", 4);
         settle(pc);
-        REQUIRE_FALSE(pc.has_error());
+        CHECK_FALSE(pc.has_error());
     }
 
     // Another chart, so another md5: a fresh load from the start.

@@ -45,7 +45,8 @@ void for_each_stage_tour_record(Visit&& visit) {
         CAPTURE(named.name);
         const Song song = test::stage_tour::stage_tour_song(named.plan);
         const HydraRecord rec = analyze_chart(song, SearchSettings{});
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         visit(rec);
     }
 }
@@ -81,8 +82,8 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
             // dynamics_pay), so the engine books nothing on the accent and
             // ghost lines, and the rows below the multiplier hold the whole
             // score.
-            REQUIRE(p->score_accents == 0);
-            REQUIRE(p->score_ghosts == 0);
+            CHECK(p->score_accents == 0);
+            CHECK(p->score_ghosts == 0);
             const std::vector<std::string> values = {
                 format_avg_mult(p->avg_mult(kStageTourRules)) + "x",
                 group_thousands(p->notes_points), group_thousands(p->score_combo),
@@ -91,7 +92,8 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
             CHECK(p->notes_points + p->score_combo + p->score_sp + p->score_solo == p->totalscore());
 
             const std::vector<std::string> lines = build_score_breakdown(*p, GameMode::StageTour);
-            REQUIRE(lines.size() == values.size());
+            CHECK(lines.size() == values.size());
+            if (lines.size() != values.size()) continue;
             const std::vector<std::string> labels = labels_of(lines);
             CHECK(labels.front() == std::string(kAverageMultiplierLabel) + ":");
             size_t longest = 0;
@@ -100,7 +102,8 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
                 CAPTURE(i);
                 // Every value starts two columns after the longest label.
                 const std::string body = body_of(lines[i]);
-                REQUIRE(body.size() >= longest + 2);
+                CHECK(body.size() >= longest + 2);
+                if (body.size() < longest + 2) continue;
                 CHECK(body.substr(longest + 2) == values[i]);
                 for (size_t j = 0; j < i; ++j) CHECK(labels[j] != labels[i]);
             }
@@ -111,8 +114,8 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
             // line opens with one here too.
             const std::vector<std::string> ch_lines = build_score_breakdown(*p, GameMode::CloneHero);
             const std::vector<std::string> clone_hero = labels_of(ch_lines);
-            REQUIRE(any_holds(clone_hero, "Accent"));
-            REQUIRE(any_holds(clone_hero, "Ghost"));
+            CHECK(any_holds(clone_hero, "Accent"));
+            CHECK(any_holds(clone_hero, "Ghost"));
             CHECK_FALSE(any_holds(labels, "Accent"));
             CHECK_FALSE(any_holds(labels, "Ghost"));
             CHECK(clone_hero.size() == lines.size() + 2);
@@ -136,8 +139,10 @@ TEST_CASE("Score breakdown: the bonus row's label is the same in both games, and
             CAPTURE(p->pathstring());
             const std::vector<std::string> st = build_score_breakdown(*p, GameMode::StageTour);
             const std::vector<std::string> ch = build_score_breakdown(*p, GameMode::CloneHero);
-            REQUIRE(st.size() > kBonusRow);
-            REQUIRE(ch.size() > kBonusRow);
+            CHECK(st.size() > kBonusRow);
+            if (st.size() <= kBonusRow) continue;
+            CHECK(ch.size() > kBonusRow);
+            if (ch.size() <= kBonusRow) continue;
             // The rows before it are the same rows in both games.
             const std::vector<std::string> st_labels = labels_of(st);
             const std::vector<std::string> ch_labels = labels_of(ch);
@@ -147,7 +152,8 @@ TEST_CASE("Score breakdown: the bonus row's label is the same in both games, and
             for (const std::vector<std::string>* lines : {&st, &ch}) {
                 const std::string body = body_of((*lines)[kBonusRow]);
                 const size_t number = body.find_first_not_of(' ', body.find(':') + 1);
-                REQUIRE(number != std::string::npos);
+                CHECK(number != std::string::npos);
+                if (number == std::string::npos) continue;
                 CHECK(body.substr(number) == group_thousands(p->score_combo));
             }
         }
@@ -295,13 +301,16 @@ int check_squeeze_tags(const Path& path, const ActivationsView& view, const Chor
         CAPTURE(i);
         const Activation& act = acts[i];
         const ActivationRowView& av = view.acts[i];
-        REQUIRE(av.squeeze_windows.size() == act.sqinouts.size());
-        REQUIRE(av.badges.size() == act.badge_timings().size());
+        CHECK(av.squeeze_windows.size() == act.sqinouts.size());
+        if (av.squeeze_windows.size() != act.sqinouts.size()) continue;
+        CHECK(av.badges.size() == act.badge_timings().size());
+        if (av.badges.size() != act.badge_timings().size()) continue;
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             CAPTURE(k);
             const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing, sqout_rule);
             const std::optional<size_t> b = squeeze_badge(act, k);
-            REQUIRE(b.has_value());
+            CHECK(b.has_value());
+            if (!b.has_value()) continue;
             const std::optional<BadgeTag>& tag = av.badges[*b].tag;
             if (!row) {
                 CHECK_FALSE(tag.has_value());
@@ -309,12 +318,14 @@ int check_squeeze_tags(const Path& path, const ActivationsView& view, const Chor
                 continue;
             }
             ++rows;
-            REQUIRE(tag.has_value());
+            CHECK(tag.has_value());
+            if (!tag.has_value()) continue;
             CHECK(tag->is_short == row->is_short());
             const std::string figure = format_ms(std::fabs(row->safe_ms));
             CHECK(tag->text.substr(0, figure.size()) == figure);
             if (window_rows) {
-                REQUIRE(av.squeeze_windows[k].has_value());
+                CHECK(av.squeeze_windows[k].has_value());
+                if (!av.squeeze_windows[k].has_value()) continue;
                 CHECK(av.squeeze_windows[k]->tag == tag->text);
                 CHECK(av.squeeze_windows[k]->is_short == tag->is_short);
             } else {
