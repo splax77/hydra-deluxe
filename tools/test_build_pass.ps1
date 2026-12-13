@@ -7,7 +7,7 @@ and tools/new_worktree.ps1, which no longer builds.
 
 It compiles nothing and takes no real slot. Every case uses its own slot folder
 in a temporary fixture. The fixture holds a copy of the real build_cpp.ps1,
-build_slot.ps1, cmake_presets.ps1, stale_toolchain.ps1 and CMakePresets.json, with a find_cmake.ps1
+build_slot.ps1, cmake_presets.ps1, stale_toolchain.ps1, build_targets.ps1 and CMakePresets.json, with a find_cmake.ps1
 that hands back a fake cmake. The fake writes down its arguments and what the
 slot folder holds at that moment. The fixture repo is a git repo, so the
 -Repo mode has a commit and changed paths to put in its build record.
@@ -140,7 +140,7 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $fakeRepo 'tools') | Out-Null
     Copy-Item (Join-Path $repoRoot 'build_cpp.ps1') $fakeRepo
     Copy-Item (Join-Path $repoRoot 'CMakePresets.json') $fakeRepo
-    Copy-Item $slotScript, (Join-Path $PSScriptRoot 'cmake_presets.ps1'), (Join-Path $PSScriptRoot 'stale_toolchain.ps1') (Join-Path $fakeRepo 'tools')
+    Copy-Item $slotScript, (Join-Path $PSScriptRoot 'cmake_presets.ps1'), (Join-Path $PSScriptRoot 'stale_toolchain.ps1'), (Join-Path $PSScriptRoot 'build_targets.ps1') (Join-Path $fakeRepo 'tools')
     $fakeCMake = Join-Path $fixture 'fake_cmake.ps1'
     Set-Content (Join-Path $fakeRepo 'tools\find_cmake.ps1') "function Find-CMake { '$fakeCMake' }"
     Set-Content $fakeCMake @'
@@ -158,6 +158,8 @@ exit 0
     $env:PATH = "$fixture;$env:PATH"
     # A git repo, so the -Repo mode has a commit and changed paths to record.
     Set-Content (Join-Path $fakeRepo 'notes.txt') 'first'
+    # The build folders, and the build_log files a build writes in them, stay out of the record's dirty list.
+    Set-Content (Join-Path $fakeRepo '.gitignore') 'build-*/'
     Invoke-Git $fakeRepo @('init', '-q', '-b', 'main') | Out-Null
     Invoke-Git $fakeRepo @('add', '-A') | Out-Null
     Invoke-Git $fakeRepo @('commit', '-q', '-m', 'fixture') | Out-Null
@@ -329,7 +331,7 @@ exit 0
     $said = Get-CMakeLines
     Check ($r.Code -eq 0) "with a pass: exit $($r.Code):`n$($r.Text)"
     Check ($said.Count -eq 3 -and @($said | Where-Object { $_ -notmatch 'locks=1 claimed=1 ' }).Count -eq 0) "with a pass: every cmake step should run inside one claimed lock:`n$($said -join "`n")"
-    Check ($said.Count -eq 3 -and (Test-TargetBuildLine $said[2]) -and $said[2] -match ' -lowPriority \|') "with a pass: the third step should be the build of hydra_tests at low priority:`n$($said -join "`n")"
+    Check ($said.Count -eq 3 -and (Test-TargetBuildLine $said[2]) -and $said[2] -match ' -lowPriority -flp1:') "with a pass: the third step should be the build of hydra_tests at low priority:`n$($said -join "`n")"
     Check ((Test-ConfigureLine $said[0]) -and $said[0] -notmatch 'lowPriority') "with a pass: the first step should be the configure, not at low priority:`n$($said -join "`n")"
     Check ($said.Count -eq 3 -and $said[1] -match 'ZERO_CHECK' -and $said[1] -notmatch 'lowPriority') "with a pass: the ZERO_CHECK line is wrong:`n$($said -join "`n")"
     Check ((Get-Locks).Count -eq 0) 'with a pass: the slot was not given back'
@@ -552,7 +554,10 @@ try { & $Build -Target hydra_tests } catch { "threw: $_" }
     $respelled = $fakeRepo.ToUpperInvariant().Replace('\', '/') + '/'
     $r = Invoke-Slot @('-Repo', $respelled, '-Preset', 'default', '-Target', 'b,a', '-SlotDir', $script:slots)
     $said = Get-CMakeLines
-    Check ($r.Code -eq 0 -and @($said | Where-Object { $_ -match '^--build .*--target b --target a( |$)' }).Count -eq 1) "-Repo b,a under a pass for a,b: expected one build of both, got exit $($r.Code):`n$($r.Text)`n$($said -join "`n")"
+    # build_cpp.ps1 makes one cmake call per target, in the order given.
+    $builtB = @($said | Where-Object { $_ -match '^--build .*--target b( |$)' }).Count
+    $builtA = @($said | Where-Object { $_ -match '^--build .*--target a( |$)' }).Count
+    Check ($r.Code -eq 0 -and $builtB -eq 1 -and $builtA -eq 1) "-Repo b,a under a pass for a,b: expected one build of each, got exit $($r.Code):`n$($r.Text)`n$($said -join "`n")"
     $records = @(Get-Records $fakeRepo)
     Check ($records.Count -eq $before + 1 -and (Test-SameSet $records[-1].targets @('b', 'a'))) "-Repo b,a: the record does not list the targets built: $($records[-1] | ConvertTo-Json -Compress)"
 
