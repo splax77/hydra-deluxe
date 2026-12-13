@@ -133,6 +133,8 @@ The main session stops writing briefs by hand. It runs this script, which writes
 
 A job with no plan, such as a scout or a small direct request, is built with no plan parts. Its brief holds the user's words and the main session's reading.
 
+A card writer works on past sessions, not on this session's request, and its own page says its prompt only names its batch (`C:\Users\Patrick\.claude\agents\card-writer.md`, lines 9-10). Its brief is built with no user's-words part and no plan parts: `## Where the work is` holds the batch the start-of-session hook names, and nothing else. The brief check (W6) reads it like any other brief.
+
 The script records each brief it builds by its fingerprint, in the session's state folder. A brief edited by hand afterwards has a new fingerprint, so it is no longer a built brief. The script prints the one sentence the launch must use, which names the brief's path.
 
 **Acceptance criteria.**
@@ -144,6 +146,7 @@ The script records each brief it builds by its fingerprint, in the session's sta
 5. A plan read from a worktree path builds the same brief as from the main checkout at the same commit.
 6. A built brief changed by one character no longer matches any recorded fingerprint.
 7. A task of a plan that holds an `## Owner map` is built with no reading part, and a non-empty reading file is refused with a sentence. The user's rule for such briefs is "gives the user's requirement in the user's own words and names the engine values it points at. It never adds the main session's own sentence about how to apply them" (`docs/agents/agent-rules.md:25`), and the reading part would break it.
+8. A card-writer brief builds with only the batch under `## Where the work is`, is recorded, and passes W6. This fails if the builder demands a words file for it.
 
 ### W4: The hand-back lines
 
@@ -203,7 +206,7 @@ When the main session launches an agent with the Agent tool, the prompt must be 
 
 A Workflow call holds a script, so the gate cannot judge it at the call (P15). It judges each Workflow agent at its first tool call instead, as the reviewer check does (P17, P18). The text the agent was given must name exactly one built, cleared brief. If not, every call but its hand-back is refused with the reason. What a Workflow script adds around the brief's path is not judged by the hook (P34), so the claim-checker is given the script too.
 
-A claim-checker's own launch is never held, or nothing could start. Question 2 asks which other agent types are held. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
+A claim-checker's own launch is never held, or nothing could start. Every other agent type is held, card writers included, because the approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs" with no exception by type. A brief the checker faults is rebuilt, and the rebuilt brief is a new fingerprint that needs its own check: the proposal says "A hook makes sure it ran", and a changed brief was not read.
 
 **Acceptance criteria.**
 
@@ -271,17 +274,15 @@ The user approved a proposal that put these five under "Later, or only if those 
 | A firmer cap on session length | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 | A written hard stop for executors | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 
-One more thing is outside what any hook here can see: what the main session types to the user in chat. No hook reads it (P21), and the proposal did not name it. The user has not chosen to leave it out, so question 3 asks.
+One more thing is outside what any hook here can see: what the main session types to the user in chat. No hook reads it (P21), and the proposal did not name it. The user has not chosen to leave it out, so question 2 asks.
 
 ## Questions
 
-1. **Marked quotes only.** The hook judges a quote written with its session id, in the form the rulings already use. It refuses a marked quote you never typed, in a question box, a plan or a brief. It cannot see a plain sentence that says you said something, with no session id. Those are left to the claim-checker before a wave and to the reviewer, who report them to you. What you would see: an invented marked quote is refused on the spot and never reaches you; an unmarked one shows up as a line in the checker's or reviewer's report. The proposal said "no judgement involved", and this is less than that. Is that acceptable, or should the plan stop here?
+1. **Marked quotes only.** The hook judges a quote written with its session id, in the form the rulings already use. It refuses a marked quote you never typed, in a question box, a plan or a brief. It cannot see a plain sentence that says you said something, with no session id. Those are left to the claim-checker before a wave and to the reviewer, who may notice and report them; no required line forces that, and a claim-checker's report goes to the main session, not to you. What you would see: an invented marked quote is refused on the spot and never reaches you; an unmarked one is caught only if a checker or reviewer notices it. The proposal said "no judgement involved", and this is less than that. Is that acceptable, or should the plan stop here?
 
-2. **Which agents wait for the brief check.** As planned, every agent except the claim-checker itself waits. That includes scouts, since case 26 of the T6 report was a research brief, and it includes the card writers that the start-of-session hook asks for. What you would see: one extra Sonnet agent before each wave, including before the card writers on a session that has cards to write, and before a single scout. Should every agent type wait, or should card writers go without a check?
+2. **The main session's chat.** What the main session types to you in chat, such as a go question or a summary of what you said, is read by no hook (P21), and the proposal did not name it. You called the main session "a significant weak spot". As planned, the claim-checker already reads a go question when the main session sends it a draft (P22), but nothing makes the main session send one. What you would see: a chat sentence that misquotes you is caught only if the main session sends it to the checker first. Is that acceptable, or do you want a plan for chat text as well? No hook reads chat today, and whether the harness lets a hook see the main session's chat at all is unchecked; a plan for it would settle that first.
 
-3. **The main session's chat.** What the main session types to you in chat, such as a go question or a summary of what you said, is read by no hook (P21), and the proposal did not name it. You called the main session "a significant weak spot". As planned, the claim-checker already reads a go question when the main session sends it a draft (P22), but nothing makes the main session send one. What you would see: a chat sentence that misquotes you is caught only if the main session sends it to the checker first. Is that acceptable, or do you want a plan for chat text as well?
-
-(A brief the checker faults is not a question. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
+(Which agents wait for the brief check is not a question. The approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs", with no exception by type, so every type but the claim-checker waits, card writers included; W3 gives a card writer its own built form. A brief the checker faults is not a question either. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
 
 ## Promise map
 
@@ -295,7 +296,7 @@ One more thing is outside what any hook here can see: what the main session type
 | A built brief's copied parts equal their sources character for character | W3, criterion 1 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: compare with the words file and `git show` |
 | The main session's additions sit only under their own heading | W3, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: the reading text appears in no other part |
 | A brief edited after it was built or checked is not launched | W6, criterion 1 | "the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: one changed character denies the launch |
-| No agent but a claim-checker starts on a brief no claim-checker cleared | W6, criteria 1, 3 and 7 | question 2 | W6 | `test_brief_gate.py`: uncleared Agent launch denied, uncleared Workflow agent refused, claim-checker passes |
+| No agent but a claim-checker starts on a brief no claim-checker cleared | W6, criteria 1, 3 and 7 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: uncleared Agent launch denied, uncleared Workflow agent refused, claim-checker passes |
 | A faulted brief is not launched until a fresh check clears it | W6, criterion 9 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: a `findings` line records nothing |
 | The words file is written from the transcript and keeps words typed before a compaction | W1, criterion 3 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W1 | `test_users_words.py`: the compaction fixture |
 | The claim-checker flags scope narrowing, in briefs and in question boxes | W8, "The claim-checker's page" | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W8 | The reviewer reads the page against the hook, W8 criterion 2 |
