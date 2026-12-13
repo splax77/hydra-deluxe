@@ -135,16 +135,16 @@ TEST_CASE("doc_shrink: shrink_png keeps every pixel of every checked-in picture"
         INFO(name);
         const std::vector<std::uint8_t> in = hydra::read_file_bytes(images_dir() + "/" + name);
         const hydra::image::DecodedImage before = hydra::image::decode_image(in);
-        REQUIRE_FALSE(before.empty());
+        CHECK_FALSE(before.empty());
 
         const doc_shots::ShrinkResult r = doc_shots::shrink_png(in.data(), in.size(), std::nullopt);
-        REQUIRE(r.ok());
+        CHECK(r.ok());
         CHECK(r.width == before.width);
         CHECK(r.height == before.height);
         CHECK(r.source_height == before.height);
 
         const hydra::image::DecodedImage after = hydra::image::decode_image(r.png);
-        REQUIRE_FALSE(after.empty());
+        CHECK_FALSE(after.empty());
         CHECK(after.width == before.width);
         CHECK(after.height == before.height);
         CHECK(after.rgba == before.rgba);
@@ -162,12 +162,12 @@ TEST_CASE("doc_shrink: shrink_png keeps exactly the rows from the cut row down")
     for (const int row : {1, before.height / 2, before.height - 1}) {
         INFO("row " << row);
         const doc_shots::ShrinkResult r = doc_shots::shrink_png(in.data(), in.size(), row);
-        REQUIRE(r.ok());
+        CHECK(r.ok());
         CHECK(r.width == before.width);
         CHECK(r.height == before.height - row);
         CHECK(r.source_height == before.height);
         const hydra::image::DecodedImage after = hydra::image::decode_image(r.png);
-        REQUIRE_FALSE(after.empty());
+        CHECK_FALSE(after.empty());
         CHECK(after.width == before.width);
         CHECK(after.height == before.height - row);
         CHECK(after.rgba == rows_from(before, row));
@@ -221,8 +221,8 @@ TEST_CASE("doc_shrink: the exe re-saves the checked-in pictures in place, within
         total += size;
         CHECK(size <= kUserFileLimit);
         const auto line = size_line(run, name);
-        REQUIRE(line.has_value());
-        CHECK(line->find("OVER") == std::string::npos);
+        CHECK(line.has_value());
+        if (line.has_value()) CHECK(line->find("OVER") == std::string::npos);
 
         const hydra::image::DecodedImage after = hydra::image::decode_image(hydra::read_file_bytes(path));
         CHECK(after.width == before[name].width);
@@ -300,7 +300,8 @@ TEST_CASE("doc_shrink: the exe fails a folder over the user's folder limit") {
     for (const std::string& name : names) {
         INFO(name);
         const auto line = size_line(run, name);
-        REQUIRE(line.has_value());
+        CHECK(line.has_value());
+        if (!line.has_value()) continue;
         CHECK(line->find("OVER") == std::string::npos);
     }
     testtemp::remove_dir(dir);

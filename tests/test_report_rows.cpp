@@ -113,7 +113,7 @@ std::vector<std::string> fill_store(store::RecordStore& store,
             corpus::scanned_entry(c.chart, "Title " + std::to_string(files.size()));
         // Each chart is its own chart: two files with one md5 would be one.
         INFO(c.chart);
-        REQUIRE(std::find(ids.begin(), ids.end(), entry.md5) == ids.end());
+        CHECK(std::find(ids.begin(), ids.end(), entry.md5) == ids.end());
         ids.push_back(entry.md5);
         library.push_back(std::move(entry));
         files.push_back(c.chart);
@@ -213,7 +213,8 @@ TEST_CASE("report rows: a tied top-score variant is optimal too") {
     for (const report::ReportRow& r : rows) {
         INFO(r.hyhash << " path " << r.path);
         const auto best = best_score.find(r.hyhash);
-        REQUIRE(best != best_score.end());
+        CHECK(best != best_score.end());
+        if (best == best_score.end()) continue;
         CHECK(r.optimal == (r.score == best->second));
         if (r.optimal) ++optimal_rows[r.hyhash];
         else ++below;
@@ -245,7 +246,7 @@ TEST_CASE("collect_rows: the row list is sized to its rows") {
         report::ReportOptions options = fixture_options(4);
         options.max_paths = max_paths;
         const report::CollectedRows collected = report::collect_rows(store, options);
-        REQUIRE_FALSE(collected.rows.empty());
+        CHECK_FALSE(collected.rows.empty());
         CHECK(collected.rows.capacity() == collected.rows.size());
         const report::GeneratedReport page = report::generate_report(store, options);
         CHECK(page.paths.capacity() == page.paths.size());
@@ -377,7 +378,8 @@ TEST_CASE("path report: a saved figure below 0 shows no timing and the none tier
         const auto row = std::find_if(rows.begin(), rows.end(), [&p](const report::ReportRow& r) {
             return r.path == p.path && r.rank == p.rank;
         });
-        REQUIRE(row != rows.end());
+        CHECK(row != rows.end());
+        if (row == rows.end()) continue;
         INFO("path " << p.path);
         CHECK(row->ms == shown_timing(p.hardest_ms));
         if (p.hardest_ms && *p.hardest_ms < 0.0) {
@@ -404,7 +406,8 @@ TEST_CASE("all_paths lists paths best first on every corpus chart") {
         INFO(chart);
         // Every corpus chart has Expert drum notes, so an empty song here is a
         // broken read: it fails instead of leaving the chart out.
-        REQUIRE_FALSE(corpus::song(chart, settings.reading(), settings.rules).is_empty());
+        CHECK_FALSE(corpus::song(chart, settings.reading(), settings.rules).is_empty());
+        if (corpus::song(chart, settings.reading(), settings.rules).is_empty()) continue;
         const std::vector<const Path*> all = corpus::analyzed(chart, settings).all_paths();
         for (size_t i = 1; i < all.size(); ++i) {
             INFO("path " << i);
@@ -1175,8 +1178,8 @@ TEST_CASE("nothing_under_settings frames the chart mode, the cap and the fills")
         CHECK(s.rfind(report::kNothingUnderSettings, 0) == 0);
         const size_t mode_at = s.find("(" + c.mode + ", ");
         const size_t cap_at = s.find("SP cap " + group_thousands(c.cap));
-        REQUIRE(mode_at != std::string::npos);
-        REQUIRE(cap_at != std::string::npos);
+        CHECK(mode_at != std::string::npos);
+        CHECK(cap_at != std::string::npos);
         CHECK(mode_at < cap_at);
         // The other chart mode is not named, nor any fill rule but the given one.
         CHECK(s.find(c.mode == expert_mode ? hard_mode : expert_mode) == std::string::npos);
@@ -1186,7 +1189,7 @@ TEST_CASE("nothing_under_settings frames the chart mode, the cap and the fills")
         }
         if (c.fills.empty()) continue;
         const size_t fills_at = s.find(c.fills);
-        REQUIRE(fills_at != std::string::npos);
+        CHECK(fills_at != std::string::npos);
         CHECK(cap_at < fills_at);
     }
 }

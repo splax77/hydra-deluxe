@@ -422,7 +422,7 @@ TEST_CASE("preview timeline: the window moves every x by the view's start") {
     REQUIRE(a.fills.size() == b.fills.size());
     for (size_t i = 0; i < a.fills.size(); ++i) {
         CAPTURE(i);
-        REQUIRE(a.fills[i].fill == b.fills[i].fill);
+        CHECK(a.fills[i].fill == b.fills[i].fill);
         CHECK(b.fills[i].x == doctest::Approx(a.fills[i].x - shift));
     }
     REQUIRE_FALSE(a.bands.empty());
@@ -569,10 +569,11 @@ TEST_CASE("preview timeline: every corpus best path shades its saved row exactly
         check_saved_enough(s, l);
         if (!tick || l.saved_enough.empty()) continue;
         ++ready;
-        REQUIRE(s.timing.has_value());
+        CHECK(s.timing.has_value());
+        if (!s.timing.has_value()) continue;
         float start = x_at(l, s.timing->ms_index().at(*tick));
         for (const ui::TimelineBand& b : l.bands) start = (std::max)(start, b.rect.x1);
-        REQUIRE(l.saved_enough.size() == 1);
+        CHECK(l.saved_enough.size() == 1);
         CHECK(l.saved_enough[0].x0 == doctest::Approx(start));
         CHECK(l.saved_enough[0].x1 == doctest::Approx(l.saved_line.back().x));
     }
@@ -635,13 +636,14 @@ TEST_CASE("preview timeline: the Path Builder's path with no activation shades f
         if (!tick) continue;
         CAPTURE(chart);
         found = true;
-        REQUIRE(empty.walk_activations().empty());
+        CHECK(empty.walk_activations().empty());
         const app::PreviewScene s = app::build_preview_scene(
             song, &empty, cfg.sp_cap, cfg.rules, app::song_length_ms(store::ChartTimingMeta{}, song));
-        REQUIRE(s.activations.empty());
-        REQUIRE(s.trailing_bank_ticks == empty.trailing_bank_ticks);
+        CHECK(s.activations.empty());
+        CHECK(s.trailing_bank_ticks == empty.trailing_bank_ticks);
         const ui::TimelineLayout l = whole_song_layout(s, metrics());
-        REQUIRE(l.saved_enough.size() == 1);
+        CHECK(l.saved_enough.size() == 1);
+        if (l.saved_enough.size() != 1) continue;
         CHECK(l.saved_enough[0].x0 == doctest::Approx(x_at(l, s.timing->ms_index().at(*tick))));
         CHECK(l.saved_enough[0].x1 == doctest::Approx(l.saved_line.back().x));
         // Against the drawn meter: a failure here means the ready tick and

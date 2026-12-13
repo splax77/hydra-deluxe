@@ -206,7 +206,7 @@ TEST_CASE("rules: every key in the file is read") {
     for (const core::RulesField& f : core::rules_fields()) {
         CAPTURE(f.name);
         const core::Rules moved = with_field_moved(defaults, f);
-        REQUIRE(field_value_text(moved, f) != field_value_text(defaults, f));
+        CHECK(field_value_text(moved, f) != field_value_text(defaults, f));
         const core::Rules r = app::load_rules_file(write_rules("key_one", field_line(moved, f)));
         CHECK(field_value_text(r, f) == field_value_text(moved, f));
         CHECK(r.fingerprint() == moved.fingerprint());
@@ -309,7 +309,8 @@ TEST_CASE("rules: the leeway decides whether a plain backend row is counted") {
         CHECK(rr.rating.row.summarystr(false, std::nullopt, just_above(off)) == tiers.front().name);
         const std::optional<std::string> tag = tag_after(
             rr.rating.row.summarystr(false, std::nullopt, off), tier_for(off, tiers).first);
-        REQUIRE(tag.has_value());
+        CHECK(tag.has_value());
+        if (!tag.has_value()) continue;
         CHECK_FALSE(tag->empty());
         tags.insert(*tag);
     }
@@ -329,13 +330,13 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
     // A plain row the engine counts needs nothing.
     for (double off : {-100.0, -5.0, 0.0, lw / 2, just_inside}) {
         CAPTURE(off);
-        REQUIRE(core::counted_without_squeeze(off, lw));
+        CHECK(core::counted_without_squeeze(off, lw));
         CHECK(backend_row_timing(off, false, lw) == 0.0);
     }
     // A plain row it does not count needs its offset early.
     for (double off : {lw, lw + 50.0}) {
         CAPTURE(off);
-        REQUIRE_FALSE(core::counted_without_squeeze(off, lw));
+        CHECK_FALSE(core::counted_without_squeeze(off, lw));
         CHECK(backend_row_timing(off, false, lw) == off);
     }
     // Inside SP the squeezed-out row needs its SqOut's late hit: how far it
@@ -440,7 +441,8 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
             const std::optional<std::string> tag =
                 tag_after(row.summarystr(true, std::nullopt, lw),
                           tier_for(backend_row_timing(off, true, lw), tiers).first);
-            REQUIRE(tag.has_value());
+            CHECK(tag.has_value());
+            if (!tag.has_value()) continue;
             CHECK(tag->empty() == counted);
         }
         if (counted) continue;
@@ -450,7 +452,8 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
             const std::optional<std::string> tag =
                 tag_after(row.summarystr(squeezed_out, std::nullopt, lw),
                           tier_for(backend_row_timing(off, squeezed_out, lw), tiers).first);
-            REQUIRE(tag.has_value());
+            CHECK(tag.has_value());
+            if (!tag.has_value()) continue;
             CHECK_FALSE(tag->empty());
             tags.insert(*tag);
         }
@@ -489,7 +492,8 @@ TEST_CASE("BackendSqueeze::summarystr: the tier edges for both row kinds") {
             b.offset_ms = c.first;
             const std::optional<std::string> tag =
                 tag_after(b.summarystr(false, std::nullopt, 0.0), c.second);
-            REQUIRE(tag.has_value());
+            CHECK(tag.has_value());
+            if (!tag.has_value()) continue;
             CHECK_FALSE(tag->empty());
             plain_tags.insert(*tag);
         }
@@ -677,7 +681,7 @@ TEST_CASE("rules: the engine's tied count matches the recount") {
         ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules());
         std::vector<Path> paths;
         REQUIRE_NOTHROW(paths = run_search(graph, EngineOptions{}));
-        REQUIRE_FALSE(paths.empty());
+        CHECK_FALSE(paths.empty());
         for (const Path& p : paths) CHECK(p.tied_pathcount() >= 1);
         if (++charts == kSample) break;
     }
