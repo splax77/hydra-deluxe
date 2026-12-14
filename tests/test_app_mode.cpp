@@ -336,6 +336,33 @@ TEST_CASE("app mode: Stage Tour starts no dmleaderboards comparison") {
     CHECK(app.dm_report_job == nullptr);
 }
 
+// While a switch from Clone Hero waits, the toolbar still draws the
+// comparison's button (dm_comparison_shown), and no route starts one. It
+// fails if the button's check follows the wait, or if the wait lets a
+// comparison start.
+TEST_CASE("app mode: a waiting switch from Clone Hero keeps the comparison's button and starts none") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_dm_waiting_switch");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.dm_comparison_shown());
+    REQUIRE(app.dm_comparison_offered());
+    // No tick: the switch waits with Clone Hero still the open mode.
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    REQUIRE(app.mode_switch_pending());
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+
+    CHECK(app.dm_comparison_shown());
+    CHECK_FALSE(app.dm_comparison_offered());
+    app.start_dm_report("123", "Someone");
+    CHECK(app.dm_report_job == nullptr);
+    CHECK_FALSE(app.dm_report.window_open);
+}
+
 // The install search reads Steam's library list and, in a test, the
 // PathOverrides install folder; never a folder from the settings file. A
 // Stage Tour file that still names a real install in an old stage_tour_folder

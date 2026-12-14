@@ -1090,9 +1090,9 @@ void AppState::request_dm_report() {
     launch_dm_report();
 }
 
-bool AppState::dm_comparison_offered() const {
-    return game_mode() == app::GameMode::CloneHero && !pending_mode_;
-}
+bool AppState::dm_comparison_shown() const { return game_mode() == app::GameMode::CloneHero; }
+
+bool AppState::dm_comparison_offered() const { return dm_comparison_shown() && !pending_mode_; }
 
 void AppState::launch_dm_report() {
     // Every route to a comparison build comes here; Stage Tour has none.

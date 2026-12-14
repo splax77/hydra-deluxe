@@ -760,9 +760,13 @@ public:
     void start_scan();
     void start_batch(bool redo);
     void start_dm_fetch();  // loads the dmleaderboards user list
-    // Whether a dmleaderboards comparison may be built: only in Clone Hero,
-    // whose song ids the leaderboard keys on (app/dm_report.h), and not
-    // while a mode switch waits to finish. start_dm_report and every build
+    // Whether the open mode has a dmleaderboards comparison: only Clone Hero,
+    // whose song ids the leaderboard keys on (app/dm_report.h). The toolbar
+    // draws its button on every frame this holds, a mode switch's wait
+    // included, so the row keeps its place until the swap.
+    bool dm_comparison_shown() const;
+    // Whether a dmleaderboards comparison may be built: dm_comparison_shown,
+    // and no mode switch waits to finish. start_dm_report and every build
     // (launch_dm_report) ask here, so in Stage Tour no route starts one.
     bool dm_comparison_offered() const;
     // A player picked in the picker (D103 item 8): remembers the player, opens

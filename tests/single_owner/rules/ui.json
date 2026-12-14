@@ -2236,8 +2236,8 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return game_mode() == app::GameMode::CloneHero && !pending_mode_;",
-          "why": "P5: dm_comparison_offered, the dmleaderboards comparison is Clone Hero's"
+          "line_text": "bool AppState::dm_comparison_shown() const { return game_mode() == app::GameMode::CloneHero; }",
+          "why": "P5: dm_comparison_shown, the dmleaderboards comparison is Clone Hero's"
         },
         {
           "file": "src/ui/app_state.h",

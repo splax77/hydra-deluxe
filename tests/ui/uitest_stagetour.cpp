@@ -6,6 +6,7 @@
 // expected value is the engine's stored record or the owner function that
 // builds the label, never a typed copy of what the screen says.
 
+#include <algorithm>  // find
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -1052,8 +1053,8 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
 // theme's disabled button colour (kDisabledButtonColor) through their own
 // checks, and the open mode's button, the analysis settings button, "Manage
 // folders..." and the search box draw the colours they drew with no switch
-// waiting. It fails if the lock greys the whole window, or if the three stay
-// live.
+// waiting, and so does "Compare with dmleaderboards...". It fails if the lock
+// greys the whole window, or if the three stay live.
 void test_mode_switch_lock_look(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1063,7 +1064,8 @@ void test_mode_switch_lock_look(ImGuiTestContext* ctx) {
     const ImU32 grey = ImGui::GetColorU32(hydra::ui::kDisabledButtonColor);
     const std::string manage = "Manage folders... (" + std::to_string(h.app->settings.chartfolders.size()) + ")";
     const std::vector<std::string> greyed = {"Stage Tour", "Scan library", "Analyze library..."};
-    const std::vector<std::string> unchanged = {"Clone Hero", "###analysissettings", manage, "**/##search"};
+    const std::vector<std::string> unchanged = {"Clone Hero", "###analysissettings", manage, "**/##search",
+                                                "Compare with dmleaderboards..."};
 
     const auto colours = [&](const std::vector<std::string>& refs) {
         ctx->SetRef("//Hydra");
@@ -1102,6 +1104,128 @@ void test_mode_switch_lock_look(ImGuiTestContext* ctx) {
 
     gate.open();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30));
+}
+
+// Every control the toolbar row can draw in either mode, then the library
+// header's search box, its clear button and the open library's chips, each
+// as a ref under //Hydra. The chips' refs carry the counts the library holds
+// now (chip_label), so a later frame is looked up under the same counts.
+std::vector<std::string> toolbar_and_header_refs(const hydra::ui::AppState& app) {
+    std::vector<std::string> refs = {"Clone Hero",
+                                     "Stage Tour",
+                                     "Manage folders... (" + std::to_string(app.settings.chartfolders.size()) + ")",
+                                     "Scan library",
+                                     "Analyze library...",
+                                     "Compare with dmleaderboards...",
+                                     "###analysissettings",
+                                     "Open path report",
+                                     "Building path report...",
+                                     "**/##search",
+                                     "**/X##clearsearch"};
+    using hydra::ui::StatusChip;
+    for (StatusChip chip : {StatusChip::All, StatusChip::NotAnalyzed, StatusChip::Stale, StatusChip::Analyzed,
+                            StatusChip::CantAnalyze})
+        refs.push_back("**/" + hydra::ui::chip_label(chip, app.library.counts().of(chip)));
+    return refs;
+}
+
+// The rectangle each of `refs` had on the last frames, or nullopt for one no
+// recent frame drew.
+std::vector<std::optional<ImRect>> drawn_rects(ImGuiTestContext* ctx, const std::vector<std::string>& refs) {
+    ctx->SetRef("//Hydra");
+    std::vector<std::optional<ImRect>> out;
+    for (const std::string& ref : refs) {
+        const ImGuiTestItemInfo info = ctx->ItemInfo(ref.c_str(), ImGuiTestOpFlags_NoError);
+        out.push_back(info.ID != 0 ? std::optional<ImRect>(info.RectFull) : std::nullopt);
+    }
+    return out;
+}
+
+// One held switch: the rectangles of toolbar_and_header_refs on the frames
+// before a click on the mode segment `label`, then on frames drawn while the
+// switch's open is held. Each control drawn before the click is drawn on the
+// held frames with the same rectangle, and each one not drawn before is not
+// drawn then either. `must_draw` names refs the frames before the click must
+// draw, so the check covers them. Lets the open go and waits for the switch.
+void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
+                          const std::vector<std::string>& must_draw) {
+    Harness& h = harness(ctx);
+    const GameMode from = h.app->game_mode();
+    // A status line under the toolbar fades on its own clock and moves the
+    // library header when it goes, so none is left to fade during the wait.
+    h.app->dismiss_status();
+    mouse_to_corner(ctx);
+    ctx->Yield(3);
+    const std::vector<std::string> refs = toolbar_and_header_refs(*h.app);
+    const std::vector<std::optional<ImRect>> before = drawn_rects(ctx, refs);
+    if (ctx->IsError()) return;
+    for (const std::string& ref : must_draw) {
+        const size_t i = static_cast<size_t>(std::find(refs.begin(), refs.end(), ref) - refs.begin());
+        if (i >= refs.size() || !before[i].has_value())
+            IM_ERRORF("\"%s\" is not drawn before the click to %s", ref.c_str(), label);
+    }
+    if (ctx->IsError()) return;
+
+    OpenGate gate(OpenHold::LibraryRead);
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick(label);
+    IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() > 0; }, kSwitchWaitSeconds), );
+    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == from, );
+    // More than the frames the test engine keeps an item it last saw, so a
+    // control the held frames no longer draw reads as not drawn.
+    mouse_to_corner(ctx);
+    ctx->Yield(3);
+    IM_CHECK_RETV(h.app->mode_switch_pending(), );
+    const std::vector<std::optional<ImRect>> held = drawn_rects(ctx, refs);
+    if (ctx->IsError()) return;
+    for (size_t i = 0; i < refs.size(); ++i) {
+        const char* ref = refs[i].c_str();
+        if (before[i].has_value() && !held[i].has_value()) {
+            IM_ERRORF("switch to %s: \"%s\" vanishes while the switch waits", label, ref);
+        } else if (!before[i].has_value() && held[i].has_value()) {
+            IM_ERRORF("switch to %s: \"%s\" appears while the switch waits", label, ref);
+        } else if (before[i].has_value()) {
+            const ImRect& a = *before[i];
+            const ImRect& b = *held[i];
+            if (a.Min.x != b.Min.x || a.Min.y != b.Min.y || a.Max.x != b.Max.x || a.Max.y != b.Max.y)
+                IM_ERRORF("switch to %s: \"%s\" moves from (%.1f,%.1f)-(%.1f,%.1f) to (%.1f,%.1f)-(%.1f,%.1f) while "
+                          "the switch waits",
+                          label, ref, a.Min.x, a.Min.y, a.Max.x, a.Max.y, b.Min.x, b.Min.y, b.Max.x, b.Max.y);
+        }
+    }
+    if (ctx->IsError()) return;
+
+    gate.open();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, to); }, kSwitchWaitSeconds));
+}
+
+// While a switch waits on its held open, in each direction, every control the
+// toolbar row and the library header drew on the frames before the click is
+// drawn at the same place and size, and nothing new is drawn there
+// (expect_toolbar_stays). Both modes' libraries are scanned first, so each
+// side draws its header and its path report button. It fails if a control
+// such as "Compare with dmleaderboards..." stops being drawn while a switch
+// from Clone Hero waits, so the controls after it slide left, or if any
+// control appears, vanishes or moves before the swap.
+void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const StageTourInstalled install(h);
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+    if (ctx->IsError()) return;
+
+    expect_toolbar_stays(ctx, "Stage Tour", GameMode::StageTour,
+                         {"Clone Hero", "Stage Tour", "Scan library", "Compare with dmleaderboards...",
+                          "###analysissettings", "**/##search"});
+    if (ctx->IsError()) return;
+    expect_toolbar_stays(ctx, "Clone Hero", GameMode::CloneHero,
+                         {"Clone Hero", "Stage Tour", "Scan library", "###analysissettings", "**/##search"});
 }
 
 // ---- Every frame of a switch between Clone Hero and Stage Tour ----
@@ -1354,6 +1478,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-locks-the-window", test_mode_switch_locks_the_window},
         {"mode-switch-slow-open-box", test_mode_switch_slow_open_box},
         {"mode-switch-lock-look", test_mode_switch_lock_look},
+        {"mode-switch-toolbar-stays", test_mode_switch_toolbar_stays},
         {"mode-switch-every-frame", test_mode_switch_every_frame},
     };
     return tests;
