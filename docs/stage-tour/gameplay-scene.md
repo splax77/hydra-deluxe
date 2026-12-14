@@ -158,3 +158,95 @@ The microphone has its own latency setting, `MicrophoneInputLatency`, in the pro
 The two scene values are **unknown**. When the spread of the kept samples is above another scene value, the screen shows `Menu.Calibration.Minigame.ResultHighVariance` instead. `AcceptResults` (0x4B7A5E0) writes the result to a setting picked in the scene, so whether a given minigame sets the input, audio or video number is **unknown**.
 
 **The calibration screens hide the score.** `AdjustTab.ResetInputTestState` (0x4B78EF0), `AdjustTab.StartTestingInputs` (0x4B79290), `InputDeviceCalibrationAdjust.ResetState` (0x4BA17E0) and its `ResetInputTestState` (0x4BA15A0) set the highway's HUD to show only the judgements, the hit window, the accuracy meter and the accuracy stats (the value 3840, `HUD_VISIBILITY` in the dump).
+
+## 6. Settings and profiles
+
+### The files
+
+**The game keeps one file per kind of data in one save folder.** `GlobalVariables.SingletonAwake` joins the save folder (`FileHelper.SaveDataPath`) with each file name: `controls.json` for the input bindings, `profiles.json` for the player profiles, `settings.json` for the settings, `cosmetics.bin` and `achievements.bin`, and a `leveling` folder. The save folder and the other save files are on [data-and-saves.md](data-and-saves.md).
+
+**Every save writes a temp file first and keeps the old file as a backup.** `FileHelper.SaveFile` (0x49AF4A0) writes `<name>.tmp`, then `FileHelper.ReplaceWithBackup` (0x49AF100) swaps it in and keeps the previous file as `<name>.bak`. When a file will not load, `FileHelper.TryLoadFile` (0x49AFA70) tries the `.tmp` and `.bak` files and logs `Recovered "<path>" from "<recoveryPath>"` if one loads.
+
+### settings.json
+
+**A missing or unreadable settings file gives the defaults.** `SettingsManager.LoadRoutine.<Begin>b__6_0` (0x4AD0A20) uses a fresh `SettingsContainer` when the load fails. Saving before the file was loaded writes nothing (`SettingsManager.Save`, 0x4ADB0A0).
+
+**The defaults that matter for play** come from `SettingsContainer..ctor` (0x4ADAAB0); a field it does not write starts at 0 or off:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AudioCalibration`, `VideoCalibration` | 0 ms | move `SongTime` and `VisualTime` (section 1) |
+| `NoFail` | off | see [Failing and No Fail](README.md#failing-and-no-fail) |
+| `EnableModifiers` | **off** | shows the modifier button (below) |
+| `DisableVenues` | off | loads the empty venue (section 2) |
+
+The rest are frame rate, volume, graphics, language, crossplay and bookkeeping. The ranges and steps of the menu's sliders are in Unity assets, not code (**unknown**).
+
+**After loading, two checks adjust the settings** (`LoadRoutine.<Begin>d__6.MoveNext`, 0x4ADE9F0). First, when the saved graphics version differs from the game's, `ValidateGraphicsSettings` (0x4ADA360) picks a graphics preset by the machine's video memory and overwrites the eleven graphics fields. Second, crossplay stays on only while the platform allows it (`ValidateCrossplaySetting`, 0x4ADA290). Neither touches the calibration, No Fail or Enable modifiers.
+
+### profiles.json and the player profile
+
+**`profiles.json` is a JSON list of player profiles** (`PlayerContainer.Load`, 0x4B0A980). There are 4 player slots (`PLAYER_SLOTS`). One profile is the main one; if none is marked main, the game makes a new one (`CreateMainProfile`, 0x4B0A480).
+
+**A profile holds a player's instrument, difficulty, modifiers and display choices** (`Profile..ctor`, 0x48C48A0). The ones that matter for play, with their defaults:
+
+| Field | Default |
+|---|---|
+| `Instrument` | 0, five-fret guitar |
+| `Difficulty` | **1, Easy** |
+| `Modifiers` | none |
+| `LeftyFlip`, `ColorShuffle` | off |
+| `TrackSpeed` | 0, which means automatic speed |
+| `ShowHitWindow`, `ShowAccuracyMeter`, `ShowAccuracyStats` | off |
+| `PairedMidiDevice` | none |
+| `ControlSchemes` | the chosen control scheme per device |
+| `InputCalibration` | the input calibration per device layout name (section 5) |
+
+**Old profiles with a track speed of 8 are moved to automatic.** `Profile.MigrateSaveData` (0x48C40E0) runs on profiles saved before version 26111600. When `TrackSpeed` is about 8.0 (the constant at RVA 0x6106FCC), it sets it to 0. That the compare is an "about equal" test like Unity's `Mathf.Approximately` is **inferred** from its machine code.
+
+### Instruments and difficulties
+
+**Pro Drums and four-lane drums are the same game mode.** `InstrumentEnumExtensions.ToGameMode` (0x4C61290) maps both drum instruments (20 and 21) to game mode 5. So they share one modifier list.
+
+**Expert+ exists only on drums.** `SupportsExpertPlus` (0x4C611C0) is true only for the two drum instruments. `Profile.GetInstrumentSelection` (0x48C3FA0) caps a stored difficulty above Expert to Expert on any other instrument.
+
+**The difficulty menu never offers Beginner.** `BaseDifficultySelectPanelMenu` holds two lists, read from `global-metadata.dat`: Easy to Expert, and Easy to Expert+. `SelectDifficulty` (0x4944010) shows the Expert+ list only for the two drum instruments. A profile can still hold Beginner in its file; nothing read here removes it.
+
+**The instrument menu offers seven instruments at most**, in the order the player's controller ranks them. The allowed set is guitar, rhythm, four-lane drums, Pro Drums, the two pads and vocals (`BaseDifficultySelectPanelMenu` static constructor, 0x4944CA0). `InputManager.PlayerInputs.RefreshSupportedInstruments` (0x49A8070) builds the player's list from what the control scheme maps, sorted by the scheme's ordering numbers. Vocals is added when the profile has a paired microphone. Outside Karaoke, when the profile's instrument is not in that list, the menu switches it to the list's first instrument (`OnRefresh`, 0x4943320). In Karaoke it is always vocals.
+
+### Quickplay modifiers
+
+**Each game mode has one fixed list of modifiers** (`NoteModifierSets.GetModifiers`, 0x4C6A9C0). The arrays are built in the static constructor (0x4C6AD00); the decompile drops their contents, so they were read from the machine code and the data blobs in `global-metadata.dat`.
+
+| Game mode | Allowed modifiers |
+|---|---|
+| guitar and bass | All Strums, All HOPOs, All Taps, HOPOs to Taps, Taps to HOPOs, GY Flips, RB Flips, To The Left, To The Right, Double Notes, Mirror Notes, Note Shuffle |
+| drums (four-lane and Pro) | No Kicks |
+| gamepads | Mirror Notes |
+| vocals | Unpitched Only, Auto Stage Power, Octave Enforcement |
+| vocals in Karaoke | Unmute Vocal Track, Performance Mode, No Score |
+| vocals in Judgements | Unpitched Only, Octave Enforcement |
+
+The names are the code's enum names (`NoteModifier` in the dump), split into words. [No Kicks](README.md#no-kicks) on the main page says what the drum one does.
+
+**Some modifiers exclude each other.** Choosing one modifier in a group turns the others off (`NoteModifierSets._conflictGroups`; `GetConflicts`, 0x4C6A6B0). The groups that touch the lists above are To The Left with To The Right; the five note-style rewrites (All Strums, All HOPOs, All Taps, HOPOs to Taps and Taps to HOPOs); and Unpitched Only with Octave Enforcement. Three more groups hold only run modifiers. The flips, Mirror Notes, Note Shuffle and Double Notes combine freely.
+
+**Four modifiers are global, not the player's.** Unpitched Only, No Score, Performance Mode and Unmute Vocal Track (the bits in 0x710000, `NoteModifierSets.IsGlobal`, 0x4C6ABC0) are passed in by the code that asks for a player's modifiers, not taken from the profile (`Profile.GetModifiers`, 0x48C4060). They are never kept in the profile.
+
+**When the modifier button shows.** `BaseDifficultySelectPanelMenu.OnRefresh` (0x4943320) reads **Enable modifiers**. When it is off, the game clears the profile's modifiers and resets the song speed and the global modifiers. When it is on, the game keeps only the modifiers the instrument allows. The button shows only when the setting is on and the screen either allows shared modifiers or the instrument has a non-global modifier. This adds to the sentence in [No Kicks](README.md#no-kicks): the button can stay hidden even with the setting on. Switching instrument drops any modifier the new instrument does not offer (`EnsureCorrectModifiers`, 0x4942B30).
+
+## 7. How a press becomes a game input
+
+**Every pad press is its own timed event.** The game uses Unity's Input System. The drum map (`FourLaneDrumsMap`) has one action per pad: Kick, Red Pad, Yellow Pad, Blue Pad, Green Pad, and the Yellow, Blue and Green Cymbals, plus three practice controls. Each pad's handler (for example `OnRedPad`, 0x49A75A0) calls `PlayerInputs.HandleGameplayDrum` (0x49A6600) with the pad's number: Kick 0, Red 1, Yellow 2, Blue 3, Green 4, the cymbals 5, 6 and 7. `OnRedPad` and `OnYellowPad` were read; the other six follow the same one-line shape (**inferred**).
+
+**A held pad sends one press.** `HandleGameplayDrum` first checks that the device has been added to the Input System (`InputDevice.get_added`) and that the control is pressed. If either fails, it forgets the control and sends nothing. Otherwise it remembers the control in a set (`_pressedDrums`), and sends a press only when the control was not already in the set. So a pad that reports "pressed" twice without a release sends one press. A release is never sent for drums. The press carries the pad's value, its number and the event's time.
+
+**On to the engine.** `PlayerInputs.SendGameplayInput` (0x49A82F0) drops the press while a loading screen is up, or when it does not come from the player's preferred input set (section 5). Otherwise it stamps the time (section 1) and passes a `GameInput` to the player controller. `DrumsHitLogic.UpdateInputState` (0x4CA3330) then turns the pad number into a one-lane mask (`1 << number`) for note matching. That is the one-lane press [section 5 of the main page](README.md#5-the-hit-window) describes.
+
+**No cymbal, hi-hat or debounce processing was found.** Debounce means ignoring a second press that comes too soon after the first. The three cymbals are three separate actions with their own lanes. A search of the dump for "hihat", "debounce" and "chatter" found only the drummer model's animation list. That holds for the press path and the input processors; other namespaces were not searched (**unverified**). The only guards found are the "already pressed" set above, which is not a time delay, and the input calibration.
+
+**Buttons and axes.** `HandleGameplayButton` (0x49A6400) sends 1.0 when a button is pressed and 0 when it is released (the float at RVA 0x6104C08). The guitar actions are Green 0, Red 1, Yellow 2, Blue 3, Orange 4, Strum Up 8, Strum Down 9, Star Power 10, Tilt 11 and Whammy 12. Gamepads have the five frets, Star Power 5 and Whammy 6. Vocals have Pitch 0, Volume 1, Percussion 2 and Star Power 3.
+
+**Input processors.** A processor is a small filter Unity applies to a binding's value. The game registers four: an absolute-value one (`AbsoluteValueProcessor`, 0x4993C40); a dead-band one that keeps the last value until the new one moves far enough (`NullValueProcessor`, 0x49A4870); a constant integer; and one that only carries a control scheme's settings and changes no value (`ControlSchemeSettingsProcessor`). Their numbers come from the bindings, not code.
+
+**Control schemes.** A control scheme is a named set of bindings for one device layout. The player's own schemes are in `controls.json`; the built-in ones, including which MIDI note is which pad, are game assets (**unknown**). A scheme also carries the instrument ordering numbers used above and `LeftySwapsHatDirections`. Whether anything in the engine reads that last setting was not traced (**unverified**).
