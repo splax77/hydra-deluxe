@@ -613,7 +613,9 @@ public:
     // Whether the song panel holds its rows' places (HeldRow): the open song
     // is analyzing again after its result was shown, as after a setting
     // change. Which requests count as analyzing again is view_reanalysis_'s
-    // to say. Every held row asks here, through detail::draw_held_row.
+    // to say. Every held row asks here, through detail::draw_held_row, and
+    // the Preview tab passes it to PreviewController::open, which keeps its
+    // picture while it holds.
     bool view_holds_space() const;
     // True once the click's job has been collected and nothing waits: the
     // click has settled. The one spelling tests wait on.
