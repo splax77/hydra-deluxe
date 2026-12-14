@@ -222,13 +222,13 @@ Found: 2026-10-03, session cebf3006; listed 2026-10-30 in session b02ab3e6 (the 
 
 ### NL-18 The mix parser accepts spaces or underscores and any integer spelling
 
-Rule: the game's mix parser trims the text, drops one leading [ and a trailing ] if present, turns each underscore into a space, needs the first word to be exactly "mix", reads the next word as an integer (0 Easy to 3 Expert, anything else rejected), then needs the rest to start with "drums". Hydra needs exactly one separator byte of any kind and one digit byte at fixed places.
+Rule: the game's mix parser trims the text, drops one leading [ and a trailing ] if present, turns each underscore into a space, needs the first word to be exactly "mix", reads the next word as an integer (0 Easy to 3 Expert, anything else rejected), then needs the rest to start with "drums". The November build 1.1.0.6161 does the same; 1.0 differs (NL-84). Hydra needs exactly one separator byte of any kind and one digit byte at fixed places.
 Label: Proven in the game's code
-Evidence: `code/6142/mix_parser_215C750.asm` lines 59 (trim), 64 to 84 (brackets), 98 to 174 (underscore to space at lines 167 to 169), 140 to 184 (first word), 204 to 248 (integer parse and the map) and 263 to 290 (starts with "drums"); `code/6142/mix_digit_map_210D990.asm` lines 1 to 18.
-Game code (6142): RVAs `0x215C750` and `0x210D990`, the listings above.
-Hydra: `disco_head` in src/parse/song.cpp lines 302 to 305; `peel_brackets` lines 292 to 296.
-Ruling: open split: see questions page Q-12.
-Found: 2026-10-30, session b02ab3e6 (the reference build).
+Evidence: `code/6142/mix_parser_215C750.asm` lines 59 (trim), 64 to 84 (brackets), 98 to 174 (underscore to space at lines 167 to 169), 140 to 184 (first word), 204 to 248 (integer parse and the map) and 263 to 290 (starts with "drums"); `code/6142/mix_digit_map_210D990.asm` lines 1 to 18. In build 6161: `code/6161/mix_parser_21554E0.asm` lines 64 and 70 (brackets), 102 and 164 (underscore to space), 179 (first word `mix`), 232 and 239 (integer parse and the map) and 286 (starts with "drums"); `code/6161/mix_digit_map_20C6840.asm` lines 1 to 18, the same map. Both listings were made with `ch_facts dis` from the 6161 `GameAssembly.dll` named in `code/6161/disco_apply_2155A00.md`. The library helpers they call (Trim, TryParse, StartsWith and the rest) were named from the dump, not read.
+Game code (6142): RVAs `0x215C750` and `0x210D990`, the listings above. Build 6161: RVAs `0x21554E0` and `0x20C6840`.
+Hydra: `peel_brackets` and `disco_head` in src/parse/song.cpp, from `peel_brackets` to the end of `disco_head`.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("the default should match the behavior in the latest version of clone hero"); the questions page's Q-12 was open before it.
+Found: 2026-10-30, session b02ab3e6 (the reference build); build 6161 read 2026-12-14, session 2a1bdb5f.
 
 ### NL-19 A spaced .chart mix event is a disco marker in the game, not in Hydra
 

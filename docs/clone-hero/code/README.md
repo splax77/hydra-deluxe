@@ -415,6 +415,8 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | first method: lines 56807 to 56861 of the single-file ilspycmd output | the 1.0 disco method and its next-event helper (NL-83) | [code/4045/disco_apply.cs](4045/disco_apply.cs) | 4045 | ilspycmd |
 | first method: lines 45104 to 45120 of the single-file ilspycmd output | the 1.0 .chart and .mid mix-event readers (NL-84) | [code/4045/mix_readers.cs](4045/mix_readers.cs) | 4045 | ilspycmd |
 | 0x2155A00 | disco apply, the November build's twin of 0x215CD50 (body from 0x2155AFA) | [code/6161/disco_apply_2155A00.asm](6161/disco_apply_2155A00.asm) | 6161 | a capstone script in session 2a1bdb5f's scratch folder, not kept |
+| 0x21554E0 | mix parser, the November build's twin of 0x215C750 | [code/6161/mix_parser_21554E0.asm](6161/mix_parser_21554E0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x20C6840 | mix digit map, the November build's twin of 0x210D990 | [code/6161/mix_digit_map_20C6840.asm](6161/mix_digit_map_20C6840.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
 | 0x21597B0 | disco end search, the November build's twin of 0x21600C0 | [code/6161/disco_end_search_21597B0.asm](6161/disco_end_search_21597B0.asm) | 6161 | a capstone script in session 2a1bdb5f's scratch folder, not kept |
 | 0x212D620 | add timesig | [code/6142/add_timesig_212D620.asm](6142/add_timesig_212D620.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x209A70 | baseplayer slot42 | [code/6142/baseplayer_slot42_209A70.asm](6142/baseplayer_slot42_209A70.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
