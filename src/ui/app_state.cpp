@@ -175,7 +175,11 @@ void AppState::collect_store_open() {
             stage_tour_open_error_ = job->failure();
             if (switch_open) {
                 // Clone Hero's store, settings and library never left, so
-                // dropping the switch is the whole way back.
+                // dropping the switch is the whole way back. The song and
+                // the report build the click stopped end as they would have
+                // at the click.
+                release_open_song();
+                report_stopped_by_switch_ = false;
                 pending_mode_.reset();
                 pending_start_.reset();
                 remember_game_mode(app::GameMode::CloneHero);
@@ -470,14 +474,7 @@ void AppState::close_details() {
     // The audio device must stop, and the GPU and decode work must not keep
     // running behind a hidden panel.
     if (preview) preview->close();
-    // A click's analysis that hasn't finished is cancelled, and its result,
-    // even one that finished this frame, is dropped by generation (D87 item
-    // 11). The job writes nothing more once it sees the cancel at one of its
-    // checks before a write (ViewJob::write_results); a write it already made
-    // still reaches the row when the job is collected (take_view_outcome).
-    if (view_job) view_job->cancel();
-    view_pending = false;
-    view_generation.bump();
+    drop_view_job();
     if (viewed.state == ViewedSong::State::Analyzing) {
         viewed = ViewedSong{};
         record_generation.bump();
@@ -488,6 +485,26 @@ void AppState::close_details() {
     details_ui.path_picker = {};
     // The next open looks at the chart file at once.
     details_ui.file_checked_at = -1.0;
+}
+
+void AppState::drop_view_job() {
+    // A click's analysis that hasn't finished is cancelled, and its result,
+    // even one that finished this frame, is dropped by generation (D87 item
+    // 11). The job writes nothing more once it sees the cancel at one of its
+    // checks before a write (ViewJob::write_results); a write it already made
+    // still reaches the row when the job is collected (take_view_outcome).
+    if (view_job) view_job->cancel();
+    view_pending = false;
+    view_generation.bump();
+}
+
+void AppState::release_open_song() {
+    close_details();
+    selected.reset();
+    if (viewed.state != ViewedSong::State::None) {
+        viewed = ViewedSong{};
+        record_generation.bump();
+    }
 }
 
 void AppState::start_view() {
@@ -713,15 +730,16 @@ bool AppState::set_game_mode(app::GameMode mode) {
 void AppState::begin_mode_switch(app::GameMode mode) {
     // An edit not saved yet lands in the old mode's own file.
     flush_settings();
-    // The open song closes, and nothing more is asked of the old store: the
-    // confirm closes, a report build stops (parked until it has), and so
-    // does a comparison.
-    close_details();
-    selected.reset();
-    if (viewed.state != ViewedSong::State::None) {
-        viewed = ViewedSong{};
-        record_generation.bump();
-    }
+    // Nothing more is asked of the old store: the open song's analysis is
+    // cancelled, the confirm closes, a report build stops (parked until it
+    // has), and so does a comparison. The open song's sound stops too. Its
+    // panel stays on screen, locked, until the swap lets it go
+    // (release_open_song), and a report build stopped here still reads as
+    // building until then (path_report_build), so nothing drawn changes at
+    // the click.
+    if (preview) preview->pause();
+    drop_view_job();
+    report_stopped_by_switch_ = path_report_build() == ReportBuild::Building;
     close_batch_confirm();
     report_wait_ = ReportWait::None;
     if (report_job && !report_job->finished()) {
@@ -765,6 +783,9 @@ void AppState::finish_mode_switch() {
     const app::GameMode mode = *pending_mode_;
     StartupSettings start = std::move(*pending_start_);
     pending_start_.reset();
+    // The song panel the wait kept on screen goes with the old mode.
+    release_open_song();
+    report_stopped_by_switch_ = false;
     // Every job left has finished, and each holds the old store: they go
     // before it does, with the reports they built from it.
     scan_job.reset();
@@ -1104,6 +1125,7 @@ void AppState::launch_dm_report() {
 }
 
 ReportBuild AppState::path_report_build() const {
+    if (report_stopped_by_switch_) return ReportBuild::Building;
     if (report_job && !report_job->finished()) return ReportBuild::Building;
     return report_wait_ != ReportWait::None ? ReportBuild::Building : path_report.last;
 }

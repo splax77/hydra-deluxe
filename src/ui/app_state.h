@@ -506,7 +506,8 @@ public:
 
     // Everything that must stop when the song panel closes. It runs once, on
     // the panel's open-to-closed edge (tick() watches it), whatever closed
-    // it: the X, Escape, the Rescan library button, or a new selection. The
+    // it: the X, Escape, the Rescan library button, a new selection, or the
+    // swap that ends a mode switch (release_open_song). The
     // Preview stops and lets go of its audio device, and the click's job is
     // cancelled: nothing is saved for a song whose analysis didn't finish
     // (D87 item 11). Safe to call when closed.
@@ -673,7 +674,8 @@ public:
     DmReportSlot dm_report;
     // Where each report's latest build stands: Building while its job runs
     // (for the path report, also while it waits on a batch or on the batch
-    // confirm before its build), otherwise how the last one ended
+    // confirm before its build, and while a mode switch that stopped its
+    // build waits for the swap), otherwise how the last one ended
     // (ReportSlot::last).
     ReportBuild path_report_build() const;
     ReportBuild dm_report_build() const;
@@ -972,10 +974,21 @@ private:
                           const std::string& open_rules_error,
                           const stagetour::InstallSearch& install);
     // The mode switch's first step, for set_game_mode and a failed Stage
-    // Tour open at a start: closes the open song, stops every job that reads
-    // the store, and records `mode` as pending. Nothing else changes, so the
-    // rest of the frame draws the old mode.
+    // Tour open at a start: stops the open song's sound, stops every job
+    // that reads the store, and records `mode` as pending. Nothing drawn
+    // changes, so every frame until the swap draws the old mode as it was.
     void begin_mode_switch(app::GameMode mode);
+    // A mode switch's begin_mode_switch stopped a path report build that was
+    // under way; path_report_build reads it until the swap or a failed open
+    // ends the switch.
+    bool report_stopped_by_switch_ = false;
+    // close_details for a song a mode switch kept on screen: the panel
+    // closes, and the song is no longer selected or viewed. The swap and a
+    // failed switch's open call it.
+    void release_open_song();
+    // The click's analysis job stops and its result is dropped, for
+    // close_details and begin_mode_switch.
+    void drop_view_job();
     // The second step, from tick() and wait_store_open(): once no job still
     // holds the old store (store_in_use), reads the new mode's settings and
     // rules into pending_start_, searches for the Stage Tour install,

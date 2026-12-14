@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -212,6 +213,21 @@ public:
 
 private:
     ScopedHook seam_;
+};
+
+// Holds every path report build before it reads the store until release(),
+// so a test can look at the building state. The job copies the hold when it
+// is made; the destructor lets any held build go and removes the seam.
+class ReportHold {
+public:
+    ReportHold();
+    ~ReportHold();
+    ReportHold(const ReportHold&) = delete;
+    ReportHold& operator=(const ReportHold&) = delete;
+    void release();
+
+private:
+    std::optional<ScopedHook> seam_;
 };
 
 // Where an OpenGate holds the open, and what lets it go besides open().

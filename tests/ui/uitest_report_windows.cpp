@@ -1308,32 +1308,7 @@ void press_escape_on(ImGuiTestContext* ctx, ImGuiWindow* window) {
     ctx->Yield(2);
 }
 
-// Holds every path report build before it reads the store until release(),
-// so a test can look at the building state. The job copies the hold when it
-// is made; the destructor lets any held build go and removes the seam.
-std::atomic<bool> g_report_release{true};
-class ReportHold {
-public:
-    ReportHold() {
-        g_report_release = false;
-        seam_.emplace(hydra::ui::set_report_hold_for_test, [] {
-            testwait::wait_until([] { return g_report_release.load(); },
-                                 "the test to release the path report's build");
-        });
-    }
-    ~ReportHold() { release(); }
-    ReportHold(const ReportHold&) = delete;
-    ReportHold& operator=(const ReportHold&) = delete;
-    void release() {
-        g_report_release = true;
-        seam_.reset();
-    }
-
-private:
-    std::optional<ScopedHook> seam_;
-};
-
-// A path report build just started under `hold`: the window shows the
+// A path report build just started under `hold` (ReportHold, uitest_harness.h): the window shows the
 // building subtitle with no count, then, once released, the rows.
 void held_build_then_rows(ImGuiTestContext* ctx, ReportHold& hold) {
     Harness& h = harness(ctx);

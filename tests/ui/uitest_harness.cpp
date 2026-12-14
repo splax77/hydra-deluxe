@@ -404,6 +404,27 @@ void ViewGate::open() { g_view_gate_open = true; }
 int ViewGate::started() const { return g_view_gate_started.load(); }
 
 namespace {
+// A static, like the other gates': a report's job keeps its copy of the hold
+// and can outlive the ReportHold.
+std::atomic<bool> g_report_release{true};
+}  // namespace
+
+ReportHold::ReportHold() {
+    g_report_release = false;
+    seam_.emplace(hydra::ui::set_report_hold_for_test, [] {
+        testwait::wait_until([] { return g_report_release.load(); },
+                             "the test to release the path report's build");
+    });
+}
+
+ReportHold::~ReportHold() { release(); }
+
+void ReportHold::release() {
+    g_report_release = true;
+    seam_.reset();
+}
+
+namespace {
 // Statics, like the other gates': the open's job keeps its copy of the gate
 // and can outlive the OpenGate.
 std::atomic<bool> g_open_gate_open{true};

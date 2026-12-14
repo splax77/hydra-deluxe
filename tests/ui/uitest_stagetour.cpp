@@ -1129,8 +1129,12 @@ std::vector<std::string> toolbar_and_header_refs(const hydra::ui::AppState& app)
     return refs;
 }
 
-// The rectangle each of `refs` had on the last frames, or nullopt for one no
-// recent frame drew.
+// The two panes under the toolbar (render_library_and_panel): the library and
+// the song panel, each a child window of //Hydra.
+const std::vector<std::string> kPaneRefs = {"//Hydra/##library", "//Hydra/##songpanel"};
+
+// The rectangle each of `refs`, then each of kPaneRefs, had on the last
+// frames, or nullopt for one no recent frame drew.
 std::vector<std::optional<ImRect>> drawn_rects(ImGuiTestContext* ctx, const std::vector<std::string>& refs) {
     ctx->SetRef("//Hydra");
     std::vector<std::optional<ImRect>> out;
@@ -1138,17 +1142,27 @@ std::vector<std::optional<ImRect>> drawn_rects(ImGuiTestContext* ctx, const std:
         const ImGuiTestItemInfo info = ctx->ItemInfo(ref.c_str(), ImGuiTestOpFlags_NoError);
         out.push_back(info.ID != 0 ? std::optional<ImRect>(info.RectFull) : std::nullopt);
     }
+    for (const std::string& ref : kPaneRefs) {
+        ImGuiWindow* pane = ctx->WindowInfo(ref.c_str(), ImGuiTestOpFlags_NoError).Window;
+        out.push_back(pane != nullptr && pane->WasActive ? std::optional<ImRect>(pane->Rect()) : std::nullopt);
+    }
     return out;
 }
 
-// One held switch: the rectangles of toolbar_and_header_refs on the frames
-// before a click on the mode segment `label`, then on frames drawn while the
-// switch's open is held. Each control drawn before the click is drawn on the
-// held frames with the same rectangle, and each one not drawn before is not
-// drawn then either. `must_draw` names refs the frames before the click must
-// draw, so the check covers them. Lets the open go and waits for the switch.
+// One held switch: the rectangles of toolbar_and_header_refs and of the two
+// panes on the frames before a click on the mode segment `label`, then on
+// frames drawn while the switch waits. Each control or pane drawn before the
+// click is drawn on the held frames with the same rectangle, and each one not
+// drawn before is not drawn then either. The path report button's two labels
+// are two refs, so a label that changes is one that vanishes and one that
+// appears. `must_draw` names refs the frames before the click must draw, so
+// the check covers them. With `report`, a path report build is held under it
+// at the click: the held frames are read once while the switch waits for that
+// stopped build to let go of the old store, then `report` lets it go and they
+// are read again while the new mode's open is held. Lets the open go, waits
+// for the switch, and checks the song panel is gone after the swap.
 void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
-                          const std::vector<std::string>& must_draw) {
+                          const std::vector<std::string>& must_draw, ReportHold* report = nullptr) {
     Harness& h = harness(ctx);
     const GameMode from = h.app->game_mode();
     // A status line under the toolbar fades on its own clock and moves the
@@ -1156,8 +1170,11 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
     h.app->dismiss_status();
     mouse_to_corner(ctx);
     ctx->Yield(3);
-    const std::vector<std::string> refs = toolbar_and_header_refs(*h.app);
-    const std::vector<std::optional<ImRect>> before = drawn_rects(ctx, refs);
+    const std::vector<std::string> item_refs = toolbar_and_header_refs(*h.app);
+    const std::vector<std::optional<ImRect>> before = drawn_rects(ctx, item_refs);
+    // The names of `before`'s entries, in its order.
+    std::vector<std::string> refs = item_refs;
+    refs.insert(refs.end(), kPaneRefs.begin(), kPaneRefs.end());
     if (ctx->IsError()) return;
     for (const std::string& ref : must_draw) {
         const size_t i = static_cast<size_t>(std::find(refs.begin(), refs.end(), ref) - refs.begin());
@@ -1166,47 +1183,69 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
     }
     if (ctx->IsError()) return;
 
+    const auto expect_held = [&](const char* while_what) {
+        // More than the frames the test engine keeps an item it last saw, so
+        // a control the held frames no longer draw reads as not drawn.
+        mouse_to_corner(ctx);
+        ctx->Yield(3);
+        IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == from, );
+        const std::vector<std::optional<ImRect>> held = drawn_rects(ctx, item_refs);
+        if (ctx->IsError()) return;
+        for (size_t i = 0; i < refs.size(); ++i) {
+            const char* ref = refs[i].c_str();
+            if (before[i].has_value() && !held[i].has_value()) {
+                IM_ERRORF("switch to %s: \"%s\" vanishes while %s", label, ref, while_what);
+            } else if (!before[i].has_value() && held[i].has_value()) {
+                IM_ERRORF("switch to %s: \"%s\" appears while %s", label, ref, while_what);
+            } else if (before[i].has_value()) {
+                const ImRect& a = *before[i];
+                const ImRect& b = *held[i];
+                if (a.Min.x != b.Min.x || a.Min.y != b.Min.y || a.Max.x != b.Max.x || a.Max.y != b.Max.y)
+                    IM_ERRORF("switch to %s: \"%s\" moves from (%.1f,%.1f)-(%.1f,%.1f) to (%.1f,%.1f)-(%.1f,%.1f) "
+                              "while %s",
+                              label, ref, a.Min.x, a.Min.y, a.Max.x, a.Max.y, b.Min.x, b.Min.y, b.Max.x, b.Max.y,
+                              while_what);
+            }
+        }
+    };
+
     OpenGate gate(OpenHold::LibraryRead);
     ctx->SetRef("//Hydra");
     ctx->ItemClick(label);
-    IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() > 0; }, kSwitchWaitSeconds), );
-    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == from, );
-    // More than the frames the test engine keeps an item it last saw, so a
-    // control the held frames no longer draw reads as not drawn.
-    mouse_to_corner(ctx);
-    ctx->Yield(3);
-    IM_CHECK_RETV(h.app->mode_switch_pending(), );
-    const std::vector<std::optional<ImRect>> held = drawn_rects(ctx, refs);
-    if (ctx->IsError()) return;
-    for (size_t i = 0; i < refs.size(); ++i) {
-        const char* ref = refs[i].c_str();
-        if (before[i].has_value() && !held[i].has_value()) {
-            IM_ERRORF("switch to %s: \"%s\" vanishes while the switch waits", label, ref);
-        } else if (!before[i].has_value() && held[i].has_value()) {
-            IM_ERRORF("switch to %s: \"%s\" appears while the switch waits", label, ref);
-        } else if (before[i].has_value()) {
-            const ImRect& a = *before[i];
-            const ImRect& b = *held[i];
-            if (a.Min.x != b.Min.x || a.Min.y != b.Min.y || a.Max.x != b.Max.x || a.Max.y != b.Max.y)
-                IM_ERRORF("switch to %s: \"%s\" moves from (%.1f,%.1f)-(%.1f,%.1f) to (%.1f,%.1f)-(%.1f,%.1f) while "
-                          "the switch waits",
-                          label, ref, a.Min.x, a.Min.y, a.Max.x, a.Max.y, b.Min.x, b.Min.y, b.Max.x, b.Max.y);
-        }
+    if (report != nullptr) {
+        // The stopped build still holds the old store, so the new mode's
+        // open has not started.
+        IM_CHECK_RETV(h.app->mode_switch_pending() && gate.started() == 0, );
+        expect_held("the stopped path report still holds the old library");
+        if (ctx->IsError()) return;
+        report->release();
     }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() > 0; }, kSwitchWaitSeconds), );
+    expect_held("the new library opens");
     if (ctx->IsError()) return;
 
     gate.open();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, to); }, kSwitchWaitSeconds));
+    if (ctx->IsError()) return;
+    // At the swap the old mode's song goes with it.
+    ctx->Yield(3);
+    ImGuiWindow* panel = ctx->WindowInfo("//Hydra/##songpanel", ImGuiTestOpFlags_NoError).Window;
+    IM_CHECK_NO_RET(!h.app->details_open() && (panel == nullptr || !panel->WasActive));
 }
 
 // While a switch waits on its held open, in each direction, every control the
 // toolbar row and the library header drew on the frames before the click is
 // drawn at the same place and size, and nothing new is drawn there
 // (expect_toolbar_stays). Both modes' libraries are scanned first, so each
-// side draws its header and its path report button. It fails if a control
-// such as "Compare with dmleaderboards..." stops being drawn while a switch
-// from Clone Hero waits, so the controls after it slide left, or if any
-// control appears, vanishes or moves before the swap.
+// side draws its header and its path report button. A third switch, from
+// Clone Hero again, starts with a song open and a path report building: its
+// library pane, its song panel and "Building path report..." keep their
+// place and size until the swap, and the song panel is gone after it. It
+// fails if a control such as "Compare with dmleaderboards..." stops being
+// drawn while a switch from Clone Hero waits, so the controls after it slide
+// left; if the click closes the song panel, so the library pane widens; if
+// the report button reads "Open path report" once the click has stopped the
+// build; or if any control appears, vanishes or moves before the swap.
 void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1226,6 +1265,22 @@ void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     expect_toolbar_stays(ctx, "Clone Hero", GameMode::CloneHero,
                          {"Clone Hero", "Stage Tour", "Scan library", "###analysissettings", "**/##search"});
+    if (ctx->IsError()) return;
+
+    // A song open, and a path report build held before it reads the store.
+    // With the confirm threshold at 0 the report asks before analyzing, and
+    // its Cancel builds from what is stored, so no batch runs.
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+    ReportHold report;
+    h.app->report_confirm_above = 0;
+    h.app->request_path_report();
+    if (h.app->path_report_awaits_confirm()) h.app->cancel_path_report();
+    h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
+    IM_CHECK_RETV(h.app->report_job != nullptr && !h.app->report_job->finished(), );
+    expect_toolbar_stays(ctx, "Stage Tour", GameMode::StageTour,
+                         {"Stage Tour", "Building path report...", "//Hydra/##library", "//Hydra/##songpanel"},
+                         &report);
 }
 
 // ---- Every frame of a switch between Clone Hero and Stage Tour ----
