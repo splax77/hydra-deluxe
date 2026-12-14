@@ -447,7 +447,14 @@ Song speed changes no points. It only widens the window above 100% (section 5). 
 
 ### Failing and No Fail
 
-In the normal mode the health bar holds 300 ticks and starts at 150 (`HealthBar..ctor` 0x4C5FE70). In a tour the size is 300 + 3 × (bonus units − debuff units), and the starting-energy debuff lowers the start by 3 ticks per unit (`EngineConfig..ctor` 0x4C678F0, `BaseMeter.get_MaxTicks` 0x4C9DF90). On Expert and Expert+ a hit gains 5 ticks, or 15 during Stage Power. A miss loses 12, and an overhit loses 10 (`GetHealthOnNoteHit` 0x4C5E8F0, `GetHealthOnNoteMiss` 0x4C5EA00, `GetHealthOnOverhit` 0x4C5EAE0). The miss loss is multiplied by the config's miss multiplier, which is 1 unless a run modifier raises it (`LoseHealthMiss` 0x4C5EF50). Easier difficulties gain more and lose less. Hard differs from Expert only in its gains, 6 and 18; its miss and overhit losses are Expert's.
+In the normal mode the health bar holds 300 ticks and starts at 150 (`HealthBar..ctor` 0x4C5FE70). In a tour the size is 300 + 3 × (bonus units − debuff units), and the starting-energy debuff lowers the start by 3 ticks per unit (`EngineConfig..ctor` 0x4C678F0, `BaseMeter.get_MaxTicks` 0x4C9DF90). On Expert and Expert+ a hit gains 5 ticks, or 15 during Stage Power. A miss loses 12, and an overhit loses 10 (`GetHealthOnNoteHit` 0x4C5E8F0, `GetHealthOnNoteMiss` 0x4C5EA00, `GetHealthOnOverhit` 0x4C5EAE0). The miss loss is multiplied by the config's miss multiplier, which is 1 unless a run modifier raises it (`LoseHealthMiss` 0x4C5EF50). Easier difficulties gain more per hit, but they lose more on a miss and less on an overhit:
+
+| Difficulty | Hit | Hit in Stage Power | Miss | Overhit |
+|---|---|---|---|---|
+| Beginner and Easy | 8 | 24 | 15 | 8 |
+| Medium | 7 | 21 | 14 | 8 |
+| Hard | 6 | 18 | 12 | 10 |
+| Expert and Expert+ | 5 | 15 | 12 | 10 |
 
 When every player in the party reaches 0, the band fails (`GameplayManager.CheckBandFailed`, 0x4BB6990). The count it checks is the manager's own fail count. Practice never fails (`GameplayManager.OnPlayerFailed`, 0x4BBB350). Outside a tour, the game stops tracking the run for the server, then shows the fail page, which ends the song early. A Campaign run goes to `FailOutTourAsync` instead of the fail page. No Fail is the setting `SettingsContainer.NoFail`, read in `OnPlayerFailed` and `CheckBandFailed`. With it on, the song plays on after the fail, but the run is still not sent to the server.
 
