@@ -250,3 +250,153 @@ The names are the code's enum names (`NoteModifier` in the dump), split into wor
 **Input processors.** A processor is a small filter Unity applies to a binding's value. The game registers four: an absolute-value one (`AbsoluteValueProcessor`, 0x4993C40); a dead-band one that keeps the last value until the new one moves far enough (`NullValueProcessor`, 0x49A4870); a constant integer; and one that only carries a control scheme's settings and changes no value (`ControlSchemeSettingsProcessor`). Their numbers come from the bindings, not code.
 
 **Control schemes.** A control scheme is a named set of bindings for one device layout. The player's own schemes are in `controls.json`; the built-in ones, including which MIDI note is which pad, are game assets (**unknown**). A scheme also carries the instrument ordering numbers used above and `LeftySwapsHatDirections`. Whether anything in the engine reads that last setting was not traced (**unverified**).
+
+## 8. The highway
+
+### Track speed
+
+**Track speed is set by difficulty unless the player sets it.** A profile's `TrackSpeed` of 0 means automatic. `HighwayExtensions.ApplyPlayerSettings` (0x4AA82B0) asks `HighwaySpeedHelper.GetTrackSpeed` (0x4AB7250) once per player's highway. A player with a manual speed gets their own number. A player on automatic gets the speed for the lowest difficulty among all active local players on automatic (`GetSpeedForDifficulty`, 0x4AB7210, floats read from the DLL):
+
+| Difficulty | Automatic speed |
+|---|---|
+| Beginner, Easy | 4 |
+| Medium | 6 |
+| Hard | 7.5 |
+| Expert, Expert+ | 8.5 |
+
+So every automatic player in a local band shares one speed. The speed only scales the drawing; no engine code reads it. What a speed of 8.5 means in world units is set in the highway prefab, which was not read.
+
+**How far ahead notes show is a time divided by the speed.** A note is spawned at the logical time plus a prefab time offset ÷ (track speed × a prefab multiplier) (`Highway.get_SpawnTime`, 0x4AB10C0), and removed at a matching despawn time (`Highway.get_DespawnTime`, 0x4AB0CB0). So a faster track shows notes for a shorter time ahead. The prefab values are **unknown**.
+
+**The vocals highway has its own window.** The vocals display config holds a list of windows, each with a notes-per-second threshold, seconds ahead of the play line (1 to 10) and seconds behind it (−10 to 0). `VocalsDisplayConfig.GetConfigFor` (0x4ACB220) blends the song's notes per second with its highest in a phrase, then takes the last window whose threshold is at or below that. `VocalNoteDisplayArea.SetNotesPerSecond` (0x4A98FE0) applies it. A wider window fits more song time into the same width (`GetWorldUnitsPerSongSecond`, 0x4A97EC0), so the notes move more slowly. The values are asset data (**unknown**).
+
+### How each drum note is drawn
+
+**One gem per lane.** For each note, `FourLaneDrumsEngineNoteController.SpawnNotes` (0x4A9E8C0) walks the note's lanes and hands the renderer one gem per lane (`NoteRenderer.SpawnNote`, 0x4ABB070). A kick is lane bit 0 and is drawn like any other lane. A three-lane chord is three gems.
+
+**The gem's style comes from the chart, per lane** (`DrumNoteGroup.GetLaneStyle`, 0x4C9ED80). A lane flagged as a flam that holds a note is style 3. A lane flagged as a flam with no note is style 4, the second gem of a flam pair. Otherwise an accent is 1, a ghost is 2 and anything else is 0. Which model each style uses is in the highway config asset (**unknown**).
+
+**The activation gem.** [Section 3 of the main page](README.md#3-activations-drum-fills), "What the player sees", says when it shows. The code behind it: every frame, `FourLaneDrumsEngineNoteController.UpdateRenderedNotes` (0x4A9EDE0) sets each gem's variant again. When Stage Power can deploy and the gem's lane is in the note's activation mask, it is an activation gem. Otherwise it is a power-phrase gem if its note is in a live phrase, else a plain gem.
+
+**A power-phrase gem turns plain the moment its phrase dies.** `IsPowerNote` (0x23684A0) is true only while the phrase's hit count is not negative. `PowerPhrase.Disable` (0x4C83990) writes −1 there on a miss, an overhit or any other kill of the phrase. The check runs every frame, so the rest of the phrase's gems change at once.
+
+**Hit state comes from the engine.** `UpdateNoteHitState` (0x236B870) marks a gem Hit when its lane is no longer set in the note the controller reads, and Missed when the engine has moved past the note with the lane still set. A state never goes back. That the controller reads the engine's own live copy of the note is **inferred**.
+
+**Which look wins** (`NoteRenderer.GetActiveLayer`, 0x1922F40), in this order:
+
+1. A missed gem uses the Missed look.
+2. Else, while Stage Power is on for this highway, every gem uses the Stage Power look.
+3. Else an activation gem uses the activation look.
+4. Else the regular look.
+
+So while Stage Power is on, an activation gem looks like any other gem. The colours come from the named palette `HighwayColor`, which has entries for missed notes, dropped sustains, power-phrase notes, Stage Power notes and activation notes. Which layer uses which entry is asset data (**unknown**).
+
+### How each guitar and bass note is drawn
+
+One gem per lane, with the chart's own style: strum, HOPO or tap (`SustainEngineNoteController<GuitarNoteGroup,...>.SpawnNotes`, 0x3008DD0). So HOPO and tap gems come from the chart's flag, not from note spacing. Guitar has no activation gem. Sustains are separate drawn objects (`NoteRenderer.SpawnSustain`, 0x4ABB350), and a note with a long sustain is still drawn after its head has passed. The detail of sustain drawing was not read (**unverified**).
+
+### Lane bars and highway flags
+
+`LanePhraseRenderer` draws phrase bars along lanes. Its two kinds are Tremolo and Activation (`LanePhraseType`). That Tremolo is the roll lane and Activation the fill lane is the scout's reading of the names (**unverified**).
+
+The highway keeps its display switches as flags (`HighwaySetting`): Stage Power on, Lefty Flip, Colour Shuffle and Upscroll (`Highway.get_PowerActive` 0x4AB1010, `get_LeftyFlip` 0x4AB1000, `get_ColorShuffle` 0x4AB0C30, `get_Upscroll` 0x4AB11A0). It also has a "kaboom" effect with its own gem state (`StartKaboom`, 0x4AAEB30). [Section 3 of the main page](README.md#3-activations-drum-fills) names a Kaboom run modifier that can empty the meter. What starts this highway effect was not read, so the link between the two is **unverified**.
+
+**The player's Colour Shuffle choice reaches nothing that was read.** [Display-only options](README.md#display-only-options) says Lefty Flip and Colour Shuffle change only the drawing. Lefty Flip does: `ApplyPlayerSettings` (0x4AA82B0) sets the highway's flag from the profile and flips the fret row. But the same method writes the Colour Shuffle flag as off, and the calibration screens set it off too. No reader of the profile's `ColorShuffle` was found in the decompile. The renderer does shuffle lane colours when the flag is on. So in the code read, the player's choice never turns the flag on. A reader in prefab data or in a method that was not decompiled would not show.
+
+## 9. The HUD
+
+**Every HUD number is copied from the engine.** Each frame `HudEngineStatsController<...>.HighwayUpdate` (0x236D280 in the drum copy) copies the engine's values into the highway's HUD record (`HighwayHudData`). Guitar and pads use the same copy. Nothing is worked out from what was drawn. How the vocals record is filled was not read.
+
+| HUD value | Comes from |
+|---|---|
+| Score | the engine's score; in Judgements the judgement score (see [Judgements mode](README.md#judgements-mode)) |
+| Stars | the engine's stars |
+| Streak, best streak | the engine's current and longest streak |
+| Multiplier | the engine's multiplier (`EngineStats.StreakMultiplier`), shown to 2 decimals |
+| Multiplier progress | the engine's progress and the config's interval |
+| Stage Power bar | the meter's fill and units |
+| Health bar | the health bar's fill and units; full when there is no health bar |
+| Note counts, Perfect to Okay counts, overhits, accuracy | the engine's stats |
+| Solo count, hits and score | the current solo phrase |
+
+**The solo numbers show the first solo from the start of the song,** and an ended solo stays shown until the next one starts. The solo tracker (`PhraseArrayEventTracker<SoloPhrase>.TryUpdateToTime`, 0x2D1E800) picks the last solo that has started and tests only start times. Before the first solo it returns −1, which the controller raises to 0.
+
+**How full a meter is.** `BaseMeter.get_FillPercent` (0x4C9DF10, decoded from the machine code because the decompile prints an empty body) is the meter's ticks ÷ its maximum, as a 0-to-1 fraction. Each bonus unit adds 1/100 of a bar to the maximum. A meter with no bonus is 100 units (`get_MaxUnits`, 0x4C9DFC0).
+
+**The HUD's state flags.** Full Combo comes from the engine. Perfect Full Combo shows only in Judgements mode. Low Health is on when health is below 34 units. Failed comes from the health bar. Power Ready is the same "can deploy" test that lights the drum activation gem. The method also copies the hit window's current front and back sizes for the hit-window display.
+
+**What can be hidden.** The HUD's visibility flags are Score, Streak, Multiplier, Full Combo, Health, Power, Judgements, Hit Window, Accuracy Meter, Accuracy Stats, Messages and Display Username. The default (`HighwayHudData.DEFAULT_VISIBILITY`, 4159) shows Score, Streak, Multiplier, Full Combo, Health, Power and Messages. `ApplyPlayerSettings` (0x4AA82B0) turns on the hit window and the accuracy stats from the profile. It writes the accuracy meter as off, although the profile has a choice for it. It shows usernames in an online room. Only the calibration screens were found to turn on the Judgements flag (section 5). Whether Judgements mode shows its own display through the per-object filter below is prefab data (**unknown**).
+
+**How a HUD object decides to hide.** `HighwayVisibilityFilter.IsFiltered` (0x4AB7600) hides an object by its allowed or excluded game types and modes, by the visibility and state flags, and by active "inspirations" (the game's name for a character-linked effect). The lists are prefab data (**unknown**).
+
+## 10. The venue
+
+The venue is the 3D stage behind the highway: cameras, lights, effects and the band. It is driven by the chart's venue track and the song's lip sync data. Nothing in it feeds back into the score.
+
+### The venue track
+
+**The venue track is eight lists of timed cues** (`VenueTrack.LoadFromDat`, 0x4C4E250). [Section 2 of the main page](README.md#the-chart) lists the venue as the chart's fourth track. Each list starts with a 32-bit count. Each entry is a time step, coded in 7-bit groups and added to the entry before (starting from 0 in each list), then a payload. The time unit is microseconds (**inferred** from the type the sum is made in).
+
+| Order | List | Payload |
+|---|---|---|
+| 1 | Camera cuts | a list of text |
+| 2 | Lighting | a list of text |
+| 3 | Venue triggers | a list of text |
+| 4 | Performer priorities | one byte of performer kinds |
+| 5 | Performer avoidances | one byte of performer kinds |
+| 6 | Spotlights | one byte of stage locations |
+| 7 | Sing-alongs | one byte of stage locations |
+| 8 | Moods | one byte, the mood |
+
+A list of text is a 32-bit count, then that many strings. The performer kinds are Guitarist 1, Bassist 2, Drummer 4 and Vocalist 8. The locations are Front 1, Left 2, Right 4 and Rear 8. The moods are Light 0, Excited 1, Neutral 2, Powerful 3, Serious 4 and Heavy 5. This is the layout the loader expects; **it has not been checked against chart bytes**.
+
+### Cameras
+
+**At each camera cut with no text, the game picks a camera at random** (`VenueCameraManager.ChartUpdate`, 0x4C296E0). The cut lasts until the next cut. A cut that has text does nothing in this method, and what such a cut is for is **unknown**.
+
+**How the camera is picked** (`ActivateRandomCamera`, 0x4C28B60, and `PopulateAndShuffleCameraTypeBag`, 0x4C29A90):
+
+1. Take the performer kinds the priority list asks for at this time, minus the ones the avoidance list names.
+2. If none are left, take every kind that is not avoided, plus the band, scenery and crowd shots.
+3. Shuffle those camera kinds, and walk them. For each kind, pick a random camera of that kind, but not the one already on if there is another.
+4. If nothing was found, try again with no priorities. If still nothing, and kinds were avoided, log "Attempting to activate an avoided VenueCamera since there were no other choices" and try with nothing avoided. So an avoided kind is used only as the last resort.
+
+### Lights and effects
+
+**Lights.** When the chart reaches a lighting entry, `VenueLightingController.ChartUpdate` (0x4C326D0) picks one of its preset names with a seeded hash of the entry's index, and fades the lights to that palette. An unknown name logs "Requested palette ... not found". The palettes are venue assets.
+
+**Special effects need two-thirds health.** A venue trigger holding `play_special_effect` marks an effect time (`SpecialEffectMonitor.ChartInitialize`, 0x4C2BC10). When that time passes, `SpecialEffectMonitor.ChartUpdate` (0x4C2BF00) fires the effect only if the band's health is at least 0.6666667 (the float at RVA 0x6107138). The band's health is the average of each player's health-bar fill, on the 0-to-1 scale above (`Band.Update`, 0x4C54750). An effect missed this way is skipped, not delayed.
+
+### Lip sync and faces
+
+**The lip sync data is a compiled list of mouth shapes** (`LipSyncData.LoadCompiled`, 0x4C3D7A0). It starts with the magic `STlp` and the version 26071401. Then comes a 32-bit count, and for each entry a time step coded in 7-bit groups, one byte for the mouth shape (255 means none) and one byte for its weight ÷ 255. No words are read. There are 16 mouth shapes (the `Viseme` enum, Aaa 0 to Lntd 15).
+
+`LipSyncController.ChartUpdate` (0x4C20DA0) finds the entry for the current song time plus a scene offset, eases the face toward that shape, and writes the weights to the face. The chart's Moods list drives the face's expression (`MoodToFacial.ChartUpdate`, 0x4C214A0, calling `FacialController.SetMoodExpression`, 0x4A669E0). The expressions are assets (**unknown**).
+
+## 11. Cosmetics and the band on screen
+
+**The menus spawn a model per player by instrument.** `DifficultySelectPersonaSpawner.ResolveInstrumentTemplate` (0x4915150) picks the guitarist model for a guitar or bass cosmetic, the drummer for a drum set, and otherwise goes by the player's instrument (guitarist, bassist, drummer or vocalist). The spawner's other methods were read by name only (**unverified**).
+
+**The cosmetic classes hold data, as far as the dump shows.** A cosmetic has a name, an icon, a variant group, an unlock source and a rarity. The kinds are characters, guitars, basses and drum sets. The unlock source has 71 values: unlocked by default, a big pool, a small pool, then named characters and named instruments. The two pool costs are asset data (**unknown**). The loading code was not read, so whether it holds a rule of play is **unverified**.
+
+The rendering classes (`RebirthClient.Common.Rendering`) were listed by name only. Whether any holds a rule of play is **unverified**.
+
+## Still open
+
+- **Input clock zero.** How Unity defines the zero of the Input System clock the song runs on.
+- **Audio sync numbers.** The six sync thresholds in the `SongPlayerConfig` asset, and the extra audio-calibration factor in `SongPlayer.DoSeek` (0x48FB900).
+- **Latency fields.** Which measured figure becomes `Playback`, `Seek` and `Resume` in `SongAudio.MeasureLatency`, and whether its seek helper clamps the position.
+- **Count-in.** Whether the count-in stem plays during the 2-second lead-in.
+- **Rewind.** The rewind amount, duration and maximum distance after an offline pause.
+- **Pause menu.** Which entries each mode shows; the confirm actions, `QuitSong` and `FailOut` bodies.
+- **After the song.** `FinishSong` past the analytics call, up to the results screen; the rest of `ConsumeFirstTime`.
+- **Stream.** The wire format of `TrackingStreamSession`; who adds presses to the tracker list in the engine; which test builds the stream header's player list.
+- **Calibration minigame.** The two cut-off values, the high-spread value, which track the notes come from, and which calibration setting each minigame writes.
+- **Settings.** The menu's slider ranges, steps and per-setting defaults (assets); which caller handles a false result of `SettingsManager.Load`; where `FileHelper.LoadSingleFile` could return "unreadable".
+- **Instruments.** What `VocalsUnavailable` and `IsAnotherVocalistAllowed` check.
+- **Input.** What the `0` passed to Unity's `IsPressed` means; a debounce search outside the press path; the built-in bindings, including the MIDI note per pad; what reads `LeftySwapsHatDirections`; the other six drum one-line handlers.
+- **Highway.** The prefab's spawn and despawn times and speed multiplier; which model and colour each drum style and look uses; whether the gem controller reads the engine's live note copy; sustain drawing.
+- **Colour Shuffle.** Whether anything outside the decompiled code turns on the highway's Colour Shuffle flag from the player's choice.
+- **HUD.** The HUD record's starting visibility; how the vocals HUD is filled; what Judgements mode shows; the call between the stored health units and the health meter in `HighwaySpriteMeterHud.HighwayLateUpdate` (0x4AAD320); whether a health bar ever gets bonus units.
+- **Venue.** The venue track and lip sync layouts checked against real chart bytes; what a camera cut with text does; the expression presets; any caller of `FacialController.SetVisemeWeights`.
+- **Cosmetics.** The spawner bodies, the cosmetic loaders, the pool costs and the rendering classes.
