@@ -212,7 +212,7 @@ Some songs, matched by id, unlock cosmetics or achievements when played in a tou
 
 There are four families. An Inspiration is bought or chosen and lasts the whole tour. A Consumable is used once. A Boss mod is set for the boss gig at the end of a venue. A Debuff is a lasting penalty from a failed crowd desire. `ActorFactory` registers 50 Inspirations, 19 Consumables, 31 Boss mods and 19 crowd desires, one factory per id.
 
-The scoring modifiers are summed up in [section 4](README.md#4-scoring) of the main page, and the ones that touch activations in [section 3](README.md#3-activations-drum-fills). The tables below give every modifier with its citation. Where a row differs from the main page, the row is the later reading and says so.
+The scoring modifiers are summed up in [section 4](README.md#4-scoring) of the main page, and the ones that touch activations in [section 3](README.md#3-activations-drum-fills). The tables below give every modifier with its citation.
 
 ### How a modifier hooks into the engine
 
@@ -246,7 +246,7 @@ The "finale" version is the stronger one the last venue uses. Its constructor ta
 | Finale All Strums | Chart flag `AllStrums` (256) | `BossAllStrums.GetModifiers`, 0xF6C530 | |
 | Finale All Taps | Chart flag `AllTaps` (1024) | `BossAllTaps.GetModifiers`, 0x12F83C0 | |
 | Finale Double Notes | Chart flag `DoubleNotes` (8192) | `BossDoubleNotes.GetModifiers`, 0xD2C070 | |
-| All Your Base Score | At song start the base note score becomes ceiling(base × 0.75). So 50 points per gem becomes 38, not the 37 the main page gives. The rounding helper at 0x9522A0 is the target of `System.Math.Ceiling`. | `BossAllYourBaseScore.OnSongStart`, 0x4CB3550 | |
+| All Your Base Score | At song start the base note score becomes ceiling(base × 0.75). So 50 points per gem becomes 38. The rounding helper at 0x9522A0 is the target of `System.Math.Ceiling`. | `BossAllYourBaseScore.OnSongStart`, 0x4CB3550 | |
 | Brain Drain | At song start it switches off every Stage Power phrase of the player's meter, on any instrument, so no phrase can pay out. | `OnSongStart`, 0x4CB35D0 | |
 | Xtra Xtra | Shares Brain Drain's song start. Every note hit also adds 1 unit to the Stage Power meter. | `OnSongStart` 0x4CB35D0, `OnNoteHit` 0x4CB47A0 | |
 | Consumed | Switches off every Consumable at song start and back on at song end. | `OnSongStart` 0x4CB3780, `OnSongEnd` 0x4CB3600 | |
@@ -323,9 +323,9 @@ An Inspiration lasts the whole tour, and several keep a counter from song to son
 | Free Points | Each note gets +(notes hit so far ÷ 10). | 0x4CBDCD0 | |
 | Streak Freak | The same, with the highest streak reached as the count. | 0x4CC0F50, 0x4CC0E60 | **unverified** |
 | Loyalty Card | Each note gets +(songs played + 1) × 10. The count rises at song end, except on a copy. | 0x4CBFA20, 0x4CBFAC0 | the song-end count is **unverified** |
-| Noteworthy | Scales a note's points by its timing grade: Okay × 0.25, Good × 0.5, Great × 2, Perfect × 3, cut to a whole number. This is an exception to the main page's "the timing grade does not change the points". | `GetScoreForDrumNoteHit` 0x4CBFC00, `GetScoreForJudgement` 0x4CBFC40 | |
+| Noteworthy | Scales a note's points by its timing grade: Okay × 0.25, Good × 0.5, Great × 2, Perfect × 3, cut to a whole number. It is the one exception the main page's [section 4](README.md#4-scoring) names to its rule that the timing grade does not change the points. | `GetScoreForDrumNoteHit` 0x4CBFC00, `GetScoreForJudgement` 0x4CBFC40 | |
 | Last Digit Trick | On an even streak the note's points double. On an odd streak the points stay and its crowd energy gain is × 3. | `GetScoreForNote` 0x4CBF7B0, `GetNoteHealthGain` 0x4CBF6C0 | |
-| On the Brink | Points × 5 while the crowd energy bar has not failed and holds fewer than 34 units. It does not look at Stage Power, unlike the main page's line. | `GetScore`, 0x4CBFD80 | |
+| On the Brink | Points × 5 while the crowd energy bar has not failed and holds fewer than 34 units. It does not look at Stage Power. | `GetScore`, 0x4CBFD80 | |
 | Toogle Bot | While Stage Power is on, each note pays a quarter of its points. Holding it also makes the engine loop run its "Updating Bot" branch while Stage Power is on. | `GetScore` 0x4CC19D0; `Engine<T>.RunEngineLoop` 0x1C483B0 | |
 | Hedged Bet | A note inside a live Stage Power phrase pays × 3. | 0x188AFE0 (drums) | the phrase test is **unverified** |
 | Xoxo | Each note whose lanes differ from the last note's adds a growing bonus: 5, then 10, then 15. A note on the same lanes resets it to 0. It also doubles crowd energy gain per note. | 0x188DB10, 0x4CC29E0 | the crowd energy part is **unverified** |

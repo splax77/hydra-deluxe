@@ -441,7 +441,7 @@ A drum lane number is 0 kick, 1 snare (the input calls it RedPad), 2 yellow pad,
 | Blue cymbal | Yellow cymbal |
 | Green cymbal | Green cymbal |
 
-The chart's notes are not mirrored. So Lefty Flip is not only a drawing option on drums, as [Display-only options](README.md#display-only-options) says: it maps a physical pad to a different lane. It changes no path, because the drawn highway is mirrored to match (the drawing code was not read, so that part is **unverified**).
+The chart's notes are not mirrored. So Lefty Flip is not only a drawing option on drums (the main page's [Lefty Flip and Colour Shuffle](README.md#lefty-flip-and-colour-shuffle) says the same): it maps a physical pad to a different lane. It changes no path, because the drawn highway is mirrored to match (the drawing code was not read, so that part is **unverified**).
 
 **Four-lane drums fold cymbal presses at input too.** In the same method, when the profile's instrument is `FourLaneDrums`, a cymbal press (5, 6 or 7) becomes its pad (2, 3 or 4). Pro drums keep cymbals. Lefty Flip runs first and the fold second. This is the input side of the chart fold in section 2.
 

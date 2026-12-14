@@ -284,7 +284,7 @@ The game's own code is in three layers. `RebirthCommon.*` is the engine and data
 
 ### Note Shuffle
 
-Note Shuffle is a modifier that moves guitar and gamepad notes to other lanes. It is not offered on drums (the main page's [No Kicks](README.md#no-kicks) section says drums get only No Kicks). It is a different thing from Colour Shuffle, which the main page lists among the [display-only options](README.md#display-only-options). The modifiers pass maps this modifier (`NoteShuffle`, 0x80) to the name "Wicked Mode" (`findings\pass5-modifiers.md`, line 30, which the second menus checker re-read). Whether the menu offers it on guitar or gamepad belongs to [tour-and-modifiers.md](tour-and-modifiers.md).
+Note Shuffle is a modifier that moves guitar and gamepad notes to other lanes. It is not offered on drums (the main page's [No Kicks](README.md#no-kicks) section says drums get only No Kicks). It is a different thing from Colour Shuffle, which the main page covers under [Lefty Flip and Colour Shuffle](README.md#lefty-flip-and-colour-shuffle). The modifiers pass maps this modifier (`NoteShuffle`, 0x80) to the name "Wicked Mode" (`findings\pass5-modifiers.md`, line 30, which the second menus checker re-read). Whether the menu offers it on guitar or gamepad belongs to [tour-and-modifiers.md](tour-and-modifiers.md).
 
 **The switch is bit 7 (value 128) of the modifier mask.** `GuitarTrack.Create` (0x4CA5E50) reads it from the instrument selection. The gamepad's `PadTrack.Create` was not re-read for this.
 
