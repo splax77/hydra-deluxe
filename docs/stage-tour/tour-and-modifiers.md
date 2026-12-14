@@ -2,7 +2,7 @@
 
 This page says how a tour (the game's campaign mode) runs, and what every run modifier does. A run modifier is an item or rule that changes play for the rest of a tour or a song: Inspirations, Consumables, Boss mods and Debuffs. Everything here was read from the game's own decompiled code, the same way as the [main page](README.md#where-this-comes-from).
 
-The scouts' full reports are in `findings\` in the work folder: `pass5-campaign*`, `pass6-campaign*`, `pass5-modifiers*` and `pass6-modifiers*`. Each claim names its method and its RVA (the method's address inside `GameAssembly.dll`). A claim marked **inferred** follows from code that was read but not line by line. A claim marked **unverified** was written by a scout and no checker confirmed it. A claim marked **unknown** was not settled.
+The scouts' full reports are in `findings\` in the work folder the main page names: `pass5-campaign*`, `pass6-campaign*`, `pass5-modifiers*` and `pass6-modifiers*`. Each claim names its method and its RVA (the method's address inside `GameAssembly.dll`). A claim marked **inferred** follows from code that was read but not line by line. A claim marked **unverified** was written by a scout and no checker confirmed it. A claim marked **unknown** was not settled.
 
 The game calls its money "currency" in the code and "stars" on screen. This page calls it stars. It is not the same thing as the star rating of a song in [section 4](README.md#4-scoring).
 
@@ -14,7 +14,7 @@ A tour moves through five states (`TourGameState`, a byte at `Tour` +0x48): Loun
 
 **After each song.** From PostSong, `NextGameState` sets both shop restock counters back to 0. It then adds 1 to the round (`TourStats.Round`, +0x42) and to the song index (`TourStats.SongIndex`, +0x44). When the round reaches the venue's song count, the round goes back to 0, the crowd desires are cleared and the venue number (`TourStats` +0x41) goes up by 1. A venue is a group of songs played in one place. When the venue number reaches the number of venues, the tour is won (state 4). Otherwise the next state is SongSelect (2).
 
-**A fail ends the tour at once.** A song whose `ResultStats.Failed` (+0x31) is true sends the tour straight to Fail (5) (`Tour.FinishSong`, 0x4A33570). No other fail rule was found in this code.
+**A fail ends the tour at once.** A song whose `ResultStats.Failed` (+0x31) is true sends the tour straight to Fail (5) (`Tour.FinishSong`, 0x4A33570). No other fail rule was found in this code. Whether the menu's own save-and-exit path ends a tour as a fail is **unknown**: `CampaignPanelMenu` calls `CampaignState.FinishActiveTour`, which was read only by name when this was written.
 
 ### Starting a tour
 
@@ -144,7 +144,7 @@ The shop sells Inspirations and Consumables for stars. It is rebuilt from scratc
 
 **Selling.** `ShopMenu.Sell` (0x4C099A0) removes the item and pays its sell price, counted as earned. The sell price is `(int)(lowest base cost × 0.8)`, with the fraction cut off (`ItemActorDefinition.SellCost`, 0x4A52AB0).
 
-**Restocking.** A restock rerolls one shop. Its price is restock count × 5 + 5 with the default numbers, so 5, then 10, and so on, per shop (`ShopMenu.GetRestockCost` 0x4C07B50; `TourStats.ConsumableRestockCost` 0x4C65AF0). The price rule was confirmed by the first checker only; the second did not re-open it. A held Consumable with the "free restock" flag is used up instead of paying (`TourHelper.FirstFreeRestock`, 0x4A2F990; the Free Restock Consumable). Every roll adds 1 to that shop's restock count, including the opening roll and the roll after each song; both counts go back to 0 after each song round (`NextGameState`).
+**Restocking.** A restock rerolls one shop. Its price is restock count × 5 + 5 with the default numbers, so 5, then 10, and so on, per shop (`ShopMenu.GetRestockCost` 0x4C07B50; `TourStats.ConsumableRestockCost` 0x4C65AF0). The price rule was confirmed by the first checker only; the second did not re-open it. A held Consumable with the "free restock" flag is used up instead of paying (`TourHelper.FirstFreeRestock`, 0x4A2F990; the Free Restock Consumable). Every roll adds 1 to that shop's restock count. `Tour.Initialize` sets both counts back to 0 right after its opening roll, and `NextGameState` sets them to 0 again at PostSong, after the roll that follows each song. So the first restock after either roll costs 5.
 
 ### The tour's final score
 
@@ -204,7 +204,7 @@ Some songs, matched by id, unlock cosmetics or achievements when played in a tou
 
 ### Random numbers
 
-**Most of a tour's randomness is seeded, so it repeats.** `Tour` keeps a start seed (+0xA8) and three sets of named counters: for the whole tour (+0xB0), per venue (+0xB8) and per song (+0xC0). `RngGetNextPersistent` (0x4A394F0), `RngGetNextPerVenue` (0x4A393F0) and `RngGetNextPerSong` (0x4A392E0) each take a name, mix its counter with the seed, and count up. The per-venue counters are cleared when the venue changes. So a venue's shop is the same each time it is replayed from the same seed. The shop uses the per-venue counters.
+**Most of a tour's randomness is seeded, so it repeats.** `Tour` keeps a start seed (+0xA8) and three sets of named counters: for the whole tour (+0xB0), per venue (+0xB8) and per song (+0xC0). `RngGetNextPersistent` (0x4A394F0), `RngGetNextPerVenue` (0x4A393F0) and `RngGetNextPerSong` (0x4A392E0) each take a name, mix its counter with the seed, and count up. The per-venue call also mixes in the venue number, and the per-song call mixes in the venue number and the round, through a different noise function (`SquirrelNoise5.Noise3D`). The per-venue counters are cleared when the venue changes. So a venue's shop is the same each time it is replayed from the same seed. The shop uses the per-venue counters.
 
 **Some picks are not seeded.** The crowd desire pick, the Boss mod pick and the debuff pick use `UnityEngine.Random`, the engine's own generator. The song offer uses a random function the menu passes in, which was not traced.
 
@@ -329,7 +329,7 @@ An Inspiration lasts the whole tour, and several keep a counter from song to son
 | Toogle Bot | While Stage Power is on, each note pays a quarter of its points. Holding it also makes the engine loop run its "Updating Bot" branch while Stage Power is on. | `GetScore` 0x4CC19D0; `Engine<T>.RunEngineLoop` 0x1C483B0 | |
 | Hedged Bet | A note inside a live Stage Power phrase pays × 3. | 0x188AFE0 (drums) | the phrase test is **unverified** |
 | Xoxo | Each note whose lanes differ from the last note's adds a growing bonus: 5, then 10, then 15. A note on the same lanes resets it to 0. It also doubles crowd energy gain per note. | 0x188DB10, 0x4CC29E0 | the crowd energy part is **unverified** |
-| Whiplash | Doubles the base note score at song start, so a gem pays 100 instead of 50. Each Stage Power phrase also pays 10 more meter units. | `OnSongStart` 0x4CC22F0, `GetPhraseBonusUnits` 0x4CC2240 | |
+| Whiplash | Doubles the base note score at song start, so a gem pays 100 instead of 50. Each Stage Power phrase also pays 10 more meter units. | `OnSongStart` 0x4CC22F0, `GetPhraseBonusUnits` 0x4CC2240 | the +10 per phrase is **unverified** |
 | Self Indulgence | Points × 1.1. Every 10th note costs crowd energy like a miss. | 0x4CC04A0, 0x4CC0530 | **unverified** |
 | Enhanced Security | Points × 0.75. Notes neither gain nor lose crowd energy. The bar is full at song start. The run fails at song end below 75% accuracy. | 0x4CBD750, 0x4CBD910, 0x4CBD7F0 | **unverified** |
 | Compound Interest | Each song starts with the Stage Power bonus tenths raised by a stored count. Every end of Stage Power adds 1 to both. | 0x4CBD330, 0x4CBD360 | |
@@ -419,4 +419,4 @@ These are the points the check files leave open for tours and run modifiers.
 - No caller was found for `DebuffColorNoteScoreReduction.ApplyDebuff` (0x4CB4800); the table uses five closures instead.
 - Whether the shop can sell Boss Modifier, whose `Use` throws.
 - Which Consumables Gift Horse can draw (`ITour` slot 15).
-- Every row marked **unverified** in the tables above, written by a scout and confirmed by no checker: Driving Automatic, Tick Tock, Fan Club, Star Fruit, Enhance Equipment, Super Star, Streak Freak, Self Indulgence, Enhanced Security, Prismatic, Threes Please, Buffoonery, Short And Sweet, Handcrank, Everyone Liked That, Generation Rock, Aura, Cost of Business, Easy Street, CLON and Yet Another CLON, and the marked parts of other rows.
+- Every row marked **unverified** in the tables above, written by a scout and confirmed by no checker: Driving Automatic, Tick Tock, Fan Club, Star Fruit, Enhance Equipment, Super Star, Streak Freak, Whiplash's +10 per phrase, Self Indulgence, Enhanced Security, Prismatic, Threes Please, Buffoonery, Short And Sweet, Handcrank, Everyone Liked That, Generation Rock, Aura, Cost of Business, Easy Street, CLON and Yet Another CLON, and the marked parts of other rows.
