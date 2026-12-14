@@ -26,6 +26,8 @@ Lines 10 to 12: one trailing `]` dropped. Line 20: the .mid filter, longer than 
 first and last character dropped and the split at a space. Line 27: three parts. Line 30: `int.Parse` on the second.
 Line 33: the third part's first 5 characters are `drums` and the first part is `mix`.
 
+Line 20's `textEvent` comes from the test `item2 is TextEvent` (line 98896 of the same output, the line before line 20's source). `TextEvent` is DryWetMidi's class for meta type 0x01 only: the reader in `Assembly-CSharp-firstpass.dll` builds `TextEvent` for type 1, and a separate class for each of types 2 to 9 (`MarkerEvent` for 6, `LyricEvent` for 5 and so on), so a marker, lyric, cue or copyright meta is never kept. Read 2026-12-14, session 2a1bdb5f.
+
 What happens when `int.Parse` gets text that is not a number, or when the third .mid part is shorter than 5
 characters, is in `mix_parse_failure.md`: neither reader catches it, and the whole chart fails to load. How the .chart
 text is cut before line 1, and which difficulty a marker reaches, is in `chart_mix_text.md`.
