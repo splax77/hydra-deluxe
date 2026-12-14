@@ -250,3 +250,70 @@ The vocals tutorial has its own path (`TutorialVocalsHud.<OnEnable>d__35`). It l
 - **Lead, Pro:** Trills, Triplets, Zigzags, Accenting.
 
 **The game's text comes from one file per language.** There are eight: `en-US` (the default), `de-DE`, `es-ES`, `es-419`, `fr-FR`, `it-IT`, `pl-PL` and `pt-BR` (`LocalizationManager` constants). Each is a JSON file inside the game's assets, and text is looked up by a key such as `Menu.TutorialMenu.General.Vocals.NoMic`. That is why the English wording of a menu button is not in the code.
+
+## 8. The command line and the developer console
+
+**The game reads its launch command line for one thing: a party join code.** `SteamworksManager.TryHandleLaunchInvite` (0x498A630) runs once, and only when Steam is ready. It reads Steam's launch command line (`SteamApps.GetCommandLine`); if that is blank it falls back to the program's own arguments (`System.Environment.GetCommandLineArgs`). It looks for the word `+joincode`, and if a code follows, it starts a join with it. No other option is read, so no command-line switch changes how the game plays. Who calls this method is **unverified**: no call was found in the decompile, and one may have been folded into another method.
+
+This corrects one line of the main page. Its list "What does not work" under [What Hydra's numbers can be checked against](README.md#what-hydras-numbers-can-be-checked-against) says the game reads no command-line options. It reads exactly one, the party join code.
+
+**A developer console ships in the build, but no game command was found for it.** The console is Ninjadini, a third-party library (its namespaces hold 30 types in the type dump). It has a key-press trigger with a key field and a switch that allows it in release builds, and settings for which of its panels exist in a release build. Which key opens it, and which of those switches are on, are stored in an asset that was not unpacked. So the main page's "F1" is **unverified**. No decompiled game class names the console's command attributes or interfaces, so no game command was found (the search covers direct calls only).
+
+**The other debug code is logging and tools.** `RebirthClient.Common.Debugging` holds a bridge to the ZLogger logging library, a crash screen (`DebugCrashScreen`) and a frame-time collector (`FrameStatsCollector`); the bodies of the last two were not read. A `MeshCombineStudio.Console` class belongs to a mesh-building tool, not to the game's rules.
+
+## 9. The shared libraries and randomness
+
+### How the game's code is laid out
+
+The game's own code is in three layers. `RebirthCommon.*` is the engine and data: charts, scoring, the song container, lists, maths and logging. `RebirthClient.*` is everything the player sees: menus, the highway, venues, the tour and the network. `_global` holds third-party and generated code. Nothing in `_global` was found to touch a rule, but it was skimmed by file name only (**unverified**). The list and event-tracker classes in `RebirthCommon.Lists`, `.IO.Native` and `.Utils` were read by name only; no rule was found in them (**unverified**).
+
+### Nothing in the drum engine is random
+
+**A drum score depends only on the chart, the modifiers and the press times.** Every file of `RebirthCommon` was searched for calls to `System.Random`, `UnityEngine.Random`, `SquirrelNoise5`, `RngUtil` and `Guid.NewGuid`. The drum loader (`DrumTrack.Create`, 0x4C9F020) and the drum hit logic (`DrumsHitLogic`) call none of them. The real users of randomness are:
+
+| Caller | Source | What it is for |
+|---|---|---|
+| `GuitarTrack.Create` (0x4CA5E50) | `SquirrelNoise5` | Note Shuffle on guitar and bass |
+| `PadTrack.Create` (0x4CAA740) | `SquirrelNoise5` | Note Shuffle on the gamepad |
+| `InspireBless.GetScoreForNote`, `GetScoreForPadNoteHit` | the tour's per-song stream, through `Actor.RngGetNextPerSong` (0x4C53060) | a tour Inspiration |
+| `SnakeEyes.Use` | the same stream | a tour consumable |
+| `CollectionExtensions.PickRandom` | the same stream | a helper the tour uses |
+| `SongContainer.RandomSong` | `System.Random` | the random song pick (section 5) |
+
+`RngUtil` is not a random source itself. Its `Range`, `RangeInclusive`, `Percent` and `Probability` turn a number you give them into a value in a range. The tour items get that number from the tour's own stream. The tour pieces are on [tour-and-modifiers.md](tour-and-modifiers.md).
+
+### Note Shuffle
+
+Note Shuffle is a modifier that moves guitar and gamepad notes to other lanes. It is not offered on drums (the main page's [No Kicks](README.md#no-kicks) section says drums get only No Kicks). It is a different thing from Colour Shuffle, which the main page lists among the [display-only options](README.md#display-only-options). The modifiers pass maps this modifier (`NoteShuffle`, 0x80) to the name "Wicked Mode" (`findings\pass5-modifiers.md`, line 30, which the second menus checker re-read). Whether the menu offers it on guitar or gamepad belongs to [tour-and-modifiers.md](tour-and-modifiers.md).
+
+**The switch is bit 7 (value 128) of the modifier mask.** `GuitarTrack.Create` (0x4CA5E50) reads it from the instrument selection. The gamepad's `PadTrack.Create` was not re-read for this.
+
+**The same chart and difficulty always shuffle the same way.** When the bit is set, `GuitarTrack.Create` asks the track for a 32-byte hash of the chosen difficulty (`InstrumentTrack.ComputeHash`). The five-fret version, `FiveFretTrack.ComputeHash` (0x4C3A8B0), starts from zero and folds in six pieces: two phrase lists, the two face-off player lists, then the difficulty's notes and its sustains. That the two phrase lists are the Stage Power phrases and the solos is **inferred** from the field layout. Each piece is hashed with SHA-256 on its own, with a tag number in front, and the results are XORed together (`InstrumentTrack.UpdateHash`). The seed is the XOR of that value's eight 32-bit words (`SHA256Wrapper.GetHashCode`, 0x4C63560). So the seed comes from the chart's own notes, not from the clock or the manifest. That a different difficulty gives a different seed is **inferred**; no real chart was hashed. The gamepad's own hash was not read.
+
+**The generator is Squirrel Noise 5 with a counter.** Squirrel Noise 5 is a published noise function that turns a seed and a position into a scrambled number. `SquirrelNoise5.Next(min, max)` (0x4C64200) uses the counter's current value, then adds 1 to it, so the first draw uses position 0. It returns a whole number from `min` up to `max − 1`. `Next(max)` (0x4C64310) and `NextDouble` (0x4C641A0) step the same counter. The position-only versions, `Noise1D` (0x4C64390) and up, keep no state; `Noise2D` to `Noise4D` were not opened (**unverified**).
+
+**How the lanes move.** The lane count comes from the difficulty: 4, 5 or 6 lanes. Any other difficulty value throws an error, whether or not Note Shuffle is on. The game keeps a lane map, which starts as each lane mapped to itself. If Green Yellow Flip, Red Blue Flip or Reflection is on, the map is changed first, and Note Shuffle works on that changed map. For each chord, the game walks the chord's lanes in order. For every lane `i` except lane 0 it draws a lane `j` from 1 up to the lane count minus 1. It swaps the map's entries for `i` and `j` when both of these hold:
+
+1. The time stored for lane `j` is at or before this chord's time. That time is filled from a sustain on the lane; whether it is the sustain's start or end is **unverified**.
+2. Either `i` is lower than `j`, or `j` is lower and lane `j` is not part of this chord.
+
+The chord is then written through the map, and its sustains the same way. Lane 0 never moves and is never a target. The map keeps its swaps from one chord to the next.
+
+## Still open
+
+- **What the server does.** Whether it re-scores the input stream, and what the QUIC link carries. The network library is not decompiled.
+- **Which QUIC back end runs on Windows** (`RebirthApiManager._CreateQuicProvider`, not decompiled).
+- **What the game sends at login** after it gets a Steam ticket.
+- **What a receiving player does with another's `PlayData` packet**, and a fresh read of the receive side (`SocialManager.OnPlayDataSync`).
+- **Who receives the `FinalStats` message**, and which gameplay code calls `HostBroadcastBandFailed`.
+- **Handshake details.** Whether only the host starts the heartbeat, who reads `SyncHandshakeMaxAttempts`, the full text of the straggler warning, and whether the `SyncStart` payload is a whole number or a fraction.
+- **The request throttle.** What it limits, and with which numbers.
+- **The other connection handlers.** The bodies of `MultiplexConnectivityHandler` and `TwoModeHandler`, and what sets the client's connected flag.
+- **Menu error pages.** Which page a lost room connection shows, what the long-search dialog's buttons do, and the rejoin dialog's accept callback.
+- **The file check.** What a failed check would do, and a byte scan of the binary for any caller of `VerifyAll`.
+- **Library details.** The filter list, which letters share a name section, the symbol group's label, and how one text group compares with another (`StringGroup.CompareTo`).
+- **Practice details.** The lead-in's value in the scene, what the engine does with the practice range, what `ResetToTime` clears, and which achievement the fifth loop unlocks.
+- **Tutorials.** The lesson text, and which song each lesson plays.
+- **The console.** Which key opens it, and whether it works in the release build. Who calls `TryHandleLaunchInvite`.
+- **Note Shuffle details.** The gamepad's switch and hash, what the per-lane time is, and the bodies of `Noise2D` to `Noise4D`.
+- **Names only.** The small menu classes (`BandSetupScreen`, `CollectionMenu`, `DifficultySelect`, `FriendsMenu`, `GameUpdateScreen`, `LegalInfoMenus`, `LevelUpScreen`, `MainMenu`, `ChangeDisplayNameMenu`, `CreditsDisplay`), `MusicLibrary`, `Leaderboard`, `SetlistMenu`, the playlist and shop menus, `PlayerMuteManager`, `RichPresenceData`, `PlatformRoomJoinUtils` and the event trackers. No scoring or timing rule was found in them, but their bodies were not read.
