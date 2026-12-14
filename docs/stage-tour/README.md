@@ -342,8 +342,9 @@ Worked example (`knower_overtimelive`, Expert): the solo has 25 single-lane note
 | Colour debuff | −5 points per gem of one colour, per stack; one entry per colour |
 | Boss: All Your Base Score | 50 points per gem becomes 38: 50 × 0.75 = 37.5, rounded up (`BossAllYourBaseScore.OnSongStart` 0x4CB3550 calls the `Math.Ceiling` helper at 0x9522A0) |
 | Glass Cannon | +100 points per note |
-| Self Indulgence | Note points × 1.1 |
-| Enhanced Security | Note points × 0.75 |
+| Self Indulgence | Note points × 1.1 (`InspireSelfIndulgence.GetBonusScore`, 0x4CC04A0). **Unverified**: the scout read it, but no checker re-read the constant. |
+| Enhanced Security | Note points × 0.75 (`InspireEnhancedSecurity.GetScore`, 0x4CBD750). **Unverified**: the scout read it, but no checker re-read the constant. |
+| Whiplash | Doubles the base points per gem: its `OnSongStart` (0x4CC22F0) doubles `EngineConfig.BaseNoteScore` (50 becomes 100) |
 | On the Brink | Note points × 5 while health is below 34 units and the health bar has not failed; it does not test Stage Power (`InspireOnTheBrink.GetScore`, 0x4CBFD80) |
 | Noteworthy | Note points by timing grade: Okay × 0.25, Good × 0.5, Great × 2, Perfect × 3 (`InspireNoteworthy.GetScoreForJudgement`, 0x4CBFC40) |
 | Risky Business | +4 to the minimum and maximum multiplier |
@@ -467,6 +468,8 @@ In the normal mode the health bar holds 300 ticks and starts at 150 (`HealthBar.
 When every player in the party reaches 0, the band fails (`GameplayManager.CheckBandFailed`, 0x4BB6990). The count it checks is the manager's own fail count. Practice never fails (`GameplayManager.OnPlayerFailed`, 0x4BBB350). Outside a tour, the game stops tracking the run for the server, then shows the fail page, which ends the song early. A Campaign run goes to `FailOutTourAsync` instead of the fail page. No Fail is the setting `SettingsContainer.NoFail`, read in `OnPlayerFailed` and `CheckBandFailed`. With it on, the song plays on after the fail, but the run is still not sent to the server.
 
 A failed run never reaches the best scores. When all players fail, the band marks the run's results as not for saving (`Band.OnPlayerFail`, 0x4C53AA0), and the mark stays even if a player recovers (`Band.OnPlayerRecovered`, 0x4C53B10). `BestSongStats.Update` (0x4B00100) also skips any player marked failed. A failed run still adds XP and practice stats. A path that hits every note never fails, so this changes no path.
+
+<a id="display-only-options"></a>
 
 ### Lefty Flip and Colour Shuffle
 
