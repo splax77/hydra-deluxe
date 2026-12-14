@@ -4,7 +4,7 @@
 //     hydra_batch <folder> [...]     # specific folders instead; the library is left alone
 //     hydra_batch --redo             # re-analyze charts already stored
 //     hydra_batch --db <path>        # target a specific database
-//     hydra_batch --legacy-fills     # score fills by Clone Hero 1.0's rule
+//     hydra_batch --legacy-fills     # follow Clone Hero 1.0's fill and disco-marker rules
 //     hydra_batch --rules <path>     # rule choices from this file, not the exe's hydra_rules.ini
 //     hydra_batch --game stagetour --whole-library   # every song the Stage Tour install lists
 //     hydra_batch --game stagetour --song <id> [...] # just these Stage Tour songs
