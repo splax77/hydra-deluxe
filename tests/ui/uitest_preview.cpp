@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1178,6 +1179,7 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     const double before = pc.position_ms();
     IM_CHECK_NO_RET(h.app->settings.view_prodrums);
     if (ctx->IsError()) return;
+    const auto clicked_at = std::chrono::steady_clock::now();
     ctx->ItemClick("**/##prodrums");
     IM_CHECK_NO_RET(!h.app->settings.view_prodrums);
     if (ctx->IsError()) return;
@@ -1190,8 +1192,13 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
     IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
     IM_CHECK_NO_RET(pc.playing());
+    // The song plays on through the analysis and the reload, so the playhead
+    // may move as far as the wait lasted, and 10 s more is still the same spot.
+    const double waited_ms = std::chrono::duration<double, std::milli>(
+                                 std::chrono::steady_clock::now() - clicked_at)
+                                 .count();
     IM_CHECK_GE_NO_RET(pc.position_ms(), before);
-    IM_CHECK_LT_NO_RET(pc.position_ms(), before + 10000.0);
+    IM_CHECK_LT_NO_RET(pc.position_ms(), before + waited_ms + 10000.0);
 
     // Back to Pro Drums on, as the other tests expect.
     if (ctx->IsError()) return;
@@ -1274,6 +1281,7 @@ void test_settings_change_holds_layout(ImGuiTestContext* ctx) {
     IM_CHECK(h.app->viewed.ready());
     if (!h.app->viewed.ready()) return;
     if (ctx->IsError()) return;
+    ctx->Yield(2);  // the Preview tab's next frame sees the new result
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
     if (ctx->IsError()) return;
     ctx->Yield(3);
