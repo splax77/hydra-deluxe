@@ -89,6 +89,10 @@ Harness::Harness() {
     hooks.draw_frame = [this] {
         if (app && !app_hidden) hydra::ui::run_frame(*app);
     };
+    hooks.frame_drawn = [this] {
+        if (recording && app && !app_hidden)
+            recording->push_back({frame_text.text, app->game_mode(), app->mode_switch_pending()});
+    };
     hooks.jobs_busy = [this] { return uitest::jobs_busy(*this); };
     hooks.state_text = [this] { return uitest::state_text(*this); };
     hooks.reset = [this] { reset_app(*this); };
@@ -400,6 +404,27 @@ void ViewGate::open() { g_view_gate_open = true; }
 int ViewGate::started() const { return g_view_gate_started.load(); }
 
 namespace {
+// A static, like the other gates': a report's job keeps its copy of the hold
+// and can outlive the ReportHold.
+std::atomic<bool> g_report_release{true};
+}  // namespace
+
+ReportHold::ReportHold() {
+    g_report_release = false;
+    seam_.emplace(hydra::ui::set_report_hold_for_test, [] {
+        testwait::wait_until([] { return g_report_release.load(); },
+                             "the test to release the path report's build");
+    });
+}
+
+ReportHold::~ReportHold() { release(); }
+
+void ReportHold::release() {
+    g_report_release = true;
+    seam_.reset();
+}
+
+namespace {
 // Statics, like the other gates': the open's job keeps its copy of the gate
 // and can outlive the OpenGate.
 std::atomic<bool> g_open_gate_open{true};
@@ -451,6 +476,13 @@ void OpenGate::open() { g_open_gate_open = true; }
 int OpenGate::started() const { return g_open_gate_started.load(); }
 
 void OpenGate::note_startup_drawn() { g_open_gate_startup_drawn = true; }
+
+FrameRecorder::FrameRecorder(Harness& h) : h_(h) {
+    IM_ASSERT(h_.recording == nullptr && "only one FrameRecorder at a time");
+    h_.recording = &frames_;
+}
+
+FrameRecorder::~FrameRecorder() { h_.recording = nullptr; }
 
 size_t count_on_screen(Harness& h, const std::string& s) {
     const std::string all = visible_text(h);

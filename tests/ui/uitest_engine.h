@@ -46,6 +46,11 @@ struct EngineHooks {
     // ImGui::NewFrame and ImGui::Render, inside the FrameText capture.
     // Empty: nothing is drawn.
     std::function<void()> draw_frame;
+    // Called once for each frame frame() draws, after the FrameText capture
+    // has ended, so frame_text holds that whole frame. A test that must see
+    // every frame, and not one frame per poll, reads it here. Attached mode
+    // draws its own frames and never calls it. Empty: nothing is called.
+    std::function<void()> frame_drawn;
     // True while any background work the program runs is still going; the
     // wait-idle verb waits for false. Empty: never busy.
     std::function<bool()> jobs_busy;

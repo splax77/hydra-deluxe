@@ -149,12 +149,17 @@ public:
     const hydra::app::PreviewScene& scene() const { return scene_; }
 
     // Advance the async load; once finished, build the transport and open the
-    // audio device (open_audio_device). On every call it also asks the held
-    // device whether it is still running, and drops it when it is not. While
-    // the device has failed (device_failed_), every call tries a new one
-    // through open_audio_device, until one opens.
+    // audio device (open_audio_device). On every call it also keeps the sound
+    // on (keep_sound_on).
     // Call once per frame while the Preview tab is shown.
     void poll();
+    // Asks the held device whether it is still running, and drops it when it
+    // is not. While the device has failed (device_failed_), every call tries a
+    // new one through open_audio_device, until one opens. Lands no job. poll()
+    // calls it, and while a mode switch waits the Preview tab calls it alone,
+    // so a playing Preview keeps its sound while nothing new lands
+    // (render_preview_panel).
+    void keep_sound_on();
 
     // Bars of SP banked at the transport's current time, and the meter's
     // ceiling — what the panel's gauge draws.
@@ -185,6 +190,11 @@ public:
         std::string detail;     // time left ("about 0:40 left"), or ""
     };
     LoadProgress load_progress() const;
+    // From now until close(), load_progress gives what it gives now, though
+    // the load runs on: a mode switch's click calls it, so a loading
+    // Preview's bar stays as it was drawn until the swap closes it
+    // (AppState::begin_mode_switch). Does nothing when no load runs.
+    void hold_load_progress();
     // Why the Preview failed: the sentence app::plain_error gives for the
     // failure's kind (the panel prints it after "Preview failed: "), with the
     // details line beside it (app::plain_error_detail, empty when the
@@ -497,7 +507,10 @@ private:
     // The first load landed and loaded the transport: a mode change can keep
     // it and reload only the notes. Cleared by close().
     bool first_load_done_ = false;
-    std::string job_path_key_;   // key the in-flight load or notes job was started with
+    // What load_progress gives while hold_load_progress holds it. Cleared by
+    // close().
+    std::optional<LoadProgress> held_progress_;
+    std::string job_path_key_;  // key the in-flight load or notes job was started with
     std::string scene_path_key_;  // key scene_'s overlay was built from
 
     int volume_pct_;  // starts at app::Settings' preview_volume default

@@ -110,9 +110,16 @@ void render_preview_panel(AppState& app, const Path* selected_path) {
         ui.overlay_key_path = selected_path;
         ui.overlay_key_generation = app.record_generation.n;
     }
-    pc->open(*app.selected, app.settings.reading(), fill_rule_for(app.settings.legacy_fills),
-             selected_path, ui.overlay_key, sp_cap, app.settings.rules);
-    pc->poll();
+    // While a mode switch waits, nothing new loads and nothing finished lands
+    // until the swap closes the Preview (AppState::begin_mode_switch). One
+    // that plays keeps playing, its sound kept on as on any frame.
+    if (!app.mode_switch_pending()) {
+        pc->open(*app.selected, app.settings.reading(), fill_rule_for(app.settings.legacy_fills),
+                 selected_path, ui.overlay_key, sp_cap, app.settings.rules);
+        pc->poll();
+    } else {
+        pc->keep_sound_on();
+    }
 
     if (pc->has_error()) {
         // Wrapped: an error naming a file path runs far past the panel's edge.

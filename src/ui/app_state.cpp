@@ -41,17 +41,16 @@ stagetour::InstallSearch search_stage_tour_install() {
     return app::find_stage_tour_install();
 }
 
-// `mode` becomes the open mode (app::set_game_mode), then its settings plus
-// hydra_rules.ini are read. A bad file is not fatal: the app still opens so
-// the user can read the error, but analysis stays off. A bad settings file
-// leaves `mode`'s defaults (D276 item 1; Settings::defaults).
+// `mode`'s settings plus hydra_rules.ini, read with no change to the open mode
+// (app::game_mode): the caller makes `mode` the open one when it should be. A
+// bad file is not fatal: the app still opens so the user can read the error,
+// but analysis stays off. A bad settings file leaves `mode`'s defaults (D276
+// item 1; Settings::defaults).
 StartupSettings load_startup_settings(app::GameMode mode) {
-    app::set_game_mode(mode);
     StartupSettings start;
-    start.mode = mode;
     start.settings = Settings::defaults(mode);
     try {
-        start.settings = Settings::load();
+        start.settings = Settings::load_file(app::ini_path(mode), mode);
     } catch (const app::SettingsFileError& e) {
         start.settings_error = app::plain_error_detail(e);
     }
@@ -68,10 +67,17 @@ StartupSettings load_startup_settings(app::GameMode mode) {
 // and the search's reason stays in `install` (AppState::stage_tour_install).
 StartupSettings load_startup_settings() {
     const app::GameMode mode = saved_game_mode();
+    app::set_game_mode(mode);
     StartupSettings start = load_startup_settings(mode);
     if (mode == app::GameMode::StageTour)
         start.install = search_stage_tour_install();
     return start;
+}
+
+// Where a Stage Tour job reads songs from for `install`, decrypted as
+// app::stage_tour_decrypt says.
+StageTourPlace stage_tour_place_of(const stagetour::InstallSearch& install) {
+    return StageTourPlace{install.folder, app::stage_tour_decrypt(), install.build_id};
 }
 
 }  // namespace
@@ -83,23 +89,25 @@ AppState::AppState() : AppState(load_startup_settings()) {}
 AppState::AppState(StartupSettings start)
     : AppState(std::move(start.settings), nullptr, std::move(start.settings_error)) {
     rules_error = std::move(start.rules_error);
-    game_mode_ = start.mode;
     set_stage_tour_install(std::move(start.install));
-    start_store_open();
+    start_store_open(game_mode(), settings, rules_error, stage_tour_install_);
 }
 
 // The store opens on its own thread, so the window draws while an old file
 // upgrades. A bad rules file gates the store on RulesStamp::none(), so no row
 // reads Ready under the defaults the settings still hold.
-void AppState::start_store_open() {
-    const bool stage_tour = game_mode_ == app::GameMode::StageTour;
+void AppState::start_store_open(app::GameMode mode, const app::Settings& open_settings,
+                                const std::string& open_rules_error,
+                                const stagetour::InstallSearch& install) {
+    const bool stage_tour = mode == app::GameMode::StageTour;
     // Stage Tour's store needs the install's build id (app::store_results), so
     // with no install the mode holds no store (stage_tour_without_install).
-    if (stage_tour && !stage_tour_install_.found()) return;
+    if (stage_tour && !install.found()) return;
     store_open_job = std::make_unique<StoreOpenJob>(
-        app::db_path(),
-        rules_error.empty() ? core::RulesStamp::of(settings.rules) : core::RulesStamp::none(),
-        settings, stage_tour ? std::optional<StageTourPlace>(stage_tour_place()) : std::nullopt);
+        app::db_path(mode), mode,
+        open_rules_error.empty() ? core::RulesStamp::of(open_settings.rules) : core::RulesStamp::none(),
+        open_settings,
+        stage_tour ? std::optional<StageTourPlace>(stage_tour_place_of(install)) : std::nullopt);
     store_open_job->start();
 }
 
@@ -115,8 +123,7 @@ AppState::AppState(app::Settings initial_settings,
       settings_error(std::move(initial_settings_error)),
       update_public_key(app::kUpdatePublicKey),
       committed_settings_(settings) {
-    // The injecting form's store was opened for the open mode.
-    game_mode_ = app::game_mode();
+    // The injecting form's store was opened for the open mode (game_mode).
     // No store: the default constructor's open job brings it, and the
     // library with it (collect_store_open).
     if (store) reload_library();
@@ -137,39 +144,67 @@ bool AppState::store_open_shown() const {
 }
 
 void AppState::wait_store_open() {
-    // A failed Stage Tour open starts Clone Hero's (collect_store_open), so
-    // the loop waits for that one too.
-    while (store_open_job) {
+    // A failed Stage Tour open at a start starts Clone Hero's
+    // (collect_store_open), and a waiting switch starts its open here as
+    // tick() would, so the loop waits for those too.
+    for (;;) {
+        start_mode_switch_open();
+        if (!store_open_job) return;
         store_open_job->wait();
         collect_store_open();
+        // A switch's finished open that still waits for the old store's
+        // jobs stays uncollected: nothing here can end that wait.
+        if (store_open_job) return;
     }
 }
 
 void AppState::collect_store_open() {
     if (!store_open_job || !store_open_job->finished()) return;
+    // An open a waiting switch started (start_mode_switch_open) is the new
+    // mode's. Its store moves in only once nothing still reads the old one.
+    const bool switch_open = pending_start_.has_value();
+    if (switch_open && store_open_job->ok() && store_in_use()) return;
     const std::unique_ptr<StoreOpenJob> job = std::move(store_open_job);
     if (!job->ok()) {
         // The mode is saved before its store opens, so a Stage Tour store
         // that closed Hydra would close it on every start. It goes back to
-        // Clone Hero instead, which the switch remembers.
-        if (game_mode_ == app::GameMode::StageTour) {
+        // Clone Hero instead, which is remembered again. The choice reads
+        // the mode the job opened: while a switch opens, the open mode is
+        // still the old one.
+        if (job->mode() == app::GameMode::StageTour) {
             stage_tour_open_error_ = job->failure();
-            begin_mode_switch(app::GameMode::CloneHero);
+            if (switch_open) {
+                // Clone Hero's store, settings and library never left, so
+                // dropping the switch is the whole way back. The song and
+                // the report builds the click stopped end as they would have
+                // at the click.
+                end_switch_holds();
+                pending_mode_.reset();
+                pending_start_.reset();
+                remember_game_mode(app::GameMode::CloneHero);
+            } else {
+                begin_mode_switch(app::GameMode::CloneHero);
+            }
             return;
         }
         store_open_error_ = job->failure();
         return;
     }
-    store = job->take_store();
-    library = job->take_library();
+    if (switch_open) finish_mode_switch();
+    take_opened_store(*job);
+}
+
+void AppState::take_opened_store(StoreOpenJob& job) {
+    store = job.take_store();
+    library = job.take_library();
     library.set_query(search);
     // The library read failed after the store opened: the same problem line
     // a failed reload shows, over an empty library.
-    if (!job->library_problem().empty()) set_problem(job->library_problem());
-    startup_notice_ = job->startup_notice();
+    if (!job.library_problem().empty()) set_problem(job.library_problem());
+    startup_notice_ = job.startup_notice();
     // A set-aside file asks for its scan when its box closes
     // (startup_notice_closed), so it never asks here too.
-    if (job->rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
+    if (job.rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
 }
 
 void AppState::request_rescan_on_open() {
@@ -221,9 +256,7 @@ StageTourFinder AppState::stage_tour_finder() const {
     return [place] { return place; };
 }
 
-StageTourPlace AppState::stage_tour_place() const {
-    return StageTourPlace{stage_tour_install_.folder, app::stage_tour_decrypt(), stage_tour_install_.build_id};
-}
+StageTourPlace AppState::stage_tour_place() const { return stage_tour_place_of(stage_tour_install_); }
 
 void AppState::set_stage_tour_install(stagetour::InstallSearch install) {
     stage_tour_install_ = std::move(install);
@@ -440,14 +473,8 @@ void AppState::close_details() {
     // The audio device must stop, and the GPU and decode work must not keep
     // running behind a hidden panel.
     if (preview) preview->close();
-    // A click's analysis that hasn't finished is cancelled, and its result,
-    // even one that finished this frame, is dropped by generation (D87 item
-    // 11). The job writes nothing more once it sees the cancel at one of its
-    // checks before a write (ViewJob::write_results); a write it already made
-    // still reaches the row when the job is collected (take_view_outcome).
-    if (view_job) view_job->cancel();
-    view_pending = false;
-    view_generation.bump();
+    drop_view_job();
+    view_box_hold_.reset();
     if (viewed.state == ViewedSong::State::Analyzing) {
         viewed = ViewedSong{};
         record_generation.bump();
@@ -458,6 +485,26 @@ void AppState::close_details() {
     details_ui.path_picker = {};
     // The next open looks at the chart file at once.
     details_ui.file_checked_at = -1.0;
+}
+
+void AppState::drop_view_job() {
+    // A click's analysis that hasn't finished is cancelled, and its result,
+    // even one that finished this frame, is dropped by generation (D87 item
+    // 11). The job writes nothing more once it sees the cancel at one of its
+    // checks before a write (ViewJob::write_results); a write it already made
+    // still reaches the row when the job is collected (take_view_outcome).
+    if (view_job) view_job->cancel();
+    view_pending = false;
+    view_generation.bump();
+}
+
+void AppState::release_open_song() {
+    close_details();
+    selected.reset();
+    if (viewed.state != ViewedSong::State::None) {
+        viewed = ViewedSong{};
+        record_generation.bump();
+    }
 }
 
 void AppState::start_view() {
@@ -525,8 +572,25 @@ void AppState::dismiss_view_error() {
 }
 
 bool AppState::view_running() const {
+    if (view_box_hold_) return view_box_hold_->running;
     return view_pending ||
            (view_thread_alive() && view_job->generation() == view_generation.n);
+}
+
+bool AppState::view_cancelling() const {
+    if (view_box_hold_) return view_box_hold_->cancelling;
+    // The latest request's own job; none while it waits for an older,
+    // cancelled one to exit (view_pending).
+    return !view_pending && view_job && view_job->is_cancelled();
+}
+
+float AppState::view_fraction() const {
+    if (view_box_hold_) return view_box_hold_->fraction;
+    return !view_pending && view_job ? view_job->progress() : -1.0f;
+}
+
+double AppState::view_box_clock(double now) const {
+    return view_box_hold_ ? view_box_hold_->clock : now;
 }
 
 bool AppState::view_holds_space() const {
@@ -534,6 +598,7 @@ bool AppState::view_holds_space() const {
 }
 
 bool AppState::view_progress_shown() const {
+    if (view_box_hold_) return view_box_hold_->shown;
     return view_running() &&
            progress_delay_passed(
                std::chrono::duration<double>(std::chrono::steady_clock::now() - view_requested_at_)
@@ -656,8 +721,9 @@ bool AppState::can_switch_mode() const {
 }
 
 bool AppState::stage_tour_without_install() const {
-    return game_mode_ == app::GameMode::StageTour && !store && !store_open_job &&
-           !stage_tour_install_.found();
+    // No job is asked about: a switch away from this mode opens the new
+    // mode's store while this one is still on screen.
+    return game_mode() == app::GameMode::StageTour && !store && !stage_tour_install_.found();
 }
 
 bool AppState::refuse_for_missing_install() {
@@ -667,14 +733,14 @@ bool AppState::refuse_for_missing_install() {
 }
 
 bool AppState::set_game_mode(app::GameMode mode) {
-    if (mode == game_mode_ && !pending_mode_) return true;
+    if (mode == game_mode() && !pending_mode_) return true;
     if (!can_switch_mode()) {
         if (batch_running()) set_status(kBatchRunningStatus);
         return false;
     }
     // A switch to Stage Tour goes through with no install found: the mode
     // then holds no store (stage_tour_without_install). Its install is
-    // searched once its own settings are read (finish_mode_switch).
+    // searched once its own settings are read (start_mode_switch_open).
     begin_mode_switch(mode);
     return true;
 }
@@ -682,26 +748,34 @@ bool AppState::set_game_mode(app::GameMode mode) {
 void AppState::begin_mode_switch(app::GameMode mode) {
     // An edit not saved yet lands in the old mode's own file.
     flush_settings();
-    // The open song closes, and nothing more is asked of the old store: the
-    // confirm closes, a report build stops (parked until it has), and so
-    // does a comparison.
-    close_details();
-    selected.reset();
-    if (viewed.state != ViewedSong::State::None) {
-        viewed = ViewedSong{};
-        record_generation.bump();
-    }
+    // Nothing more is asked of the old store: the open song's analysis is
+    // cancelled, the confirm closes, a report build stops (parked until it
+    // has), and so does a comparison. The open song's panel stays on screen,
+    // locked, until the swap lets it go (release_open_song), and a report
+    // build stopped here still reads as building until then
+    // (path_report_build), so nothing drawn changes at the click. A playing
+    // Preview plays on until the swap closes it (render_preview_panel). The
+    // click's progress box, a loading Preview's bar and a comparison build
+    // keep the look they had too (view_box_hold_,
+    // PreviewController::hold_load_progress, dm_stopped_by_switch_).
+    if (preview) preview->hold_load_progress();
+    view_box_hold_.reset();
+    view_box_hold_ = ViewBoxHold{view_running(), view_progress_shown(), view_cancelling(), view_fraction(),
+                                 frame_clock_};
+    drop_view_job();
+    report_stopped_by_switch_ = path_report_build() == ReportBuild::Building;
     close_batch_confirm();
     report_wait_ = ReportWait::None;
     if (report_job && !report_job->finished()) {
         report_job->cancel();
         parked_reports.push_back(std::move(report_job));
     }
-    cancel_dm_report();
+    dm_stopped_by_switch_ = park_dm_report();
     dm_picker_open = false;
     dm_picker_popup_pending = false;
+    // The rest of this frame draws the old mode untouched: a later tick()
+    // starts the new mode's open (start_mode_switch_open).
     pending_mode_ = mode;
-    finish_mode_switch();
 }
 
 bool AppState::store_in_use() const {
@@ -714,10 +788,27 @@ bool AppState::store_in_use() const {
            unfinished(parked_dm_reports);
 }
 
-void AppState::finish_mode_switch() {
-    if (!pending_mode_ || store_in_use()) return;
+void AppState::start_mode_switch_open() {
+    if (!pending_mode_ || pending_start_ || store_open_job || store_in_use()) return;
     const app::GameMode mode = *pending_mode_;
-    pending_mode_.reset();
+    // The new mode's settings and rules are read without touching the open
+    // mode's; they move in at the swap (finish_mode_switch).
+    StartupSettings start = load_startup_settings(mode);
+    if (mode == app::GameMode::StageTour) start.install = search_stage_tour_install();
+    remember_game_mode(mode);
+    start_store_open(mode, start.settings, start.rules_error, start.install);
+    pending_start_ = std::move(start);
+    // Stage Tour with no install has no store to open, so nothing is waited
+    // for (stage_tour_without_install).
+    if (!store_open_job) finish_mode_switch();
+}
+
+void AppState::finish_mode_switch() {
+    const app::GameMode mode = *pending_mode_;
+    StartupSettings start = std::move(*pending_start_);
+    pending_start_.reset();
+    // The song panel the wait kept on screen goes with the old mode.
+    end_switch_holds();
     // Every job left has finished, and each holds the old store: they go
     // before it does, with the reports they built from it.
     scan_job.reset();
@@ -739,17 +830,16 @@ void AppState::finish_mode_switch() {
     // The fresh model reads the table header's sort on its first frame.
     library_ui.sort_synced = false;
 
-    game_mode_ = mode;
-    remember_game_mode(mode);
-    StartupSettings start = load_startup_settings(mode);
+    app::set_game_mode(mode);
     settings = std::move(start.settings);
     committed_settings_ = settings;
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
-    if (mode == app::GameMode::StageTour)
-        set_stage_tour_install(search_stage_tour_install());
-    start_store_open();
+    if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));
+    // Cleared before the new store moves in: the open's scan request asks
+    // can_scan, which refuses while a switch waits.
+    pending_mode_.reset();
 }
 
 std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
@@ -776,12 +866,13 @@ bool AppState::any_job_running() const {
            (update_download_job && !update_download_job->finished());
 }
 
-void AppState::tick(double /*now*/) {
+void AppState::tick(double now) {
+    frame_clock_ = now;
     collect_store_open();
     if (!show_details && details_ui.prev_open) close_details();
     details_ui.prev_open = show_details;
     update_view_job();
-    finish_mode_switch();
+    start_mode_switch_open();
     tick_updates();
     if (open_report_when_shown_ && path_report_button_shown()) {
         open_report_when_shown_ = false;
@@ -965,16 +1056,27 @@ void AppState::cancel_dm_fetch() {
 }
 
 void AppState::cancel_dm_report() {
-    if (!dm_report_job) return;
+    if (park_dm_report()) dm_report.mark_cancelled();
+}
+
+bool AppState::park_dm_report() {
+    if (!dm_report_job) return false;
     // One that already finished has its result: keep it, not the cancel.
     if (dm_report_job->finished()) {
         collect_dm_report();
-        return;
+        return false;
     }
     dm_report_job->cancel();
     parked_dm_reports.push_back(std::move(dm_report_job));
     dm_report_job.reset();
-    dm_report.mark_cancelled();
+    return true;
+}
+
+void AppState::end_switch_holds() {
+    release_open_song();
+    report_stopped_by_switch_ = false;
+    if (dm_stopped_by_switch_) dm_report.mark_cancelled();
+    dm_stopped_by_switch_ = false;
 }
 
 void AppState::start_dm_fetch() {
@@ -1044,9 +1146,9 @@ void AppState::request_dm_report() {
     launch_dm_report();
 }
 
-bool AppState::dm_comparison_offered() const {
-    return game_mode_ == app::GameMode::CloneHero && !pending_mode_;
-}
+bool AppState::dm_comparison_shown() const { return game_mode() == app::GameMode::CloneHero; }
+
+bool AppState::dm_comparison_offered() const { return dm_comparison_shown() && !pending_mode_; }
 
 void AppState::launch_dm_report() {
     // Every route to a comparison build comes here; Stage Tour has none.
@@ -1058,6 +1160,7 @@ void AppState::launch_dm_report() {
 }
 
 ReportBuild AppState::path_report_build() const {
+    if (report_stopped_by_switch_) return ReportBuild::Building;
     if (report_job && !report_job->finished()) return ReportBuild::Building;
     return report_wait_ != ReportWait::None ? ReportBuild::Building : path_report.last;
 }
@@ -1088,6 +1191,7 @@ void AppState::settle_report_wait() {
 }
 
 ReportBuild AppState::dm_report_build() const {
+    if (dm_stopped_by_switch_) return ReportBuild::Building;
     return dm_report_job && !dm_report_job->finished() ? ReportBuild::Building : dm_report.last;
 }
 

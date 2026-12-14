@@ -79,7 +79,7 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
 // The toolbar: the mode switch, the open mode's library-wide actions, then
 // the analysis settings, and the last report on the right. Stage Tour's row
 // has Scan library and Analyze library..., with no folder button and no
-// dmleaderboards comparison (AppState::dm_comparison_offered).
+// dmleaderboards comparison (AppState::dm_comparison_shown).
 void render_actions_row(AppState& app) {
     const bool batch_busy = app.batch_running();
     auto busy_tooltip = [&] {
@@ -145,13 +145,14 @@ void render_actions_row(AppState& app) {
     // app::dm_report::why_not_comparable says whether these settings can be
     // compared with the leaderboard, asked of the profile the page is built
     // at. When they can't, the button is off and its tooltip is the gate's
-    // sentence. Only Clone Hero offers the comparison.
-    if (app.dm_comparison_offered()) {
+    // sentence. AppState::dm_comparison_shown says whether the button is
+    // drawn, and a click starts nothing unless dm_comparison_offered says so.
+    if (app.dm_comparison_shown()) {
         ImGui::SameLine();
         const std::string refused = app::dm_report::why_not_comparable(app.settings);
         const bool compare_off = !refused.empty();
         begin_disabled_button(compare_off);
-        if (ImGui::Button("Compare with dmleaderboards...")) {
+        if (ImGui::Button("Compare with dmleaderboards...") && app.dm_comparison_offered()) {
             // Fresh picker: a comparison still building stops (parked, not
             // joined); the picker opens on its next frame.
             app.cancel_dm_report();

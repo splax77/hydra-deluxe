@@ -270,16 +270,16 @@ struct ReportSlot {
 using PathReportSlot = ReportSlot<app::report::GeneratedReport>;
 using DmReportSlot = ReportSlot<app::dm_report::GeneratedDmReport>;
 
-// What the app reads before it opens the store: the settings, with
-// hydra_rules.ini already loaded, and each loader's error if its file was
-// bad. A bad settings file leaves `settings` at `mode`'s defaults
-// (Settings::defaults). They are the settings of `mode`; `install` is the Stage Tour install the
-// store opens for when `mode` is Stage Tour (stagetour::InstallSearch).
+// What the app reads before it opens a mode's store, for that mode: the
+// settings, with hydra_rules.ini already loaded, and
+// each loader's error if its file was bad. A bad settings file leaves
+// `settings` at the mode's defaults (Settings::defaults); `install` is the
+// Stage Tour install the store opens for when the mode is Stage Tour
+// (stagetour::InstallSearch).
 struct StartupSettings {
     app::Settings settings;
     std::string rules_error;
     std::string settings_error;
-    app::GameMode mode = app::GameMode::CloneHero;
     stagetour::InstallSearch install;
 };
 
@@ -317,8 +317,10 @@ public:
     // ready.
     std::unique_ptr<store::RecordStore> store;
 
-    // The startup open (StoreOpenJob). tick() collects it once it finishes:
-    // the store and the library move in, and the job goes.
+    // The startup open, or a mode switch's open of the new mode
+    // (StoreOpenJob). tick() collects it once it finishes: the store and the
+    // library move in, and the job goes. A switch's open runs while the old
+    // mode's store and library stay in place (set_game_mode).
     std::unique_ptr<StoreOpenJob> store_open_job;
     // Whether the store is open and the library read: the one gate run_frame
     // asks before drawing the main window.
@@ -361,8 +363,10 @@ public:
     bool store_open_shown() const;
     // Blocks until the startup open has finished, then collects it as tick()
     // does; when a failed Stage Tour open started Clone Hero's, it waits for
-    // that one too. For the test harness only, so a test can start from a
-    // ready store; the app never waits on it.
+    // that one too. A waiting mode switch is carried through its open and
+    // swap as tick() would, so a test that switches and waits ends in the
+    // new mode. For the test harness only, so a test can start from a ready
+    // store; the app never waits on it.
     void wait_store_open();
     // Set at startup when hydra_rules.ini is bad (the loader's message, which
     // names the key). While set, analysis is off: start_batch does nothing
@@ -386,25 +390,29 @@ public:
     std::vector<AnalysisOffLine> analysis_off_lines() const;
 
     // ---- the two modes (Clone Hero and Stage Tour) ------------------------
-    // The mode the app is in. `store`, `settings` and `library` are this
-    // mode's, and app::game_mode() says the same. The default constructor
-    // opens in saved_game_mode(); the injecting one in app::game_mode().
-    app::GameMode game_mode() const { return game_mode_; }
-    // The mode a switch asked for is waiting to finish: tick() finishes it
-    // once nothing still works on the old mode's store.
+    // The mode the app is in: the process-wide open mode, app::game_mode(),
+    // which AppState keeps no copy of. `store`, `settings` and `library` are
+    // this mode's. The default constructor opens in saved_game_mode(); the
+    // injecting one in the open mode as it finds it.
+    app::GameMode game_mode() const { return app::game_mode(); }
+    // The mode a switch asked for is waiting to finish: from the click,
+    // through the new mode's open, until the swap in tick() puts it in place.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
     // Whether the mode may change now: the same lock as the analysis
     // settings (settings_lock), plus a store that is open or a mode that
     // holds none (stage_tour_without_install).
     bool can_switch_mode() const;
     // The one entry point of the mode switch, the toolbar's. It closes the
-    // open song, stops every job that reads this mode's store, and once they
-    // have stopped (tick) opens `mode`'s store, settings and library on
-    // store_open_job, as at startup, and remembers `mode` (remember_game_mode).
-    // Stage Tour's store opens for the install found (stage_tour_install),
-    // for its build id. With no install the switch still goes through and the
-    // mode holds no store (stage_tour_without_install). Refused while
-    // can_switch_mode says no, with kBatchRunningStatus during a batch.
+    // open song and stops every job that reads this mode's store, and
+    // changes nothing else: the mode, store, settings and library stay the
+    // old mode's. Once those jobs have stopped, a later tick() reads `mode`'s
+    // settings, remembers `mode` (remember_game_mode) and opens its store
+    // and library on store_open_job, as at startup. The tick() after that
+    // open finishes swaps all of them in together. Stage Tour's store opens
+    // for the install found (stage_tour_install), for its build id. With no
+    // install the switch still goes through and the mode holds no store
+    // (stage_tour_without_install). Refused while can_switch_mode says no,
+    // with kBatchRunningStatus during a batch.
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
@@ -419,8 +427,9 @@ public:
     StageTourFinder stage_tour_finder() const;
     // Stage Tour is the open mode and no install was found, so there is no
     // Stage Tour store: `store` is null, the library is empty, and a scan or
-    // an analysis is refused with stage_tour_install().reason. False while a
-    // store opens or is open, and in Clone Hero.
+    // an analysis is refused with stage_tour_install().reason. It stays true
+    // while a switch away opens Clone Hero's store, until the swap. False
+    // while a Stage Tour store opens or is open, and in Clone Hero.
     bool stage_tour_without_install() const;
 
     // Library browsing: every scanned chart in memory, with its stored
@@ -497,7 +506,8 @@ public:
 
     // Everything that must stop when the song panel closes. It runs once, on
     // the panel's open-to-closed edge (tick() watches it), whatever closed
-    // it: the X, Escape, the Rescan library button, or a new selection. The
+    // it: the X, Escape, the Rescan library button, a new selection, or the
+    // swap that ends a mode switch (release_open_song). The
     // Preview stops and lets go of its audio device, and the click's job is
     // cancelled: nothing is saved for a song whose analysis didn't finish
     // (D87 item 11). Safe to call when closed.
@@ -588,6 +598,14 @@ public:
     // has waited kViewProgressDelaySeconds since start_view.
     bool view_running() const;
     bool view_progress_shown() const;
+    // What the click's progress box draws: whether it reads "Cancelling...",
+    // its bar's fraction (below 0 before the search reports one), and the
+    // clock its animated dots read, given the frame's own clock `now`. While
+    // a mode switch waits, these and view_running give what they gave at the
+    // click (view_box_hold_), so the box draws as it did then.
+    bool view_cancelling() const;
+    float view_fraction() const;
+    double view_box_clock(double now) const;
     // Whether the song panel holds its rows' places (HeldRow): the open song
     // is analyzing again after its result was shown, as after a setting
     // change. Which requests count as analyzing again is view_reanalysis_'s
@@ -664,7 +682,8 @@ public:
     DmReportSlot dm_report;
     // Where each report's latest build stands: Building while its job runs
     // (for the path report, also while it waits on a batch or on the batch
-    // confirm before its build), otherwise how the last one ended
+    // confirm before its build, and while a mode switch that stopped its
+    // build waits for the swap), otherwise how the last one ended
     // (ReportSlot::last).
     ReportBuild path_report_build() const;
     ReportBuild dm_report_build() const;
@@ -751,9 +770,13 @@ public:
     void start_scan();
     void start_batch(bool redo);
     void start_dm_fetch();  // loads the dmleaderboards user list
-    // Whether a dmleaderboards comparison may be built: only in Clone Hero,
-    // whose song ids the leaderboard keys on (app/dm_report.h), and not
-    // while a mode switch waits to finish. start_dm_report and every build
+    // Whether the open mode has a dmleaderboards comparison: only Clone Hero,
+    // whose song ids the leaderboard keys on (app/dm_report.h). The toolbar
+    // draws its button on every frame this holds, a mode switch's wait
+    // included, so the row keeps its place until the swap.
+    bool dm_comparison_shown() const;
+    // Whether a dmleaderboards comparison may be built: dm_comparison_shown,
+    // and no mode switch waits to finish. start_dm_report and every build
     // (launch_dm_report) ask here, so in Stage Tour no route starts one.
     bool dm_comparison_offered() const;
     // A player picked in the picker (D103 item 8): remembers the player, opens
@@ -940,22 +963,79 @@ private:
     AppState(app::Settings settings, std::unique_ptr<store::RecordStore> store,
              std::string settings_error);
 
-    // Moves a finished startup open into place: the store and library, or
-    // the failure. tick() and wait_store_open() both collect through it.
+    // Moves a finished open into place: the store and library, or the
+    // failure. A waiting switch's open swaps the new mode in first
+    // (finish_mode_switch), and only once nothing still reads the old store
+    // (store_in_use). Which failure outcome applies reads the mode the job
+    // opened (StoreOpenJob::mode), not the open mode. tick() and
+    // wait_store_open() both collect through it.
     void collect_store_open();
-    // Starts store_open_job on the open mode's database, under `settings`
-    // and the rules, for stage_tour_install_'s build id in Stage Tour; in
-    // Stage Tour with no install it starts none. Both the startup open and a
-    // finished mode switch start it here.
-    void start_store_open();
-    // The mode switch's first half, for set_game_mode and a failed Stage
-    // Tour open: closes the open song, stops every job that reads the store,
-    // and asks finish_mode_switch for `mode`.
+    // Moves a finished, working open's store and library in, with its
+    // problem line, its notice and its scan request.
+    void take_opened_store(StoreOpenJob& job);
+    // Starts store_open_job on `mode`'s database, under `open_settings` and
+    // the rules (none when `open_rules_error` is set), for `install`'s build
+    // id in Stage Tour; in Stage Tour with no install it starts none. The
+    // startup open passes the open mode's own; a switch passes the new
+    // mode's, which have not moved in yet.
+    void start_store_open(app::GameMode mode, const app::Settings& open_settings,
+                          const std::string& open_rules_error,
+                          const stagetour::InstallSearch& install);
+    // The mode switch's first step, for set_game_mode and a failed Stage
+    // Tour open at a start: stops every job that reads the store, and
+    // records `mode` as pending. A playing Preview plays on; nothing else
+    // drawn changes, so every frame until the swap draws the old mode as it
+    // was.
     void begin_mode_switch(app::GameMode mode);
-    // The mode switch's second half: once no job still holds the old store
-    // (store_in_use), lets go of the old mode's store and jobs, loads the
-    // new mode's settings, searches for the Stage Tour install, and starts
-    // its store_open. tick() calls it.
+    // A mode switch's begin_mode_switch stopped a path report build that was
+    // under way; path_report_build reads it until the swap or a failed open
+    // ends the switch.
+    bool report_stopped_by_switch_ = false;
+    // The same for a comparison build: dm_report_build reads it until the
+    // swap, and a failed open marks the build cancelled then
+    // (end_switch_holds).
+    bool dm_stopped_by_switch_ = false;
+    // The click's progress box as it stood when a mode switch's click
+    // stopped its job: view_running, view_progress_shown, view_cancelling,
+    // view_fraction and view_box_clock read it while it is set.
+    // close_details clears it.
+    struct ViewBoxHold {
+        bool running = false;
+        bool shown = false;
+        bool cancelling = false;
+        float fraction = -1.0f;
+        double clock = 0.0;
+    };
+    std::optional<ViewBoxHold> view_box_hold_;
+    // The clock tick() was last given: the frame's own, which the click's
+    // box reads for its dots.
+    double frame_clock_ = 0.0;
+    // A comparison build still running is cancelled and parked; one that
+    // already finished lands its result. Returns whether one was stopped.
+    // cancel_dm_report and begin_mode_switch call it.
+    bool park_dm_report();
+    // Lets go of everything a mode switch held on screen: the song it kept
+    // open (release_open_song) and the report builds it stopped, which end
+    // as they would have at the click. The swap and a failed switch's open
+    // call it.
+    void end_switch_holds();
+    // close_details for a song a mode switch kept on screen: the panel
+    // closes, and the song is no longer selected or viewed. The swap and a
+    // failed switch's open call it.
+    void release_open_song();
+    // The click's analysis job stops and its result is dropped, for
+    // close_details and begin_mode_switch.
+    void drop_view_job();
+    // The second step, from tick() and wait_store_open(): once no job still
+    // holds the old store (store_in_use), reads the new mode's settings and
+    // rules into pending_start_, searches for the Stage Tour install,
+    // remembers the mode (remember_game_mode) and starts its open. The old
+    // mode stays in place. With no store to open, the swap follows at once.
+    void start_mode_switch_open();
+    // The third step, the swap: lets go of the old mode's jobs, reports and
+    // store, makes the pending mode the open one, moves pending_start_ in,
+    // and clears the pending mode. The caller then moves the new store and
+    // library in (take_opened_store), so both land in the same tick().
     void finish_mode_switch();
     // Every change of stage_tour_install_ goes through here, so the Preview,
     // when there is one, reads songs from the install the app holds.
@@ -966,7 +1046,7 @@ private:
     StageTourPlace stage_tour_place() const;
     // Whether the open mode is Stage Tour, whose songs live in the game's
     // package and not in chart files.
-    bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }
+    bool stage_tour_mode() const { return game_mode() == app::GameMode::StageTour; }
     // Whether any job still holds a reference to `store`: the scan, the
     // batch, the click's job, the path report and the comparison, parked
     // ones included. Finished ones that wait to be collected count as done.
@@ -975,8 +1055,10 @@ private:
     // store (stage_tour_without_install): the scan and the analysis start
     // through it.
     bool refuse_for_missing_install();
-    app::GameMode game_mode_ = app::GameMode::CloneHero;
     std::optional<app::GameMode> pending_mode_;
+    // The pending mode's settings, rules and install, read when its open
+    // starts and moved in at the swap; empty until then.
+    std::optional<StartupSettings> pending_start_;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
     // The scan the app starts on its own at open: for a library whose scan is

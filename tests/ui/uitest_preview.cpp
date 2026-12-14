@@ -1557,6 +1557,10 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
+}  // namespace
+
+// Outside the file's own namespace: mode-switch-preview-plays
+// (uitest_stagetour.cpp) opens its song with it too.
 // A scratch copy of one corpus chart folder, scanned as the library's one song, with the test sine as its song.ogg (the way the unit
 // tests' audiochart::chart_with_audio does) and, when `file_name` is not
 // empty, `stem` written beside it as that file. The corpus is never touched.
@@ -1587,6 +1591,8 @@ hydra::ui::PreviewController* open_sine_chart_details(ImGuiTestContext* ctx, con
     IM_CHECK_NO_RET(made != nullptr);
     return made;
 }
+
+namespace {
 
 // The devices a test's audio device factory built: how many, and the newest.
 // `newest` is the controller's to free, so it is used only while

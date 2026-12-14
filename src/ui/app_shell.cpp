@@ -486,6 +486,22 @@ void run_frame(AppState& app, FrameText* capture) {
     // Batch ends, report starts and reaps, parked leaderboard jobs: state
     // work, done here once a frame rather than inside a view.
     app.update_background_jobs();
+    // While a mode switch waits (mode_switch_pending), nothing drawn below
+    // answers a click or a key: the old mode's library stays on screen until
+    // the new mode's store is ready, and an edit made then would be lost at
+    // the swap. Read once, so a switch clicked this frame locks from the next.
+    // The disabled block swallows every widget's input, the report windows'
+    // too, since they begin inside it; in Hydra's theme it changes no look
+    // (theme.cpp, DisabledAlpha). Keys some views read straight from ImGui
+    // (Escape, Ctrl+F, a report's Up and Down) pass a disabled block, so the
+    // keyboard is locked for the frame as well.
+    const bool locked = app.mode_switch_pending();
+    if (locked) {
+        for (int key = ImGuiKey_Keyboard_BEGIN; key < ImGuiKey_Keyboard_END; ++key)
+            ImGui::SetKeyOwner(static_cast<ImGuiKey>(key), ImGuiKeyOwner_Any,
+                               ImGuiInputFlags_LockThisFrame);
+        ImGui::BeginDisabled();
+    }
     // The main window is the only thing that reaches the store, so until the
     // startup open has brought it, the startup screen draws instead. A mode
     // that holds no store draws the main window at once (main_window_ready).
@@ -493,6 +509,7 @@ void run_frame(AppState& app, FrameText* capture) {
         render_main_window(app);
     else
         render_startup_screen(app);
+    if (locked) ImGui::EndDisabled();
     // The number boxes apply edits live but leave the INI until the edit
     // ends (AppState::edit_settings). An edit has ended once no widget is
     // active: the +/- button is released, or the text box lost focus.
