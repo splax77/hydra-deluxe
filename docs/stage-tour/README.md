@@ -384,6 +384,8 @@ An overstrum breaks every running sustain and the streak. It also kills the acti
 
 **Drum matching.** Each press carries one lane. It hits the earliest note in the window that still has that lane, so the lanes of a chord can be hit in any order (`DrumsHitLogic.UpdateHitLogic` 0x4CA3080, `CanNoteBeHit` 0x4CA15C0). In pro drums pads and cymbals are separate lanes. In four-lane drums the chart's cymbals are folded onto the pads when the song loads (`DrumTrack.Create`, 0x4C9F020). A press that matches nothing is an overhit: it breaks the streak, kills the active phrase of the next note, costs health, and grades the next hit Okay (`DrumsHitLogic.Overhit`, 0x4CA2440).
 
+**Gamepad matching.** Each press carries one lane, as on drums, so the lanes of a chord are separate presses and can be hit in any order (`GamepadHitLogic.UpdateHitLogic`, 0x4CA4640). A press that matches nothing is an overhit and breaks the streak (section 4).
+
 **Drum rolls.** A roll is a span of time marked in the chart, single-lane or double-lane. It changes no notes. Every note inside it is an ordinary note: it needs its own hit in the normal window and scores, counts toward the streak, phrases, solos and stars, and breaks them if missed. There is no hit-rate or alternation rule. A roll changes only two things, and only for its own lanes:
 - **Extra presses are free.** A press on a roll lane that matches no note is not an overhit, so it costs nothing (`DrumsHitLogic.Overhit`, 0x4CA2440). The roll counts as active from its start to its end, both included (`TryGetTremoloLaneAtTime`, 0x4CA2DD0).
 - **Hits are graded Perfect.** The engine swaps the press time for the note's time before grading (`DrumsHitLogic.HitNote`, 0x4CA1CB0). Grades do not change points. They do feed the accuracy stats and, in the Judgements mode, health.
@@ -519,18 +521,14 @@ Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are
 
 ## Still open
 
-- **Gamepad phrases and chords.** How phrase completion counts on gamepad, and how a gamepad chord is matched.
-- **Vocal windows.** Which window size goes with which vocal difficulty.
-- **Input clock.** Which clock the song's input clock is set from (`SongPlayer.SetRelativeInputTime`, 0x48FC610).
-- **Server leaderboards.** Whether the server re-scores the inputs it is sent, and whether run modifiers also count as "Modified".
-- **Failed runs.** Whether a failed run is written to the local best-score file.
+- **Vocal windows.** The window sizes for Easy to Expert+ rest on the constants' names only (section 5).
+- **Input clock.** How Unity sets the zero of the Input System clock the song's input clock is built on (section 5, "Calibration").
+- **Server leaderboards.** Which board a run is sent to, whether the server re-scores the inputs it is sent, and whether run modifiers also count as "Modified".
 - **Disco flips in Pro Drums.** That flips never apply in Pro Drums rests on no code writing the track's `Legacy` flag. A scan on 2026-12-12 found no call or jump anywhere in the code section to its setter (RVA 0xD87E40) or getter, and the track's constructor and `LoadFromDat` never write its byte (+0x28); the chart layout has no such field. An inlined write elsewhere is not ruled out: that needs a type-aware search in Ghidra. The chart data (section 3, "Disco flips") shows the charts are written for no flip in Pro Drums, so a writer is not expected.
-- **Judgements details.** The menu and HUD wording, which accuracy the results screen grades, and which health row goes with Medium, Hard and Expert.
-- **High-score file layout.** The byte layout of `progression.bin`.
-- **AutoStagePower.** What the AutoStagePower modifier does on drums.
-- **Unread layouts.** The venue and lip sync track layouts.
-- **Vocals details.** What the key-signature int64s hold, what `_` and `=` mean in a lyric, and how the engine reads the lyric-to-note-line pairing (section 2, "Vocals"; the pairing is known from the data only).
-- **Modifier bodies.** Most run modifiers have been read by name only.
+- **Judgements details.** The menu and HUD wording, and what the mode shows on the highway.
+- **Vocals details.** Whether `_` becomes an apostrophe and `=` a hyphen in the game's text clean-up (section 2, "Vocals"), and which chart list feeds the vocal Stage Power phrases.
+- **Modifier bodies.** A few run modifier bodies are still unread; [tour-and-modifiers.md](tour-and-modifiers.md) lists them. That the drum activation note bypasses Plan Ahead is unverified.
 - **End of song.** What happens to Stage Power at song end is inferred, not read.
-- **Gamepad base score.** Whether the gamepad's base score, which counts lanes, gives the right star thresholds when chords pay per note.
+- **Gamepad sustains.** A multi-lane pad sustain is paid per lane but counted once in the base score (section 4, "Stars"). How many pad charts have one was not counted.
+- **Lefty Flip and Colour Shuffle.** What Lefty Flip does on guitar, bass and gamepad input, and whether anything applies the player's Colour Shuffle setting (section 6).
 - **Running the DLL.** Whether `AssetLoading.dll` keeps working outside the game if a later update adds checks; today it does.
