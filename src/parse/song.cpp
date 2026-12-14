@@ -474,15 +474,14 @@ public:
         : difficulty_(difficulty_chart_codes(difficulty).mix_digit - '0'), rule_(rule) {}
 
     // A .mid drum track's text event at `tick`, raw (NL-17, NL-84).
-    // `is_text_meta` says the event is a plain Text meta (type 0x01): 1.0's
-    // reader tests `is TextEvent`, which its MIDI library gives to that meta
-    // alone, so it never sees a marker, lyric, cue or copyright text.
+    // `is_text_meta` says the event is a plain Text meta (type 0x01). Both
+    // versions read that meta alone, never a marker, lyric, cue or copyright
+    // text: 1.0 tests `is TextEvent` (NL-84) and 1.1 compares the event's
+    // class with its Text event class (NL-17).
     void add_mid(int64_t tick, std::string_view text, bool is_text_meta) {
-        if (rule_ == FillDeadlineRule::Ch10) {
-            if (is_text_meta) keep(tick, parse_mix_event_ch10_mid(text));
-        } else {
-            keep(tick, parse_mix_event_ch11(text));
-        }
+        if (!is_text_meta) return;
+        keep(tick, rule_ == FillDeadlineRule::Ch10 ? parse_mix_event_ch10_mid(text)
+                                                   : parse_mix_event_ch11(text));
     }
 
     // A .chart drum section's E line (NL-19, NL-84). 1.1 reads its trimmed

@@ -333,10 +333,11 @@ TEST_CASE("disco 1.0: a .mid marker starts with [mix and splits at single spaces
     }
 }
 
-TEST_CASE("disco 1.0: a .mid marker is read from a Text meta only") {
+TEST_CASE("disco: a .mid marker is read from a Text meta only, in both versions") {
     // NL-84: 1.0 keeps a .mid event only when it is a TextEvent, which its
-    // MIDI library gives to meta type 0x01 alone. The same text in a Marker
-    // meta (0x06) is no marker in 1.0 and is one in 1.1 (NL-17).
+    // MIDI library gives to meta type 0x01 alone. NL-17: 1.1 keeps it only
+    // when its class is the game's Text event class, whose type is 1. The
+    // same text in a Marker meta (0x06) is no marker in either version.
     using namespace testmidi;
     std::vector<uint8_t> marker = {0x00, 0xFF, 0x06, 0x0F};
     const std::string text = "[mix 3 drums0d]";
@@ -348,6 +349,16 @@ TEST_CASE("disco 1.0: a .mid marker is read from a Text meta only") {
     CHECK(swapped(load_songbytes_mid(mid, expert_reading(true), core::default_rules(), kCh10),
                   hits) == std::vector<bool>{false});
     CHECK(swapped(load_songbytes_mid(mid, expert_reading(true), core::default_rules(),
+                                     FillDeadlineRule::Ch11),
+                  hits) == std::vector<bool>{false});
+    // The same text in a Text meta (0x01) is a marker in both versions.
+    std::vector<uint8_t> text_meta = marker;
+    text_meta[2] = 0x01;
+    const std::vector<uint8_t> mid_text = smf_drums(
+        concat({track_name("PART DRUMS"), text_meta, note_on(x.red, 100), end_of_track()}));
+    CHECK(swapped(load_songbytes_mid(mid_text, expert_reading(true), core::default_rules(), kCh10),
+                  hits) == std::vector<bool>{true});
+    CHECK(swapped(load_songbytes_mid(mid_text, expert_reading(true), core::default_rules(),
                                      FillDeadlineRule::Ch11),
                   hits) == std::vector<bool>{true});
 }
