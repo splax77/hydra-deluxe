@@ -343,60 +343,148 @@ bool try_parse_int(std::string_view s, int64_t& out) {
     return false;
 }
 
-// The disco markers both formats read are matched by hand. The dynamics marker
-// is Clone Hero's two exact strings (finding 64). The tests "... disco markers
-// match the pinned tables" in test_song_parse.cpp check the disco
-// markers through both parsers, with every byte value in every position that
-// matters; test_dynamics_tag.cpp pins the dynamics strings.
-//
-// regex_dot and regex_digit mean what `.` and `\d` mean to std::regex
-// (ECMAScript, char). No marker body starts with '[' or ends with ']', so
-// peel_brackets is never ambiguous.
+// regex_dot means what `.` means to std::regex (ECMAScript, char).
 bool regex_dot(char c) { return c != '\n' && c != '\r'; }
-bool regex_digit(char c) { return c >= '0' && c <= '9'; }
 
-std::string_view peel_brackets(std::string_view s) {
-    if (!s.empty() && s.front() == '[') s.remove_prefix(1);
-    if (!s.empty() && s.back() == ']') s.remove_suffix(1);
-    return s;
+// The whole number `text` spells, read the way .NET's Int32.TryParse reads it
+// by default (blanks around it and one leading sign allowed, nothing past 32
+// bits), or nothing.
+std::optional<int32_t> dotnet_int32(std::string_view text) {
+    std::string_view s = trim_view(text);
+    bool negative = false;
+    if (!s.empty() && (s.front() == '+' || s.front() == '-')) {
+        negative = s.front() == '-';
+        s.remove_prefix(1);
+    }
+    if (s.empty()) return std::nullopt;
+    int64_t magnitude = 0;
+    for (const char c : s) {
+        if (c < '0' || c > '9') return std::nullopt;
+        magnitude = magnitude * 10 + (c - '0');
+        if (magnitude > int64_t{std::numeric_limits<int32_t>::max()} + 1) return std::nullopt;
+    }
+    const int64_t value = negative ? -magnitude : magnitude;
+    if (value > std::numeric_limits<int32_t>::max()) return std::nullopt;
+    return static_cast<int32_t>(value);
 }
 
-// The head both disco markers share. `mix_digit` is the parsed difficulty's
-// digit (difficulty_chart_codes). A marker naming another difficulty is not a
-// marker here: Clone Hero applies each marker only to the difficulty it names,
-// in both formats (D19; 0x215C750, 0x213D076, 0x2155050).
-bool disco_head(std::string_view s, char mix_digit) {
-    return s.size() >= 11 && s.substr(0, 3) == "mix" && regex_dot(s[3]) &&
-           s[4] == mix_digit && regex_dot(s[5]) && s.substr(6, 5) == "drums";
+// `s` without its leading ASCII whitespace (trim_view's set).
+std::string_view trim_start_view(std::string_view s) {
+    const std::string_view t = trim_view(s);
+    return t.empty() ? t : s.substr(static_cast<size_t>(t.data() - s.data()));
 }
 
+// One mix event as Clone Hero 1.1's mix parser reads it: the difficulty number
+// it names and its text from "drums" on.
+struct MixEvent {
+    int difficulty = 0;
+    std::string body;
+};
+
+// Clone Hero 1.1's mix parser (NL-18): the mix event `text` spells, or nothing
+// when it spells none. Each step follows that block's listing in order.
+std::optional<MixEvent> parse_mix_event(std::string_view text) {
+    std::string s(trim_view(text));
+    if (!s.empty() && s.front() == '[') {
+        s.erase(0, 1);
+        if (!s.empty() && s.back() == ']') s.pop_back();
+    }
+    std::replace(s.begin(), s.end(), '_', ' ');
+    std::string_view v = s;
+    const size_t first_space = v.find(' ');
+    if (first_space == std::string_view::npos || v.substr(0, first_space) != "mix")
+        return std::nullopt;
+    v = trim_start_view(v.substr(first_space + 1));
+    const size_t number_end = v.find(' ');
+    if (number_end == std::string_view::npos) return std::nullopt;
+    const std::optional<int32_t> number = dotnet_int32(v.substr(0, number_end));
+    // The game's digit map keeps 0 to 3, Easy to Expert (mix_digit_map_210D990).
+    if (!number || *number < 0 || *number > 3) return std::nullopt;
+    v = trim_start_view(v.substr(number_end + 1));
+    if (!starts_with(v, "drums")) return std::nullopt;
+    return MixEvent{*number, std::string(v)};
+}
+
+// One difficulty's disco sections: the one owner of "is this tick inside a
+// disco section of this difficulty", for both formats. A reader hands it every
+// text the game would test as a mix event, in the order the game adds them to
+// the difficulty's list, then calls finish() before it asks about any chord,
+// because a section's end is searched over the whole list (NL-20).
+//
+// `rule` is the game version the run follows. Both versions read by Clone
+// Hero 1.1's rule here (NL-17 to NL-21).
+class DiscoSections {
+public:
+    DiscoSections(Difficulty difficulty, FillDeadlineRule rule)
+        : difficulty_(difficulty_chart_codes(difficulty).mix_digit - '0'), rule_(rule) {}
+
+    // A text event at `tick`: a .chart E line's whole trimmed text (NL-19), or
+    // a .mid drum track's raw text (NL-17). Both game readers hand the text to
+    // the mix parser only when it starts with `[mix` or `mix`, and keep the
+    // event only for the difficulty it names.
+    void add(int64_t tick, std::string_view text) {
+        if (!starts_with(text, "[mix") && !starts_with(text, "mix")) return;
+        std::optional<MixEvent> mix = parse_mix_event(text);
+        if (!mix || mix->difficulty != difficulty_) return;
+        events_.push_back({tick, std::move(mix->body)});
+    }
+
+    // Works out the sections from every event added (NL-20, NL-21). A text with
+    // `d` 7th starts one, unless it reads `dnoflip` there: that start gives its
+    // notes only the no-flip flag, which no step that swaps notes reads
+    // (NL-22). A section ends at the next text of exactly 6 characters, so a
+    // longer one never ends it. With no end it runs to the last note's tick
+    // plus 2, which covers every note from its start.
+    void finish() {
+        spans_.clear();
+        for (size_t i = 0; i < events_.size(); ++i) {
+            const std::string& body = events_[i].body;
+            if (body.size() < 7 || body[6] != 'd') continue;
+            if (body.size() >= 13 && body.compare(6, 7, "dnoflip") == 0) continue;
+            int64_t last = std::numeric_limits<int64_t>::max();
+            for (size_t j = i + 1; j < events_.size(); ++j) {
+                if (events_[j].body.size() == 6) {
+                    last = events_[j].tick - 1;
+                    break;
+                }
+            }
+            // The game's range search finds nothing when the end is not past
+            // the start (tick_range_search_5FAD90).
+            if (last >= events_[i].tick) spans_.push_back({events_[i].tick, last});
+        }
+    }
+
+    // Whether a note at `tick` lies inside a section: from its start tick to its
+    // end tick minus 1, both included.
+    bool covers(int64_t tick) const {
+        for (const Span& s : spans_)
+            if (tick >= s.first && tick <= s.last) return true;
+        return false;
+    }
+
+private:
+    struct Event {
+        int64_t tick;
+        std::string body;
+    };
+    struct Span {
+        int64_t first;
+        int64_t last;
+    };
+    int difficulty_;
+    [[maybe_unused]] FillDeadlineRule rule_;
+    std::vector<Event> events_;
+    std::vector<Span> spans_;
+};
+
+// The dynamics marker is Clone Hero's two exact strings (finding 64);
+// test_dynamics_tag.cpp pins them.
 // Clone Hero 1.1 turns dynamics on only when a drum track text event is
 // exactly one of these two strings (String.op_Equality at 0x21557A5 and
 // 0x21557BB, on the raw text with no trim). One bracket, extra brackets or
 // spaces do nothing (finding 64, D24).
 bool is_dynamics_marker(std::string_view s) {
     return s == "ENABLE_CHART_DYNAMICS" || s == "[ENABLE_CHART_DYNAMICS]";
-}
-
-// Whether `s` opens the disco section of the difficulty `mix_digit` names.
-bool is_disco_on_marker(std::string_view s, char mix_digit) {
-    s = peel_brackets(s);
-    if (!disco_head(s, mix_digit)) return false;
-    std::string_view rest = s.substr(11);
-    if (!rest.empty() && regex_digit(rest.front())) rest.remove_prefix(1);
-    return rest == "d";
-}
-
-// Whether `s` closes the disco section of the difficulty `mix_digit` names.
-// "dnoflip" reads as flip off. Clone Hero turns flip on for it (its classifier
-// at 0x215CD50 looks only at the 7th character); Hydra keeps it off on purpose
-// (D19).
-bool is_disco_off_marker(std::string_view s, char mix_digit) {
-    s = peel_brackets(s);
-    if (!disco_head(s, mix_digit)) return false;
-    std::string_view rest = s.substr(11);
-    if (!rest.empty() && regex_digit(rest.front())) rest.remove_prefix(1);
-    return rest.empty() || rest == "dnoflip";
 }
 
 // The parser handlers MIDI and .chart share. Each parser decides when to
@@ -611,7 +699,8 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
 // ChartParser always passes false.
 // A disco section swaps red and yellow only under Pro Drums. That rule lives
 // here, once, for both parsers (finding 250): `pro` is the Pro Drums setting
-// and `in_disco` says whether this difficulty's disco section is open.
+// and `in_disco` says whether a disco section of this difficulty covers the
+// tick (DiscoSections).
 void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags& flags,
                           int64_t tick, bool apply_flam, bool pro, bool in_disco, bool solo) {
     Chord chord = convert_drum_pads(raw, flags, pro);
@@ -801,7 +890,7 @@ enum class MPhase { None, Time, Pre, PreDelayed, Notes, PostDelayed };
 // tick's handlers cost no allocation.
 enum class MAct : uint8_t {
     None, Note, Kick, FillStart, StoreFillEnd, SpStart, SpEnd, Tom, Flam,
-    Solo, Dynamics, Disco, Tempo, TimeSig, LaneStart, LaneEnd,
+    Solo, Dynamics, Tempo, TimeSig, LaneStart, LaneEnd,
 };
 
 struct MOp {
@@ -810,7 +899,7 @@ struct MOp {
     NoteColor color = NoteColor::Kick;                  // Note, Tom
     NoteDynamicType dyn = NoteDynamicType::Normal;      // Note, Kick
     NoteCymbalType cymbal = NoteCymbalType::Normal;     // Tom
-    bool flag = false;     // Kick: is2x; Flam/Solo/Disco: on; LaneStart/LaneEnd: double
+    bool flag = false;     // Kick: is2x; Flam/Solo: on; LaneStart/LaneEnd: double
     bool fifth_pad = false;  // Note: the fifth pad (TickPads::fifth)
     int64_t tick = 0;      // FillStart/StoreFillEnd/SpStart/SpEnd/Dynamics/Tempo/TimeSig/Lane*
     uint32_t tempo = 0;    // Tempo
@@ -1059,7 +1148,6 @@ private:
             song_->dynamics_marks_before_tag = marks_before_tag_;
         }
     }
-    void op_disco(bool on) { flag_disco_ = on; }
     void op_tempo(int64_t tick, uint32_t miditempo) {
         song_->bpm_changes[tick] = 60000000.0 / static_cast<double>(miditempo);
     }
@@ -1132,10 +1220,6 @@ private:
     bool mode_bass2x_ = false;
     int base_ = 0;          // set by parse() from difficulty_chart_codes
     int kick2x_pitch_ = 0;  // set by parse() from difficulty_chart_codes
-    // The parsed difficulty's disco digit: only `[mix N drums...]` markers
-    // with this N open or close a disco section here. parse() sets it from
-    // difficulty_chart_codes.
-    char mix_digit_ = 0;
     Difficulty difficulty_ = Difficulty::Expert;  // set by parse()
     DrumChartFlags flags_;  // set by parse() from midi_drum_chart_flags
 
@@ -1147,7 +1231,9 @@ private:
     bool flag_solo_ = false;
     std::array<NoteCymbalType, Chord::kLanes> flag_cymbals_{};
     bool flag_flam_ = false;
-    bool flag_disco_ = false;
+    // The difficulty's disco sections, filled from the whole drum track
+    // before the first chord (parse()).
+    std::optional<DiscoSections> disco_;
     std::optional<int64_t> fill_start_tick_;
     std::vector<AuthoredFill> fills_;  // every authored fill, placed after pass 2
     bool dynamics_enabled_ = false;
@@ -1255,8 +1341,6 @@ MOp MidiParser::optype(const Message& msg, int64_t tick) {
         // before it at the same tick stays plain, as in Clone Hero, which
         // reads the flag at each note-on (0x21555F1).
         if (is_dynamics_marker(t)) return mop_tick(MPhase::Notes, MAct::Dynamics, tick);
-        if (is_disco_on_marker(t, mix_digit_)) return mop_flag(MAct::Disco, true);
-        if (is_disco_off_marker(t, mix_digit_)) return mop_flag(MAct::Disco, false);
     }
     if (msg.type == MType::SetTempo) {
         MOp op = mop_tick(MPhase::Time, MAct::Tempo, tick);
@@ -1285,7 +1369,6 @@ void MidiParser::run(const MOp& op) {
         case MAct::Flam: op_flam(op.flag); break;
         case MAct::Solo: op_solo(op.flag); break;
         case MAct::Dynamics: op_enable_dynamics(op.tick); break;
-        case MAct::Disco: op_disco(op.flag); break;
         case MAct::Tempo: op_tempo(op.tick, op.tempo); break;
         case MAct::TimeSig: op_timesig(op.tick, op.num, op.den); break;
         case MAct::LaneStart: op_lane_start(op.tick, op.flag); break;
@@ -1328,8 +1411,8 @@ void MidiParser::push_timestamp(int64_t tick) {
     apply_2x_bass(tick);
 
     if (pads_.count())
-        emit_chord_timestamp(*song_, pads_, flags_, tick, flag_flam_, mode_pro_, flag_disco_,
-                             flag_solo_);
+        emit_chord_timestamp(*song_, pads_, flags_, tick, flag_flam_, mode_pro_,
+                             disco_->covers(tick), flag_solo_);
 
     run_ops(post_delayed_);
 
@@ -1348,7 +1431,6 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
     mode_bass2x_ = bass2x;
     base_ = difficulty_base_pitch(difficulty);
     kick2x_pitch_ = difficulty_chart_codes(difficulty).kick2x_pitch();
-    mix_digit_ = difficulty_chart_codes(difficulty).mix_digit;
     difficulty_ = difficulty;
 
     Song song(mid.ticks_per_beat);
@@ -1392,7 +1474,18 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
         elapsed = 0;
         msg_buffer_.clear();
         flag_solo_ = false;
-        flag_disco_ = false;
+        // Every text event of the track goes to the disco sections first, in
+        // file order, since a section's end may come after the notes it
+        // covers.
+        disco_.emplace(difficulty, fills_rule_);
+        {
+            int64_t at = 0;
+            for (const Message& msg : track.messages) {
+                at += msg.time;
+                if (msg.str_attr == Message::StrAttr::Text) disco_->add(at, msg.str);
+            }
+        }
+        disco_->finish();
         flag_cymbals_[static_cast<int>(NoteColor::Green) - 1] =
             NoteCymbalType::Cymbal;
         flag_cymbals_[static_cast<int>(NoteColor::Blue) - 1] =
@@ -1463,7 +1556,7 @@ namespace {
 // use (an empty value, a word they don't know, or a known word with the wrong
 // number of words). Every other kind is one event form.
 enum class LineKind : uint8_t {
-    Prop, None, TimeSig, Tempo, SoloStart, SoloEnd, DiscoOff, DiscoOn, Event, Note, Phrase,
+    Prop, None, TimeSig, Tempo, SoloStart, SoloEnd, Event, Note, Phrase,
 };
 
 // One classified line, as classify_chart_line reads it: a flat value, so the
@@ -1525,14 +1618,14 @@ long long word_stoll(std::string_view w) {
 }
 
 // The one rule for what a .chart line says. Both sides arrive already
-// trimmed. `mix_digit` is the parsed difficulty's disco digit: a disco marker
-// naming another difficulty is read as a plain text event, which no drum
-// section uses. A number that std::stoi or std::stoll refuses throws their
-// exception here, whichever section the line sits in. When `event` is given
-// and the line is a generic text event, it gets the event's payload: the
-// value with its leading "E" and any surrounding quotes taken off.
+// trimmed. A disco marker is a text event here; the drum section hands its
+// text to DiscoSections (load_sections). A number that std::stoi or
+// std::stoll refuses throws their exception here, whichever section the line
+// sits in. When `event` is given and the line is a generic text event, it gets
+// the event's payload: the value with its leading "E" and any surrounding
+// quotes taken off.
 ChartLine classify_chart_line(std::string_view keystr, std::string_view valuestr,
-                              char mix_digit, std::string_view* event) {
+                              std::string_view* event) {
     ChartLine out;
     if (!try_parse_int(keystr, out.tick)) {
         out.kind = LineKind::Prop;
@@ -1558,10 +1651,6 @@ ChartLine classify_chart_line(std::string_view keystr, std::string_view valuestr
         out.kind = LineKind::SoloStart;
     } else if (t0 == "E" && t.count == 2 && t.w[1] == "soloend") {
         out.kind = LineKind::SoloEnd;
-    } else if (t0 == "E" && t.count == 2 && is_disco_off_marker(t.w[1], mix_digit)) {
-        out.kind = LineKind::DiscoOff;
-    } else if (t0 == "E" && t.count == 2 && is_disco_on_marker(t.w[1], mix_digit)) {
-        out.kind = LineKind::DiscoOn;
     } else if (t0 == "E") {
         // Generic text event: no gameplay effect, but [Events] carries the
         // practice-section markers here.
@@ -1593,8 +1682,8 @@ struct ChartDataEntry {
     std::string key_name;
     std::string property_str;
 
-    ChartDataEntry(std::string_view keystr, std::string_view valuestr, char mix_digit)
-        : line(classify_chart_line(keystr, valuestr, mix_digit, nullptr)) {
+    ChartDataEntry(std::string_view keystr, std::string_view valuestr)
+        : line(classify_chart_line(keystr, valuestr, nullptr)) {
         if (line.kind == LineKind::Prop) {
             key_name = std::string(keystr);
             property_str = std::string(valuestr);
@@ -1631,7 +1720,7 @@ enum class CPhase { None, Time, Notes, NoteMods, Pre, Post, PostDelayed };
 // What a .chart event does, decided when it is classified and carried out in
 // its phase: a plain tagged struct, so a tick's handlers cost no allocation.
 enum class CAct : uint8_t {
-    None, Disco, Tempo, TimeSig, Solo, Note, Kick, Accent, Ghost, Cymbal,
+    None, Tempo, TimeSig, Solo, Note, Kick, Accent, Ghost, Cymbal,
     SpStart, SpEnd, FillStart, Lane,
 };
 
@@ -1639,7 +1728,7 @@ struct COp {
     CPhase phase = CPhase::None;
     CAct act = CAct::None;
     NoteColor color = NoteColor::Kick;  // Note, Accent, Ghost, Cymbal
-    bool flag = false;                  // Disco, Solo: on; Lane: double
+    bool flag = false;                  // Solo: on; Lane: double
     bool fifth_pad = false;             // Note, Accent, Ghost: the fifth pad (TickPads::fifth)
     int64_t a = 0;   // Tempo/TimeSig/SpStart/FillStart/Lane: tick; SpEnd: start
     int64_t b = 0;   // SpStart/FillStart/SpEnd/Lane: end tick
@@ -1696,14 +1785,12 @@ private:
     FillDeadlineRule fills_rule_;
     int speed_percent_;
 
-    void load_sections(const std::vector<uint8_t>& data, char mix_digit,
-                       std::string_view drum_section);
+    void load_sections(const std::vector<uint8_t>& data, std::string_view drum_section);
     COp optype(const ChartLine& e, int64_t tick);
     COp note_optype(int value) const;  // optype's answer for an N line
     void run(const COp& op);
     void push_timestamp(int64_t tick, const ChartLine* first, const ChartLine* last);
 
-    void op_disco(bool on) { flag_disco_ = on; }
     void op_tempo(int64_t tick, double bpm) { song_->bpm_changes[tick] = bpm; }
     void op_timesig(int64_t tick, int numerator, int denominator) {
         apply_timesig(*song_, tick, numerator, denominator);
@@ -1741,6 +1828,9 @@ private:
     // and the events section as its practice sections in file order; each is
     // unset when the file has no closed section of that name.
     std::optional<std::vector<ChartLine>> drum_lines_;
+    // The same drum section's text events as (tick, the E line's trimmed
+    // text), in file order: what DiscoSections is filled from.
+    std::vector<std::pair<int64_t, std::string>> drum_texts_;
     std::optional<std::vector<SongSection>> event_sections_;
     // The events section's first end event (Song::end_event_tick).
     std::optional<int64_t> event_end_tick_;
@@ -1756,7 +1846,9 @@ private:
     TickPads pads_;
     std::vector<COp> ops_;  // one tick's handlers, reused tick to tick
     bool flag_solo_ = false;
-    bool flag_disco_ = false;
+    // The difficulty's disco sections, filled from drum_texts_ before the
+    // first chord (parse()).
+    std::optional<DiscoSections> disco_;
     std::optional<int64_t> sp_start_tick_;
     std::optional<int64_t> sp_end_tick_;
     std::vector<AuthoredFill> fills_;  // every authored fill, placed after the section
@@ -1853,7 +1945,7 @@ size_t lines_to_section_close(std::string_view text, size_t pos) {
     return n;
 }
 
-void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit,
+void ChartParser::load_sections(const std::vector<uint8_t>& data,
                                 std::string_view drum_section) {
     // Walk the file in place, one line per '\n' (a trailing '\r' is removed by
     // the trim). Every line ended by a '\n' counts, empty or not; the last
@@ -1877,6 +1969,7 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
     bool in_drum_section = false;  // any difficulty's (is_chart_drum_section)
     std::optional<ChartSection> whole;
     std::vector<ChartLine> drums;
+    std::vector<std::pair<int64_t, std::string>> drum_texts;
     std::vector<SongSection> events;
     std::optional<int64_t> events_end;
     // Every section's latest note end (an N line's tick plus its sustain,
@@ -1904,7 +1997,10 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
                         sections_[whole->name] = std::move(*whole);
                         whole.reset();
                         break;
-                    case Keep::Drums: drum_lines_ = std::move(drums); break;
+                    case Keep::Drums:
+                        drum_lines_ = std::move(drums);
+                        drum_texts_ = std::move(drum_texts);
+                        break;
                     case Keep::Events:
                         event_sections_ = std::move(events);
                         // First end event over the whole file, as Clone Hero's
@@ -1930,12 +2026,12 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
                 lhs = trim_view(lhs);
                 rhs = trim_view(rhs);
                 if (keep == Keep::Whole) {
-                    ChartDataEntry entry(lhs, rhs, mix_digit);
+                    ChartDataEntry entry(lhs, rhs);
                     take_note_end(entry.line);
                     whole->add(std::move(entry));
                 } else if (keep == Keep::Events) {
                     std::string_view event;
-                    const ChartLine l = classify_chart_line(lhs, rhs, mix_digit, &event);
+                    const ChartLine l = classify_chart_line(lhs, rhs, &event);
                     take_note_end(l);
                     std::string name;
                     if (l.kind == LineKind::Event &&
@@ -1959,9 +2055,13 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
                     if (l.kind == LineKind::Event && is_coda_event(coda_body) && !coda_tick_.has_value())
                         coda_tick_ = l.tick;
                 } else {
-                    const ChartLine l = classify_chart_line(lhs, rhs, mix_digit, nullptr);
+                    const ChartLine l = classify_chart_line(lhs, rhs, nullptr);
                     take_note_end(l);
                     if (keep == Keep::Drums && l.kind != LineKind::Prop) drums.push_back(l);
+                    // An E line's text goes whole, trimmed, to the game's mix
+                    // test (NL-19); `rhs` starts with the "E" word here.
+                    if (keep == Keep::Drums && l.kind == LineKind::Event)
+                        drum_texts.emplace_back(l.tick, std::string(trim_view(rhs.substr(1))));
                     // The chart's two flags come from every difficulty's drum
                     // section, as Clone Hero's .chart loader shares them
                     // across its drum tracks (CR-18): a fifth-pad note raises
@@ -1989,6 +2089,7 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
             } else if (name == drum_section) {
                 keep = Keep::Drums;
                 drums.clear();
+                drum_texts.clear();
                 drums.reserve(lines_to_section_close(text, pos));
             } else if (name == kEventsSection) {
                 keep = Keep::Events;
@@ -2007,8 +2108,6 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data, char mix_digit
 
 COp ChartParser::optype(const ChartLine& e, int64_t tick) {
     switch (e.kind) {
-        case LineKind::DiscoOn: return cop_flag(CPhase::Pre, CAct::Disco, true);
-        case LineKind::DiscoOff: return cop_flag(CPhase::Pre, CAct::Disco, false);
         case LineKind::Tempo: {
             COp op = cop_span(CPhase::Time, CAct::Tempo, tick, 0);
             op.bpm = e.bpm;
@@ -2076,7 +2175,6 @@ COp ChartParser::note_optype(int value) const {
 void ChartParser::run(const COp& op) {
     switch (op.act) {
         case CAct::None: break;
-        case CAct::Disco: op_disco(op.flag); break;
         case CAct::Tempo: op_tempo(op.a, op.bpm); break;
         case CAct::TimeSig: op_timesig(op.a, op.num, op.den); break;
         case CAct::Solo: op_solo(op.flag); break;
@@ -2126,7 +2224,7 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
 
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick, /*apply_flam=*/false, mode_pro_,
-                             flag_disco_, flag_solo_);
+                             disco_->covers(tick), flag_solo_);
 
     run_phase(CPhase::Post);
     run_phase(CPhase::PostDelayed);
@@ -2167,10 +2265,7 @@ int64_t chart_resolution(const ChartSection* song_sec) {
 
 Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
                         bool bass2x, Difficulty difficulty, const ChartDrumKeys& keys) {
-    // A disco marker counts only in the difficulty it names, so the reader
-    // needs this difficulty's digit before it classifies any line.
-    load_sections(data, difficulty_chart_codes(difficulty).mix_digit,
-                  difficulty_chart_codes(difficulty).chart_section());
+    load_sections(data, difficulty_chart_codes(difficulty).chart_section());
     // A .chart's two flags start at zero whatever song.ini says
     // (chart_loader_2161a80.asm lines 158 and 159, CR-18), so only
     // five_lane_drums reaches the branch here, and pro_drums does not.
@@ -2209,7 +2304,11 @@ Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
     song.build_timing();
 
     flag_solo_ = false;
-    flag_disco_ = false;
+    // Every text event of the drum section, in file order, before any chord,
+    // since a section's end may come after the notes it covers.
+    disco_.emplace(difficulty, fills_rule_);
+    for (const auto& [tick, text] : drum_texts_) disco_->add(tick, text);
+    disco_->finish();
 
     // Each difficulty is its own section ("ExpertDrums", "HardDrums", ...);
     // everything inside one — notes, dynamics, cymbals, SP, fills, solos —
@@ -2363,28 +2462,6 @@ std::map<std::string, std::string> read_song_ini_keys(const std::string& path) {
 }
 
 namespace {
-
-// The whole number `text` spells, read the way .NET's Int32.TryParse reads it
-// by default (blanks around it and one leading sign allowed, nothing past 32
-// bits), or nothing.
-std::optional<int32_t> dotnet_int32(std::string_view text) {
-    std::string_view s = trim_view(text);
-    bool negative = false;
-    if (!s.empty() && (s.front() == '+' || s.front() == '-')) {
-        negative = s.front() == '-';
-        s.remove_prefix(1);
-    }
-    if (s.empty()) return std::nullopt;
-    int64_t magnitude = 0;
-    for (const char c : s) {
-        if (c < '0' || c > '9') return std::nullopt;
-        magnitude = magnitude * 10 + (c - '0');
-        if (magnitude > int64_t{std::numeric_limits<int32_t>::max()} + 1) return std::nullopt;
-    }
-    const int64_t value = negative ? -magnitude : magnitude;
-    if (value > std::numeric_limits<int32_t>::max()) return std::nullopt;
-    return static_cast<int32_t>(value);
-}
 
 // A song.ini's two drum keys. Clone Hero reads both through one bool getter
 // (0x1D4480, called from ini_song_reader_1EFC60.asm lines 77 to 89, CR-18).
