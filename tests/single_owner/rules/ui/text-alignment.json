@@ -46,6 +46,11 @@
           "file": "src/ui/preview_panel.cpp",
           "line_text": "const float half_text = ImGui::CalcTextSize(key).x * 0.5f;",
           "why": "the Preview's key-cap letters stay centred (answer 9)"
+        },
+        {
+          "file": "src/ui/paths_tab.cpp",
+          "line_text": "place_control_at_line_end(ImGui::CalcTextSize(view.timeline_end.c_str()).x);",
+          "why": "the Paths tab timeline's end label sits under the strip's right end, opposite the start label (the user, session ce88d7a4: \"Yes, move it back\")"
         }
       ],
       "scope": [

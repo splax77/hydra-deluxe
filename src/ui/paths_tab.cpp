@@ -314,8 +314,8 @@ std::string mark_tooltip_line(const app::ActivationRowView& a) {
 // The strip above the rows: a thin bar the column's width, a gold mark per
 // activation at its song_fraction with its number above, starting at the
 // mark's x (text at the left, as apply_theme in ui/theme.cpp has it; the
-// user's answer 9), and the first and last measure side by side under its
-// left end (answer 8). Not drawn unless every row has a fraction.
+// user's answer 9), and the first measure under its left end with the last
+// measure under its right end. Not drawn unless every row has a fraction.
 // Every mark is drawn; a number is drawn only where it has room beside the
 // last one (label_layout.h), and hovering the strip names the activations
 // under the mouse, so a crowded chart's hidden numbers can still be read.
@@ -378,11 +378,13 @@ void render_timeline(const app::ActivationsView& view) {
         if (tip.empty() && !marks.empty()) tip = mark_tooltip_line(view.acts[nearest]);
         if (!tip.empty()) ImGui::SetTooltip("%s", tip.c_str());
     }
-    // The end label starts right after the start label, text at the left as
-    // apply_theme (ui/theme.cpp) has it (the user's answer 8).
+    // The two labels mark the strip's ends: the start label under its left
+    // end, the end label ending under its right end. Beside each other they
+    // read as stray text (the user's choice in session ce88d7a4). This is the
+    // one text the alignment rule lets a right-edge helper place.
     ScopedFont font(TextRole::Figure);
     ImGui::TextDisabled("%s", view.timeline_start.c_str());
-    flow_next(ImGui::CalcTextSize(view.timeline_end.c_str()).x, ImGui::GetStyle().ItemSpacing.x);
+    place_control_at_line_end(ImGui::CalcTextSize(view.timeline_end.c_str()).x);
     ImGui::TextDisabled("%s", view.timeline_end.c_str());
 }
 

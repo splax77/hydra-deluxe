@@ -190,7 +190,8 @@ inline void flow_next(float w, float spacing) {
 
 // Moves the cursor right so the next control, `w` wide, ends at the right
 // edge of the space left: the table cell's, or the line's. A control wider
-// than that space stays where it is. It places buttons, never text (the
+// than that space stays where it is. It places buttons, and text only
+// through place_control_at_line_end's one exception below (the
 // user's answer 7 in
 // docs/superpowers/plans/2026-10-14-column-shares-scroll-left-align.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-14-column-shares-scroll-left-align.md));
 // text follows apply_theme in ui/theme.cpp.
@@ -204,6 +205,8 @@ inline void place_control_at_right_edge(float w) {
 // Otherwise they start a line of their own and sit at its right edge: the
 // buttons stay at the right edge either way (the user's answer 7, and their
 // choice for the wrapped case in docs/sessions/2026-10-14-d6a46eba.md).
+// One text uses it too: the Paths tab timeline's end label (render_timeline
+// in ui/paths_tab.cpp), an owner line in the text-alignment rule.
 inline void place_control_at_line_end(float buttons_w) {
     if (fits_on_line(buttons_w, ImGui::GetStyle().ItemSpacing.x)) ImGui::SameLine();
     place_control_at_right_edge(buttons_w);
