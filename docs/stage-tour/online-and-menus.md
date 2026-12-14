@@ -148,3 +148,105 @@ This adds to the main page. Its section [What Hydra's numbers can be checked aga
 **A Steam invite joins you into the same room.** `SteamworksManager` writes a rich-presence "connect" string that starts with `+joincode`. `SocialManager.JoinRoomFromPlatformInviteAsync` (0x48CC560) joins from it. `SocialManager.LeaveRoomAfterPlatformUserChangedAsync` (0x48CCA50) leaves the room when the Steam user changes. The same join code can arrive on the command line (section 8).
 
 **The friends list refreshes on a timer.** `FriendManagerMenu` uses an 8-character friend code. Its refresh routine (`<RestartFriendsRefreshAfterDelay>d__54.MoveNext`, 0x4B74B70) waits 4 seconds for each of up to 5 quick refreshes, else 15 seconds, then refreshes the list, but only if the connectivity handler's check passes. Unblocking a friend, or approving or denying a request, sets up those 5 quick refreshes. Each refresh starts the routine again, so after the quick ones the list refreshes every 15 seconds.
+
+## 5. The music library
+
+### What is listed and what stays hidden
+
+**The library lists every song the manifest does not mark hidden.** The manifest is the song list inside the game's package ([section 2](README.md#2-song-data-charts-and-audio) of the main page). Each song's chart block can carry a `Hidden` flag (`ChartInfo.Hidden`). When the manifest loads, a hidden song goes on a separate list (`SongContainer.LoadManifest`, 0x4C40BA0).
+
+In the shipped manifest 33 of the 128 songs are hidden. By name they are the 32 tutorial songs and the calibration track. So the 95 listed songs are the real songs.
+
+**A hidden song can still be opened by its id, but it is on no list.** The lookup by id is built from both lists. Every section, the song count and the search read only the listed songs (`SongContainer..ctor` 0x4C47510, `SortByTitle` 0x4C45570, `SearchContext.set_Argument` 0x4B6C0E0).
+
+### Sorting and sections
+
+**The sort menu offers eleven sorts.** They are, in order: Name, Artist, Genre, Year, Song length, five-fret guitar, five-fret rhythm, drums, four-lane pad, five-lane pad and vocals (`SortingAndFilteringMenu..cctor`, 0x4B71930). Album, Playlist and Harmony exist in the code's list of song attributes but are not offered. Each sort has its own section list, built once when the songs load (`SortByTitle` 0x4C45570, `SortByArtistAlbum` 0x4C432B0, `SortByAlbum` 0x4C42B20, `SortByGenre` 0x4C44150, `SortByYear` 0x4C45D80, `SortByLength` 0x4C44D40). Which filters the menu offers is **unverified**: the decompile never shows that list being filled.
+
+**Sorting skips a leading article.** `StringGroup..ctor` (0x4C4A550) keeps the text as typed for display. It also builds a search text: accents removed, lower case, and runs of spaces squeezed to one, with the ends trimmed. The sort key is the search text with a leading "the", "el", "la", "le", "les" or "los" cut off (`StringTransformations..cctor`, 0x4C4B0C0). The search text keeps the article.
+
+**Name sections group songs by their first character.** Each name is put in one group by the first character of its sort key: a digit, a letter from a to z, another plain-keyboard symbol, or anything beyond that. `SortByTitle` (0x4C45570) labels the digit group `0-9`. Which letters share a section, and the symbol group's label, are **unverified**.
+
+**Song length is split into six fixed bands.** Length is stored in milliseconds (`SongInfo.get_SongLengthSeconds`, 0x4C49130, divides by 1000). `SongContainer.SortByLength` (0x4C44D40) puts each song in a band. Each band includes its lower edge and excludes its upper edge, so a song of exactly 2:00 is in the second band.
+
+| Section | Song length |
+|---|---|
+| `00:00 - 02:00` | under 2 minutes |
+| `02:00 - 05:00` | 2 minutes up to, not including, 5 |
+| `05:00 - 10:00` | 5 up to 10 minutes |
+| `10:00 - 15:00` | 10 up to 15 minutes |
+| `15:00 - 20:00` | 15 up to 20 minutes |
+| `20:00+` | 20 minutes or more |
+
+Inside a band, shorter songs come first (`LengthComparer.Compare`, 0x4C3D520). Songs of equal length fall back on the standard order below.
+
+**The standard song order is a four-step tie-break** (`MetadataComparer.Compare`, 0x4C3DEB0). The first difference decides:
+
+1. The title: its character group first, then its sort key.
+2. The first artist, the same way. Only the first artist counts.
+3. The album, the same way.
+4. The song's id.
+
+Text is compared by plain character codes (`String.CompareOrdinal`), not by the rules of any language. The field names behind these steps come from their offsets in the type dump (**inferred**).
+
+### Search
+
+**Search finds the typed text inside a song's name or its first artist.** The typed text is cleaned first: spaces squeezed and trimmed (every character below 0x21 counts as a space), then lower case, then accents removed (`SearchContext.set_Argument`, 0x4B6C0E0; `StringTransformations.RemoveUnwantedWhitespace`, 0x4C4AED0). Every listed song is then tested in parallel. A song matches when the cleaned text appears inside its name's search text or its first artist's search text, compared character for character (`SearchNode.Query`, 0x4B6CAC0). The album, genre and year are not searched. A song with no artist at all would make the search throw an error; no shipped song was checked for one.
+
+**Results are ordered by where the match was found.** `Query` keeps both positions, the name's and the artist's; a position is -1 when that field did not match. A song's rank is the earlier of the two, and the name's position on a tie. `SearchNode.CompareTo` (0x4B6C570) then orders two results. A result with a name position of 0 or more counts as "matched in the name", even if the artist matched too.
+
+1. A lower rank comes first.
+2. Same rank, both matched in the name: the lower name position comes first, then the standard song order.
+3. Same rank, this one matched only in the artist and the other in the name: this one comes first only if its artist position is less than the other's name position.
+4. Same rank, this one matched in the name and the other only in the artist: this one comes first if its name position is less than or equal to the other's artist position.
+5. Same rank, both matched only in the artist: the lower artist position comes first. Then the first artist decides, then the title, then the album, then the song's id. This chain leads with the artist, unlike the standard order, which leads with the title.
+
+How one text group compares with another inside step 5 (group first or text first) was not read (**unverified**).
+
+### Random songs and the menu music
+
+**A random song is never a hidden one.** `SongContainer.RandomSong` (0x4C47D40) picks one of the listed songs with .NET's `System.Random`, created with no seed in the class constructor (`SongContainer..cctor`, 0x4C46E90). So the pick is not repeatable.
+
+**A tour save that names a missing song loads a random song instead.** `SongEntryIdConverter.Read` (0x4A532E0) logs "Song by id ... was not found. Returning a random song." and returns `RandomSong`'s pick. If the songs are not loaded yet it returns nothing.
+
+**The menu music shuffles a fixed list.** `MusicPlayer.SetupMusicQueue` (0x4B33D70) copies a built-in list of song ids, then draws them out one at a time at random (`UnityEngine.Random.Range`) and queues each song. This is menu audio only and touches no score.
+
+## 6. Practice mode's menu
+
+Practice's effect on Stage Power and health is on the main page, [Practice](README.md#practice). This section is the menu: the section range, the speed and the loop.
+
+**Practice splits the song at the chart's named sections.** `PracticeManager.GameplayInitialize` (0x4BD0DB0) takes the chart's section list, each entry a start time and a name. The player picks a start and an end section, and `PracticeManager.SetSectionRange` (0x4BD1280) sets the range:
+
+- The start time is the start of the start section.
+- The end time is the start of the end section. When the end is past the last section, it is the end of the chart's last note plus 1 microsecond. So the end section itself is left out.
+- The repeat count goes back to 0.
+
+**The song loops over a window a little wider than the sections.** `SetSectionRange` writes the loop bounds straight into the song player: the start time minus a lead-in, and the end time plus the same lead-in. The lead-in is `_preparationTime`, a number of seconds that the editor limits to 0 to 5. Its value in the game's scene is **unverified**, because it is stored in an asset bundle. Each player's engine is told the range itself, without the lead-in (`PlayerController.SetPracticeRange`, 0x4BF13C0). What the engine does with that range is **unverified**. `PracticeManager.SetTimeRange` (0x4BD13E0) does the same from two times instead of sections, and leaves the repeat count alone.
+
+**The jump back happens in the song player.** `SongPlayer.Update` (0x48FCD30) checks, after updating its times, whether both loop bounds are set and the input time has reached the loop end. If so it seeks back to the loop start and raises its "looped" event. `GameplayManager.OnSongLooped` (0x4BBB7E0) then resets the game to the loop start (`GameplayManager.ResetToTime`). What that reset clears, such as score, streak or health, was not read (**unverified**).
+
+**The fifth loop unlocks an achievement.** `PracticeManager.OnSongLooped` (0x4BD10D0) adds 1 to the repeat count. When the count reaches exactly 5 it unlocks an achievement once. The first check matched it to the achievement field `PracticeMakesPrefect`; the second check did not trace it (**unverified**).
+
+**Restart goes back to the lead-in.** `PracticeManager.ResetPracticeSection` (0x4BD1190) moves the song to the start time minus the lead-in. It works only in Practice.
+
+**Speed moves in steps of 5 percentage points, from 75% to 125%.** `PracticeManager.IncreaseSpeed` (0x4BD1080) adds 5 and `DecreaseSpeed` (0x4BD0D60) takes 5 away, through `SongPlayer.AdjustSpeedPercentage` (0x48F9680). That method keeps the result between 75 and 125, sets the audio speed, and the band's speed follows. Both buttons do nothing outside Practice. What speed does to the hit window is on the main page, [Song speed](README.md#song-speed).
+
+**The same loop serves the tutorials.** `TutorialPlayableSection`, `TutorialVocalsHud` and `AdjustTab` each set a loop with `SongPlayer.SetLoop` and listen for the "looped" event.
+
+## 7. Tutorials and languages
+
+**The tutorials are menu pages plus short lessons played on real charts.** The tutorial menu (`TutorialMenu`) shows tutorials, then chapters, then pages. A page is readable, playable or unavailable, each with its own icon. A playable lesson (`TutorialPlayableSection`) holds a song id, an instrument, a difficulty and a highway setup, and builds a real song player, chart and engine. So the lessons run the same engine as normal play. That each lesson plays one of the hidden tutorial songs is **unverified**: the song ids are set in prefabs, which were not unpacked. The rules for which tutorials need a lesson come from text in `TutorialRunner` only (**unverified**).
+
+The vocals tutorial has its own path (`TutorialVocalsHud.<OnEnable>d__35`). It loads a listed song, `steveouimette&thestagecrew_stagetour`, and plays from its section `Chorus 1A` (less a lead-in) up to its section `Intro Riff Reprisal`.
+
+**The lessons, by the hidden songs' names.** The lesson text is in Unity assets that were not unpacked, so the names are all that is known of what each teaches:
+
+- **Arcade (four- and five-lane pad):** 4-Lane, 5-Lane, Double Yellow, Slides, Stage Power.
+- **Drums, Basic:** Single Pads, Two Hands, Kicks, Putting It All Together, Stage Power.
+- **Drums, Advanced:** Pro Mode, Expert+, Flam, Lanes.
+- **Drums, Pro:** Double Strokes, Accenting, Left-hand Leads.
+- **Lead (guitar), Basic:** Green Strums, Single Strums, Single Sustains, Chords, HOPOs, Taps, Stage Power.
+- **Lead, Advanced:** Extended Sustains, Anchoring, Alt-Strumming, Rare Chords.
+- **Lead, Pro:** Trills, Triplets, Zigzags, Accenting.
+
+**The game's text comes from one file per language.** There are eight: `en-US` (the default), `de-DE`, `es-ES`, `es-419`, `fr-FR`, `it-IT`, `pl-PL` and `pt-BR` (`LocalizationManager` constants). Each is a JSON file inside the game's assets, and text is looked up by a key such as `Menu.TutorialMenu.General.Vocals.NoMic`. That is why the English wording of a menu button is not in the code.
