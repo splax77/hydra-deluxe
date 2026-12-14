@@ -149,12 +149,17 @@ public:
     const hydra::app::PreviewScene& scene() const { return scene_; }
 
     // Advance the async load; once finished, build the transport and open the
-    // audio device (open_audio_device). On every call it also asks the held
-    // device whether it is still running, and drops it when it is not. While
-    // the device has failed (device_failed_), every call tries a new one
-    // through open_audio_device, until one opens.
+    // audio device (open_audio_device). On every call it also keeps the sound
+    // on (keep_sound_on).
     // Call once per frame while the Preview tab is shown.
     void poll();
+    // Asks the held device whether it is still running, and drops it when it
+    // is not. While the device has failed (device_failed_), every call tries a
+    // new one through open_audio_device, until one opens. Lands no job. poll()
+    // calls it, and while a mode switch waits the Preview tab calls it alone,
+    // so a playing Preview keeps its sound while nothing new lands
+    // (render_preview_panel).
+    void keep_sound_on();
 
     // Bars of SP banked at the transport's current time, and the meter's
     // ceiling — what the panel's gauge draws.

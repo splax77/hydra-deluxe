@@ -341,17 +341,8 @@ void PreviewController::poll() {
         base_job_->start();
         base_started_ = true;
     }
-    // The sound is brought back, never left silent (the user's ruling,
-    // docs/agents/rulings/ui-and-display.md). A held device that stopped
-    // without being asked (PreviewAudioDevice::running is miniaudio's answer)
-    // counts as a device failure. While the device has failed, every call
-    // opens a new one through open_audio_device until one opens. This runs on
-    // every call, before the return below.
-    if (audio_device_ && !audio_device_->running()) {
-        audio_device_.reset();
-        device_failed_ = true;
-    }
-    if (device_failed_) open_audio_device();
+    // Runs on every call, before the return below.
+    keep_sound_on();
 
     if (!job_ || !job_->finished()) return;
 
@@ -387,6 +378,19 @@ void PreviewController::poll() {
     // The Paths tab can change the selection while the load runs, and the job
     // built its scene from the path it was started with.
     if (ok && scene_path_key_ != path_key_) start_scene_job();
+}
+
+void PreviewController::keep_sound_on() {
+    // The sound is brought back, never left silent (the user's ruling,
+    // docs/agents/rulings/ui-and-display.md). A held device that stopped
+    // without being asked (PreviewAudioDevice::running is miniaudio's answer)
+    // counts as a device failure. While the device has failed, every call
+    // opens a new one through open_audio_device until one opens.
+    if (audio_device_ && !audio_device_->running()) {
+        audio_device_.reset();
+        device_failed_ = true;
+    }
+    if (device_failed_) open_audio_device();
 }
 
 void PreviewController::open_audio_device() {

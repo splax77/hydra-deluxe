@@ -750,17 +750,15 @@ void AppState::begin_mode_switch(app::GameMode mode) {
     flush_settings();
     // Nothing more is asked of the old store: the open song's analysis is
     // cancelled, the confirm closes, a report build stops (parked until it
-    // has), and so does a comparison. The open song's sound stops too. Its
-    // panel stays on screen, locked, until the swap lets it go
-    // (release_open_song), and a report build stopped here still reads as
-    // building until then (path_report_build), so nothing drawn changes at
-    // the click. The click's progress box, a loading Preview's bar and a
-    // comparison build keep the look they had too (view_box_hold_,
+    // has), and so does a comparison. The open song's panel stays on screen,
+    // locked, until the swap lets it go (release_open_song), and a report
+    // build stopped here still reads as building until then
+    // (path_report_build), so nothing drawn changes at the click. A playing
+    // Preview plays on until the swap closes it (render_preview_panel). The
+    // click's progress box, a loading Preview's bar and a comparison build
+    // keep the look they had too (view_box_hold_,
     // PreviewController::hold_load_progress, dm_stopped_by_switch_).
-    if (preview) {
-        preview->pause();
-        preview->hold_load_progress();
-    }
+    if (preview) preview->hold_load_progress();
     view_box_hold_.reset();
     view_box_hold_ = ViewBoxHold{view_running(), view_progress_shown(), view_cancelling(), view_fraction(),
                                  frame_clock_};

@@ -33,7 +33,8 @@
 #include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, open_stage_tour_songs
-#include "core/model.h"             // group_thousands, counted, format_ms, badge_timings
+#include "audio/device.h"           // PreviewAudioDevice
+#include "core/model.h"          // group_thousands, counted, format_ms, badge_timings
 #include "core/note_window.h"       // squeeze_window_ends, WindowEnds
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
@@ -57,6 +58,10 @@ namespace uitest {
 // Defined in uitest_batch_reports.cpp.
 bool batch_search(ImGuiTestContext* ctx, const std::string& search);
 void dismiss_done(ImGuiTestContext* ctx);
+// Defined in uitest_preview.cpp.
+hydra::ui::PreviewController* open_sine_chart_details(ImGuiTestContext* ctx, const char* tag,
+                                                      const std::string& file_name,
+                                                      const std::vector<uint8_t>& stem);
 
 namespace {
 
@@ -1352,6 +1357,104 @@ void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
                          &report);
 }
 
+// A Preview that plays when the user clicks the other mode plays on while the
+// switch waits, as it would with no switch, and closes at the swap. The song
+// is a scratch chart with the test sine as its audio
+// (open_sine_chart_details), so the Preview holds a sound device; the factory
+// below counts the devices it opens. On every frame from the click until the
+// switch's held open starts, the Preview plays. With the open held, the
+// transport button reads "Pause" and no "Play" is drawn, and the playhead has
+// moved on from where it was at the click. Then the device stops by itself,
+// as in preview-audio-loss, and the next frames open a fresh one that runs,
+// so the sound stays on while the switch waits. After the swap the Preview is
+// closed, still, and holds no device. It fails if the click pauses the
+// Preview (playing() turns false and the button reads "Play"), if its clock
+// stops while the switch waits, if a device that stops during the wait is not
+// replaced, or if the swap leaves the Preview open or playing.
+void test_mode_switch_preview_plays(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "switch_plays", "", {});
+    if (made == nullptr) return;
+    hydra::ui::PreviewController& pc = *made;
+    // How many devices the factory built, and the newest. `newest` is the
+    // controller's to free, so it is read only while has_audio_device() says
+    // the controller still holds it.
+    struct Devices {
+        int built = 0;
+        hydra::audio::PreviewAudioDevice* newest = nullptr;
+    };
+    auto devices = std::make_shared<Devices>();
+    pc.set_audio_device_factory(
+        [devices](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+            auto device =
+                std::make_unique<hydra::audio::PreviewAudioDevice>(channels, sample_rate, std::move(source));
+            ++devices->built;
+            devices->newest = device.get();
+            return device;
+        });
+    ctx->ItemClick("##DetailsTabs/Preview");
+    // The Preview tests' own wait for a load (open_preview).
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(pc.has_audio());
+    if (ctx->IsError()) return;
+    ctx->ItemClick("**/Play");
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(pc.has_audio_device() && devices->newest->running());
+    if (ctx->IsError()) return;
+
+    const StageTourInstalled install(h);
+    OpenGate gate(OpenHold::LibraryRead);
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == GameMode::CloneHero, );
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+    const double at_click = pc.position_ms();
+    // Every frame until the held open starts: wait_until asks once a frame.
+    size_t stopped_frames = 0;
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+        if (!pc.playing()) ++stopped_frames;
+        return stopped_frames > 0 || gate.started() > 0;
+    }, kSwitchWaitSeconds), );
+    if (stopped_frames > 0)
+        IM_ERRORF("the Preview stopped playing while the switch to Stage Tour waited, %.0f ms in",
+                  pc.position_ms());
+    if (ctx->IsError()) return;
+
+    // More than the frames the test engine keeps an item it last saw
+    // (expect_toolbar_stays), so a button the held frames no longer draw
+    // reads as not drawn.
+    mouse_to_corner(ctx);
+    ctx->Yield(3);
+    IM_CHECK_RETV(h.app->mode_switch_pending() && h.app->game_mode() == GameMode::CloneHero, );
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Play"));
+    IM_CHECK_GT_NO_RET(pc.position_ms(), at_click);
+    if (ctx->IsError()) return;
+
+    // The device stops by itself while the switch waits. The next frame's
+    // Preview tab sees it and opens a fresh one (keep_sound_on).
+    const int built_before_stop = devices->built;
+    devices->newest->stop_for_test();
+    ctx->Yield(2);
+    IM_CHECK_RETV(h.app->mode_switch_pending(), );
+    IM_CHECK_GT_NO_RET(devices->built, built_before_stop);
+    IM_CHECK_NO_RET(pc.has_audio_device() && devices->newest->running());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+
+    gate.open();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, kSwitchWaitSeconds));
+    if (ctx->IsError()) return;
+    // At the swap the old mode's song goes, and its Preview with it.
+    IM_CHECK_NO_RET(!pc.active());
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_NO_RET(!pc.has_audio_device());
+}
+
 // ---- Every frame of a switch between Clone Hero and Stage Tour ----
 
 // The toolbar's scan button label (render_actions_row). The startup screen
@@ -1603,6 +1706,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-slow-open-box", test_mode_switch_slow_open_box},
         {"mode-switch-lock-look", test_mode_switch_lock_look},
         {"mode-switch-toolbar-stays", test_mode_switch_toolbar_stays},
+        {"mode-switch-preview-plays", test_mode_switch_preview_plays},
         {"mode-switch-every-frame", test_mode_switch_every_frame},
     };
     return tests;

@@ -110,13 +110,15 @@ void render_preview_panel(AppState& app, const Path* selected_path) {
         ui.overlay_key_path = selected_path;
         ui.overlay_key_generation = app.record_generation.n;
     }
-    // While a mode switch waits, the Preview it paused stays as drawn:
-    // nothing new loads and nothing finished lands until the swap closes it
-    // (AppState::begin_mode_switch).
+    // While a mode switch waits, nothing new loads and nothing finished lands
+    // until the swap closes the Preview (AppState::begin_mode_switch). One
+    // that plays keeps playing, its sound kept on as on any frame.
     if (!app.mode_switch_pending()) {
         pc->open(*app.selected, app.settings.reading(), fill_rule_for(app.settings.legacy_fills),
                  selected_path, ui.overlay_key, sp_cap, app.settings.rules);
         pc->poll();
+    } else {
+        pc->keep_sound_on();
     }
 
     if (pc->has_error()) {

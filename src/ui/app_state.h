@@ -982,9 +982,10 @@ private:
                           const std::string& open_rules_error,
                           const stagetour::InstallSearch& install);
     // The mode switch's first step, for set_game_mode and a failed Stage
-    // Tour open at a start: stops the open song's sound, stops every job
-    // that reads the store, and records `mode` as pending. Nothing drawn
-    // changes, so every frame until the swap draws the old mode as it was.
+    // Tour open at a start: stops every job that reads the store, and
+    // records `mode` as pending. A playing Preview plays on; nothing else
+    // drawn changes, so every frame until the swap draws the old mode as it
+    // was.
     void begin_mode_switch(app::GameMode mode);
     // A mode switch's begin_mode_switch stopped a path report build that was
     // under way; path_report_build reads it until the swap or a failed open
