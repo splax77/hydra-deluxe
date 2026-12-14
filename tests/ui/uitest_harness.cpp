@@ -16,6 +16,7 @@
 #include <initializer_list>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -90,8 +91,20 @@ Harness::Harness() {
         if (app && !app_hidden) hydra::ui::run_frame(*app);
     };
     hooks.frame_drawn = [this] {
-        if (recording && app && !app_hidden)
-            recording->push_back({frame_text.text, app->game_mode(), app->mode_switch_pending()});
+        if (!recording || !app || app_hidden) return;
+        RecordedFrame f;
+        f.text = frame_text.text;
+        f.mode = app->game_mode();
+        f.switch_pending = app->mode_switch_pending();
+        f.view_state = app->viewed.state;
+        if (const hydra::ui::PreviewController* pc = app->preview.get()) {
+            f.overlay = pc->overlay_path_key();
+            f.activations = pc->has_activations();
+            f.scrub_marks = pc->scrub_marks().size();
+            f.sp_gauge = pc->has_sp_gauge();
+            f.scene_swaps = pc->scene_swap_count();
+        }
+        recording->push_back(std::move(f));
     };
     hooks.jobs_busy = [this] { return uitest::jobs_busy(*this); };
     hooks.state_text = [this] { return uitest::state_text(*this); };
