@@ -1309,54 +1309,26 @@ TEST_CASE(".chart: [Song] Offset is read in seconds") {
 
 // ---- the parsers' hand matchers against pinned tables ----------------------
 //
-// The parsers match the disco-flip markers and the .chart section header by
-// hand, for speed, and must agree with std::regex patterns that are not in the
-// code. The disco and section-header cases read their expected answers from
-// tables pinned from one run of those patterns. The dynamics tag is Clone
+// The parsers match the .chart section header by hand, for speed, and must
+// agree with a std::regex pattern that is not in the code; its cases read
+// their expected answers from a table pinned from one run of that pattern.
+// The disco cases state Clone Hero 1.1's rule for each marker shape (NL-18 to
+// NL-21; DiscoSections in src/parse/song.cpp). The dynamics tag is Clone
 // Hero's two exact strings (finding 64, D24), so its cases check against those
 // two strings. Every case drives the real parsers with strings built around
 // every byte value, so any difference in what matches shows up.
 
 namespace {
 
-// For one disco marker shape: the bytes that turn the flip on and the bytes
-// that turn it off. Any other byte leaves the flip as it was.
-struct ByteRange {
-    int lo, hi;
-};
-struct DiscoShapeAnswer {
-    std::vector<ByteRange> on, off;
-};
+// What one disco marker does to the section open at its tick, by Clone Hero
+// 1.1's rule (NL-18 to NL-21).
+enum class DiscoEffect { Starts, Ends, Nothing };
 
-bool in_ranges(const std::vector<ByteRange>& ranges, int byte) {
-    for (const ByteRange& r : ranges)
-        if (byte >= r.lo && byte <= r.hi) return true;
-    return false;
-}
+// The game's whitespace for the ASCII range: what its Trim and its number
+// parse skip (NL-18).
+bool game_blank(int b) { return b == ' ' || (b >= 0x09 && b <= 0x0D); }
 
-// One row per shape in disco_candidates, in its order, for both readers.
-// Both readers take their text through decode_chart_text
-// (parse/text_decode.h), so a lone byte from 0x80 up reaches the matcher as a
-// character of two or three bytes and never fills a one-character spot.
-const DiscoShapeAnswer kDiscoAnswers[9] = {
-    {{{0x00, 0x09}, {0x0B, 0x0C}, {0x0E, 0x7F}}, {}},
-    {{{0x00, 0x09}, {0x0B, 0x0C}, {0x0E, 0x7F}}, {}},
-    {{{0x30, 0x39}}, {}},
-    {{{0x64, 0x64}}, {{0x30, 0x39}, {0x5D, 0x5D}}},
-    {{}, {{0x30, 0x39}}},
-    {{{0x5D, 0x5D}}, {}},
-    {{{0x5B, 0x5B}}, {}},
-    {{{0x64, 0x64}}, {{0x5D, 0x5D}}},
-    {{{0x5B, 0x5B}}, {}},
-};
-
-bool want_flip(const DiscoShapeAnswer& a, int byte, bool prior_on) {
-    if (in_ranges(a.on, byte)) return true;
-    if (in_ranges(a.off, byte)) return false;
-    return prior_on;
-}
-
-// Disco markers with byte `b` placed in every spot the regexes care about.
+// Disco markers with byte `b` placed in every spot the 1.1 rule cares about.
 std::vector<std::string> disco_candidates(char b) {
     const std::string c(1, b);
     return {"mix" + c + "3_drums0d", "mix_3" + c + "drums0d", "mix_3_drums" + c + "d",
@@ -1364,14 +1336,56 @@ std::vector<std::string> disco_candidates(char b) {
             c + "mix_3_drums0d", "mix_3_drums0" + c, c + "mix_3_drums0d]"};
 }
 
+// What disco_candidates(b)[shape] does, by the 1.1 rule. `mid` says the
+// marker sits in a .mid, whose reader tests the raw text for `[mix` or `mix`
+// before the parser trims it (NL-17); a .chart reader tests the trimmed text
+// (NL-19).
+DiscoEffect disco_effect(size_t shape, int b, bool mid) {
+    const bool leading_ok = b == '[' || (!mid && game_blank(b));
+    switch (shape) {
+        // The word separators must be a space or an underscore (NL-18).
+        case 0:
+        case 1: return b == ' ' || b == '_' ? DiscoEffect::Starts : DiscoEffect::Nothing;
+        // Seven characters from "drums" with d 7th start, whatever the 6th is.
+        case 2: return DiscoEffect::Starts;
+        // Six characters end a section; a trailing blank is trimmed off first,
+        // which leaves five, too short for either.
+        case 3: return game_blank(b) ? DiscoEffect::Nothing : DiscoEffect::Ends;
+        // dnoflip neither swaps nor ends (NL-21).
+        case 4: return DiscoEffect::Nothing;
+        // A trailing ']' or blank comes off; anything else lengthens the text
+        // past its d, which is still 7th.
+        case 5: return DiscoEffect::Starts;
+        // A leading '[' comes off; a .chart's leading blank is trimmed.
+        case 6:
+        case 8: return leading_ok ? DiscoEffect::Starts : DiscoEffect::Nothing;
+        // "drums0" plus one: d 7th starts, a blank trims to the six-character
+        // end, and anything else is seven characters with no d 7th.
+        case 7:
+            if (b == 'd') return DiscoEffect::Starts;
+            return game_blank(b) ? DiscoEffect::Ends : DiscoEffect::Nothing;
+    }
+    return DiscoEffect::Nothing;
+}
+
+bool want_flip(size_t shape, int byte, bool mid, bool prior_on) {
+    const DiscoEffect e = disco_effect(shape, byte, mid);
+    return e == DiscoEffect::Starts || (prior_on && e != DiscoEffect::Ends);
+}
+
 }  // namespace
 
-TEST_CASE(".chart: disco markers match the pinned tables") {
-    int checked = 0;
-    for (int byte = 0; byte < 256; ++byte) {
+// Both cases below try every ASCII byte. A byte from 0x80 up is left out: the
+// readers decode it (parse/text_decode.h) into a character the game's Trim
+// may or may not count as blank, which no block on the Clone Hero pages says.
+TEST_CASE(".chart: disco markers follow Clone Hero 1.1's rule") {
+    int checked = 0, tried = 0;
+    for (int byte = 0; byte < 0x80; ++byte) {
         const char b = static_cast<char>(byte);
-        // A .chart event word never holds whitespace or '=' (both split it).
-        if (std::isspace(static_cast<unsigned char>(b)) || b == '=') continue;
+        // A line break ends the line and '=' cuts the value, so neither can
+        // sit inside an event's text.
+        if (b == '\n' || b == '\r' || b == '=') continue;
+        ++tried;
         const std::vector<std::string> markers = disco_candidates(b);
         for (size_t shape = 0; shape < markers.size(); ++shape) {
             const std::string& marker = markers[shape];
@@ -1379,26 +1393,28 @@ TEST_CASE(".chart: disco markers match the pinned tables") {
                 const std::vector<uint8_t> data = testchart::chart_bytes(testchart::section(
                     "ExpertDrums", std::string(prior_on ? "  0 = E mix_3_drums0d\n" : "") +
                                        "  0 = N 0 0\n  192 = E " + marker + "\n  192 = N 1 0\n"));
-                const Song song = load_songbytes_chart(data, ChartReading{});
+                const Song song = load_songbytes_chart(data, ChartReading{}, core::default_rules(),
+                                                       FillDeadlineRule::Ch11);
                 CHECK(song.sequence.size() == 2);
                 if (song.sequence.size() != 2) continue;
 
                 // A flipped red pad reads as a yellow cymbal.
                 const bool flipped = song.sequence[1].chord.at(NoteColor::Yellow).has_value();
-                CHECK_MESSAGE(flipped == want_flip(kDiscoAnswers[shape], byte, prior_on),
+                CHECK_MESSAGE(flipped == want_flip(shape, byte, false, prior_on),
                               "byte " << byte << ", shape " << shape << ", prior " << prior_on);
                 ++checked;
             }
         }
     }
-    CHECK(checked > 4000);
+    CHECK(checked == tried * 9 * 2);
 }
 
-TEST_CASE(".mid: disco markers match the pinned tables") {
+TEST_CASE(".mid: disco markers follow Clone Hero 1.1's rule") {
     using namespace testmidi;
-    int checked = 0;
-    for (int byte = 0; byte < 256; ++byte) {
+    int checked = 0, tried = 0;
+    for (int byte = 0; byte < 0x80; ++byte) {
         const char b = static_cast<char>(byte);
+        ++tried;
         const std::vector<std::string> markers = disco_candidates(b);
         for (size_t shape = 0; shape < markers.size(); ++shape) {
             const std::string& marker = markers[shape];
@@ -1409,11 +1425,12 @@ TEST_CASE(".mid: disco markers match the pinned tables") {
                 ev.push_back(after(480, text_event(marker)));  // tick 480
                 ev.push_back(note_on(97, 100));                    // tick 480: red
                 ev.push_back(end_of_track());
-                const Song song = load_songbytes_mid(smf_drums(concat(ev)), ChartReading{});
+                const Song song = load_songbytes_mid(smf_drums(concat(ev)), ChartReading{},
+                                                     core::default_rules(), FillDeadlineRule::Ch11);
                 CHECK(song.sequence.size() == 2);
                 if (song.sequence.size() != 2) continue;
                 const bool flipped = song.sequence[1].chord.at(NoteColor::Yellow).has_value();
-                CHECK_MESSAGE(flipped == want_flip(kDiscoAnswers[shape], byte, prior_on),
+                CHECK_MESSAGE(flipped == want_flip(shape, byte, true, prior_on),
                               "byte " << byte << ", shape " << shape << ", prior " << prior_on);
                 ++checked;
             }
@@ -1422,7 +1439,7 @@ TEST_CASE(".mid: disco markers match the pinned tables") {
     // The dynamics marker's two exact spellings are pinned as literal lists in
     // "dynamics tag: only Clone Hero's two exact spellings count"
     // (test_dynamics_tag.cpp).
-    CHECK(checked > 4000);
+    CHECK(checked == tried * 9 * 2);
 }
 
 TEST_CASE(".chart: section headers are found as the pinned table says") {
