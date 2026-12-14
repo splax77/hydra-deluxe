@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1178,15 +1179,26 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     const double before = pc.position_ms();
     IM_CHECK_NO_RET(h.app->settings.view_prodrums);
     if (ctx->IsError()) return;
+    const auto clicked_at = std::chrono::steady_clock::now();
     ctx->ItemClick("**/##prodrums");
     IM_CHECK_NO_RET(!h.app->settings.view_prodrums);
+    if (ctx->IsError()) return;
+    // The Preview keeps its picture until the song's new result lands
+    // (PreviewController::open's result_pending), so it is not busy at the
+    // click: wait for the result, then for the Preview tab to see it.
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
     if (ctx->IsError()) return;
     ctx->Yield(2);  // the Preview tab's next frame sees the new mode
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
     IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
     IM_CHECK_NO_RET(pc.playing());
+    // The song plays on through the analysis and the reload, so the playhead
+    // may move as far as the wait lasted, and 10 s more is still the same spot.
+    const double waited_ms = std::chrono::duration<double, std::milli>(
+                                 std::chrono::steady_clock::now() - clicked_at)
+                                 .count();
     IM_CHECK_GE_NO_RET(pc.position_ms(), before);
-    IM_CHECK_LT_NO_RET(pc.position_ms(), before + 10000.0);
+    IM_CHECK_LT_NO_RET(pc.position_ms(), before + waited_ms + 10000.0);
 
     // Back to Pro Drums on, as the other tests expect.
     if (ctx->IsError()) return;
@@ -1196,6 +1208,9 @@ void test_preview_mode_reload(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
     if (ctx->IsError()) return;
     pc.pause();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+    if (ctx->IsError()) return;
+    ctx->Yield(2);  // the Preview tab's next frame sees the new mode
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
 }
 
@@ -1266,6 +1281,7 @@ void test_settings_change_holds_layout(ImGuiTestContext* ctx) {
     IM_CHECK(h.app->viewed.ready());
     if (!h.app->viewed.ready()) return;
     if (ctx->IsError()) return;
+    ctx->Yield(2);  // the Preview tab's next frame sees the new result
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1275,6 +1291,144 @@ void test_settings_change_holds_layout(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(tab_y(), tab0);
     if (ctx->IsError()) return;
     IM_CHECK_EQ_NO_RET(scrub_y(), scrub0);
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
+// The Preview's picture as a RecordedFrame keeps it, read now from the
+// controller the panel draws from.
+RecordedFrame preview_picture_now(const Harness& h) {
+    const hydra::ui::PreviewController& pc = *h.app->preview;
+    RecordedFrame f;
+    f.view_state = h.app->viewed.state;
+    f.overlay = pc.overlay_path_key();
+    f.activations = pc.has_activations();
+    f.scrub_marks = pc.scrub_marks().size();
+    f.sp_gauge = pc.has_sp_gauge();
+    f.scene_swaps = pc.scene_swap_count();
+    return f;
+}
+
+// Records every frame while `change` changes a setting with the song's
+// analysis held at a closed ViewGate, then lets it through and records until
+// the Preview shows the new result's best path. While the analysis is held,
+// every frame draws the picture from before the change. From the gate's
+// opening on, every frame draws a path, and the overlay is the old one, the
+// new one or the empty identity a notes reload leaves while the old scene
+// stays drawn (PreviewController::start_notes_job). The new picture goes up
+// in one swap. The settings panel is open throughout.
+void check_preview_held_through(ImGuiTestContext* ctx, const char* what,
+                                const std::function<void()>& change) {
+    Harness& h = harness(ctx);
+    auto& pc = *h.app->preview;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled() && !pc.busy(); }, 120));
+    if (ctx->IsError()) return;
+    const RecordedFrame base = preview_picture_now(h);
+    IM_CHECK_NO_RET(base.activations);
+    IM_CHECK_NO_RET(base.scrub_marks > 0);
+    if (ctx->IsError()) return;
+
+    std::vector<RecordedFrame> frames;
+    size_t opened_at = 0;
+    std::string key;
+    {
+        ViewGate gate;
+        FrameRecorder recorder(h);
+        change();
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_running(); }, 5));
+        if (ctx->IsError()) return;
+        ctx->Yield(10);  // frames drawn while the analysis is held
+        IM_CHECK_NO_RET(h.app->viewed.state == hydra::ui::ViewedSong::State::Analyzing);
+        if (ctx->IsError()) return;
+        opened_at = recorder.frames().size();
+        gate.open();
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+        if (ctx->IsError()) return;
+        ctx->Yield(2);  // the Preview tab has been drawn with the new request
+        IM_CHECK_NO_RET(h.app->viewed.ready());
+        if (ctx->IsError()) return;
+        const hydra::Path& best = h.app->viewed.record->best_path();
+        if (best.walk_activations().empty()) {
+            IM_ERRORF("%s: the new result's best path has no activation, so the Preview cannot "
+                      "show whether its path stays drawn",
+                      what);
+            return;
+        }
+        key = hydra::app::path_overlay_key(&best);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] {
+            return pc.scene_swap_count() > base.scene_swaps && pc.shows_path(key) && !pc.busy();
+        }, 120));
+        if (ctx->IsError()) return;
+        frames = recorder.frames();
+    }
+    IM_CHECK_NO_RET(opened_at > 0 && opened_at < frames.size());
+    if (ctx->IsError()) return;
+    std::fprintf(stderr, "%s: %zu frames held, %zu after the gate opened\n", what, opened_at,
+                 frames.size() - opened_at);
+
+    // Held: the picture from before the change, on every frame.
+    for (size_t i = 0; i < opened_at && !ctx->IsError(); ++i) {
+        const RecordedFrame& f = frames[i];
+        if (f.overlay != base.overlay || f.activations != base.activations ||
+            f.scrub_marks != base.scrub_marks || f.sp_gauge != base.sp_gauge ||
+            f.scene_swaps != base.scene_swaps)
+            IM_ERRORF("%s: held frame %zu of %zu changed the Preview: overlay %s, activations %d "
+                      "(was %d), %zu marks (was %zu), gauge %d (was %d), %d swaps (was %d)",
+                      what, i, opened_at, f.overlay == base.overlay ? "same" : "changed",
+                      f.activations, base.activations, f.scrub_marks, base.scrub_marks,
+                      f.sp_gauge, base.sp_gauge, f.scene_swaps, base.scene_swaps);
+    }
+    // Landing: a path on every frame, and only the old, the new or the
+    // notes reload's empty identity.
+    const std::string& final_overlay = frames.back().overlay;
+    for (size_t i = opened_at; i < frames.size() && !ctx->IsError(); ++i) {
+        const RecordedFrame& f = frames[i];
+        if (!f.activations)
+            IM_ERRORF("%s: frame %zu after the gate opened draws no activation", what, i - opened_at);
+        if (f.overlay != base.overlay && f.overlay != final_overlay && !f.overlay.empty())
+            IM_ERRORF("%s: frame %zu after the gate opened draws an overlay that is neither the "
+                      "old one nor the new one",
+                      what, i - opened_at);
+    }
+    if (ctx->IsError()) return;
+    // One new picture.
+    IM_CHECK_EQ_NO_RET(frames.back().scene_swaps, base.scene_swaps + 1);
+    IM_CHECK_EQ_NO_RET(pc.scene_swap_count(), base.scene_swaps + 1);
+    IM_CHECK_NO_RET(pc.shows_path(key));
+    IM_CHECK_NO_RET(h.app->viewed.ready());
+    IM_CHECK_NO_RET(frames.back().view_state == hydra::ui::ViewedSong::State::Ready);
+}
+
+// A setting change re-analyzes the open song, and the Preview keeps its
+// picture until the new result lands: the same notes, path, scrubber marks
+// and gauge on every frame while the analysis is held, then the new notes and
+// the new path together, in one swap (PreviewController::open's
+// result_pending). Burnout's best path has activations, so a frame that
+// drops the path shows. First 1.0 rules and Note Shuffle, ticked under one
+// held analysis, which reload the notes; then the SP cap, which moves only
+// the path request.
+void test_settings_change_holds_preview(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    if (!open_burnout_preview(ctx)) return;
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    check_preview_held_through(ctx, "1.0 rules and Note Shuffle", [&] {
+        IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(!h.app->settings.view_noteshuffle);
+        if (ctx->IsError()) return;
+        ctx->ItemCheck("**/##legacyfills");
+        IM_CHECK_NO_RET(h.app->settings.legacy_fills);
+        if (ctx->IsError()) return;
+        ctx->ItemCheck("**/##noteshuffle");
+        IM_CHECK_NO_RET(h.app->settings.view_noteshuffle);
+    });
+    if (ctx->IsError()) return;
+    check_preview_held_through(ctx, "SP cap", [&] {
+        const int cap = h.app->settings.sp_cap + 1;
+        ctx->ItemInputValue("**/##spcap", cap);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+    });
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
@@ -1958,6 +2112,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"preview-overlay-steady", test_preview_overlay_steady},
         {"preview-mode-reload", test_preview_mode_reload},
         {"settings-change-holds-layout", test_settings_change_holds_layout},
+        {"settings-change-holds-preview", test_settings_change_holds_preview},
         {"preview-song-speed", test_preview_song_speed},
         {"preview-speed-keeps-place", test_preview_speed_keeps_place},
         {"preview-audio-loss", test_preview_audio_loss},

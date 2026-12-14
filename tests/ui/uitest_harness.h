@@ -32,12 +32,20 @@
 
 namespace uitest {
 
-// One frame as a FrameRecorder kept it: what it drew, and the app's mode and
-// switch state once it was drawn.
+// One frame as a FrameRecorder kept it: what it drew, the app's mode and
+// switch state, the open song's view state and the Preview's picture once it
+// was drawn. Each Preview value is the controller's own accessor, the one the
+// panel draws from; with no controller made yet each keeps its default.
 struct RecordedFrame {
     std::string text;  // everything the frame drew (Engine::frame_text)
     hydra::app::GameMode mode = hydra::app::GameMode::CloneHero;  // AppState::game_mode()
     bool switch_pending = false;                                  // AppState::mode_switch_pending()
+    hydra::ui::ViewedSong::State view_state = hydra::ui::ViewedSong::State::None;  // viewed.state
+    std::string overlay;          // PreviewController::overlay_path_key()
+    bool activations = false;     // PreviewController::has_activations()
+    size_t scrub_marks = 0;       // PreviewController::scrub_marks().size()
+    bool sp_gauge = false;        // PreviewController::has_sp_gauge()
+    int scene_swaps = 0;          // PreviewController::scene_swap_count()
 };
 
 struct Harness : Engine {

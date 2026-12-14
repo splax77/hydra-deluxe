@@ -1084,6 +1084,211 @@ TEST_CASE("a second mode change during a notes reload wins") {
     CHECK(last.readout != hard.readout);
 }
 
+namespace {
+
+// What the Preview draws from its one scene, as the panel reads it
+// (render_preview_panel): the overlay's identity, whether the activation
+// jumps work, the scrubber's marks and whether a gauge is drawn, plus how
+// many scenes have gone up so far.
+struct DrawnPicture {
+    std::string overlay;
+    bool activations = false;
+    std::vector<double> marks;
+    bool gauge = false;
+    int swaps = 0;
+};
+
+DrawnPicture drawn_picture(const PreviewController& pc) {
+    return {pc.overlay_path_key(), pc.has_activations(), pc.scrub_marks(), pc.has_sp_gauge(),
+            pc.scene_swap_count()};
+}
+
+void check_same_picture(const PreviewController& pc, const DrawnPicture& want) {
+    const DrawnPicture got = drawn_picture(pc);
+    CHECK(got.overlay == want.overlay);
+    CHECK(got.activations == want.activations);
+    CHECK(got.marks == want.marks);
+    CHECK(got.gauge == want.gauge);
+    CHECK(got.swaps == want.swaps);
+}
+
+// The reading the Preview first shows (analysis_settings()'s) and another one
+// of the same chart, with Pro Drums flipped.
+hydra::ChartReading shown_reading() { return analysis_settings().reading(); }
+hydra::ChartReading other_reading() {
+    hydra::ChartReading r = shown_reading();
+    r.prodrums = !r.prodrums;
+    return r;
+}
+
+// How many times a test sends the not-ready request while it checks the
+// picture: enough polls for any job the request could start to land.
+constexpr int kHeldPasses = 30;
+
+// A chart with audio open on `pc` with its best path drawn, every Preview
+// thread done, and then held: kHeldPasses not-ready requests for
+// other_reading() with no path, the way the Preview tab asks while the song
+// analyzes again (AppState::view_holds_space). Each pass checks the picture
+// is the one from before the requests and nothing runs. Returns that
+// picture.
+DrawnPicture open_and_hold(PreviewController& pc, const ChartLibraryEntry& entry,
+                           const hydra::Path& best) {
+    const std::string best_key = hydra::app::path_overlay_key(&best);
+    pc.set_audio_device_factory(no_device_factory());
+    pc.open(entry, shown_reading(), kTestFillRule, &best, best_key, 4);
+    wait_for_path(pc, best_key);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    REQUIRE(pc.has_activations());
+    const DrawnPicture before = drawn_picture(pc);
+    for (int pass = 0; pass < kHeldPasses; ++pass) {
+        CAPTURE(pass);
+        pc.open(entry, other_reading(), kTestFillRule, nullptr, "", 4,
+                hydra::core::default_rules(), /*result_pending=*/true);
+        pc.poll();
+        check_same_picture(pc, before);
+        CHECK_FALSE(pc.busy());
+    }
+    return before;
+}
+
+// `chart` analyzed as analysis_settings() does, under other_reading(); the
+// test stops unless Hydra found a path with an activation on it.
+hydra::Path best_path_for_other_reading(const std::string& chart) {
+    hydra::app::AnalysisSettings settings = analysis_settings();
+    settings.reading() = other_reading();
+    const hydra::app::AnalysisResult analyzed = hydra::app::analyze_chart_file(chart, settings);
+    REQUIRE_FALSE(analyzed.record.paths.empty());
+    const hydra::Path& best = analyzed.record.best_path();
+    REQUIRE_FALSE(best.walk_activations().empty());
+    return best;
+}
+
+}  // namespace
+
+// While the open song analyzes again, the Preview tab marks its request not
+// ready, and the request carries no path (the result was dropped). The
+// Preview keeps the picture it has: same overlay, same marks, same gauge, no
+// job started and no scene swapped.
+TEST_CASE("a request marked not-ready keeps the Preview's picture") {
+    const std::string chart = chart_with_audio();
+    const hydra::app::AnalysisResult analyzed = analyze_with_paths(chart);
+    PreviewController pc(nullptr, nullptr);
+    open_and_hold(pc, entry_for(chart), analyzed.record.best_path());
+}
+
+// When the new result lands, the Preview's next request carries the new
+// reading and its path together. The new notes go up with the path drawn on
+// them, in one swap: no pass shows them with no path.
+TEST_CASE("a held Preview swaps the new notes and the new path in once") {
+    const std::string chart = chart_with_audio();
+    const hydra::app::AnalysisResult analyzed = analyze_with_paths(chart);
+    const hydra::Path new_best = best_path_for_other_reading(chart);
+    const std::string new_key = hydra::app::path_overlay_key(&new_best);
+    const ChartLibraryEntry entry = entry_for(chart);
+    PreviewController pc(nullptr, nullptr);
+    const DrawnPicture before = open_and_hold(pc, entry, analyzed.record.best_path());
+
+    pc.open(entry, other_reading(), kTestFillRule, &new_best, new_key, 4);
+    wait_until(
+        [&] {
+            pc.poll();
+            CHECK(pc.has_activations());
+            // The notes reload clears the identity while the old scene stays
+            // drawn (start_notes_job); nothing else may be drawn.
+            const std::string& now = pc.overlay_path_key();
+            CHECK((now == before.overlay || now.empty() || pc.shows_path(new_key)));
+            return !pc.busy();
+        },
+        "the held Preview's new notes to land");
+    CHECK_FALSE(pc.has_error());
+    CHECK(pc.scene_swap_count() == before.swaps + 1);
+    CHECK(pc.shows_path(new_key));
+}
+
+// A held change that moves only the path request (another path, another SP
+// cap) lays the new overlay over the notes already there: the old overlay
+// stays up until the new one is ready, in one swap.
+TEST_CASE("a held Preview swaps a new path and cap in once") {
+    const std::string chart = chart_with_audio();
+    const hydra::app::AnalysisResult analyzed = analyze_with_paths(chart);
+    // The last path the engine kept, at another cap: the overlay's identity
+    // changes even when the engine kept only one path.
+    const hydra::Path& new_path = analyzed.record.paths.back();
+    const std::string new_key = hydra::app::path_overlay_key(&new_path);
+    const ChartLibraryEntry entry = entry_for(chart);
+    PreviewController pc(nullptr, nullptr);
+    const DrawnPicture before = open_and_hold(pc, entry, analyzed.record.best_path());
+
+    pc.open(entry, shown_reading(), kTestFillRule, &new_path, new_key, 1);
+    std::string new_overlay;
+    wait_until(
+        [&] {
+            pc.poll();
+            CHECK(pc.has_activations());
+            const std::string& now = pc.overlay_path_key();
+            if (now != before.overlay) {
+                CHECK(pc.shows_path(new_key));
+                if (new_overlay.empty()) new_overlay = now;
+                CHECK(now == new_overlay);
+            }
+            return !pc.busy();
+        },
+        "the held Preview's new overlay to land");
+    CHECK_FALSE(pc.has_error());
+    CHECK(pc.overlay_path_key() != before.overlay);
+    CHECK(pc.scene_swap_count() == before.swaps + 1);
+    CHECK(pc.shows_path(new_key));
+}
+
+// The mark holds only a picture of this chart. With nothing open, or another
+// chart open, a not-ready request loads from the start as before, so the
+// Preview tab is never left empty.
+TEST_CASE("a not-ready request with no picture of this chart loads as before") {
+    const ChartLibraryEntry entry = entry_for(chart_with_audio());
+    PreviewController pc(nullptr, nullptr);
+    pc.set_audio_device_factory(no_device_factory());
+    pc.open(entry, shown_reading(), kTestFillRule, nullptr, "", 4, hydra::core::default_rules(),
+            /*result_pending=*/true);
+    CHECK(pc.full_load_count() == 1);
+    CHECK(pc.loading());
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+
+    const ChartLibraryEntry another =
+        entry_for(expert_and_hard_chart_with_audio("prevctl_hold_another"));
+    REQUIRE(another.md5 != entry.md5);
+    pc.open(another, shown_reading(), kTestFillRule, nullptr, "", 4, hydra::core::default_rules(),
+            /*result_pending=*/true);
+    CHECK(pc.full_load_count() == 2);
+    CHECK(pc.loading());
+    settle(pc);
+}
+
+// A re-analysis that ends with no result: the next request carries the new
+// reading and no path. The hold ends with it, and the new reading's notes go
+// up with no path, as a fresh Preview of that reading draws them.
+TEST_CASE("a held Preview whose re-analysis brings no result shows the new notes with no path") {
+    const std::string chart = chart_with_audio();
+    const hydra::app::AnalysisResult analyzed = analyze_with_paths(chart);
+    const ChartLibraryEntry entry = entry_for(chart);
+    PreviewController pc(nullptr, nullptr);
+    open_and_hold(pc, entry, analyzed.record.best_path());
+
+    pc.open(entry, other_reading(), kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    CHECK_FALSE(pc.has_activations());
+    CHECK(pc.scene().activations.empty());
+
+    PreviewController fresh(nullptr, nullptr);
+    fresh.set_audio_device_factory(no_device_factory());
+    fresh.open(entry, other_reading(), kTestFillRule, nullptr, "", 4);
+    settle(fresh);
+    REQUIRE_FALSE(fresh.has_error());
+    check_same_notes(pc.scene().notes, fresh.scene().notes);
+}
+
 // An edited chart that was not rescanned must not draw its record's path on
 // the new notes (finding 126). The row is the scan's, and the file is edited
 // after it: the fingerprint no longer matches, so the load hashes the file

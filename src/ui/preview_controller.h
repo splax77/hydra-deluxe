@@ -113,9 +113,17 @@ public:
     // The open game (app::game_mode) says what `entry` is. Under Stage Tour
     // its md5 is the song id, read from the install set_stage_tour_finder
     // names; it has no chart file, so the "chart changed" check is skipped.
+    // `result_pending` is the Preview tab's AppState::view_holds_space: the
+    // open song is analyzing again after its result was shown. While it is
+    // set and this chart (PreviewSongKey::same_chart) is open, open() keeps
+    // everything as it is: the picture, the request behind it and every
+    // running job, which poll() still lands. The first open() after the
+    // result lands carries the new reading and the new path together, so
+    // they go up in one swap. With no picture of this chart, open() loads
+    // as it would without it.
     void open(const store::ChartLibraryEntry& entry, const ChartReading& reading,
               FillDeadlineRule fills, const Path* path, const std::string& path_key, int sp_cap,
-              const core::Rules& rules = core::default_rules());
+              const core::Rules& rules = core::default_rules(), bool result_pending = false);
     // Stop audio, drop the scene/transport, and join the load thread. Keeps the
     // renderer for reuse but frees its size-dependent targets (D95 call 4);
     // the next render() makes them again. Safe to call when nothing is open.
@@ -176,6 +184,9 @@ public:
     // controller was made. Tests read it to tell a full load from a notes
     // reload.
     int full_load_count() const { return full_load_count_; }
+    // How many times show_scene has put a scene on screen since this
+    // controller was made. Tests read it to count the swaps a change makes.
+    int scene_swap_count() const { return scene_swap_count_; }
     // Any Preview job is still running or waiting for poll() to take it in:
     // the first load, a notes reload, the base build (or one poll() is about
     // to start), the overlay build, or a replaced notes, base or overlay
@@ -416,6 +427,7 @@ private:
 
     std::unique_ptr<PreviewLoadJob> job_;
     int full_load_count_ = 0;  // see full_load_count()
+    int scene_swap_count_ = 0;  // see scene_swap_count()
     hydra::app::PreviewScene scene_;
     bool scene_dirty_ = true;  // scene_ changed since the renderer last saw it
     bool pro_ = true;          // the pro-drums setting the drawn notes were read with

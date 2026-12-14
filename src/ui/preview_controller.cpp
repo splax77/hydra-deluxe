@@ -80,9 +80,13 @@ PreviewController::~PreviewController() { close(); }
 void PreviewController::open(const store::ChartLibraryEntry& entry,
                              const ChartReading& reading, FillDeadlineRule fills,
                              const Path* path, const std::string& path_key, int sp_cap,
-                             const core::Rules& rules) {
-    rules_ = rules;
+                             const core::Rules& rules, bool result_pending) {
     const PreviewSongKey key{entry.md5, reading, fills, app::game_mode()};
+    // The open song is analyzing again and this chart is on screen: keep the
+    // picture, the request behind it and every running job as they are, so
+    // the new notes and the new path go up together once the result lands.
+    if (result_pending && active_ && open_key_.same_chart(key)) return;
+    rules_ = rules;
     if (active_ && open_key_ == key) {
         // Same chart, same overlay: nothing to do, and nothing built.
         if (sp_cap == sp_cap_ && path_key == requested_path_key_) return;
@@ -229,6 +233,7 @@ void PreviewController::show_scene(hydra::app::PreviewScene scene,
     pending_track_opts_ = track_opts;
     scene_path_key_ = std::move(path_key);
     scene_dirty_ = true;
+    ++scene_swap_count_;
 }
 
 void PreviewController::start_scene_job() {
