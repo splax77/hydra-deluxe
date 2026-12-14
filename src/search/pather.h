@@ -33,7 +33,8 @@ struct SearchSettings {
     int depth_value = kDefaultDepthValue;
     std::optional<double> ms_filter;
     // The user's "Safe paths" option (EngineOptions::safe_paths). The main
-    // search reads it; the all-0 pass and the Path Builder never do.
+    // search and best_finish read it; the all-0 pass and search_target never
+    // do.
     bool safe_paths = false;
     // The SP meter ceiling in bars (4 = Clone Hero's rule).
     int sp_cap = kCloneHeroSpCap;
@@ -213,8 +214,8 @@ std::vector<Path> keep_prefix_paths(std::vector<Path> paths,
 // it is. A caller that runs many searches on one chart builds it once.
 ScoreGraph search_graph(const Song& song, const SearchSettings& settings);
 
-// The options a best-finish run uses: the main search's depth and soft Path
-// limit (the ones analyze_chart reads), following `windows` (their act ticks,
+// The options a best-finish run uses: the main search's depth, soft Path
+// limit and Safe paths (the ones analyze_chart reads), following `windows` (their act ticks,
 // and the ends of those pinned in full) and running free after the last one
 // (EngineOptions::free_after). The one place that says so; best_finish runs
 // them, and a test of the engine's free_after reads them here too.
@@ -223,12 +224,15 @@ EngineOptions best_finish_options(const SearchSettings& settings,
 
 // The best path that starts with `windows` (keep_prefix_paths) and runs free
 // after the last one (EngineOptions::free_after), searched with
-// best_finish_options. The Path limit does not judge a pinned window
-// (EngineOptions::target_act_ticks), so a pinned window that needs tighter
-// timing than the limit is still priced. The result never outscores the main
-// search's best: that is the optimal path whatever the limit says, and a
-// pinned search only chooses among paths the free one could. So pinning more
-// windows never raises the total. The windows are checked
+// best_finish_options. Neither the Path limit nor Safe paths judges a pinned
+// window (EngineOptions::target_act_ticks), so a pinned window that needs
+// tighter timing than the limit, or holds a row that reads short, is still
+// priced; Safe paths judges only the activations after the pins. With Safe
+// paths off the result never outscores the main search's best: that is the
+// optimal path whatever the limit says, and a pinned search only chooses
+// among paths the free one could, so pinning more windows never raises the
+// total. With Safe paths on the main search's best is the best safe path, so
+// a pinned window Safe paths would drop can give a higher total. The windows are checked
 // and sorted as search_target checks them, with the same exceptions. With no
 // window it returns the main search's paths (analyze_chart's). When nothing
 // comes back, realized_prefix, failed_tick and failed_reason are

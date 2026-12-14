@@ -390,9 +390,6 @@ TargetResult target_on_graph(const ScoreGraph& graph, const std::vector<PinnedWi
 EngineOptions best_finish_options(const SearchSettings& settings,
                                   const std::vector<PinnedWindow>& windows) {
     EngineOptions options = main_search_options(settings);
-    // Safe paths is the main list's option only: the Path Builder never runs
-    // a safe search.
-    options.safe_paths = false;
     pin_windows(options, windows);
     options.free_after = true;
     return options;

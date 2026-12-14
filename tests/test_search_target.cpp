@@ -253,7 +253,9 @@ TEST_CASE("search_target: a path missing a named activation is dropped, the rest
 TEST_CASE("search_target: a variant that took every named activation outlives its dropped root") {
     const FuzzChart fc = fuzz_chart(5);
     const Song song = seed5_with_note_after_last_phrase(fc);
-    const app::AnalysisSettings cfg = scores_settings(fc.cap);
+    app::AnalysisSettings cfg = scores_settings(fc.cap);
+    // The full search must keep the path search_target found, which Safe paths drops.
+    cfg.safe_paths = false;
     const auto takes = exactly_ticks(kSeed5Fills);
 
     const std::vector<Path> raw = unfiltered_target(song, cfg, kSeed5Fills);
@@ -285,7 +287,9 @@ TEST_CASE("search_target: a variant that took every named activation outlives it
 TEST_CASE("lone_pricing: a variant search_target promoted is tied under a root") {
     const FuzzChart fc = fuzz_chart(5);
     const Song song = seed5_with_note_after_last_phrase(fc);
-    const app::AnalysisSettings cfg = scores_settings(fc.cap);
+    app::AnalysisSettings cfg = scores_settings(fc.cap);
+    // The full search must keep the path search_target found, which Safe paths drops.
+    cfg.safe_paths = false;
 
     const TargetResult found = search_target(song, cfg, activation_pins(kSeed5Fills));
     const std::vector<Path>& kept = found.paths;
