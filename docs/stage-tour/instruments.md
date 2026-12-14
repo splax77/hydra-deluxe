@@ -31,7 +31,7 @@ What the game does with either list is **unknown**. A search for their getters b
 
 **The first-note HOPO check never fires.** The loader throws "Hopo can not be applied to the first note" only after the first note already exists, so the test can never be true. No chart has a HOPO first note anyway.
 
-**The chart's sustain flag has no effect.** Each sustain entry has a flag, `HasFretLeniency` (byte +2 of `GuitarSustain`), which the loader sets for overlapping notes. But `StartSustain` (0x3FD7B30) builds every live sustain with the flag set to true, whatever the chart says. No code in the decompile was found to read the chart's own byte by name; a read by raw offset in an unread method is not ruled out.
+**The chart's sustain flag appears to have no effect (inferred).** Each sustain entry has a flag, `HasFretLeniency` (byte +2 of `GuitarSustain`), which the loader sets for overlapping notes. But `StartSustain` (0x3FD7B30) builds every live sustain with the flag set to true, whatever the chart says. No code in the decompile was found to read the chart's own byte by name; a read by raw offset in an unread method is not ruled out.
 
 ### What the real charts hold
 
@@ -48,7 +48,7 @@ Counts from the 128 decrypted charts, Expert (no chart content copied):
 | Stage Power phrases | 1,035 | 985 |
 | Solo phrases | 67 | 3 |
 
-The note and phrase totals were checked. The chord, HOPO, tap and "starts while a sustain rings" rows come from the scout's script; the checker read the script but did not recount them, so those rows are **unverified**.
+The note and phrase totals were checked. The chord, HOPO, tap and "starts while a sustain rings" rows come from the scout's script; the checker read the script but did not recount them, so those rows are **unverified**. The same goes for the 91 guitar and 18 bass notes above that carry more than one sustain entry: the checker recounted the 112 and 21 multi-event notes, and the 91 and 18 are the scout's script's own definition.
 
 **No chart uses the open lane.** Every lane value in all four difficulties of both tracks is even, so the open bit is never set. The engine still supports an open note. Easy and Medium charts use blue and orange too: in the guitar track, Easy has 246 single-blue and 133 single-orange events, and Medium has 6,103 single-blue and 133 single-orange events.
 
@@ -380,7 +380,7 @@ Section 4 gives the rule of 400 points per second sung. The details:
 
 **AutoClap (262,144)** hits every clappie for the player as time passes it (`VocalsHitLogic.AutoClap`, 0x4C76DF0).
 
-*Worked example (Expert, no modifiers).* A phrase has 4.0 s of sung notes. Okay needs 75% of that, 3.0 s of correct singing. A player sings correctly for 3.5 s at a steady 2x. The stretch pays round(3.5 × 400 × 2) = 2,800. 3.5 ÷ 4.0 is 87.5%, so the phrase is rated Great. The streak rises by 1, and the next phrase is sung at 3x. The phrase adds round(4.0 × 400) = 1,600 to the base score.
+*Worked example (Expert, no modifiers; the Expert 75% and 85% thresholds are **unverified**, as the table says).* A phrase has 4.0 s of sung notes. Okay needs 75% of that, 3.0 s of correct singing. A player sings correctly for 3.5 s at a steady 2x. The stretch pays round(3.5 × 400 × 2) = 2,800. 3.5 ÷ 4.0 is 87.5%, so the phrase is rated Great. The streak rises by 1, and the next phrase is sung at 3x. The phrase adds round(4.0 × 400) = 1,600 to the base score.
 
 ### The Stage Power rule in full
 
@@ -482,7 +482,7 @@ The venue's drummer reads them (`ChartDrummerAnimationController`, 0x4C24FC0). I
 
 The quickplay drum menu offers only No Kicks (`NoteModifierSets..cctor`, 0x4C6AD00, read from the binary), so a quickplay player cannot turn these two on. Whether a tour sets them was not looked for.
 
-**AutoStagePower does nothing on drums.** The only code found that tests its bit is the vocals Stage Power rule. A search of the decompile found no drum reader, and the menu does not offer it. A test in a method the decompile does not show would be missed.
+**AutoStagePower appears to do nothing on drums (inferred from a search).** The only code found that tests its bit is the vocals Stage Power rule. A search of the decompile found no drum reader, and the menu does not offer it. A test in a method the decompile does not show would be missed.
 
 ### What changes the streak gain on a drum hit
 
@@ -516,7 +516,7 @@ These are what the check files leave open for the four areas.
 
 **Guitar and bass**
 - What the fret-position and active-instrument lists are for, and whether anything reads them.
-- The chord, HOPO, tap and "starts while a sustain rings" chart counts were not recounted.
+- The chord, HOPO, tap, "starts while a sustain rings" and "more than one sustain entry" chart counts were not recounted.
 - What the second number from `GetNoteCounts` is used for.
 - The five unnamed helpers in the sustain and miss paths (`FUN_18054D660`, `FUN_18054D780`, `FUN_18054D980`, `FUN_18054DB20`, `FUN_18054DF40`) have no decompiled body, so the burst test they make and the exact pay arithmetic in that path are unread there.
 - Whether the chart's own sustain flag byte is read by a raw offset somewhere.
