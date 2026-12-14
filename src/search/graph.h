@@ -43,8 +43,8 @@ struct SamePadInputs {
 //   * Ch10 — Clone Hero 1.0, from the game's code: about one fill-length of
 //     lead time, clamped (activation_fill_deadline_ms).
 //
-// Ch10 answers "what could a 1.0 player have reached?": the app's "1.0 fills"
-// setting and hydra_batch --legacy-fills. A stored result carries the rule it
+// Ch10 answers "what could a 1.0 player have reached?": the app's 1.0
+// setting (its label is app::kLegacyFillsName) and hydra_batch --legacy-fills. A stored result carries the rule it
 // ran under in its key (store::Lens::legacy_fills, docs/adr/0010). The rule
 // also picks the generator of a chart's own fills (Song::check_activations),
 // so the enum itself is declared in core/song.h, which this header includes.
@@ -66,8 +66,8 @@ inline bool legacy_fills_for(FillDeadlineRule rule) {
 enum class FillRuleNameStyle { Long, Short };
 
 // The one name of each fill rule wherever it is shown: "Clone Hero 1.0" or
-// "Clone Hero 1.1", and "CH 1.0" or "CH 1.1" in the short style. The "1.0
-// fills" checkbox keeps its own label (docs/adr/0010).
+// "Clone Hero 1.1", and "CH 1.0" or "CH 1.1" in the short style. The setting's
+// checkbox keeps its own label (app::kLegacyFillsName, docs/adr/0010).
 inline const char* fill_rule_name(FillDeadlineRule rule, FillRuleNameStyle style) {
     const bool is_short = style == FillRuleNameStyle::Short;
     if (rule == FillDeadlineRule::Ch10) return is_short ? "CH 1.0" : "Clone Hero 1.0";
@@ -91,8 +91,8 @@ inline constexpr double kCh10FillLeadCeilingMs = 10000.0;
 // (FL-42). activation_fill_deadline_ms reads it.
 int64_t ch10_sixty_fourth_ticks(int64_t resolution);
 
-// One sentence saying when each rule's fill deadline falls. The "1.0 fills"
-// tooltip and the fill comparison report's footer both print it.
+// One sentence saying when each rule's fill deadline falls. The fill
+// comparison report's footer prints it.
 inline std::string fill_rule_description(FillDeadlineRule rule) {
     const std::string name = fill_rule_name(rule, FillRuleNameStyle::Long);
     return rule == FillDeadlineRule::Ch10

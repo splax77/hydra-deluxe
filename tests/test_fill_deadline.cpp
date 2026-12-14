@@ -273,7 +273,7 @@ TEST_CASE("fill deadline: a fill shorter than 4 beats less a 64th is stricter un
     CHECK(ch10(t, fill_end, ten_beats) < ch11(t, fill_end, ten_beats));
 }
 
-TEST_CASE("fill rule names: each rule's names are its own, on the 1.0 fills tooltip too") {
+TEST_CASE("fill rule names: each rule's names are its own, on the 1.0 rules tooltip too") {
     const FillDeadlineRule rules[] = {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11};
     const std::string tooltip = hydra::ui::detail::legacy_fills_help_text();
     std::vector<std::string> names;
@@ -300,15 +300,12 @@ TEST_CASE("fill rule names: each rule's names are its own, on the 1.0 fills tool
 }
 
 TEST_CASE("fill rule descriptions: each rule's sentence names it and its lead") {
-    const std::string tooltip = hydra::ui::detail::legacy_fills_help_text();
     const FillDeadlineRule rules[] = {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11};
     for (FillDeadlineRule rule : rules) {
         const std::string sentence = hydra::fill_rule_description(rule);
         CAPTURE(sentence);
         // The sentence opens on its own rule's name.
         CHECK(sentence.rfind(hydra::fill_rule_name(rule, FillRuleNameStyle::Long), 0) == 0);
-        // The 1.0 fills tooltip prints the owner's sentence whole.
-        CHECK(tooltip.find(sentence) != std::string::npos);
     }
     // 1.1's lead is the beat count the deadline is computed with (FL-19).
     CHECK(hydra::fill_rule_description(FillDeadlineRule::Ch11)

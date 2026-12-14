@@ -56,7 +56,7 @@ struct PreviewSceneBase;
 // under one ChartReading and one fill rule. A Stage Tour song's md5 is its
 // song id; the game keeps it apart from a Clone Hero chart's file hash.
 // Another reading, or another fill rule (the
-// "1.0 fills" setting, which picks the game version's fill generator), is
+// kLegacyFillsName setting, which picks the game version's fill generator), is
 // another song and loads its own notes (D48, Q22; D104 item 1). On a chart
 // whose first load finished, only the notes reload: the audio and the
 // playhead stay, and a new song speed only plays the same audio at the new

@@ -46,8 +46,9 @@ std::string analyze_shown_label(int64_t count);
 // the row still needs to its right (the path report button), so the label
 // is cut short of it.
 void render_settings_button(AppState& app, float room_after);
-// The help text beside the "1.0 fills" checkbox. Each rule's deadline is
-// fill_rule_description's sentence.
+// The legacy-fills switch's name (app/config.h).
+using app::kLegacyFillsName;
+// The help text beside the kLegacyFillsName checkbox.
 std::string legacy_fills_help_text();
 // The early-fill window's name, as the panel row, the settings button's
 // phrase and the batch confirm's line all print it.

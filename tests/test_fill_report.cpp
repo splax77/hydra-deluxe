@@ -373,7 +373,7 @@ TEST_CASE("collect_fill_rows: a chart that failed under both rules gets no row")
 }
 
 // One store holding both rules' results for a chart, as the app's own
-// database does once "1.0 fills" has been used, gives one row, named from the
+// database does once "1.0 rules" has been used, gives one row, named from the
 // names the library scan read for the chart.
 TEST_CASE("collect_fill_rows: both rules' records in one database give one row named from its "
           "library") {
