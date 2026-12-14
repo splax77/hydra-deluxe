@@ -234,3 +234,181 @@ For guitar, `AddToGuitarLaneCounts` (0x4C566E0) counts the five fret bits into t
 **`TourStats` is what carries from one song of a tour to the next.** Its fields cover the shop (sizes, restock costs, purchases), the tour's place (venue, round, song index, size), running totals (score, notes missed, Stage Power activations, streaks of 500 broken, final and highest streak), currency, and the bonuses and debuffs that feed the engine. Its constructor (0x4C65A10) sets the crowd desire reward to 5 and the goal modifier to 100. The tour itself, its shop and its economy are on [the tour and modifiers page](tour-and-modifiers.md).
 
 The engine reads only these: the streak step's debuff, the bonus multiplier, the final streak, and the Stage Power and health bar bonuses and debuffs (section 3), plus the health debuffs in section 8 and the crowd desire fields in section 9. At song end it writes back only the bonus multiplier.
+
+## 8. Health
+
+**The health bar ("crowd energy") is a meter of 300 ticks that starts at 150, in every mode** (`HealthBar..ctor`, 0x4C5FE70). A tick here is one point of the bar's own scale, not a chart tick. So a 5-tick hit moves a plain bar by about 1.7 percent. The game also counts the bar in units: one unit is 3 ticks, so a plain bar is 100 units (`BaseMeter.UnitsToTicks`, 0x4C9DE00).
+
+### What a hit, a miss and an overhit do
+
+In the normal mode, the amounts depend only on difficulty (`HealthBar.GetHealthOnNoteHit` 0x4C5E8F0, `GetHealthOnNoteMiss` 0x4C5EA00, `GetHealthOnOverhit` 0x4C5EAE0). A hit during Stage Power gains 3 times the normal amount.
+
+| Difficulty | Hit | Hit during Stage Power | Miss | Overhit |
+|---|---|---|---|---|
+| Beginner, Easy | +8 | +24 | −15 | −8 |
+| Medium | +7 | +21 | −14 | −8 |
+| Hard | +6 | +18 | −12 | −10 |
+| Expert, Expert+ | +5 | +15 | −12 | −10 |
+
+So easier difficulties gain more per hit and lose less per overhit, but lose more per miss. Hard differs from Expert only in its gains. The main page's [Failing paragraph](README.md#failing-and-no-fail) gives the Expert row.
+
+**On drums**, a hit gains once per pad press (`BaseHitLogic<DrumNoteGroup>.HitNote`, 0x3F53170). A miss loses once per missed note, not once per lane, though every missed lane is added to the missed count. The loss is the miss amount times `NoteMissMultiplier`, which is 1 unless Triple Threat raises it to 4 (`DrumsHitLogic.MissNote`, 0x4CA2310, which overrides the base copy and never calls it; `HealthBar.LoseHealthMiss`, 0x4C5EF50). An overhit loses through `HealthBar.LoseHealthOverhit` (0x4C5F040), called from `DrumsHitLogic.Overhit` (0x4CA2440). Drums never get the sustain health payout: only the guitar and gamepad sustain classes call `HealthBar.GainHealthSustainCompleted`.
+
+**In Judgements mode** the hit and miss amounts come from a table instead, chosen by difficulty, with one column per grade (`HealthBar.JudgementHealthValues`, built by `HealthBar..cctor`, 0x4C5FC60; read by `GainHealthNoteHit` 0x4C5E3B0 and `LoseHealthMiss` 0x4C5EF50). There is no Stage Power bonus, and the miss multiplier is ignored.
+
+| Difficulty | Miss | Okay | Good | Great | Perfect |
+|---|---|---|---|---|---|
+| Beginner, Easy | −10 | +11 | +14 | +17 | +20 |
+| Medium | −12 | +6 | +9 | +12 | +15 |
+| Hard | −14 | +4 | +6 | +8 | +10 |
+| Expert, Expert+ | −15 | +2 | +3 | +4 | +5 |
+
+[The Judgements section](README.md#judgements-mode) of the main page lists these rows but says which row is Medium, Hard or Expert could not be read. It can. The decompile shows only the first row being stored, so the checker read the order from the method's machine code: four data blobs loaded and stored into rows 0 to 3 in order (loads at 0x4C5FD31, 0x4C5FD7A, 0x4C5FDBA and 0x4C5FDFA). The difficulty picks the row with Beginner counted as Easy and Expert+ as Expert. A second reader checked the order from the game file.
+
+A Judgements overhit loses its own amounts: 4 on Beginner and Easy, 6 on Medium, 8 on Hard and 10 on Expert and Expert+ (`LoseHealthOverhit`, 0x4C5F040).
+
+### What stops health from moving
+
+Every gain goes through `HealthBar.IncreaseHealth` (0x4C5EBC0) and then `AddHealthTicks` (0x4C5D940); every loss through `DecreaseHealth` (0x4C5E060) and then `DrainTicks` (0x4C5E2A0). None of them acts on a remote player's bar, which is set from network data instead (`SetFromRemote`, 0x4C5F120).
+
+A loss stops when the band has already failed, this player has already failed, or any actor answers no to `CanLoseHealth`. A gain stops in these cases:
+
+- In a tour, when the player's streak is below the tour's regen streak requirement (`TourStats.DebuffCrowdEnergyRegenStreakRequirement`). This holds for every gain, whatever caused it.
+- When any actor answers no to `CanGainHealthFromNotes`, or later to `CanGainHealth`.
+- When the band has failed, or this player has failed in a single-player run.
+
+The health checks ask the boss mod, then each active Inspiration, then each active Consumable, and the first "no" wins (`BaseMeter.RunActorCheck`, 0x4C9D220). Crowd desires are not asked. After the checks, the amount passes through the actors' amount hooks: `GetNoteHealthGain` or `GetNoteHealthLoss` when a note caused it, and `GetOtherHealthGain` or `GetOtherHealthLoss` for anything else (an overhit, a sustain, the multiplayer drain).
+
+### Tour changes to the bar
+
+A tour can change the bar's size and start. The size is 300 + 3 × (bonus units − size debuff units) ticks (`BaseMeter.get_MaxTicks`, 0x4C9DF90, with the units set in `EngineConfig..ctor`). The Fan Club consumable adds 10 bonus units (`Consumables.FanClub.Use`). With a tour, the start of 150 is lowered by 3 ticks per unit of the starting-energy debuff, and the normal-mode miss loss is raised by 3 ticks per unit of the miss-damage debuff (`HealthBar..ctor`). The Judgements miss does not read that field, so the miss-damage debuff does not apply there. Section 9 lists where the debuffs come from.
+
+### Failing, the red zone and the multiplayer drain
+
+**Failing.** When a drain leaves the bar at 0 or below, the bar is set to 0, the player is marked failed and the failed event fires (`DrainTicks`, 0x4C5E2A0). `InstantlyFail` (0x4C5EEF0) does the same without draining. In multiplayer, a failed player whose bar climbs above 9 ticks recovers. In a single-player run a fail is final. What the game does next is in section 3, "Failing, as the game decides it".
+
+**The red zone** is a bar at or below a quarter of its full size, tour bonus included. After every change the bar records whether it is in the zone (`FillPercent` ≤ 0.25, where `FillPercent` is current ticks ÷ full size, `BaseMeter.get_FillPercent` 0x4C9DF10). The time spent in the zone is added up and goes into the result record.
+
+**The multiplayer drain.** In a band, while any band mate has failed, the others lose 2 ticks per failed player every 100 ms (`HealthBar.Update`, 0x4C5F830; `COLLATERAL_DAMAGE_AMOUNT` 2, `CollateralDamageInterval` 100 ms). It stops at the track's end time, and it is a non-note loss, so the actor amount hook for "other" losses applies.
+
+**Practice** fills the bar to 300 ticks on reset (`ResetPractice`, 0x4C5F0D0). Drums in Practice have no bar at all ([main page, Practice](README.md#practice)).
+
+### Run modifiers that touch health
+
+Four Inspirations call the health bar directly. No Consumable, boss mod, desire or debuff does; they can still reach health through the actor checks and amount hooks, which nobody scanned.
+
+- **Enhanced Security** (`InspireEnhancedSecurity`) answers no to both `CanLoseHealth` and `CanGainHealth` (0xAF94D0), so the bar never moves through the checked paths. At song start it fills the bar to full (`OnSongStart`, 0x4CBD910, through `BaseMeter.AddTicks`, which has no actor check). At song end, if accuracy is below 0.75, the player fails at once (`OnSongEnd`, 0x4CBD7F0). Whether that accuracy is the normal one in every mode is **unverified**.
+- **Glass Cannon** (`InspireGlassCannon.OnMiss`, 0x4CBE8B0) counts misses and fails the player on the 100th.
+- **Self-Indulgence** (`InspireSelfIndulgence.OnNoteProgress`, 0x4CC0530) costs one miss's worth of health every 10th call, at multiplier 1.
+- **Aura** (`InspireAura.OnTimeUpdate`, 0x4CBB910) adds 1 unit (3 ticks) each time a fixed interval passes. The interval is **unverified**.
+
+With Triple Threat held, a miss runs the instrument's miss hook four times, so Glass Cannon would count four per miss. That is **inferred**: the hook chain was not followed.
+
+## 9. Crowd desires
+
+**A crowd desire is a small goal for one song in a tour, such as "hit 80 percent of the notes".** It is an actor, but its hooks can only count; what they return is thrown away (section 4). Each desire answers two questions: `IsCompleted` and `IsValid`. The tour can re-roll one desire (`ITour.ReRollCrowdDesire`).
+
+### How a goal is set
+
+Each desire's constructor reads one count from the chart's `CampaignTrackData` (section 7), multiplies it by a factor chosen by the tour's venue, truncates it and stores it. The arithmetic is single-precision float. The tour's goal modifier (`TourStats.GoalPercentageModifier`) starts at 100 and then scales the stored goal:
+
+- A "must reach" goal is stored × modifier ÷ 100.
+- A "must stay under" goal is stored × (200 − modifier) ÷ 100, and a result below 2 becomes 1 (`CrowdDesire.ScaleThresholdByInvertedPercentageModifier`, 0x4C57CB0). So a "stay under" goal always allows at least one event.
+
+At the starting modifier of 100 both give the stored goal unchanged. The venue factors, for venue 0, 1, 2, 3 and any later venue:
+
+| Desire | Counted from | Venue factors | How it counts |
+|---|---|---|---|
+| `DesireTotalNotesHitSuccessfully` (0x4CBA320) | `TotalNotes` | 0.8, 0.82, 0.85, 0.88, 0.9 | +1 per note-hit event; done at or above the goal |
+| `DesireMaxOverhit` (0x4CB69D0) | `TotalNotes` | 0.02, 0.018, 0.015, 0.012, 0.01 | +1 per overhit; done while below the goal |
+| `DesireMaxStreakBreaks` (0x4CB6D60) | `TotalNotes` | 0.02, 0.018, 0.016, 0.014, 0.012 | +1 per break of a streak that had reached 2; done while below the goal |
+| `DesireNotesHitInStagePower` (0x4CB7E50) | `TotalNotes` | 0.1, 0.15, 0.18, 0.2, 0.22 | +1 per hit while Stage Power is on |
+| `DesireNoteStreakInSong` (0x4CB7940) | `TotalNotes` | 0.15, 0.2, 0.3, 0.4, 0.45 | the best song streak seen; done at or above the goal |
+| `DesireScoreWithStagePower` (0x4CB8F50) | `BaseScore` | 0.3, 0.35, 0.4, 0.45, 0.5 | done at or above the goal; what raises the count was not read |
+| `DesireScoreWithoutStagePower` (0x4CB9330) | `BaseScore` | 0.3, 0.35, 0.4, 0.45, 0.5 | the same |
+| `DesireStagePowerPhraseHits` (0x4CB9DD0) | `TotalStagePowerPhrases` | 0.2, 0.3, 0.4, 0.5, 0.6 | +1 per Stage Power phrase hit |
+| `DesireStagePowerNoteHit` (0x4CB9880) | `StagePowerNoteCount` | 0.4, 0.5, 0.6, 0.7, 0.8 | done at or above the goal; what raises the count was not read |
+| `DesireOneColorHit` (0x4CB84B0) | one lane's count, picked at random | 0.3, 0.35, 0.4, 0.45, 0.5 | how the lane is picked (`PickRandomLane`) was not read |
+| `DesireGuitarTotalChordsHit` | `TotalChords` | 0.3, 0.35, 0.4, 0.45, 0.5 | guitar only |
+| `DesireGuitarHoposHit` | `HopoNoteCount` | 0.5, 0.55, 0.6, 0.65, 0.7 | guitar only |
+
+The note-hit, overhit and phrase-hit counters all share one method that adds 1 per call of the event (0x17B2300). Whether the drum hit logic raises the note-hit event once per pad press or once per note was not traced. On drums `TotalNotes` counts lanes (section 7).
+
+The two health desires work on time and units:
+
+- **`DesireMaximumCrowd`** (0x4CB7210) asks for time spent with the bar at exactly 100 units: 300 seconds × 0.15, 0.18, 0.2, 0.25 or 0.3 by venue, so 45 to 90 seconds at the starting modifier. Time counts only while the bar reads exactly 100 units (`OnTimeUpdate`, 0x4CB70E0). On a plain bar that means full. On a bar enlarged by tour bonus units, a full bar reads above 100, so time would count only while the bar passes through 100 (**inferred**).
+- **`DesireMinimumCrowd`** (0x4CB7610) asks the bar never to drop below 10, 12, 15, 18 or 20 units by venue. After each health loss it records the bar's units, until they first fall below the goal (`OnHealthLoss`, 0x4CB7540). So the desire fails the moment the bar dips under the goal, even if it recovers.
+
+`IsValid` is "the goal is above 0" for `DesireTotalNotesHitSuccessfully`, `DesireMinimumCrowd` and `DesireMaximumCrowd`; the others were not opened. `DesireHighScore` and the guitar strum and tap desires were read by name only.
+
+### What a desire pays or costs
+
+At the end of a song (`Tour.FinishSong`, 0x4A33570), each completed desire with no debuff pays the tour's crowd desire reward, 5 currency by default, added with the song's pay. A desire can carry a debuff instead; the song list attaches one when it loads (`CrowdDesire.SetDebuff`, 0x4C57D60, called from `SongSelectionSubMenu.LoadRoutine`). A desire with a debuff pays nothing. When the band has not failed, `FinishSong` also calls `Tour.ApplyDebuffs` (0x4A31310), which applies the debuff of every desire that carries one and is not completed, for the songs after:
+
+| Debuff | Adds to | Amount | Effect |
+|---|---|---|---|
+| `DebuffReducedMaxCrowdEnergy` (0x4CB4A00) | `DebuffCrowdEnergyCapacityUnits` | 5 | the health bar is 5 units (15 ticks) smaller |
+| `DebuffReducedMaxOctaneMeter` | `DebuffOctaneMeterCapacityUnits` | 5 | the Stage Power meter is 5 units smaller |
+| `DebuffPowerPhraseExtraLength` | `DebuffPowerPhraseExtraLength` | 1 | Stage Power phrases are longer (**inferred** from the field name; the reader is not on this page) |
+| `DebuffReducedPowerPhaseReward` | `DebuffOctaneUnitsPerPhrase` | 2 | a phrase pays 2 units less |
+| `DebuffNoteMissDamage` (0x4CB4940) | `DebuffNoteMissExtraDamage` | 1 | a normal-mode miss costs 3 more ticks |
+| `DebuffReducedStartingCrowdEnergy` | `DebuffReducedStartingCrowdEnergy` | 1 | the bar starts 3 ticks lower |
+| `DebuffStreakLengthForMultiplier` | `DebuffStreakLenghtIncrement` | 2 | 2 more notes per multiplier step |
+| `DebuffCrowdEnergyRegenStreakRequirement` (0x4CB4880) | `DebuffCrowdEnergyRegenStreakRequirement` | 5 | health gains need 5 more streak |
+| `DebuffMinStreakToEarnScore` | `DebuffMinStreakToEarnScore` | 5 | notes score nothing below a 5 higher streak |
+| `DebuffColorNoteScoreReduction` (0x4CB4800) | one lane of `PermanentLaneScoreDebuff` | 5 | a permanent 5-point cut on one lane |
+
+How the Stage Power debuffs change the meter is on [the main page, section 1](README.md#1-star-power-stage-power) and [the tour and modifiers page](tour-and-modifiers.md). Which debuff each desire gets, which lane the colour debuff picks, and where scoring subtracts it are **unverified**.
+
+## 10. Results, accuracy and letter grades
+
+### The player's result record
+
+At the end of a song `PlayerResultStats..ctor` (0x4C6EC50) copies the engine's counters into one record per player:
+
+- **Who and what:** name, account id, player slot, instrument, difficulty and modifiers.
+- **TotalNotes** is the hit logic's note count. On drums that is a count of lanes, kick included (`DrumsHitLogic.GetNoteCounts`, 0x4CA1650, called once when the hit logic is built, `BaseHitLogic<DrumNoteGroup>..ctor` 0x3F5B7D0). The same count gives [Judgements mode](README.md#judgements-mode) its maximum score.
+- **Score** is the normal score, or the judgement score in Judgements mode.
+- **ScoreEarnedWhileStagePowerInactive** is filled in the normal mode only; it stays 0 in Judgements mode.
+- **Accuracy:** see below.
+- **AverageMultiplier** is score ÷ base score, normal mode only, when the base score is not 0.
+- **Stars**, **FinalStreak**, **MaxStreak**, **StreaksOf500Broken** and **PowerActivations** come from the engine's stats. **Overhits** comes from a stats field the dump names `Overstrums`.
+- **PowerPhrasesHit**, **TotalPowerPhrases**, **TotalOctaneEarned** and **TimeInPower** come from the Stage Power provider.
+- **FullCombo** is true when the best streak equals the note count (`BaseHitLogic.IsFc`, 0x3F54270). On drums both count lanes, so a two-lane chord takes two presses toward it (**inferred**).
+- **TotalTimeInRedZone**, **TimesHealthBarFilled** and **Failed** come from the health bar.
+- **TimeInSong** is the furthest update time.
+- **Per-group counts.** Each group holds hits, Perfect, Great, Good, Okay and missed, made from the engine's list of per-note results (`NoteHitStats.From`, 0x4C6A350). A note with no grade or a Miss counts as missed. The groups are: all notes, Stage Power notes, the five colours, strum, HOPO, tap, pad, cymbal, gamepad, ghost, accent, flam and vocal phrases (filters at 0x4C9C450 to 0x4C9C540). Drum kicks share orange's bit, so they count as orange. Open notes have no colour group.
+
+The record is converted to and from JSON for the server (`ToFinalStatsJson` 0x4C6E7B0, `ApplyFinalStatsJson` 0x4C6DD10); those bodies were not read.
+
+### Accuracy
+
+**In the normal mode, accuracy is notes hit ÷ note count** (`BaseHitLogic.GetAccuracy`, 0x3F52840, the same for every instrument; 0 when the count is 0). Every hit counts the same, so an Okay counts as much as a Perfect. **In Judgements mode** it is the judgement score ÷ the best score possible on the notes resolved so far, so it is 0 until the first note resolves, and is left unset if that maximum is 0.
+
+### The band record
+
+`ResultStats` holds the band's mode, song speed, time in song (the longest player's), score, accuracy, stars, full combo, failed, near-failure, the players and the save allowance. Built from a live band (`ResultStats..ctor`, 0x4C99280), the score and accuracy are the band's judgement figures in Judgements mode and its normal figures otherwise. The band has a full combo when the band streak equals the band's note total. It has failed only when every player failed. A second constructor (0x4C98D00) builds the same record from a list of player records, and marks a band with no players as failed.
+
+### Letter grades
+
+**Only Judgements mode has a letter grade.** The normal mode shows stars. The `LetterGrade` type is used nowhere else but the best-judgement record and its icons (`LetterGradeHelper.FromJudgementsAccuracy`, 0x4C69690; `PlayerResultStats.get_JudgementsLetter`; `ResultStats.get_BandJudgementsLetter`, which reads the band accuracy). The thresholds, from D to Perfect, are on [the main page's Judgements section](README.md#judgements-mode). The grade enum is Miss 0, Okay 1, Good 2, Great 3, Perfect 4; the letter enum runs D 0 to Perfect 8.
+
+## Still open
+
+These are what the check files leave open for this page's areas.
+
+- Who reads `NoteScoringRepeatAmount` beyond the gamepad scout's word, and whether any code other than Triple Threat writes `NoteMissMultiplier`.
+- Which actor hook `ResetStreak` asks before breaking a streak (probably `CanBreakStreak`; the decompile hides the call).
+- What `ITour.RemoveConsumed` removes, and the body of `RunActorStatFunction<T>`.
+- The guitar, gamepad and vocal copies of the actor helpers and of the sub-frame generators.
+- Whether the engine gets the raw song speed or max(1, speed ÷ 100) (`Band.SetBandSpeed`; the decompile does not show the argument).
+- What reads `SaveAllowance` after the result record is built; nothing in the decompile does.
+- Whether `Band`'s failing count and `GameplayManager`'s ever disagree in practice.
+- What Lefty Flip does on the other three controllers, whether the highway drawing matches the swapped lanes, and what Colour Shuffle does.
+- The guitar and gamepad `CampaignTrackData` builders beyond the lane and note-type counts.
+- Whether the drum hit logic raises the note-hit event once per press or once per note, which decides how the counting desires count chords.
+- What raises the counts of the two score desires and `DesireStagePowerNoteHit`; `DesireHighScore` and the guitar strum and tap desires; `PickRandomLane`; `IsValid` for most desires.
+- Which debuff each desire gets, and which lane the colour debuff picks and where scoring subtracts it.
+- The Aura interval, and whether Enhanced Security's end-of-song accuracy is the normal one in Judgements mode.
+- The bodies of `SetFromRemote`, `SetMultiplayerPlayersFailed`, `SetBandFailed` and the JSON converters.
+- Whether the sub-frame list makes the frame rate irrelevant, as the scout read it.
