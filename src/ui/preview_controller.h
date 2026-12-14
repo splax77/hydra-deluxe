@@ -184,9 +184,8 @@ public:
     // controller was made. Tests read it to tell a full load from a notes
     // reload.
     int full_load_count() const { return full_load_count_; }
-    // How many scenes show_scene has put on screen since this controller was
-    // made: each landed load, notes reload or overlay build, and each drop
-    // of the scene. Tests read it to count the swaps a change makes.
+    // How many times show_scene has put a scene on screen since this
+    // controller was made. Tests read it to count the swaps a change makes.
     int scene_swap_count() const { return scene_swap_count_; }
     // Any Preview job is still running or waiting for poll() to take it in:
     // the first load, a notes reload, the base build (or one poll() is about
