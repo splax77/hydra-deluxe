@@ -26,5 +26,6 @@ Lines 10 to 12: one trailing `]` dropped. Line 20: the .mid filter, longer than 
 first and last character dropped and the split at a space. Line 27: three parts. Line 30: `int.Parse` on the second.
 Line 33: the third part's first 5 characters are `drums` and the first part is `mix`.
 
-Not read: what happens when `int.Parse` gets text that is not a number, or when the third .mid part is shorter than 5
-characters. Both calls throw in .NET; whether the game catches it was not read.
+What happens when `int.Parse` gets text that is not a number, or when the third .mid part is shorter than 5
+characters, is in `mix_parse_failure.md`: neither reader catches it, and the whole chart fails to load. How the .chart
+text is cut before line 1, and which difficulty a marker reaches, is in `chart_mix_text.md`.

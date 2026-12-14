@@ -186,12 +186,6 @@ inline constexpr const char* kNoteShuffleFreezeDetail =
 // search/graph.h's fill_rule_for. No loader has a default for either, so a
 // caller can't leave the rule out by accident. Tests name theirs once, in
 // tests/load_util.h.
-//
-// kNotesOnlyFills is for a caller that reads only the chords (their pads,
-// times and dynamics), never which chord carries a fill: a fill only marks a
-// chord the chart already has, so either game version gives the same chords.
-// Anything that reads SongTimestamp::activation_length passes the real rule.
-inline constexpr FillDeadlineRule kNotesOnlyFills = FillDeadlineRule::Ch11;
 
 // One authored activation fill, as the chart wrote it, in ticks.
 struct AuthoredFill {

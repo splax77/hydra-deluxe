@@ -193,7 +193,7 @@ The nine settings that make up a record's profile, shown together in the
 analysis settings panel and applied to every song: difficulty, Pro Drums, 2x Bass and
 Note Shuffle (together the chart mode, read off the settings as a
 `ChartReading` by `Settings::reading` and spelled by `chartmode_key`),
-the SP cap, 1.0 fills (the fill spawn deadline), the early fill window
+the SP cap, 1.0 rules (the fill spawn deadline), the early fill window
 (Early fill (E)), the score range, and the path limit.
 Changing one shows the library's records under the new combination, and
 analyzes the open song again under it (D90 item 1). Changing it back brings
@@ -602,8 +602,8 @@ has nothing to time.
 The latest your SP meter can fill up and still have a fill appear. Clone Hero
 1.1 puts it a flat 4 beats before the fill starts. Hydra's default rule.
 `kCh11FillLeadBeats` in src/search/graph.h owns the 4, and
-`fill_rule_description` writes it into the sentence the "1.0 fills" tooltip
-and the fill comparison page show. A
+`fill_rule_description` writes it into the sentence the fill comparison page
+shows. A
 beat here is a quarter note (the chart's resolution) in every meter, 6/8
 included. The game's rule is docs/clone-hero/04-fills.md (FL-19 and FL-20);
 Hydra adopted it in D115 (docs/adr/0010, note of 2026-10-15).
@@ -611,13 +611,13 @@ Hydra adopted it in D115 (docs/adr/0010, note of 2026-10-15).
 **Fill spawn deadline (CH 1.0)**:
 The older rule: roughly one fill-length of lead time before the fill, clamped
 to 250..10000 ms. Short fills got stricter in 1.1 and long fills got looser.
-The "1.0 fills" analysis setting, or `hydra_batch --legacy-fills`. Part of a
+The "1.0 rules" analysis setting, or `hydra_batch --legacy-fills`. Part of a
 record's profile, so a chart's 1.0 and 1.1 records sit side by side in one
 database; `hydra_fillcompare` diffs the two. See docs/adr/0010. The 1.0
 game's own deadline is docs/clone-hero/04-fills.md (FL-41 and FL-42).
 
 **Generated fill**:
-A fill Hydra places itself on a chart with no authored fills. The "1.0 fills"
+A fill Hydra places itself on a chart with no authored fills. The "1.0 rules"
 setting picks which game version's generator runs, in one place:
 `Song::check_activations`.
 
@@ -638,9 +638,10 @@ start.
 
 **Fill rule**:
 Which Clone Hero version's fill rules a run follows, 1.1 or 1.0:
-`FillDeadlineRule` in src/core/song.h. It picks both the fill spawn deadline
+`FillDeadlineRule` in src/core/song.h. The same choice picks which version's
+mix-marker rule the chart reader follows. It picks both the fill spawn deadline
 (`activation_fill_deadline_ms`) and the generated-fill generator
-(`Song::check_activations`). A flag that says "1.0 fills" (the setting, a
+(`Song::check_activations`). A flag that says "1.0 rules" (the setting, a
 `store::Lens`, or `hydra_batch --legacy-fills`) becomes a rule only through
 `fill_rule_for` in src/search/graph.h, and `legacy_fills_for` reads a rule back
 into the flag. The two are the only crossings. `fill_rule_name` names a rule
@@ -896,7 +897,8 @@ A section where the chart swaps the red and yellow lanes, marked by text
 events such as `[mix N drums0d]` (on) and `[mix N drums0]` (off), where N names the
 difficulty: 0 Easy, 1 Medium, 2 Hard, 3 Expert. Each difficulty reads only
 its own markers, and the flip happens only with Pro Drums on.
-`drums0dnoflip` reads as off, unlike Clone Hero (docs/adr/0023).
+Which markers start and end a section follows Clone Hero 1.1 by default and
+Clone Hero 1.0 under the 1.0 setting (NL-18 to NL-21, NL-83, NL-84).
 
 **2x kick**:
 A kick written for a double bass pedal: MIDI 59 Easy, 71 Medium, 83 Hard,

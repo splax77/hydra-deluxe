@@ -23,10 +23,11 @@
 
 namespace hydra {
 
-// Which Clone Hero version's fill rule a run follows. search/graph.h owns what
-// it means (the fill deadline) and its mappings (fill_rule_for and the rest);
-// it is declared here because Song::check_activations also picks the
-// generator of a chart's own fills from it.
+// Which Clone Hero version's rules a run follows: the fill rule, and the
+// mix-marker rule the chart readers in parse/ follow. search/graph.h owns what
+// it means for fills (the fill deadline) and its mappings (fill_rule_for and
+// the rest); it is declared here because Song::check_activations also picks
+// the generator of a chart's own fills from it.
 enum class FillDeadlineRule { Ch11, Ch10 };
 
 // A timecode paired with a chord and gameplay modifiers.

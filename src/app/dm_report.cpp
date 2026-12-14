@@ -63,7 +63,8 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
     const FillDeadlineRule board_rule = FillDeadlineRule::Ch11;
     if (fill_rule_for(legacy_fills) != board_rule)
         return std::string("Needs ") + fill_rule_name(board_rule, FillRuleNameStyle::Long) +
-               " fills: untick \"1.0 fills\". The leaderboard is played on current Clone Hero.";
+               " fills: untick \"" + kLegacyFillsName +
+               "\". The leaderboard is played on current Clone Hero.";
     // D104 item 6: a board score never records its modifiers.
     if (note_shuffle)
         return "dmleaderboards scores don't say whether Note Shuffle was on, so they can't be "
