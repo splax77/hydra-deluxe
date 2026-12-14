@@ -290,6 +290,16 @@ Hydra: `is_disco_on_marker` and `is_disco_off_marker` in src/parse/song.cpp line
 Ruling: none needed: Hydra follows 1.1 (ADR 0023), and this block records how 1.0 differs.
 Found: 2026-12-14, session 2a1bdb5f.
 
+### NL-84 In build 1.0, a .chart mix event splits at underscores and a .mid one at spaces
+
+Rule: in 1.0 a .chart text that starts with `mix` or `[mix` and contains `drums` is a mix event only when it splits at underscores into exactly three parts; the second is read as a whole number, and one trailing `]` is dropped from the third. A .mid text event is kept only when it is longer than 5 characters and starts with `[mix `; its first and last characters are dropped, it must split at single spaces into exactly three parts, the first must be `mix`, the second is read as a whole number, and the third must start with `drums`. So `mix 3 drums0d` in a .chart and `mix_3_drums0d` in a .mid are not markers in 1.0, while 1.1 accepts both (NL-18).
+Label: Proven in the game's code
+Evidence: `code/4045/mix_readers.cs` lines 1 to 16 (.chart), 20 (the .mid filter) and 26 to 33 (the .mid split and tests); `code/4045/mix_readers.md` says how the lines were made. What happens when the number does not parse was not read.
+Game code (4045): the .chart text-event reader and the .mid mix-event reader, `code/4045/mix_readers.cs` lines 1 to 37.
+Hydra: `peel_brackets` and `disco_head` in src/parse/song.cpp, from `peel_brackets` to the end of `disco_head`.
+Ruling: none needed: this block records how 1.0 differs.
+Found: 2026-12-14, session 2a1bdb5f.
+
 ## 2x kick and the Double Kick setting
 
 ### NL-24 In a .mid each difficulty's 2x kick is the pitch below its kick
