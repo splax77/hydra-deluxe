@@ -1149,6 +1149,59 @@ std::vector<std::optional<ImRect>> drawn_rects(ImGuiTestContext* ctx, const std:
     return out;
 }
 
+// Whether `held`, the text of a frame drawn while a switch waits, is `click`,
+// the text of the click's own frame (the last one drawn as the user left it):
+// the same text, or that text with one stretch added in one place that holds
+// a store open's label (open_labels). That stretch is the open's box, which a
+// switch's open shows once it runs past its delay (render_store_open_box).
+// The greyed look of a locked control adds no text.
+bool held_text_matches(const std::string& click, const std::string& held) {
+    if (held == click) return true;
+    if (held.size() <= click.size()) return false;
+    const size_t n = click.size();
+    const size_t added = held.size() - n;
+    size_t prefix = 0;
+    while (prefix < n && click[prefix] == held[prefix]) ++prefix;
+    size_t suffix = 0;
+    while (suffix < n && click[n - 1 - suffix] == held[held.size() - 1 - suffix]) ++suffix;
+    if (prefix + suffix < n) return false;
+    // Each place the stretch can sit so that the rest is `click`, whole.
+    for (size_t at = n - suffix; at <= prefix; ++at) {
+        const std::string stretch = held.substr(at, added);
+        for (const std::string& label : open_labels())
+            if (stretch.find(label) != std::string::npos) return true;
+    }
+    return false;
+}
+
+// Fails the test unless every frame of `frames` that a switch from `from`
+// drew before its swap shows the text of the click's own frame
+// (held_text_matches). The click's frame is the first one drawn with the
+// switch waiting; at least one frame must follow it before the swap.
+void expect_frames_held(const std::vector<RecordedFrame>& frames, GameMode from, const char* label) {
+    size_t click = 0;
+    while (click < frames.size() && !frames[click].switch_pending) ++click;
+    if (click == frames.size()) {
+        IM_ERRORF("switch to %s: no frame was recorded with the switch waiting", label);
+        return;
+    }
+    size_t held = 0;
+    for (size_t i = click + 1; i < frames.size() && frames[i].switch_pending && frames[i].mode == from; ++i) {
+        ++held;
+        const std::string& a = frames[click].text;
+        const std::string& b = frames[i].text;
+        if (held_text_matches(a, b)) continue;
+        size_t at = 0;
+        while (at < a.size() && at < b.size() && a[at] == b[at]) ++at;
+        const size_t from_at = at > 40 ? at - 40 : 0;
+        IM_ERRORF("switch to %s: held frame %zu of the wait draws other text than the click's frame, from "
+                  "character %zu. The click's frame: \"...%s...\"; the held frame: \"...%s...\"",
+                  label, held, at, a.substr(from_at, 160).c_str(), b.substr(from_at, 160).c_str());
+        return;
+    }
+    if (held == 0) IM_ERRORF("switch to %s: no frame was drawn between the click and the swap", label);
+}
+
 // One held switch: the rectangles of toolbar_and_header_refs and of the two
 // panes on the frames before a click on the mode segment `label`, then on
 // frames drawn while the switch waits. Each control or pane drawn before the
@@ -1159,8 +1212,11 @@ std::vector<std::optional<ImRect>> drawn_rects(ImGuiTestContext* ctx, const std:
 // the check covers them. With `report`, a path report build is held under it
 // at the click: the held frames are read once while the switch waits for that
 // stopped build to let go of the old store, then `report` lets it go and they
-// are read again while the new mode's open is held. Lets the open go, waits
-// for the switch, and checks the song panel is gone after the swap.
+// are read again while the new mode's open is held. Every frame drawn from
+// the click until the swap is recorded (FrameRecorder) and must show the
+// click's own frame's text (expect_frames_held), the open's box apart. Lets
+// the open go, waits for the switch, and checks the song panel is gone after
+// the swap.
 void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
                           const std::vector<std::string>& must_draw, ReportHold* report = nullptr) {
     Harness& h = harness(ctx);
@@ -1210,6 +1266,8 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
     };
 
     OpenGate gate(OpenHold::LibraryRead);
+    std::optional<FrameRecorder> recorder;
+    recorder.emplace(h);
     ctx->SetRef("//Hydra");
     ctx->ItemClick(label);
     if (report != nullptr) {
@@ -1227,6 +1285,9 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
     gate.open();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return switched_to(h, to); }, kSwitchWaitSeconds));
     if (ctx->IsError()) return;
+    expect_frames_held(recorder->frames(), from, label);
+    recorder.reset();
+    if (ctx->IsError()) return;
     // At the swap the old mode's song goes with it.
     ctx->Yield(3);
     ImGuiWindow* panel = ctx->WindowInfo("//Hydra/##songpanel", ImGuiTestOpFlags_NoError).Window;
@@ -1238,14 +1299,19 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
 // drawn at the same place and size, and nothing new is drawn there
 // (expect_toolbar_stays). Both modes' libraries are scanned first, so each
 // side draws its header and its path report button. A third switch, from
-// Clone Hero again, starts with a song open and a path report building: its
-// library pane, its song panel and "Building path report..." keep their
-// place and size until the swap, and the song panel is gone after it. It
-// fails if a control such as "Compare with dmleaderboards..." stops being
-// drawn while a switch from Clone Hero waits, so the controls after it slide
-// left; if the click closes the song panel, so the library pane widens; if
-// the report button reads "Open path report" once the click has stopped the
-// build; or if any control appears, vanishes or moves before the swap.
+// Clone Hero again, starts with a song open and analyzing (its progress box
+// on screen, the analysis held by a ViewGate) and a path report building:
+// its library pane, its song panel and "Building path report..." keep their
+// place and size until the swap, and the song panel is gone after it. In all
+// three, every frame of the wait draws the click's frame's text, the open's
+// box apart. It fails if a control such as "Compare with dmleaderboards..."
+// stops being drawn while a switch from Clone Hero waits, so the controls
+// after it slide left; if the click closes the song panel, so the library
+// pane widens; if the report button reads "Open path report" once the click
+// has stopped the build; if any control appears, vanishes or moves before
+// the swap; or if any held frame's text differs, as when the analysis box
+// goes once the click cancels its job, its dots move on, or it reads
+// "Cancelling...".
 void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1267,11 +1333,14 @@ void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
                          {"Clone Hero", "Stage Tour", "Scan library", "###analysissettings", "**/##search"});
     if (ctx->IsError()) return;
 
-    // A song open, and a path report build held before it reads the store.
-    // With the confirm threshold at 0 the report asks before analyzing, and
-    // its Cancel builds from what is stored, so no batch runs.
+    // A song open and analyzing, its analysis held until its progress box
+    // shows, and a path report build held before it reads the store. With
+    // the confirm threshold at 0 the report asks before analyzing, and its
+    // Cancel builds from what is stored, so no batch runs.
+    ViewGate analysis;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->view_progress_shown(); }, kSwitchWaitSeconds), );
     ReportHold report;
     h.app->report_confirm_above = 0;
     h.app->request_path_report();
