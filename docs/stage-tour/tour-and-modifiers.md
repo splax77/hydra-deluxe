@@ -187,7 +187,7 @@ Most Inspirations start locked. `CampaignSave..ctor` (0x4A2B4F0) creates one tra
 | Toogle Bot | 900 seconds | time in Stage Power |
 | Buffoonery | done once | more than four broken 500-note streaks in the tour so far |
 
-The required counts come from `CampaignSave..ctor`, as read by the first checker; the 900 seconds for Toogle Bot was read by both. The two other timed requirements were not decoded.
+The required counts come from `CampaignSave..ctor`, as read by the first campaign checker. The modifiers checker also read the 900 seconds for Toogle Bot (the double 900 at 0x62D2F78). The two other timed requirements were not decoded.
 
 **At the end of a tour,** `Tour.ApplyPostTourProgression` (0x4A32330) runs once. A win does the unlocks of its own level and of every lower level:
 
@@ -386,3 +386,37 @@ An Inspiration lasts the whole tour, and several keep a counter from song to son
 ### AutoStagePower is not a tour item
 
 AutoStagePower is a player option (`NoteModifier` bit 17), not a run modifier. The only code that reads it is the vocal hit logic: with it on, the vocal deploy timer runs without singing or the button (`VocalsHitLogic.UpdateHitLogic`, 0x4C7D530). A search of every decompiled method found no drum reader, so on drums it does nothing. Whether the drum menu offers it is **unverified**.
+
+## Still open
+
+These are the points the check files leave open for tours and run modifiers.
+
+**Numbers kept in asset files.** The venue list, the songs per venue, the song intensity settings, item prices and rarities, the three values of each Inspiration level, and the crowd desire definitions all live in Unity asset files. None of them was read.
+
+**How a tour runs.**
+- Where the game reads the goal percentage modifier, and which callers besides `Tour.Initialize` work it out again.
+- Who calls `ComputeScoreThresholdMultiplier`, and what it scales.
+- Whether any item besides Upgraded Restock rolls a lucky shop. Calls made by actors through `ITour` were not searched.
+- The restock price rule (5, then 10), which the second checker did not re-open.
+- Whether the results screen reads the final score before or after `FinishTour` multiplies it, and so whether a won tour shows a score multiplied twice.
+- Which path of `CampaignState.UnloadTourRoutine` finishes a tour and which only unloads it (its flag at +0x30).
+- What `InspirationProgress.TryIncreaseLevel` checks.
+- Whether anything besides `AddCurrency` and `RemoveCurrency` writes the stars, so whether a tour can start with stars above 0.
+- Which songs leave the pool when the "remove all offered songs" flag is off.
+- What the crowd desire's keep check tests (an unnamed virtual slot).
+- Which random function the song offer uses.
+- The required times for the Last Digit Trick and On the Brink unlocks.
+- How the tour history is rebuilt after a restart, since it is not in the save file. The file layout is on the [data and saves page](data-and-saves.md).
+
+**Run modifiers.**
+- Whether the song speed that Not My Tempo and Speed Demon set really becomes the song's speed, and how many venues there are. The `NoteModifier.SpeedDemon` flag has no reader in the code that was searched.
+- Whether the drum activation note asks the Stage Power check, and so whether Plan Ahead and Killswitch apply to drum fills.
+- What `NoteScoringRepeatAmount` does, which is all Worth's score effect hangs on.
+- What Kaboom does to the notes it walks, and which field Forward Thinking's state copy changes.
+- Short And Sweet's per-track edit (`OnSongStartTrack`, 0x188B670 and four siblings).
+- Whether the engine clock starts at song start, which decides Neon Streak's window.
+- What each debuff field does inside the engine.
+- No caller was found for `DebuffColorNoteScoreReduction.ApplyDebuff` (0x4CB4800); the table uses five closures instead.
+- Whether the shop can sell Boss Modifier, whose `Use` throws.
+- Which Consumables Gift Horse can draw (`ITour` slot 15).
+- Every row marked **unverified** in the tables above, written by a scout and confirmed by no checker: Driving Automatic, Tick Tock, Fan Club, Star Fruit, Enhance Equipment, Super Star, Streak Freak, Self Indulgence, Enhanced Security, Prismatic, Threes Please, Buffoonery, Short And Sweet, Handcrank, Everyone Liked That, Generation Rock, Aura, Cost of Business, Easy Street, CLON and Yet Another CLON, and the marked parts of other rows.
