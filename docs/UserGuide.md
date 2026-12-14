@@ -80,7 +80,7 @@ Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng
 
 `Analyze library...` analyzes many songs at once, in the background. While a search or a chip other than `All` narrows the list, the button reads `Analyze shown (N)...` and analyzes only the N songs the table shows. A filter Hydra Deluxe can't read narrows nothing, so with only `stars:9` typed and the `All` chip on, the button still reads `Analyze library...`. See [Analyzing the whole library](#analyzing-the-whole-library).
 
-`Compare with dmleaderboards...` compares a player's leaderboard scores with your stored results at SP cap 4, Clone Hero's rule, whatever your `SP cap` setting says. It works only under Expert, with `1.0 fills` off and Note Shuffle off. With any other settings the button is greyed out, and hovering it says which setting is in the way. See [Reports](#reports).
+`Compare with dmleaderboards...` compares a player's leaderboard scores with your stored results at SP cap 4, Clone Hero's rule, whatever your `SP cap` setting says. It works only under Expert, with `1.0 rules` off and Note Shuffle off. With any other settings the button is greyed out, and hovering it says which setting is in the way. See [Reports](#reports).
 
 `Analysis settings: ...` shows the settings your analyses run under, and opens the panel where you change them. See [Analysis settings](#analysis-settings).
 
@@ -131,7 +131,7 @@ The panel has three groups. A change applies the moment you make it, and there i
 | `Chart` | `2x Bass` | on |
 | `Chart` | `Note Shuffle` | off |
 | `Clone Hero rules` | `SP cap` | 4 bars |
-| `Clone Hero rules` | `1.0 fills` | off |
+| `Clone Hero rules` | `1.0 rules` | off |
 | `Clone Hero rules` | `Early fill window` | 60 ms<!-- default: Settings::early_fill_window_ms --> |
 | `Clone Hero rules` | `Song speed` | 100%<!-- default: kNormalSpeedPercent --> |
 | `Paths kept` | `Score range` | 4<!-- default: kDefaultDepthValue --> scores |
@@ -156,7 +156,7 @@ While a batch runs, the settings are locked. The button's label ends in ` (locke
 
 `SP cap` is the most bars of Star Power the meter can hold during the analysis. 4 is Clone Hero's rule and the default. Leave it at 4 for paths you mean to play. Any other number is a what-if: its scores can't be reached in the game. At 1 bar no path can activate Star Power, and the Paths tab says so. Results are kept per cap, so a 4-bar result and a 16-bar result for the same song sit side by side. The leaderboard comparison always reads the 4-bar results, whatever this setting says.
 
-`1.0 fills` spawns drum fills by Clone Hero 1.0's rule instead of 1.1's. A fill only appears if your Star Power was ready in time. Clone Hero 1.1 wants it ready 4 beats before the fill. 1.0 wanted it about one fill-length before, so short fills were looser and long fills stricter. On a chart with no fills of its own, 1.0 also places the fills by its own rule, so they can sit on other measure lines than under 1.1. Leave it off for current Clone Hero, and check it to price a run played on 1.0. Results are kept per rule, so a song can hold a 1.1 result and a 1.0 result side by side. The leaderboard comparison needs it off. Everywhere else, Hydra Deluxe names the two rules `Clone Hero 1.0` and `Clone Hero 1.1`, or `CH 1.0` and `CH 1.1` in narrow columns.
+`1.0 rules` follows Clone Hero 1.0's rules instead of 1.1's, for drum fills and for disco sections. Its tooltip reads `Follow Clone Hero 1.0's rules instead of Clone Hero 1.1's for when drum fills spawn and where disco sections swap red and yellow. Tick this only for runs played on Clone Hero 1.0.` A disco section is a stretch of a drum chart where Pro Drums swaps red and yellow, marked by text events in the chart. 1.0 reads those markers by its own rule, so a section can start or end at a different marker than under 1.1. A fill only appears if your Star Power was ready in time. Clone Hero 1.1 wants it ready 4 beats before the fill. 1.0 wanted it about one fill-length before, so short fills were looser and long fills stricter. On a chart with no fills of its own, 1.0 also places the fills by its own rule, so they can sit on other measure lines than under 1.1. Leave it off for current Clone Hero, and check it to price a run played on 1.0. Results are kept per rule, so a song can hold a 1.1 result and a 1.0 result side by side. The leaderboard comparison needs it off. Everywhere else, Hydra Deluxe names the two rules `Clone Hero 1.0` and `Clone Hero 1.1`, or `CH 1.0` and `CH 1.1` in narrow columns.
 
 `Early fill window` sets how far from a fill's deadline your Star Power may come ready and still count as an early fill (the `E` in a path). Ready up to this many ms after the deadline, you can still summon the fill by hitting early; later than that, the fill never spawns, so no path activates there. Ready less than this many ms before the deadline, the activation is marked `E`. One number sets both sides. It starts at 60 ms and goes from 0 to 85 ms, the timing step. At 0 no activation is an early fill. Results are kept per window, so a 60 ms result and an 85 ms result for the same song sit side by side.
 
@@ -470,7 +470,7 @@ The window never changes its rows behind your back. After a batch, a report buil
 
 ### The path report
 
-The path report is one table of paths, squeeze timings and scores for the songs in your library, under your current Analysis settings: the difficulty, Pro Drums, 2x Bass, Note Shuffle, SP cap, `1.0 fills`, early fill window, song speed, score range, path limit and Safe paths. Each chart shows its top 5 paths. A song that can't be analyzed has no rows, and neither has a song with no result. Lines above the table count both.
+The path report is one table of paths, squeeze timings and scores for the songs in your library, under your current Analysis settings: the difficulty, Pro Drums, 2x Bass, Note Shuffle, SP cap, `1.0 rules`, early fill window, song speed, score range, path limit and Safe paths. Each chart shows its top 5 paths. A song that can't be analyzed has no rows, and neither has a song with no result. Lines above the table count both.
 
 ![The path report over the 98 test charts, sorted by Score](images/path-report.png)
 
@@ -482,7 +482,7 @@ A finished batch builds the report too. `Open path report` on the toolbar opens 
 
 Once the analysis is done, the report builds. While it builds, the line under the header reads `Building the report from your library...`, with a `Cancel` button and grey placeholder rows. While `hydra_settings.ini` or `hydra_rules.ini` has an error, analysis is off. A window with no report to show then says so instead of building. Cancelling shows `Report cancelled.` with `Try again`. If the build fails, the window says `The path report could not be built.`, with the reason and `Try again`.
 
-The window is titled `Path report — Hydra`, and its header reads `Hydra Path Index`. The line under it reads like `N charts — top 5 paths per chart — SP cap 4 bars`, and ends in `— Clone Hero 1.0 fills` when `1.0 fills` is on. A chart you have more than one copy of in your library shows its paths once, but each copy counts in that line and in the `Charts shown` tile.
+The window is titled `Path report — Hydra`, and its header reads `Hydra Path Index`. The line under it reads like `N charts — top 5 paths per chart — SP cap 4 bars`, and ends in `— Clone Hero 1.0 fills` when `1.0 rules` is on. A chart you have more than one copy of in your library shows its paths once, but each copy counts in that line and in the `Charts shown` tile.
 
 A line above the table counts the songs that can't be analyzed. When they all have no notes for your difficulty and drum type, the line says so, like `59 charts have no Expert Pro Drums notes`. Otherwise it reads `N charts can't be analyzed`. `Show list` opens the list under the line, and `Hide list` closes it again. The list gives each song's title and artist, under a heading that gives the reason. There is one heading for each reason. A second line, `N charts have no result under these settings`, shows only when some songs have no result. Those songs were left unanalyzed, for example because you clicked `Cancel` when the report asked to analyze them, or they failed for a reason Hydra Deluxe doesn't remember, such as a song file that was moved. The batch strip's `N charts failed` list gives each reason of the second kind.
 
@@ -533,7 +533,7 @@ When every song either can't be analyzed or has no result, the window shows the 
 
 A report built before any song has a result under the current settings, while other results exist, says `The path report could not be built.` and names the settings it looked under, like `Nothing is analyzed under these settings (Expert Pro Drums, 2x Bass, SP cap 8, Clone Hero 1.1 fills). Analyze with these settings, or change them.` When nothing is analyzed at all, it says `Nothing is analyzed yet. Click a song or run a batch to analyze it.`
 
-The path report depends on every Analysis setting: the difficulty, Pro Drums, 2x Bass, Note Shuffle, SP cap, `1.0 fills`, early fill window, song speed, score range, path limit and Safe paths. Changing one marks the report out of date. `Refresh` then analyzes the songs that have no result under the new settings before it lists them. When more than 500 songs need it, the window asks first, the same way: `Analyze` runs the batch, and `Cancel` builds the report from the results already saved. Under settings you have never analyzed, that is every song in your library.
+The path report depends on every Analysis setting: the difficulty, Pro Drums, 2x Bass, Note Shuffle, SP cap, `1.0 rules`, early fill window, song speed, score range, path limit and Safe paths. Changing one marks the report out of date. `Refresh` then analyzes the songs that have no result under the new settings before it lists them. When more than 500 songs need it, the window asks first, the same way: `Analyze` runs the batch, and `Cancel` builds the report from the results already saved. Under settings you have never analyzed, that is every song in your library.
 
 ### Old report files
 
@@ -543,7 +543,7 @@ Older versions saved the reports as web pages, `hydra_paths.html` and `hydra_dmc
 
 `Compare with dmleaderboards...` compares a [dmleaderboards.com](https://dmleaderboards.com) player's posted scores with your stored optimals. Pick a player from the searchable list in the `Compare dmleaderboards user` box; Hydra Deluxe remembers the last pick. Picking a player closes the box and opens the comparison in its own window, titled `dmleaderboards: <player> — Hydra`. Hydra Deluxe fetches the player's scores and matches them to your analyzed songs by chart hash.
 
-The comparison needs Expert, `1.0 fills` off and Note Shuffle off. The leaderboard only holds Expert scores played under Clone Hero's rules, and its scores don't say whether Note Shuffle was on. Any `SP cap` and `Song speed` setting works, because the comparison always uses SP cap 4, Clone Hero's rule, and 100% speed. Only songs analyzed at SP cap 4 and 100% under the rest of the current settings can match. For a full comparison, click `Reset to defaults` in the Analysis settings and analyze your library first. The comparison's footer says the same for charts with no current result: `Reset to defaults, analyze them, then compare again.`
+The comparison needs Expert, `1.0 rules` off and Note Shuffle off. The leaderboard only holds Expert scores played under Clone Hero's rules, and its scores don't say whether Note Shuffle was on. Any `SP cap` and `Song speed` setting works, because the comparison always uses SP cap 4, Clone Hero's rule, and 100% speed. Only songs analyzed at SP cap 4 and 100% under the rest of the current settings can match. For a full comparison, click `Reset to defaults` in the Analysis settings and analyze your library first. The comparison's footer says the same for charts with no current result: `Reset to defaults, analyze them, then compare again.`
 
 The first request after a while can take tens of seconds, because the leaderboard's server has to wake up. While the scores load, the window says `Fetching scores and building the report...` and `The leaderboard server can take a moment to wake up.`, over a moving bar. The server gives no count, so the bar only shows that work is happening. `Cancel` closes the window and reopens the player list.
 
@@ -596,7 +596,7 @@ The search box matches the song, artist and charter. The table starts sorted by 
 
 Clicking a row selects its song, as in the path report. A `Not in your library` row has no song to select, so clicking it does nothing, the `Up` and `Down` arrows pass over it, and hovering it says `Not in your library`.
 
-The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 fills`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
+The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 rules`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
 
 ## Path Builder
 
@@ -610,7 +610,7 @@ To open the song you have open in Hydra Deluxe, click `Open in Path Builder` at 
 
 To start the Path Builder on its own, use the `Hydra Deluxe Path Builder` shortcut in the Start Menu, or run `HydraPathBuilder.exe` from the folder Hydra Deluxe is installed in. To open a chart, use `File` > `Open...` (`Ctrl+O`), drag the chart file onto the window, or give the chart file on the command line. It reads the same `.mid`, `.chart`, `.sng` and `.srb` charts as Hydra Deluxe.
 
-Each open reads your settings from `hydra_settings.ini`, so the chart opens under the Analysis settings you last set in Hydra Deluxe: the difficulty, Pro Drums, 2x Bass, Note Shuffle, `SP cap`, `1.0 fills`, `Path limit` and the rest. The line under the song's title names the chart mode. To use other settings, change them in Hydra Deluxe and open the chart again. The Path Builder never writes to that file: the volume slider starts at the Preview tab's volume, and a change to it lasts until you close the Path Builder.
+Each open reads your settings from `hydra_settings.ini`, so the chart opens under the Analysis settings you last set in Hydra Deluxe: the difficulty, Pro Drums, 2x Bass, Note Shuffle, `SP cap`, `1.0 rules`, `Path limit` and the rest. The line under the song's title names the chart mode. To use other settings, change them in Hydra Deluxe and open the chart again. The Path Builder never writes to that file: the volume slider starts at the Preview tab's volume, and a change to it lasts until you close the Path Builder.
 
 Each open also reads `hydra_rules.ini`, so the Path Builder uses the same [scoring rules](#scoring-rules-hydra_rulesini) as Hydra Deluxe. If either file has an error, the song doesn't open, and the top of the window shows the error. A song that's already open stays open. Fix the file and open the chart again. When both files have an error, you see the one in `hydra_settings.ini` first.
 

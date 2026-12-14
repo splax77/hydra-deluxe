@@ -129,7 +129,7 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
     case AnalysisSetting::Bass2x: return switch_phrase(kBass2xName, s.effective_bass2x());
     case AnalysisSetting::NoteShuffle: return switch_phrase(kNoteShuffleName, s.view_noteshuffle);
     case AnalysisSetting::SpCap: return app::cap_name(app::game_mode()) + " " + values.cap;
-    case AnalysisSetting::Fills: return s.legacy_fills ? "1.0 fills" : "1.0 fills off";
+    case AnalysisSetting::Fills: return switch_phrase(kLegacyFillsName, s.legacy_fills);
     case AnalysisSetting::EarlyFillWindow: return std::string(kEarlyFillWindowName) + " " + values.early_fill;
     case AnalysisSetting::SongSpeed: return std::string(kSongSpeedName) + " " + values.speed;
     case AnalysisSetting::ScoreRange: return "Score range " + values.depth;

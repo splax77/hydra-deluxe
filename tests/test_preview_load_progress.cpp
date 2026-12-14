@@ -418,7 +418,7 @@ std::vector<std::vector<int64_t>> fill_spans(const hydra::app::PreviewScene& sce
 
 }  // namespace
 
-// The "1.0 fills" setting reaches the Preview: the notes it reads carry the
+// The "1.0 rules" setting reaches the Preview: the notes it reads carry the
 // Clone Hero 1.0 generator's fills, the same as the chart loaded under that
 // rule directly, and not 1.1's (D115). The chart has no fills of its
 // own. It sits where the two rules' reach from a measure line differs: the

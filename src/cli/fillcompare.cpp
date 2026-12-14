@@ -2,7 +2,7 @@
 // scored under Clone Hero 1.0's fill-spawn rule against Clone Hero 1.1's.
 // Each result carries its fill rule in its profile, so one database holds a
 // chart's 1.0 record beside its 1.1 record: hydra_batch fills it with one run
-// plain and one with --legacy-fills, and the app's "1.0 fills" setting does
+// plain and one with --legacy-fills, and the app's kLegacyFillsName setting does
 // the same. This reads both from that one database, joins them by chart hash
 // and reports where they agree or disagree. Without --db it reads the app's
 // own database, as hydra_batch does.

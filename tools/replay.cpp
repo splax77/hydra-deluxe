@@ -177,7 +177,7 @@ void usage() {
         "and \"failed_reason\" what broke (TargetResult in search/pather.h).\n"
         "--legacy-fills prices the chart under Clone Hero 1.0's fill deadline,\n"
         "which is what a 1.0 run was played under, the same as the app's\n"
-        "\"1.0 fills\" setting.\n"
+        "\"1.0 rules\" setting.\n"
         "--efill N prices the chart under an early fill window of N ms, the\n"
         "same as the app's \"Early fill window\" setting; without it the run\n"
         "uses that setting's default. A number outside the setting's range is\n"
@@ -280,7 +280,7 @@ app::Settings settings_from(const Args& a) {
     if (a.safe_paths) s.safe_paths = *a.safe_paths;
 
     // The 1.0 fill rule goes through Settings, so the search and the record
-    // key carry it together, as the app's "1.0 fills" setting does.
+    // key carry it together, as the app's 1.0 setting does.
     s.legacy_fills = a.legacy_fills;
 
     // Every number lands in its range the way the app's own settings do

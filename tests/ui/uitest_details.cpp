@@ -75,7 +75,7 @@ void set_sp_cap(ImGuiTestContext* ctx, int cap) {
     close_settings_panel(ctx);
 }
 
-// Ticks or unticks "1.0 fills" the same way.
+// Ticks or unticks "1.0 rules" the same way.
 void set_legacy_fills(ImGuiTestContext* ctx, bool on) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -224,7 +224,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     }, 60));
 }
 
-// "1.0 fills" keys a result like the SP cap does: ticking it analyzes the open
+// "1.0 rules" keys a result like the SP cap does: ticking it analyzes the open
 // song again as a 1.0 result and saves that row beside the 1.1 one (D90 item
 // 1), and unticking analyzes it as 1.1 again, with the 1.1 best path. The
 // leaderboard comparison greys out while it is on.

@@ -226,7 +226,7 @@
       "exempt": [
         {
           "file": "src/ui/app_state.cpp",
-          "why": "the GUI is where the 1.0 fills setting lives"
+          "why": "the GUI is where the 1.0 rules setting lives"
         },
         {
           "file": "src/cli/fillcompare.cpp",
@@ -234,7 +234,7 @@
         },
         {
           "file": "src/pathbuilder/pb_state.cpp",
-          "why": "the Path Builder is a GUI beside Hydra and runs under Hydra's own settings, the 1.0 fills box included (path builder spec, How it is built and shipped)"
+          "why": "the Path Builder is a GUI beside Hydra and runs under Hydra's own settings, the 1.0 rules box included (path builder spec, How it is built and shipped)"
         }
       ],
       "must_match": [
@@ -245,7 +245,7 @@
         "hydra::app::Settings settings = hydra::app::Settings::load_for_command_line(legacy_fills);",
         "app::Settings st = app::Settings::load_for_command_line(g_legacy_fills);"
       ],
-      "note": "A command-line tool that reads the app's INI by plain load() keeps the app's \"1.0 fills\" box, so its run (and a bench digest) changes with whatever the GUI was left on."
+      "note": "A command-line tool that reads the app's INI by plain load() keeps the app's \"1.0 rules\" box, so its run (and a bench digest) changes with whatever the GUI was left on."
     },
     {
       "question": "Why is a stored result out of date?",
@@ -1246,14 +1246,14 @@
       "date": "2026-10-05",
       "decision": "audit finding 170 (phase 7 tasks RP and LB2)",
       "added_by": "LB2",
-      "pattern": "Needs (Expert:|SP cap|%s fills|Clone Hero 1\\.1 fills)|untick \\\\\"1\\.0 fills\\\\\"",
+      "pattern": "Needs (Expert:|SP cap|%s fills|Clone Hero 1\\.1 fills)|untick \\\\\"1\\.0 rules\\\\\"",
       "owner_files": [
         "src/app/dm_report.cpp"
       ],
       "must_match": [
         "ImGui::SetTooltip(\"Needs Expert: the leaderboard only has Expert scores.\");",
         "ImGui::SetTooltip(\"Needs SP cap %d, Clone Hero's rule: the leaderboard's scores \"",
-        "ImGui::SetTooltip(\"Needs %s fills: untick \\\"1.0 fills\\\". The leaderboard is \""
+        "ImGui::SetTooltip(\"Needs %s fills: untick \\\"1.0 rules\\\". The leaderboard is \""
       ],
       "must_not_match": [
         "ImGui::SetTooltip(\"%s\", refused.c_str());",
