@@ -222,16 +222,16 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
     // purges it like any row the store cannot read.
     const std::string path = testtemp::temp_path("results_install_ch", ".db");
     remove_db_files(path);
-    const std::string install_stamp = std::string(kStageTourResultsStamp.written);
+    const std::string stage_tour_stamp = std::string(kStageTourResultsStamp.written);
     {
         RecordStore store(path);
         store.save_under_build_for_test(prepare_record("song", at4(), fixture().record),
-                                        install_stamp);
+                                        stage_tour_stamp);
         CHECK(store.lookup_one("song", at4()).status == RecordStatus::Stale);
         store.save(prepare_record("song", at4(), fixture().record));
         CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
     }
-    CHECK(records_stamped(path, install_stamp) == 0);
+    CHECK(records_stamped(path, stage_tour_stamp) == 0);
     CHECK(records_stamped(path, kResultsStamp.written) == 1);
     remove_db_files(path);
 }
