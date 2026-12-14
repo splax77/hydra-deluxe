@@ -58,6 +58,17 @@ std::string impossible_window_text(const std::string& failed_reason, bool at_cli
 
 std::string impossible_window_text(const std::string& failed_reason, bool at_click,
                                    app::GameMode game) {
+    // Safe paths refused the window: it can happen, but it reads short.
+    if (failed_reason == "short") {
+        const std::string turn_off =
+            " Turn " + std::string(app::kSafePathsName) + " off to pin it.";
+        if (!at_click)
+            return "This window makes one of your later windows read short, and " +
+                   std::string(app::kSafePathsName) + " is on, so the path stays as it was." +
+                   turn_off;
+        return std::string(app::kSafePathsName) + " is on, and this window reads short." +
+               turn_off;
+    }
     if (!at_click)
         return "This window makes one of your later windows impossible, so the path stays as "
                "it was.";
@@ -259,6 +270,10 @@ std::vector<app::CandidateFinish> candidate_finishes(const ScoreGraph& graph,
         std::vector<PinnedWindow> pins = windows;
         pins.push_back(PinnedWindow{tick, std::nullopt, false, std::nullopt});
         TargetResult bf = best_finish(graph, settings, std::move(pins));
+        // Safe paths refuses a fill whose every window reads short; it has no
+        // best finish to price, so it is left out, as end_choices leaves out
+        // an end with none.
+        if (bf.paths.empty() && bf.failed_reason == "short") continue;
         if (bf.paths.empty())
             throw std::logic_error("candidate_finishes: no path activates at tick " +
                                    std::to_string(tick) + " (" + bf.failed_reason + ")");

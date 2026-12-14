@@ -118,12 +118,14 @@ inline hydra::store::ChartLibraryEntry corpus_chart(const std::string& tag,
     return entry_for(write_corpus_chart(tag, extra_note), "Click " + tag);
 }
 
-// An AppState whose library is exactly `charts`, on the scratch database.
+// An AppState whose library is exactly `charts`, on the scratch database,
+// under `settings`.
 inline std::unique_ptr<hydra::ui::AppState> app_with(
-    const ScratchPaths& paths, const std::vector<hydra::store::ChartLibraryEntry>& charts) {
+    const ScratchPaths& paths, const std::vector<hydra::store::ChartLibraryEntry>& charts,
+    hydra::app::Settings settings = {}) {
     auto store = std::make_unique<hydra::store::RecordStore>(paths.db);
     store->rebuild_chart_library(charts);
-    return std::make_unique<hydra::ui::AppState>(hydra::app::Settings{}, std::move(store));
+    return std::make_unique<hydra::ui::AppState>(std::move(settings), std::move(store));
 }
 
 // Runs frames until the click's job, and any request waiting on it, has

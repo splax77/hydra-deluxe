@@ -803,9 +803,9 @@ private:
     // The tick of the fill activation `act` started on.
     int64_t act_fill_tick(int32_t act) const { return node(acts_[(size_t)act].act_node).tick; }
     // Whether the caller pinned activation `act` (EngineOptions::target_act_ticks).
-    // The caller chose it, so neither the Path limit (act_within_limit) nor
-    // Safe paths (judge_safe) judges it; they judge only the activations the
-    // search chooses itself. False for no activation.
+    // The caller chose it, so the Path limit (act_within_limit) does not judge
+    // it. Safe paths (judge_safe) judges every activation and does not ask.
+    // False for no activation.
     bool is_pinned_act(int32_t act) const {
         return act >= 0 && is_pinned_fill(act_fill_tick(act));
     }
@@ -855,7 +855,7 @@ private:
     bool act_is_unsafe(int32_t act, int32_t live_end_tail);
     // Marks `p` unsafe when its newest activation is (act_is_unsafe). Called
     // in the sweep step a timing joins the path; does nothing with the
-    // option off, or for an activation the caller pinned (is_pinned_act).
+    // option off. A pinned activation is judged like any other.
     void judge_safe(SearchPath& p, int32_t live_end_tail);
 
     // The fills on the base track in chart order, for ready_class.
@@ -1640,7 +1640,7 @@ bool Engine::act_is_unsafe(int32_t act, int32_t live_end_tail) {
 }
 
 void Engine::judge_safe(SearchPath& p, int32_t live_end_tail) {
-    if (!safe_paths_ || p.unsafe || is_pinned_act(p.act_tail)) return;
+    if (!safe_paths_ || p.unsafe) return;
     if (act_is_unsafe(p.act_tail, live_end_tail)) p.unsafe = true;
 }
 

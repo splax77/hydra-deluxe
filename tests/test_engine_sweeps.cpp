@@ -25,6 +25,8 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
+#include "app/path_costs.h"     // build_ladder, cost_list, cost_tier
+#include "app/user_messages.h"  // kSomethingWentWrong
 #include "chart_text.h"  // testchart::line, section, chart_bytes
 #include "core/model.h"
 #include "core/note_window.h"
@@ -39,6 +41,7 @@
 #include "overlap_chart.h"  // overlap_song
 #include "parse/chart_reading.h"
 #include "parse/song.h"
+#include "pathbuilder/pb_coach.h"  // impossible_window_text, coach_list
 #include "record_fixtures.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -1101,9 +1104,10 @@ TEST_CASE("safe paths: the all-0 section does not change") {
 }
 
 // Test F. The Path Builder's best finish follows the Safe paths setting the
-// way the main search does (best_finish_options carries it), and judges only
-// the activations after the pins: with the option on, every path it returns
-// starts with the pinned window and no later activation reads short.
+// way the main search does (best_finish_options carries it), and judges every
+// activation, the pinned one too: with the option on, a pinned window that
+// reads short comes back refused ("short", on its tick), and otherwise every
+// path it returns starts with the pinned window and no activation reads short.
 // search_target judges nothing, so it gives the same result for the same
 // windows with the option on and off.
 TEST_CASE("safe paths: the Path Builder's best finish follows the setting, search_target does not") {
@@ -1123,15 +1127,23 @@ TEST_CASE("safe paths: the Path Builder's best finish follows the setting, searc
         std::vector<PinnedWindow> first = pinned_windows(rec.best_path());
         first.resize(1);
         CHECK(best_finish_options(safe_settings(true), first).safe_paths);
+        // The full pin fixes the window, so whether it reads short is read
+        // off the path it came from.
+        const bool pinned_short =
+            act_short_rows(*walked(rec.best_path()).front(), chords, song.timing()) > 0;
+        CAPTURE(pinned_short);
         const TargetResult finish_on = best_finish(song, safe_settings(true), first);
-        CHECK_FALSE(finish_on.paths.empty());
+        CHECK(finish_on.paths.empty() == pinned_short);
+        if (pinned_short) {
+            CHECK(finish_on.failed_reason == "short");
+            CHECK(finish_on.failed_tick == std::optional<int64_t>(first.front().act_tick));
+        }
         for (const Path* p : flatten_paths(finish_on.paths)) {
             CAPTURE(p->pathstring());
             const std::vector<const Activation*> acts = walked(*p);
             REQUIRE_FALSE(acts.empty());
             CHECK(acts.front()->timecode.ticks() == first.front().act_tick);
-            for (size_t i = 1; i < acts.size(); ++i)
-                CHECK(act_short_rows(*acts[i], chords, song.timing()) == 0);
+            for (const Activation* act : acts) CHECK(act_short_rows(*act, chords, song.timing()) == 0);
         }
         const std::vector<PinnedWindow> all = pinned_windows(rec.best_path());
         const TargetResult target_off = search_target(song, safe_settings(false), all);
@@ -1142,15 +1154,18 @@ TEST_CASE("safe paths: the Path Builder's best finish follows the setting, searc
     CHECK(compared > 0);
 }
 
-// Test F2. With Safe paths on, a window the caller pins is never judged
-// (Engine::is_pinned_act): a best finish through a pinned window that reads
-// short still comes back with that window, and no activation it chose after
-// the pins reads short. Tapped Out (testdata/input) has paths with such a
+// Test F2. With Safe paths on, a window the caller pins is judged like any
+// other, so a best finish through a pinned window that reads short is
+// refused: nothing comes back, the window's tick is failed_tick and the
+// reason is "short", the one the Path Builder words for it. With Safe paths
+// off the same pins come back, and search_target, which judges nothing,
+// realizes them either way. The Path Builder's ladder over those pins stops
+// there with the same reason, and its cost list prices the windows before it
+// without a negative cost. Tapped Out (testdata/input) has paths with such a
 // window under Safe paths off; the case pins, in full, the first path in that
 // list that holds one, up to and including its first activation that reads
-// short. Were pins judged, every path through that window would be dropped
-// and nothing would come back.
-TEST_CASE("safe paths: a pinned window that reads short is kept, and nothing after the pins reads short") {
+// short. Were pins exempt from Safe paths, the window would come back.
+TEST_CASE("safe paths: a pinned window that reads short is refused as short, and the ladder stops there") {
     const std::string chart = corpus::chart_named("Mike Orlando - Tapped Out");
     REQUIRE_FALSE(chart.empty());
     const Song& song = corpus::song(chart, ChartReading{});
@@ -1172,20 +1187,53 @@ TEST_CASE("safe paths: a pinned window that reads short is kept, and nothing aft
     std::vector<PinnedWindow> pins = pinned_windows(*holder);
     pins.resize(short_at + 1);
 
-    const TargetResult got = best_finish(song, safe_settings(true), pins);
-    REQUIRE_FALSE(got.paths.empty());
-    CHECK(got.realized_prefix == pins.size());
-    const std::vector<const Activation*> front = walked(got.paths.front());
-    REQUIRE(front.size() >= pins.size());
-    CHECK(act_short_rows(*front[short_at], chords, song.timing()) > 0);
-    for (const Path* p : flatten_paths(got.paths)) {
-        CAPTURE(p->pathstring());
-        const std::vector<const Activation*> acts = walked(*p);
-        REQUIRE(acts.size() >= pins.size());
-        for (size_t i = 0; i < pins.size(); ++i) CHECK(acts[i]->timecode.ticks() == pins[i].act_tick);
-        for (size_t i = pins.size(); i < acts.size(); ++i)
-            CHECK(act_short_rows(*acts[i], chords, song.timing()) == 0);
+    const std::optional<int64_t> short_tick = pins[short_at].act_tick;
+
+    // Safe paths on: refused at the window that reads short.
+    const TargetResult refused = best_finish(song, safe_settings(true), pins);
+    CHECK(refused.paths.empty());
+    CHECK(refused.realized_prefix == short_at);
+    CHECK(refused.failed_tick == short_tick);
+    CHECK(refused.failed_reason == "short");
+    for (const bool at_click : {true, false}) {
+        CAPTURE(at_click);
+        CHECK(hydra::pathbuilder::impossible_window_text(refused.failed_reason, at_click) !=
+              std::string(hydra::app::kSomethingWentWrong));
+        CHECK(hydra::pathbuilder::impossible_window_text(refused.failed_reason, at_click) !=
+              hydra::pathbuilder::impossible_window_text("activation", at_click));
     }
+
+    // Safe paths off: the same pins come back, through the window that reads
+    // short.
+    const TargetResult kept = best_finish(song, safe_settings(false), pins);
+    REQUIRE_FALSE(kept.paths.empty());
+    CHECK(kept.realized_prefix == pins.size());
+    const std::vector<const Activation*> front = walked(kept.paths.front());
+    REQUIRE(front.size() >= pins.size());
+    for (size_t i = 0; i < pins.size(); ++i) CHECK(front[i]->timecode.ticks() == pins[i].act_tick);
+    CHECK(act_short_rows(*front[short_at], chords, song.timing()) > 0);
+
+    // search_target prices the windows named, whatever Safe paths says.
+    CHECK_FALSE(search_target(song, safe_settings(true), pins).paths.empty());
+
+    // The ladder stops at the refused window with the same answer; every
+    // window before it is priced, and no cost is below zero.
+    const ScoreGraph graph = search_graph(song, safe_settings(true));
+    hydra::app::LadderRun run;
+    REQUIRE_NOTHROW(run = hydra::app::build_ladder(graph, safe_settings(true), pins));
+    CHECK_FALSE(run.complete);
+    CHECK(run.failed_reason == "short");
+    CHECK(run.failed_tick == short_tick);
+    CHECK(run.realized_prefix == short_at);
+    REQUIRE(run.ladder.bf.size() == short_at + 1);
+    const hydra::app::CostList costs = hydra::app::cost_list(run.ladder);
+    for (const int64_t cost : costs.windows) {
+        CHECK(cost >= 0);
+        CHECK_NOTHROW(hydra::app::cost_tier(cost, run.ladder.bf.front()));
+    }
+    hydra::pathbuilder::CoachList list;
+    REQUIRE_NOTHROW(list = hydra::pathbuilder::coach_list(*holder, run, safe_settings(true)));
+    CHECK(list.failure == hydra::pathbuilder::impossible_window_text("short", false));
 }
 
 // ---- the overlap check on a written chart ---------------------------------

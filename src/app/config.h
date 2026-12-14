@@ -510,6 +510,11 @@ void turn_safe_paths_on_once(Settings& s);
 // comparison's footer names it, so the footer's advice says what the button says.
 inline constexpr const char* kResetToDefaultsLabel = "Reset to defaults";
 
+// The safe-paths switch's name, as the panel row, the settings button's
+// phrase, the batch confirm's line and the Path Builder's refusal of a
+// window that reads short all print it.
+inline constexpr const char* kSafePathsName = "Safe paths";
+
 // One field of the analysis set: the Settings member, the panel setting it
 // belongs to and the key part it is filed under. Its default is the one
 // Settings::defaults holds for the open mode.
