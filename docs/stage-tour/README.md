@@ -2,6 +2,14 @@
 
 This page is the first step toward Stage Tour pathing in Hydra. It says how Stage Tour handles star power, its song files, drum activations, scoring and the hit window, as read from the game's own code. Nothing here comes from a manual, a forum or a guess.
 
+Six more pages hold the detail behind this one:
+- [engine.md](engine.md) covers the band, the update loop, health, the crowd and the result stats.
+- [instruments.md](instruments.md) covers guitar, gamepad, vocals and drums in detail.
+- [tour-and-modifiers.md](tour-and-modifiers.md) covers how a tour runs and every run modifier.
+- [data-and-saves.md](data-and-saves.md) covers song data beyond section 2, the save file, XP, rewards and leaderboards.
+- [gameplay-scene.md](gameplay-scene.md) covers the song player, input, calibration, settings, the highway and the venue.
+- [online-and-menus.md](online-and-menus.md) covers the integrity check, logins, online bands, the menus and the command line.
+
 ## Where this comes from
 
 The game build is the Steam install of 2026-12-11: Unity 6000.3.19f1, build guid `3057d8c1ee2945b4babebf224ec54b4d` (from `StageTour_Data/boot.config`), song package version 26101901.
