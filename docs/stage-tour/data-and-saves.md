@@ -417,3 +417,31 @@ Two triggers were read: each level-up sets `Centenarian` to the new level, and a
 **That switch is the viewer's choice, not a mark on a run.** `Leaderboard.Initialize` (0x4B470E0) turns it on when the screen is opened for a song speed other than 100%, and `ToggleShowModifiers` flips it. So these methods choose which board the screen reads. They do not decide which board a run is sent to. No code in this area sends a run, so that is **unknown**.
 
 **The player stats menu shows made-up numbers.** Its left side (`<RefreshLeft>d__12.MoveNext`, 0x4B59D70) waits one second, then makes 8 tiles. Each says "Notes Hit", a random number from `Random.Range(1000, 5000000)` and "Top 1%". Its right side (`<RefreshRight>d__13.MoveNext`, 0x4B5B0D0) waits 1.5 seconds, then makes 5 rows, each "Song by Artist" with a random score from `Random.Range(500000, 3000000)`. Neither reads any stats. So no number on this menu is the player's own. Whether any path in the game opens the menu is **unknown**.
+
+## Still open
+
+These are the points the check files leave open for this page.
+
+**Song data.**
+- **How the beat, section, venue and lip sync tracks are used in play.** Their layouts are read; what the game does with them is not. The time-to-beat code (`BeatMap.TimeToBeats`, `TimeToMeasures`) was not read line by line.
+- **The chart end time's other uses.** What the performance server does with twice the chart end time over the song speed.
+- **The settings default.** What −1 means for `HopoThreshold` and `SustainCutoff` to the code that reads them.
+- **Genres.** What `TryAddGenres` adds for an unknown genre: the key is inferred and the value is unknown.
+- **The song list.** Whether the shared symbol header is "_" or "#". How a song with no rating reaches the "N/A" group. What order `InstrumentComparer` gives inside a group. Whether the length view lists only the 95 visible songs. Whether a menu shows the BPM or the Expert rating. Whether the game builds categories through a path a name search misses.
+- **Ratings.** What made the shipped Expert ratings for guitar, pro drums and the pads, and every vocal rating, since the game's own code does not.
+- **The work folder's manifest.** Why the saved copy lost its first 16 bytes.
+- **Not reached.** `SongManager.LoadRoutine`, `SongEntryExtensions`, the other sorts' bodies and `VisemeWeightSet` were not read in the second wave.
+
+**Results and saves.**
+- **The results screen's "out of" rows.** How they are built, and the text of each row.
+- **The join-mid-song guard.** Which `GameplayManager` byte decides whether a player who joins partway disables saving.
+- **Rounding.** The name of the helper that rounds stars on the results screen. The branches of the XP rounding routine at 0x2D60 other than an exact half.
+- **Levels.** Whether the logarithm routine returns exactly 1.0 and 2.0 for 10 and 100, so whether levels 10 and 100 cost exactly 1,000 and 1,500 XP.
+- **Tour songs.** Whether a tour song gets both the normal-run XP and the tour XP.
+- **Goals.** `Goal.DoesPassAllFilters`, the stat look-up `ResultStatsAggregator.GetFromStatsAsDouble`, `GoalFilter`, `GoalComparisonHelper.CompareWith` and `GoalComparer` were not read.
+- **Achievements.** What sets 48 of the 50 achievements. Whether any achievement allows decreasing.
+- **Daily bonus.** `GetDailyBonus` and `DailyBonusConfig` bodies.
+- **Load errors.** How a load comes back Unreadable.
+- **Drum modifiers.** Which modifiers a drummer can pick, which decides when a best gets a modifier key.
+- **Leaderboards.** Which board a run is sent to, and whether the server re-scores it. No code in this area sends a run.
+- **Other screens.** The tour results screen, the level-up screen, the account level view, `Results.ApplyFinalResultStats` and `Results.ExitAsync` were not read. Whether any path opens the player stats menu.
