@@ -12,8 +12,11 @@
 #include "core/rules.h"
 #include "core/strutil.h"
 #include "parse/song.h"
+#include "search/graph.h"  // fill_rule_for
 #include "ui/library_parts.h"  // kBass2xName
 #include "corpus_util.h"
+#include "midi_util.h"
+#include "temp_util.h"
 
 using namespace hydra;
 using namespace hydra::app;
@@ -102,7 +105,7 @@ const std::vector<CorpusCount>& corpus_counts() {
     static const std::vector<CorpusCount> counts = [] {
         std::vector<CorpusCount> out;
         for (const std::string& path : corpus::chart_paths()) {
-            const Song song = load_dynamics_song(path, ChartReading{});
+            const Song song = load_dynamics_song(path, ChartReading{}, kTestFillRule);
             CorpusCount c;
             c.path = path;
             c.bd = count_dynamics(song);
@@ -540,4 +543,42 @@ TEST_CASE("dynamics_breakdown: the rules never change a chart's Dynamics count")
     CHECK(counted > 0);
     CHECK(fills_moved > 0);
     MESSAGE("charts parsed: " << counted << ", fills moved on: " << fills_moved);
+}
+
+// The count's own parse reads a chart under the fill rule the click's
+// "1.0 fills" setting gives, the rule its analysis parses under. The chart
+// below has a disco section, [mix 3 drums0d], and later a
+// [mix 3 drums0dnoflip], with a ghost red note before and two after the
+// second marker. Clone Hero 1.1 and 1.0 read that second marker differently
+// (docs/clone-hero/02-note-list.md, NL-21 and NL-83), so the red notes after
+// it are flipped under one rule and not the other. With 2x Bass off the tab
+// never reuses the analysis's song (analysis_parse_counts_dynamics), so the
+// count here is its own parse's.
+TEST_CASE("dynamics_breakdown: the count's own parse reads the chart under the click's fill rule") {
+    using namespace testmidi;
+    constexpr uint8_t kExpertRed = 97;
+    constexpr uint8_t kGhost = 1;  // a .mid note's ghost velocity (NL-10)
+    const std::vector<uint8_t> mid = smf_drums(concat(
+        {track_name("PART DRUMS"), text_event("[ENABLE_CHART_DYNAMICS]"),
+         text_event("[mix 3 drums0d]"),
+         after(120, note_on(kExpertRed, kGhost)),
+         after(360, text_event("[mix 3 drums0dnoflip]")),
+         after(240, note_on(kExpertRed, kGhost)),
+         after(240, note_on(kExpertRed, kGhost)), end_of_track()}));
+    const std::string path = testtemp::temp_dir("dynamics_fill_rule") + "\\notes.mid";
+    testtemp::write_bytes(path, mid);
+
+    const ChartReading reading{Difficulty::Expert, /*prodrums=*/true, /*bass2x=*/false, false};
+    REQUIRE_FALSE(analysis_parse_counts_dynamics(reading.bass2x));
+    std::array<DynamicsBreakdown, 2> by_setting{};
+    for (const bool legacy_fills : {false, true}) {
+        CAPTURE(legacy_fills);
+        const FillDeadlineRule rule = fill_rule_for(legacy_fills);
+        const DynamicsBreakdown tab = dynamics_for_settings(path, reading, rule, nullptr);
+        CHECK(tab == count_dynamics(load_songpath(path, reading, core::default_rules(), rule)));
+        CHECK(tab.pads_total().ghost == 3);
+        by_setting[legacy_fills ? 1 : 0] = tab;
+    }
+    // The two settings read the second marker differently, so the rows differ.
+    CHECK(by_setting[0] != by_setting[1]);
 }

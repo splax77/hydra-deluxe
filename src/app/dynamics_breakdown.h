@@ -179,11 +179,14 @@ constexpr bool kDynamicsParseBass2x = true;
 // so a difficulty with no charting counts as all zero. The reading's 2x Bass
 // is overridden: the parse always uses kDynamicsParseBass2x. Its Note Shuffle
 // switch is the same one the analysis reads (D104 item 1): a shuffled note
-// keeps its ghost or accent but can land on another pad.
-Song load_dynamics_song(const std::string& notespath, const ChartReading& reading);
+// keeps its ghost or accent but can land on another pad. `fills` is the run's
+// fill rule, the one its analysis parses under (search/graph.h's
+// fill_rule_for), because the chart reader's chords can depend on it.
+Song load_dynamics_song(const std::string& notespath, const ChartReading& reading,
+                        FillDeadlineRule fills);
 
 // Whether a song an analysis parsed with `bass2x`, at the count's own
-// difficulty, pro and Note Shuffle switch, counts exactly as
+// difficulty, pro, Note Shuffle switch and fill rule, counts exactly as
 // load_dynamics_song's would, so the count can reuse it. The rules never
 // change the count (pinned in test_dynamics_breakdown), so only the 2x kicks
 // decide.
@@ -194,9 +197,10 @@ bool analysis_parse_counts_dynamics(bool bass2x);
 // click's analysis parsed under the same settings, or null when it has none.
 // Pad rows follow the shuffle the analysis saw; kick rows always come from
 // the count's own parse, so the 2x kick row is known with 2x Bass off.
-// `reading` is the click's ChartReading (parse/chart_reading.h).
+// `reading` is the click's ChartReading (parse/chart_reading.h), and `fills`
+// the fill rule its analysis ran under; every parse here reads under both.
 DynamicsBreakdown dynamics_for_settings(const std::string& notespath, const ChartReading& reading,
-                                        const Song* analysis_song);
+                                        FillDeadlineRule fills, const Song* analysis_song);
 
 }  // namespace app
 }  // namespace hydra

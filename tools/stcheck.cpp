@@ -49,6 +49,9 @@
 // rebuild prints the rebuild's own reason. A song passes this check only when
 // every one of its tracks does.
 //
+// The tool reads Stage Tour's settings file through app::load_tool_settings,
+// so a refused file stops the run before anything opens.
+//
 // The tool itself writes nothing but its report and the store's files. While
 // the DLL is loaded, the process's current folder and its TEMP and TMP folders
 // are the scratch folder, so a file the DLL might leave behind lands there;
@@ -71,6 +74,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -89,6 +93,7 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "parse/stagetour_chart.h"
+#include "search/graph.h"  // fill_rule_for
 #include "stagetour/decryptor.h"
 #include "stagetour/fmod_decoder.h"
 #include "stagetour/fsb5_reader.h"
@@ -332,6 +337,14 @@ int run(const std::vector<std::string>& args) {
         return 2;
     }
 
+    // The charts are read under the fill rule Stage Tour's own settings file
+    // gives, as the app reads them in Stage Tour mode
+    // (app::read_stage_tour_song).
+    hydra::app::set_game_mode(hydra::app::GameMode::StageTour);
+    hydra::app::Settings settings;
+    if (const int code = hydra::app::load_tool_settings(settings, std::nullopt)) return code;
+    const hydra::FillDeadlineRule fills = hydra::fill_rule_for(settings.legacy_fills);
+
     const st::InstallSearch install = st::find_user_install();
     if (!install.found()) {
         say(install.reason);
@@ -426,7 +439,7 @@ int run(const std::vector<std::string>& args) {
                         try {
                             const st::StageTourChart read = st::read_stagetour_chart(chart, reading,
                                                                                      hydra::core::default_rules(),
-                                                                                     hydra::kNotesOnlyFills);
+                                                                                     fills);
                             // Pro Drums on keeps each cymbal apart from its pad.
                             if (flams && pro) {
                                 count_flam_notes(read, tally.notes);

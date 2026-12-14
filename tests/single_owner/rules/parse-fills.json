@@ -87,12 +87,11 @@
       "date": "2026-10-14",
       "decision": "D115 TJ-1 (user, 2026-10-14: keep Clone Hero 1.0 exactly as before)",
       "added_by": "D115-TJ-1",
-      "pattern": "\\b(check_activations|place_fills_ch1[01])\\(|\\bkNotesOnlyFills\\b",
+      "pattern": "\\b(check_activations|place_fills_ch1[01])\\(",
       "must_match": [
         "song.check_activations(rules_, fills_rule_);",
         "song.place_fills_ch10();",
-        "place_fills_ch11(settings.rules);",
-        "Song song = load_songpath(path, reading, rules, kNotesOnlyFills);"
+        "place_fills_ch11(settings.rules);"
       ],
       "must_not_match": [
         "place_authored_fills(song, fills_, rules_.fill_land_slop_beats, coda_tick_, fills_rule_);",
@@ -141,29 +140,9 @@
           "why": "the owner's declaration"
         },
         {
-          "file": "src/parse/song.h",
-          "line_text": "inline constexpr FillDeadlineRule kNotesOnlyFills = FillDeadlineRule::Ch11;",
-          "why": "the rule a caller names when it reads only the chords, never which chord carries a fill; each use below is listed so a new one is a decision"
-        },
-        {
-          "file": "src/app/dynamics_breakdown.cpp",
-          "line_text": "return load_songpath(notespath, counted, core::default_rules(), kNotesOnlyFills);",
-          "why": "load_dynamics_song: the Dynamics count reads only the chords' dynamics"
-        },
-        {
-          "file": "src/app/dynamics_breakdown.cpp",
-          "line_text": ": load_songpath(notespath, reading, core::default_rules(), kNotesOnlyFills));",
-          "why": "dynamics_for_settings: the pad rows read only the chords' dynamics"
-        },
-        {
           "file": "src/parse/stagetour_chart.cpp",
           "line_text": "song.check_activations(rules, fills);",
           "why": "read_stagetour_chart hands the owner the rule its caller passed, as the .mid and .chart readers do"
-        },
-        {
-          "file": "tools/stcheck.cpp",
-          "line_text": "hydra::kNotesOnlyFills);",
-          "why": "hydra_stcheck parses each chart to see it reads whole; it reads no fill"
         },
         {
           "file": "src/core/song.h",
@@ -176,7 +155,7 @@
           "why": "the 1.1 generator's private declaration"
         }
       ],
-      "note": "Running a fill generator, or choosing between them, anywhere but the parser. The parser picks the generator from the FillDeadlineRule its caller passes to the parse/song.h loaders; a caller holding a setting converts it with search/graph.h's fill_rule_for. kNotesOnlyFills (parse/song.h) is the one fixed rule allowed, for a caller that reads only the chords; every use is an owner line here, so a caller that reads fills cannot pick it up unnoticed."
+      "note": "Running a fill generator, or choosing between them, anywhere but the parser. The parser picks the generator from the FillDeadlineRule its caller passes to the parse/song.h loaders; a caller holding a setting converts it with search/graph.h's fill_rule_for."
     },
     {
       "question": "Which written fills does the coda skip?",

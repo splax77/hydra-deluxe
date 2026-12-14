@@ -1596,7 +1596,7 @@ TEST_CASE("Note Shuffle switch: the Dynamics pads follow the analysis's shuffle"
     for (const bool bass2x : {true, false}) {
         CAPTURE(bass2x);
         const app::DynamicsBreakdown bd =
-            app::dynamics_for_settings(path, {Difficulty::Expert, true, bass2x, true}, nullptr);
+            app::dynamics_for_settings(path, {Difficulty::Expert, true, bass2x, true}, kTestFillRule, nullptr);
         const Rows pads = rows_from_chords(load_shuffle_song(a2, true, bass2x, true));
         for (size_t i = 0; i < bd.rows.size(); ++i) {
             CAPTURE(i);

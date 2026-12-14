@@ -18,6 +18,7 @@
 #include "app/user_messages.h"
 #include "core/error_kind.h"
 #include "parse/song.h"  // display_title, display_artist
+#include "search/graph.h"  // fill_rule_for
 
 namespace hydra::ui {
 
@@ -813,7 +814,8 @@ void ViewJob::run() {
             if (dynamics_change_pay(app::game_rules(app::game_mode()))) {
                 try {
                     out_.dynamics = app::dynamics_for_settings(
-                        path, settings_.reading(), out_.analysis ? &out_.analysis->song : nullptr);
+                        path, settings_.reading(), fill_rule_for(settings_.legacy_fills),
+                        out_.analysis ? &out_.analysis->song : nullptr);
                 } catch (const std::exception& e) {
                     out_.dynamics_error = app::plain_error_detail(e);
                     out_.dynamics_message = app::plain_error(e);
