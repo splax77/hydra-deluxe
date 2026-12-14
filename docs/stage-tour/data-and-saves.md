@@ -4,7 +4,7 @@ This page covers two things the game keeps on disk. The first is the song data: 
 
 Where the song files are, how they are decrypted, the compiled chart layout and the vocals track are in [section 2 of the README](README.md#2-song-data-charts-and-audio). This page does not repeat them.
 
-Every claim comes from the game's decompiled code in `C:\Users\Patrick\Downloads\StageTour-decomp`, as the README's [Where this comes from](README.md#where-this-comes-from) says. Two waves of scouts read it on 2026-12-13, and a fresh checker tried to disprove each scout's claims against the code. Their files are `findings\pass5-chart-format-check.md`, `findings\pass6-chart-format-check.md`, `findings\pass5-progression-check.md` and `findings\pass6-progression-check.md`. Each claim names its method and its RVA (the method's address inside `GameAssembly.dll`). A claim marked **inferred** follows from code that was read but was not itself read line by line. A claim marked **unverified** is a scout's reading that no checker confirmed. A claim marked **unknown** was looked for and not settled.
+Every claim comes from the game's decompiled code in `C:\Users\Patrick\Downloads\StageTour-decomp`, as the README's [Where this comes from](README.md#where-this-comes-from) says. Two waves of scouts read it on 2026-12-13, and a fresh checker tried to disprove each scout's claims against the code. Their files are `findings\pass5-chart-format-check.md`, `findings\pass6-chart-format-check.md`, `findings\pass5-progression-check.md` and `findings\pass6-progression-check.md`. Each claim names its method and its RVA (the method's address inside `GameAssembly.dll`). A claim marked **inferred** follows from code that was read, but the code does not show it directly. A claim marked **unverified** was not checked, or no checker could confirm it. A claim marked **unknown** was looked for and not settled.
 
 Counts over the shipped songs come from the checkers' own runs over the decrypted manifest in the work folder. No song text, chart or lyric is copied here.
 
@@ -123,7 +123,7 @@ In the shipped manifest `Band` is 0 for all 128 songs, and no song has a `Harmon
 
 ### How a rating is worked out
 
-The game has one formula for a rating, `RadarFinalization.Finalize` (0x4C3FF90). It takes five of the six numbers: Density, Peak and the part's three own categories. Each one is first squashed by `Normalize` (0x4C402A0). A value of 15 or less is kept. A larger value x becomes 15 + √((x − 15) ÷ 5). `Finalize` writes each squashed value back into the number it was given, so the category numbers stored beside a rating are the squashed ones. It then counts its inputs: two always, plus one for each of the last three that is above 0. The rating is √((a² + b² + c² + d² + e²) ÷ count) over the five squashed values, worked in doubles and returned as a float. A rating of 16 or more writes the log line "Exceeds 15 intensity by significant margin". The constants 15, 5, 15 and 16 were read from the binary (RVA 0x6106FD8, 0x61188C8, 0x6118878 and 0x62D2E68). So the scale runs from about 0 to 15, with a soft ceiling above it.
+The game has one formula for a rating, `RadarFinalization.Finalize` (0x4C3FF90). It takes five of the six numbers: Density, Peak and the part's three own categories. Each one is first squashed by `Normalize` (0x4C402A0). A value of 15 or less is kept. A larger value x becomes 15 + √((x − 15) ÷ 5). `Finalize` writes each squashed value back into the number it was given, so where this formula made a rating, the category numbers stored beside it are the squashed ones. This was read for drums only. It then counts its inputs: two always, plus one for each of the last three that is above 0. The rating is √((a² + b² + c² + d² + e²) ÷ count) over the five squashed values, worked in doubles and returned as a float. A rating of 16 or more writes the log line "Exceeds 15 intensity by significant margin". The constants 15, 5, 15 and 16 were read from the binary (RVA 0x6106FD8, 0x61188C8, 0x6118878 and 0x62D2E68). So the scale runs from about 0 to 15, with a soft ceiling above it.
 
 Which parts the game can rate itself:
 - **Drums.** `DrumsIntensityRadar.Process` (0x4C58AF0) ends with `Finalize(Density, Peak, Kicks, Beat, Fills)`.
@@ -143,7 +143,7 @@ Which parts the game can rate itself:
 | Five-lane pad | 127 | 33 |
 | Vocals (one per song) | 127 | 32 |
 
-Every entry that does not match is an Expert entry. Those ratings are rounded to one decimal, and their category numbers move in half steps. Of 762 vocal numbers, 688 are multiples of 0.5. These look like numbers set by a person or another tool, not by this formula (**inferred**: it is only a pattern in the values, and no code was found that sets them). The shipped Expert drums ratings run from 0.536 to 15.67. For a tool that reads the manifest, drums are the only part where the game's formula is a safe check.
+Every guitar, pro drums and pad entry that does not match is an Expert entry. Those ratings are rounded to one decimal, and their category numbers move in half steps. Of 762 vocal numbers, 688 are multiples of 0.5. These look like numbers set by a person or another tool, not by this formula (**inferred**: it is only a pattern in the values, and no code was found that sets them). The shipped Expert drums ratings run from 0.536 to 15.67. For a tool that reads the manifest, drums are the only part where the game's formula is a safe check.
 
 Three Expert Density or Peak numbers out of 974 (lead guitar, rhythm guitar, drums and pro drums) are above 15. A stored value above 15 fits the squash, which maps anything above 15 to 15 plus a small amount.
 
@@ -181,7 +181,7 @@ Inside a group, songs are placed by a binary search with `InstrumentComparer` (`
 
 The drums filter is filled from the **pro drums** (21) groups. The full map is: instrument 0 to the guitar filter, 2 to the rhythm filter, 21 to the drums filter, 30 and 31 to the two pad filters, 50 to vocals and 51 to harmony.
 
-For lead guitar Expert, the shipped songs fall into these groups: 1 song in group 1, 4 in 3, 8 in 4, 38 in 5, 17 in 6, 10 in 7, 8 in 8, 10 in 9, 12 in 10, 6 in 11 and 1 in 13. 13 songs have no Expert guitar entry and would be "N/A".
+For lead guitar Expert, the shipped songs fall into these groups: 1 song in group 1, 4 in 3, 8 in 4, 38 in 5, 17 in 6, 10 in 7, 8 in 8, 10 in 9, 12 in 10, 6 in 11 and 1 in 13. 13 songs have no Expert guitar entry. They would be "N/A" if a song with no rating gets that key, which was not traced (see above).
 
 ### Filters
 
@@ -275,7 +275,7 @@ A saved section's accuracy is best hits over total notes (`GetAccuracy`, 0x4B0F6
 
 ## 9. The save file's byte layout
 
-`progression.bin` holds every best, the XP, the quests and the daily bonus. All integers are little-endian. A string is a 7-bit length of its UTF-8 bytes, then the bytes (`StreamExtensions.Write`, 0x4C654F0). A true-or-false value is one byte. An instrument or difficulty key is one byte, and a modifier set is an int64. The layout comes from `ProgressionInfo.Save` (0x4B10720) and the `Write` methods. A checker parsed the real 5,399-byte file on this machine with it, to its last byte.
+`progression.bin` holds every best, the XP, the quests and the daily bonus. All integers are little-endian. A string is a 7-bit length of its UTF-8 bytes, then the bytes (`StreamExtensions.Write`, 0x4C654F0). A true-or-false value is one byte. An instrument or difficulty key is one byte, and a modifier set is an int64. The layout comes from `ProgressionInfo.Save` (0x4B10720) and the `Write` methods. A checker parsed a real 5,399-byte save file (the one from the work machine) with it, to its last byte.
 
 | Part | Holds |
 |---|---|
@@ -320,7 +320,7 @@ A save starts at level 0 with a threshold of 500. Worked from the formula, not r
 | 4 | 801 | 2,689 |
 | 5 | 849 | 3,538 |
 
-Levels 10 and 100 cost exactly 1,000 and 1,500 only if the routine returns exactly 1.0 and 2.0 for them, which is **unverified**. The save on this machine holds a total of 3,081 XP, which this table makes level 4.
+Levels 10 and 100 cost exactly 1,000 and 1,500 only if the routine returns exactly 1.0 and 2.0 for them, which is **unverified**. The checked save file holds a total of 3,081 XP, which this table makes level 4.
 
 **Adding XP.** `ProgressionTracker.AddXp` (0x4B118F0) adds to the total, then loops while the total is at or past the next threshold. Each pass raises the level by 1, fires `OnLevelChanged`, grants the level's reward, sets the `Centenarian` achievement to the new level, queues the reward for the level-up screen, and raises the threshold by the next level's XP. The reward depends on the new level L:
 
@@ -380,7 +380,7 @@ Worked example: a passed, ordinary tour song of 200 seconds. 200 ÷ 60 = 3.33, w
 
 `QuestProgress.Collect` (0x4B14170) does nothing if the reward was taken or the goals are not all done. Otherwise it fires `Quest.OnCompletion`, gives the reward, marks it taken and saves.
 
-The save on this machine holds one quest, with the id `Test`: one goal of green notes hit, Additive, at least 1, with 100 progress and the reward not taken. Its daily reward list holds the ids `XpRewardTest1` and `XpRewardTest2`.
+The checked save file holds one quest, with the id `Test`: one goal of green notes hit, Additive, at least 1, with 100 progress and the reward not taken. Its daily reward list holds the ids `XpRewardTest1` and `XpRewardTest2`.
 
 ### Rewards
 
@@ -404,7 +404,7 @@ Two triggers were read: each level-up sets `Centenarian` to the new level, and a
 
 ## 12. How the save file is written and loaded
 
-**Saving** (`FileHelper.SaveFile`) takes a lock and writes the whole file to `<path>.tmp`. Then `ReplaceWithBackup` (0x49AF100) puts it in place. If the real file exists, `File.Replace(temp, path, path + ".bak", true)` swaps it in and keeps the old file as `<path>.bak`. If not, the temp file is moved into place. The decompile tests whether the file exists twice in a row, so this two-way split is **inferred**. On this machine the save folder holds `progression.bin` and `progression.bin.bak`, both 5,399 bytes.
+**Saving** (`FileHelper.SaveFile`) takes a lock and writes the whole file to `<path>.tmp`. Then `ReplaceWithBackup` (0x49AF100) puts it in place. If the real file exists, `File.Replace(temp, path, path + ".bak", true)` swaps it in and keeps the old file as `<path>.bak`. If not, the temp file is moved into place. The decompile tests whether the file exists twice in a row, so this two-way split is **inferred**. In the checked save folder there are `progression.bin` and `progression.bin.bak`, both 5,399 bytes.
 
 **Loading** (`FileHelper.LoadSingleFile`, 0x49AE9F0) opens the file read-only and calls the object's `Load`. It reports Loaded (0), Missing (1) when there is no file, or Rejected (2) when `Load` returned false, for example on a wrong version. A fourth value, Unreadable (3), exists, but how it arises is **unverified**.
 
