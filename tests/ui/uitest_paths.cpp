@@ -113,10 +113,16 @@ struct KeptClipboardText {
     KeptClipboardText& operator=(const KeptClipboardText&) = delete;
 };
 
-// A fresh app with Burnout analyzed and its Paths tab showing.
-bool open_burnout(ImGuiTestContext* ctx) {
+// A fresh app with Burnout analyzed and its Paths tab showing. With
+// `safe_paths_off`, Safe paths is switched off before the scan, for a test of
+// a path Safe paths drops.
+bool open_burnout(ImGuiTestContext* ctx, bool safe_paths_off = false) {
     Harness& h = harness(ctx);
     reset_app(h);
+    if (safe_paths_off) {
+        h.app->settings.safe_paths = false;
+        h.app->commit_settings();
+    }
     scan_library(ctx);
     if (ctx->IsError()) return false;
     open_titled(ctx, "burnout", "Burnout");
@@ -1638,7 +1644,8 @@ void check_early_fill_window(Harness& h, const hydra::app::WindowRowView& w) {
 // is the row view the tab drew.
 void test_paths_hit_window(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    if (!open_burnout(ctx)) return;
+    // It checks Tapped Out's short squeeze out, a path Safe paths drops.
+    if (!open_burnout(ctx, /*safe_paths_off=*/true)) return;
     IM_CHECK_NO_RET(!on_screen(h, hydra::app::kDynamicHitWindowLabel));  // every row starts closed
     {
         // With every row closed, row 1 has a tag in the view but draws none,
@@ -1745,6 +1752,9 @@ void test_paths_hit_window(ImGuiTestContext* ctx) {
 void test_paths_hit_window_narrow(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
+    // It checks Tapped Out's short squeeze out, a path Safe paths drops.
+    h.app->settings.safe_paths = false;
+    h.app->commit_settings();
     scan_library(ctx);
     if (ctx->IsError()) return;
     if (!open_tapped_out(ctx)) return;
