@@ -138,7 +138,7 @@ TEST_CASE("stage tour library: the settings summary names a changed fill setting
         const bool chart_modifiers = app::game_rules(game).chart_modifier_rows;
         const std::string summary = detail::settings_changes_summary(s);
         INFO(summary);
-        CHECK(mentions(summary, "fills") == early_fills);
+        CHECK(mentions(summary, detail::kLegacyFillsName) == early_fills);
         CHECK(mentions(summary, detail::kEarlyFillWindowName) == early_fills);
         CHECK(mentions(summary, detail::kBass2xName) == chart_modifiers);
         CHECK(mentions(summary, detail::kNoteShuffleName) == chart_modifiers);
