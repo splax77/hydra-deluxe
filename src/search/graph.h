@@ -46,8 +46,10 @@ struct SamePadInputs {
 // Ch10 answers "what could a 1.0 player have reached?": the app's 1.0
 // setting (its label is app::kLegacyFillsName) and hydra_batch --legacy-fills. A stored result carries the rule it
 // ran under in its key (store::Lens::legacy_fills, docs/adr/0010). The rule
-// also picks the generator of a chart's own fills (Song::check_activations),
-// so the enum itself is declared in core/song.h, which this header includes.
+// also picks the generator of a chart's own fills (Song::check_activations)
+// and the version whose mix-marker rule the chart readers in parse/ follow
+// (docs/clone-hero/02-note-list.md, NL-18 to NL-21, NL-83, NL-84), so the
+// enum itself is declared in core/song.h, which this header includes.
 
 // The one reading of a legacy_fills flag (a setting, a Lens or a command-line
 // switch): on is the Clone Hero 1.0 rule, off the normal 1.1 rule.

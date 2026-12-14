@@ -1,7 +1,7 @@
 # The legacy fill deadline is a CLI-only mode, split by database file
 
 **Superseded 2026-09-29 by the user's decision: the rule is now part of a
-result's key, and the GUI has a "1.0 fills" setting.** See the note at the
+result's key, and the GUI has a "1.0 rules" setting.** See the note at the
 end. The rest of this page is the original decision, kept for its reasoning.
 
 A drum fill only appears in-game if your Star Power meter filled up in time.
@@ -140,7 +140,7 @@ gone. The stamp on the file and the guards are unchanged.
 
 `hydra_report`, named in the 2026-09-29 note, is gone (D103 item 5). The path
 report is now a Hydra window, built under the app's own settings, its 1.0
-fills setting included (ADR 0027). Nothing reports on a file stamped `ch10`
+rules setting included (ADR 0027). Nothing reports on a file stamped `ch10`
 any more except `hydra_fillcompare`. The guards and the stamp are unchanged.
 
 ## Note, 2026-10-15: one --db for hydra_fillcompare
@@ -209,3 +209,11 @@ deadline measures its lead to a 64th note past the chord, as the game does
 file's `fill_cooldown_measures` key is retired, read and ignored, like
 `fill_length_measures`. The results stamp went to `3.2.0+ch10fills`, so every
 saved result, 1.1 ones included, reads Stale once after the update.
+
+## Note, 2026-12-14: the setting also picks the disco-marker rule
+
+The same choice now also picks which Clone Hero version's rule the chart
+reader follows for disco markers (docs/clone-hero/02-note-list.md, NL-18 to
+NL-21, NL-83 and NL-84), so the setting's label is "1.0 rules"
+(`app::kLegacyFillsName` in src/app/config.h). `hydra_batch --legacy-fills`
+keeps its name.

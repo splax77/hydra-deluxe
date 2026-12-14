@@ -68,13 +68,6 @@ Rules that were already Clone Hero's and are now written down:
 
 ## Deliberate differences from Clone Hero
 
-- `drums0dnoflip` turns flip off. Clone Hero's on/off check looks only at
-  the 7th character of the text after `mix N `, so it reads `dnoflip` as on
-  (0x215CD50). That is a Clone Hero bug, and Hydra does not copy it. It
-  affects 48 library charts. For the same reason Hydra keeps its own on/off
-  reading of `drumsNeasy`, `drumsNeasynokick` and `drumsd`, which Clone
-  Hero's one-character rule reads differently on 5 chart-and-difficulty
-  pairs.
 - The backend leeway is not a Clone Hero rule. No such constant was found in
   the engine methods read. The 3 ms is DragonDelgar's number, from public
   Hydra (`hydra/hypath.py`, line 678 at his commit 3b49012c), kept so Hydra
@@ -103,3 +96,15 @@ Dynamics count is redone once.
 
 A future Clone Hero version can change any of these. The addresses above
 are where to look first.
+
+## Note, 2026-12-14: disco markers follow the game version
+
+The ruling of 2026-12-14 in docs/agents/rulings/clone-hero.md replaces the
+one that kept `drums0dnoflip` as an end of the flip: "yes the 1.0 setting
+shoud accuartely model 1.0 behvaior. the default should match the behavior
+in the latest version of clone hero. i am overturning the previous ruling"
+(session 2a1bdb5f). So the first deliberate difference this page listed is
+gone, with its count of charts. Which markers
+start and end a disco section now follows Clone Hero 1.1 by default and
+Clone Hero 1.0 under the `1.0 rules` setting. The two games' rules are
+docs/clone-hero/02-note-list.md, NL-18 to NL-21, NL-83 and NL-84.

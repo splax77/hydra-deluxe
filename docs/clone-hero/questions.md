@@ -2,7 +2,7 @@
 
 This page lists every split between Clone Hero and Hydra that has no ruling yet, each with an id. Under "Recorded differences" it also keeps the splits the user chose to record without changing Hydra.
 It describes build 1.1 (v1.1.0.6142) unless a question says otherwise.
-Last write-back: 2026-11-26.
+Last write-back: 2026-12-14.
 
 Each question gives the game's real rule, an example from each end, and what Hydra does today with its owner. Every question here is named by the `Ruling:` line of at least one rule block on the area pages, and every `Q-nn` a `Ruling:` line names has its heading here.
 
@@ -10,14 +10,16 @@ Questions Q-76 to Q-79, and Q-72, are tool findings in `tools/ch_probe/constants
 
 ## Questions
 
-### Q-10 A spaced .chart mix event: a disco marker in the game, plain text in Hydra
+### Q-10 A spaced .chart mix event: a disco marker in the game, plain text in Hydra (closed)
 
 The game's real rule: the .chart E handler tests the trimmed text with "starts with `[mix`" and "starts with `mix`" (code/6142/chart_e_handler_213CAF0.asm lines 116 to 168) and hands the whole text to the mix parser (lines 319 to 330), which turns underscores into spaces and splits on spaces (code/6142/mix_parser_215C750.asm lines 98 to 174). So `E [mix 3 drums0d]` with ordinary spaces is a marker.
 
 One end: `E [mix_3_drums0d]` (one word). Both the game and Hydra read it as Expert disco on.
-Other end: `E [mix 3 drums0d]` (four words). The game flips red and yellow on Expert from that tick; Hydra sees a plain text event and flips nothing.
+Other end: `E [mix 3 drums0d]` (four words). The game flips red and yellow on Expert from that tick; Hydra saw a plain text event and flipped nothing.
 
-What Hydra does today: `classify_chart_line` in src/parse/song.cpp lines 1305 to 1308 reads an E line as a disco marker only when the line splits into exactly two words (`t.count == 2`). Owner: the .chart reader in src/parse/song.cpp. The corpus file testdata/parse_edge/c20_disco.chart holds one spaced form and 18 files use underscores; the library was not searched. Page row NL-19.
+What Hydra did before the ruling: `classify_chart_line` in src/parse/song.cpp read an E line as a disco marker only when the line split into exactly two words (`t.count == 2`). The corpus file testdata/parse_edge/c20_disco.chart holds one spaced form and 18 files use underscores; the library was not searched. Page row NL-19.
+
+Closed by the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md: "yes the 1.0 setting shoud accuartely model 1.0 behvaior. the default should match the behavior in the latest version of clone hero. i am overturning the previous ruling" (session 2a1bdb5f). So under the default setting Hydra reads the spaced form as a marker, as Clone Hero 1.1 does, and under the `1.0 rules` setting it reads a .chart marker the way Clone Hero 1.0 does (NL-84).
 
 ### Q-11 Nested .chart solos: a stack in the game, one flag in Hydra
 
@@ -28,14 +30,16 @@ Other end: `solo` at 0, `solo` at 100, `soloend` at 200, `soloend` at 300. The g
 
 What Hydra does today: `flag_solo_` (a plain bool, line 1495 of src/parse/song.cpp), which `op_solo` sets at line 1466. Lines 1706 and 1710 turn the `solo` and `soloend` events into the operations that reach it. Owner: the .chart reader. Page row CR-34.
 
-### Q-12 Mix-event spellings: separators and digit forms
+### Q-12 Mix-event spellings: separators and digit forms (closed)
 
 The game's real rule: the mix parser drops one [ and ], turns underscores into spaces, needs the first space-separated word to be exactly "mix", reads the next word with an integer parse (0 to 3), then needs the rest after trimming to start with "drums" (code/6142/mix_parser_215C750.asm lines 59 to 290).
 
-One end: `[mix.3.drums0d]` or `[mix-3-drums0d]`. Hydra reads them as markers (the corpus file c20_disco.chart line 63 uses `mix.2.drums1d`); the game finds no space and rejects them.
-Other end: `[mix  3  drums0d]` (two spaces) or `[mix 03 drums0d]`. The game accepts them; Hydra's fixed byte positions reject them.
+One end: `[mix.3.drums0d]` or `[mix-3-drums0d]`. Hydra read them as markers (the corpus file c20_disco.chart line 63 uses `mix.2.drums1d`); the game finds no space and rejects them.
+Other end: `[mix  3  drums0d]` (two spaces) or `[mix 03 drums0d]`. The game accepts them; Hydra's fixed byte positions rejected them.
 
-What Hydra does today: `disco_head` in src/parse/song.cpp lines 304 to 307 needs "mix", one byte of any kind, the difficulty digit, one byte, then "drums"; `peel_brackets` lines 294 to 298. Owner: the disco marker matchers in src/parse/song.cpp. Related and ruled: D19's on/off letter rule. Page row NL-18.
+What Hydra did before the ruling: `disco_head` in src/parse/song.cpp needed "mix", one byte of any kind, the difficulty digit, one byte, then "drums", after `peel_brackets`. Page row NL-18.
+
+Closed by the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md: "yes the 1.0 setting shoud accuartely model 1.0 behvaior. the default should match the behavior in the latest version of clone hero. i am overturning the previous ruling" (session 2a1bdb5f). So under the default setting Hydra reads spellings by the 1.1 mix parser (NL-18), and under the `1.0 rules` setting by Clone Hero 1.0's split rule (NL-84).
 
 ### Q-13 The fifth drum pad
 
