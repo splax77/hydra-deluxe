@@ -115,7 +115,7 @@ A `PlayData` packet holds the engine time, score, streak, note index, solo index
 
 This adds to the main page. Its section [What Hydra's numbers can be checked against](README.md#what-hydras-numbers-can-be-checked-against) says the game streams time-stamped inputs to its server. It also sends this score packet to the room.
 
-**The input stream is a separate link.** The network client has `StartReplay` (with the party, song, speed and players), `ConnectToReplayServer` (0x488EB40), `SendInputs` (a block of bytes, 0x4892EC0) and `EndReplay` (with each player's stats, 0x488F3F0). Only their signatures are known; their bodies are not decompiled.
+**The input stream uses its own methods, probably over a separate link (**inferred** from the method names).** The network client has `StartReplay` (with the party, song, speed and players), `ConnectToReplayServer` (0x488EB40), `SendInputs` (a block of bytes, 0x4892EC0) and `EndReplay` (with each player's stats, 0x488F3F0). Only their signatures are known; their bodies are not decompiled.
 
 **Other players' final numbers come from their own games.** At the end of a song each player calls `SocialManager.SendFinalResultStats` (0x48D1FA0). It builds a JSON object from its own result (`ResultStats.ToFinalStatsJson`), puts it under the key `FinalStats` and sends it as a direct message. A receiving player stores it (`StoreFinalResultStats`, 0x48D4F30), and the results screen applies it (`Results.<ApplyFinalResultStats>d__25` calls `SocialManager.TryApplyFinalResultStats`, 0x48D56A0). So the final stats the main page says are applied to other band members are those players' own numbers, relayed through the server, not a score the server worked out. Which players receive the message was not read.
 
@@ -276,11 +276,11 @@ The game's own code is in three layers. `RebirthCommon.*` is the engine and data
 | `GuitarTrack.Create` (0x4CA5E50) | `SquirrelNoise5` | Note Shuffle on guitar and bass |
 | `PadTrack.Create` (0x4CAA740) | `SquirrelNoise5` | Note Shuffle on the gamepad |
 | `InspireBless.GetScoreForNote`, `GetScoreForPadNoteHit` | the tour's per-song stream, through `Actor.RngGetNextPerSong` (0x4C53060) | a tour Inspiration |
-| `SnakeEyes.Use` | the same stream | a tour consumable |
-| `CollectionExtensions.PickRandom` | the same stream | a helper the tour uses |
+| `SnakeEyes.Use` | a number passed in (where it comes from was not traced) | a tour consumable |
+| `CollectionExtensions.PickRandom` | a number passed in (where it comes from was not traced) | a helper the tour uses |
 | `SongContainer.RandomSong` | `System.Random` | the random song pick (section 5) |
 
-`RngUtil` is not a random source itself. Its `Range`, `RangeInclusive`, `Percent` and `Probability` turn a number you give them into a value in a range. The tour items get that number from the tour's own stream. The tour pieces are on [tour-and-modifiers.md](tour-and-modifiers.md).
+`RngUtil` is not a random source itself. Its `Range`, `RangeInclusive`, `Percent` and `Probability` turn a number you give them into a value in a range. `InspireBless` gets that number from the tour's own stream; where `SnakeEyes` and `PickRandom` get theirs was not traced (**unverified**). The tour pieces are on [tour-and-modifiers.md](tour-and-modifiers.md).
 
 ### Note Shuffle
 
