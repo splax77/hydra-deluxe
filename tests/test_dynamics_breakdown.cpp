@@ -570,15 +570,16 @@ TEST_CASE("dynamics_breakdown: the count's own parse reads the chart under the c
 
     const ChartReading reading{Difficulty::Expert, /*prodrums=*/true, /*bass2x=*/false, false};
     REQUIRE_FALSE(analysis_parse_counts_dynamics(reading.bass2x));
-    std::array<DynamicsBreakdown, 2> by_setting{};
+    std::vector<DynamicsBreakdown> by_setting;  // "1.0 fills" off, then on
     for (const bool legacy_fills : {false, true}) {
         CAPTURE(legacy_fills);
         const FillDeadlineRule rule = fill_rule_for(legacy_fills);
         const DynamicsBreakdown tab = dynamics_for_settings(path, reading, rule, nullptr);
         CHECK(tab == count_dynamics(load_songpath(path, reading, core::default_rules(), rule)));
         CHECK(tab.pads_total().ghost == 3);
-        by_setting[legacy_fills ? 1 : 0] = tab;
+        by_setting.push_back(tab);
     }
     // The two settings read the second marker differently, so the rows differ.
+    REQUIRE(by_setting.size() == 2);
     CHECK(by_setting[0] != by_setting[1]);
 }
