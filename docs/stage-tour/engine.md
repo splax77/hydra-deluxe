@@ -139,3 +139,98 @@ The setter for `MultiplierInterval` (0x4C682A0) never lets the streak step fall 
 That the band's count and the manager's count can disagree is **inferred**: the band counts engines with a health bar, the manager counts controllers.
 
 **Shared singer health.** When a singer's health changes, `Band.OnSingerCrowdEnergyUpdated` (0x4C53B20) splits the change evenly across every singer, with integer division. A share that rounds to 0 does nothing.
+
+## 4. Actors: how run modifiers hook in
+
+**An actor is anything in a tour that can change a score, streak, health or Stage Power rule.** The base class is `Actor`. Its four kinds are the run modifiers: `Inspiration` and `Consumable` (both bought items), `BossMod` and `CrowdDesire`. The modifiers themselves are on [the tour and modifiers page](tour-and-modifiers.md); this section is only how the engine calls them. An actor has an id, an `IsActive` flag, the tour it belongs to, and two events the screen listens to: one shows an alert, one plays a sound. An Inspiration also has `IsStartingInspiration` and `IsCloned`; a Consumable has `Consumed`; a Crowd Desire has `HasDebuff` and `DebuffId`.
+
+**Every rule hook is a virtual method whose default changes nothing.** A modifier overrides only the hooks it needs. The defaults, as read in `Actor`:
+
+| Hooks | Default (RVA) |
+|---|---|
+| The 22 `On...` hooks that take a state and a changed copy | return the changed copy untouched (0x4C52DE0) |
+| `OnSongSelected`, `OnSongStart`, `OnSongStartTrack` | do nothing (0x98A8D0) |
+| `OnHitLogicComplete` | returns the state it was given (0x4C52E20) |
+| The seven `GetScoreFor...` and `GetStreakFor...` hooks | return the value passed in (0x4C52DD0) |
+| `GetMultiplier`, `GetPhraseBonusUnits`, `GetNoteHealthGain` | return the value passed in (0x45114A0) |
+| `GetNoteHealthLoss`, `GetOtherHealthGain`, `GetOtherHealthLoss` | return the value passed in (0xBE7E50) |
+| `GetTourStarsMultiplier` | returns the value passed in (0x21B6D20; **inferred**, because the float return shows only as a register) |
+| `GetGoalPercentageModificationAmount` | returns 0 (0xA2FA40) |
+| `CanBreakStreak`, `CanStarPowerBeActivated`, `CanGainHealth`, `CanGainHealthFromNotes`, `CanLoseHealth` | return true (0x9B81D0) |
+| `CanStarPowerManuallyDeactivate` | returns false (0xAF94D0) |
+
+The hooks fall into groups by what they change. Song life: `OnSongSelected`, `OnSongStart`, `OnSongStartTrack`, `OnSongEnd`, `OnTimeUpdate`, `OnHitLogicComplete`. Score and streak: `GetMultiplier`, the three `GetScoreFor...NoteHit` and four `GetStreakFor...` hooks, `CanBreakStreak`, `OnStreakBreak`. Notes: the hit and miss hooks for each instrument, `OnOverhit`, `OnSustainStart`, `OnSustainEnd`, `OnHopoTapStrummed`, `OnVocalPhraseHit` and `OnVocalPhraseMiss`. Stage Power: `OnStarPowerActivated`, `OnStarPowerDeactivated`, `OnStarPowerAvailable`, `OnStarPowerPhraseHit`, `OnStarPowerPhraseMiss`, `GetPhraseBonusUnits`, `CanStarPowerBeActivated`, `CanStarPowerManuallyDeactivate`. Health: the five health checks and amounts above, plus `OnHealthGain` and `OnHealthLoss`. Tour: `GetTourStarsMultiplier`, `GetGoalPercentageModificationAmount`. Two more virtuals belong to subclasses, not `Actor`: `BossMod.GetModifiers` returns no modifier by default, and the two description-template getters of `CrowdDesire` return null (both 0xA2FA40).
+
+### How the engine calls them
+
+The hit logic reaches actors through five helpers. Four were read, in their drums copies: `RunActorEvent` (0x3F577C0), `RunActorNoteEvent` (0x3F58270), `RunActorNoteStatFunction<int>` (0x15F8780) and `RunActorCheck` (0x3F56FE0). The fifth, `RunActorStatFunction<T>` (shared bodies 0x15F9FD0 and 0x15F95B0), was not read. All four read share these rules:
+
+- **Outside a tour no actor ever runs.** Each helper returns at once, or leaves the value alone, when the config has no tour.
+- **Actors are asked in a fixed order:** the tour's current boss mod, then every Inspiration in list order, then every Consumable, then every Crowd Desire.
+- **Inactive items are skipped.** An Inspiration or Consumable whose `IsActive` flag is off is skipped. The boss mod and Crowd Desires are never tested for it.
+- **A Crowd Desire never changes the result.** Its hook is called, but what it returns is thrown away. It can only act on the side, by counting something or raising an alert.
+
+**Changes stack.** In the three helpers that change a value or a state, each actor gets the result of the one before it, so the second actor sees what the first did. `RunActorEvent` and `RunActorNoteEvent` build a snapshot and a changed copy, pass the copy through the actors, call the tour's `RemoveConsumed` (`ITour` slot 11), and write the final copy back with `EngineConfig.SetFromState`. `RunActorNoteEvent` also hands each hook the note. `RunActorNoteStatFunction<int>` passes one number through the actors and calls `RemoveConsumed`; it has no `SetFromState`, because only the number changes. What `RemoveConsumed` removes is **unverified**: the call shows no arguments.
+
+**A yes-or-no question stops at the first "no".** `RunActorCheck(expected, ...)` asks the boss mod first and stores its answer without comparing it. Then it asks each active Inspiration: the first one whose answer differs from `expected` wins at once. Then each active Consumable: the first one that differs is consumed on the spot (`RemoveConsumed`), and its answer wins. Crowd Desires are asked last and ignored. If nothing differs, the last stored answer is returned. So a boss mod's "no" is lost whenever at least one active Inspiration or Consumable answers the expected way. `BaseHitLogic.ResetStreak` (0x3F56A50) asks this question before it breaks a streak; that the hook it asks is `CanBreakStreak` is **unverified**, because the decompile does not show the call inside the question.
+
+**One more counter.** After a streak break is allowed, `ResetStreak` adds 1 to `EngineStats.StreaksOf500Broken` if the streak was 500 or more. The tour's `TotalStreaksOf500Broken` carries the same stat across songs; how the two are joined was not traced.
+
+## 5. The events
+
+**The engine tells the screen what happened through events.** The base class is `EngineEvents<TNote>`, and each instrument adds its own. Every event is an output: the client's controllers draw and play sounds from them, and nothing on the screen decides a score. The listeners below were found by listing every file in the decompiled code that subscribes to the event.
+
+| Event (every instrument) | What the listener gets | Who listens |
+|---|---|---|
+| `OnNoteHit` | the note, the lanes hit, the grade, the note index | no listener found |
+| `OnNoteMiss` | the note, the note index | the highway note controllers and the drums, guitar and gamepad controllers |
+| `OnStreakBreak` | last streak, whether it was significant, whether a note caused it, whether it was soft | the same, plus `EngineStemMuter` |
+| `OnSoloStart` | solo index | the highway, the HUD stats and the three controllers |
+| `OnSoloEnd` | solo index, the solo's points | the same |
+| `OnSoloNoteHit` | solo index | no listener found |
+| `OnKaboom` | a maximum time | `HighwayEngineNoteController` |
+| `OnNumberOfTheBeast` | nothing | the three controllers |
+| `OnPerfectlyJudged` | nothing | `FiveFretController` |
+
+Guitar and gamepad add sustain events (`OnSustainStart`, `OnSustainEnd` and an overhit event) and `OnFretChange`; guitar adds `OnStrum`. Drums (`DrumsEngineEvents`) add `OnPadHit`, `OnOverhit` and `OnFlamHit`, heard by `FourLaneDrumsEngineNoteController` and `FourLaneDrumsController`. Vocals (`VocalsEngineEvents`) have their own 15 events, from `OnSingingAccuracyChanged` to `OnStarPowerRequested`; `VocalsController` listens to all of them but `OnOversingingWithinPhrase`, which nothing hears.
+
+## 6. The phrase records
+
+There are two phrase records, both in `RebirthCommon.Engine.Phrases`. Vocals have their own (`PhraseScoreInformation`), outside this page.
+
+**`PowerPhrase`** is a Stage Power phrase: a start time, an end time, a note total and a hit count. A hit count of −1 means the phrase is switched off (`IsActive`, 0x4C839A0, is true at 0 or more).
+
+- `AddHit` (0x4C83910) adds 1 unless the phrase is off, and returns true when the count reaches the total. Adding past the total throws "Adding hits surpasses total note count".
+- `Disable` (0x4C83990) sets the count to −1. `Reset` (0x4C839B0) sets it to 0 and switches the phrase on again.
+
+So a phrase pays when its last note is hit with no miss before it, and a miss that switches it off holds until a reset. How Stage Power is earned and spent is in [section 1](README.md#1-star-power-stage-power) of the main page.
+
+**`SoloPhrase`** keeps hits, misses, an overhit count, a score and its start and end times. The bonus per note is 100.
+
+- `AddHit` (0x4C99510) adds a hit and sets the score to hits × 100. `AddMiss` (0x4C99590) adds misses. Either throws if hits plus misses would pass the total.
+- `AddOverhit` (0x4C99600) adds to the overhit count but leaves the score at hits × 100.
+- `GetPercentage` (0x4C99610) gives (hits − overhits) × 100 ÷ total, or 0 when that is negative. The main page says nothing in the game calls it; that was not re-checked here.
+- `Reset` (0x4C99640) zeroes the counts and the score.
+
+How solos pay is in [section 4](README.md#4-scoring) of the main page.
+
+## 7. Chart counts and the tour's record
+
+### `CampaignTrackData`: counts about the chart
+
+**`CampaignTrackData` is a record of counts about the chart being played.** It is the config's `TrackData`, and crowd desires set their goals from it (section 9). Its fields are `BaseScore`, `TotalNotes`, `TotalChords`, five lane counts (green, red, yellow, blue, orange), `StrumNoteCount`, `HopoNoteCount`, `TapNoteCount`, `SustainCount`, `TotalStagePowerPhrases`, `StagePowerNoteCount`, `TotalSoloPhrases` and `SoloNoteCount`. It is built by `CreateFromGuitarTrack`, `CreateFromPadTrack`, `CreateFromDrumTrack`, or the client's `TourHelper.CreateCampaignTrackData` (0x4A2F270).
+
+**For drums** (`CampaignTrackData.CreateFromDrumTrack`, 0x4C56860):
+
+- `TotalNotes` counts lanes, not chords: each note adds the number of lanes it holds, kick included (`DrumTrack.CountForNote`, 0x4C9F000). A three-lane chord counts 3.
+- Each note adds 1 to each colour it holds: snare to red, and yellow, blue and green whether pad or cymbal. A pad and a cymbal of the same colour in one note count 1. Kick is in no lane count.
+- The Stage Power and solo counts, and `BaseScore`, are filled only when the track has both a phrase list and a solo list. Otherwise they stay 0. `BaseScore` is 50 per lane over the whole chart (`TrackExtensions.CalculateBaseScore`, 0x4C4C930), the same base score [section 4](README.md#4-scoring) of the main page uses for stars.
+- `TotalChords`, the strum, HOPO and tap counts, `SustainCount` and the orange lane stay 0.
+
+For guitar, `AddToGuitarLaneCounts` (0x4C566E0) counts the five fret bits into the five lane counts, and `AddToGuitarNoteTypeCounts` (0x4C56730) adds each note to the strum, HOPO or tap count. The rest of the guitar and gamepad builders were not read, so their other fields are **unverified**.
+
+### `TourStats`: the tour's running record
+
+**`TourStats` is what carries from one song of a tour to the next.** Its fields cover the shop (sizes, restock costs, purchases), the tour's place (venue, round, song index, size), running totals (score, notes missed, Stage Power activations, streaks of 500 broken, final and highest streak), currency, and the bonuses and debuffs that feed the engine. Its constructor (0x4C65A10) sets the crowd desire reward to 5 and the goal modifier to 100. The tour itself, its shop and its economy are on [the tour and modifiers page](tour-and-modifiers.md).
+
+The engine reads only these: the streak step's debuff, the bonus multiplier, the final streak, and the Stage Power and health bar bonuses and debuffs (section 3), plus the health debuffs in section 8 and the crowd desire fields in section 9. At song end it writes back only the bonus multiplier.
