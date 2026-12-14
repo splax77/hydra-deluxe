@@ -112,7 +112,7 @@ The setter for `MultiplierInterval` (0x4C682A0) never lets the streak step fall 
 - The Stage Power meter, if there is one, gets its bonus multiplier, its extra size (bonus units minus the size debuff) and its extra units per phrase (bonus minus debuff) from the tour.
 - The health bar, if there is one, gets its extra size: `BonusCrowdEnergyCapacityUnits` minus `DebuffCrowdEnergyCapacityUnits` (section 8).
 
-**Who reads two of the numbers.** `NoteMissMultiplier` sets how hard a miss hits. The drum miss (`DrumsHitLogic.MissNote`, 0x4CA2310) runs the instrument's miss hook that many times, adds that many to the missed count, and passes it to the health bar as the miss multiplier (section 8). It is 1 unless the Triple Threat Inspiration adds 3 (`InspireTripleThreat.OnSongStart`, 0x4CC2130), which makes it 4. `NoteScoringRepeatAmount` is read by the gamepad's scoring, according to the gamepad scout (`findings\pass5-gamepad.md`); no checker re-read that, so it is **unverified**. No drums reader was found.
+**Who reads two of the numbers.** `NoteMissMultiplier` sets how hard a miss hits. The drum miss (`DrumsHitLogic.MissNote`, 0x4CA2310) runs the instrument's miss hook that many times and passes it to the health bar as the miss multiplier (section 8). It is 1 unless the Triple Threat Inspiration adds 3 (`InspireTripleThreat.OnSongStart`, 0x4CC2130), which makes it 4. Triple Threat is the only writer found; other folders were not searched. `NoteScoringRepeatAmount` is read by the gamepad's scoring, according to the gamepad scout (`findings\pass5-gamepad.md`); no checker re-read that, so it is **unverified**. No drums reader was found.
 
 **`EngineConfig.SetFromState`** (0x4C67840) copies a changed state back into the config: the score, the streak, the song streak, the streak multiplier and the bonus multiplier. The run-modifier helpers end with it (section 4).
 
@@ -124,7 +124,7 @@ The setter for `MultiplierInterval` (0x4C682A0) never lets the streak step fall 
 
 **`Band.Update(time)`** (0x4C54750) updates each engine and adds up what it reads. The band score, judgement score, streak, hits and note total are plain sums, so the band score is the sum of the players' scores, as [section 4](README.md#4-scoring) of the main page says. Accuracy, health and stars are averages over all engines. An engine with no health bar adds nothing to the health sum but still counts in the divisor. `JudgementsAccuracy` is the band's judgement score divided by its maximum, or 1.0 when the maximum is 0. When the band's average health falls to 0.1 or below, `WasNearFailure` is set, and it is never cleared.
 
-**Song speed.** `Band.SetBandSpeed(percent)` (0x4C541B0) stores the percentage and passes max(1, percent ÷ 100) to every engine. That the engine gets the max rather than the raw value is **unverified**: the decompile does not show the argument. The engine only forwards it to the hit logic (`Engine.SetSpeed`, 0x1C490A0), which scales the window as [section 5](README.md#5-the-hit-window) of the main page says.
+**Song speed.** `Band.SetBandSpeed(percent)` (0x4C541B0) stores the percentage, works out max(1, percent ÷ 100) and calls each engine's `SetSpeed`. That the value passed is that max rather than the raw percentage is **unverified**: the decompile does not show the argument. The engine only forwards it to the hit logic (`Engine.SetSpeed`, 0x1C490A0), which scales the window as [section 5](README.md#5-the-hit-window) of the main page says.
 
 **Failing, as the band sees it.** When an engine with a health bar is added (`Band.AddEngine`, 0x4C53530), the band listens for that player failing and recovering. It keeps its own count of failing players. When every engine is failing, it marks the run's saves as partly disabled (`StatSaveAllowance` goes from Allowed, 0, to PartiallyDisabled, 1). A player leaving or joining mid-song marks them fully disabled (2), through `Band.DisableSaves` (0x4C53A90), called from `GameplayManager.OnPlayerRemoved` (0x4BBB4D0) and the player-added routine (0x4BDBD80). The value goes into the result record. What reads it afterwards is **unknown**: nothing in the decompile does.
 
@@ -159,7 +159,7 @@ That the band's count and the manager's count can disagree is **inferred**: the 
 | `CanBreakStreak`, `CanStarPowerBeActivated`, `CanGainHealth`, `CanGainHealthFromNotes`, `CanLoseHealth` | return true (0x9B81D0) |
 | `CanStarPowerManuallyDeactivate` | returns false (0xAF94D0) |
 
-The hooks fall into groups by what they change. Song life: `OnSongSelected`, `OnSongStart`, `OnSongStartTrack`, `OnSongEnd`, `OnTimeUpdate`, `OnHitLogicComplete`. Score and streak: `GetMultiplier`, the three `GetScoreFor...NoteHit` and four `GetStreakFor...` hooks, `CanBreakStreak`, `OnStreakBreak`. Notes: the hit and miss hooks for each instrument, `OnOverhit`, `OnSustainStart`, `OnSustainEnd`, `OnHopoTapStrummed`, `OnVocalPhraseHit` and `OnVocalPhraseMiss`. Stage Power: `OnStarPowerActivated`, `OnStarPowerDeactivated`, `OnStarPowerAvailable`, `OnStarPowerPhraseHit`, `OnStarPowerPhraseMiss`, `GetPhraseBonusUnits`, `CanStarPowerBeActivated`, `CanStarPowerManuallyDeactivate`. Health: the five health checks and amounts above, plus `OnHealthGain` and `OnHealthLoss`. Tour: `GetTourStarsMultiplier`, `GetGoalPercentageModificationAmount`. Two more virtuals belong to subclasses, not `Actor`: `BossMod.GetModifiers` returns no modifier by default, and the two description-template getters of `CrowdDesire` return null (both 0xA2FA40).
+The hooks fall into groups by what they change. Song life: `OnSongSelected`, `OnSongStart`, `OnSongStartTrack`, `OnSongEnd`, `OnTimeUpdate`, `OnHitLogicComplete`. Score and streak: `GetMultiplier`, the three `GetScoreFor...NoteHit` and four `GetStreakFor...` hooks, `CanBreakStreak`, `OnStreakBreak`. Notes: the hit and miss hooks for each instrument, `OnOverhit`, `OnSustainStart`, `OnSustainEnd`, `OnHopoTapStrummed`, `OnVocalPhraseHit` and `OnVocalPhraseMiss`. Stage Power: `OnStarPowerActivated`, `OnStarPowerDeactivated`, `OnStarPowerAvailable`, `OnStarPowerPhraseHit`, `OnStarPowerPhraseMiss`, `GetPhraseBonusUnits`, `CanStarPowerBeActivated`, `CanStarPowerManuallyDeactivate`. Health: the three health checks (`CanGainHealth`, `CanGainHealthFromNotes`, `CanLoseHealth`) and the four amount hooks above, plus `OnHealthGain` and `OnHealthLoss`. Tour: `GetTourStarsMultiplier`, `GetGoalPercentageModificationAmount`. Three more virtuals belong to subclasses, not `Actor`: `BossMod.GetModifiers` returns no modifier by default, and the two description-template getters of `CrowdDesire` return null (both 0xA2FA40).
 
 ### How the engine calls them
 
@@ -252,7 +252,7 @@ In the normal mode, the amounts depend only on difficulty (`HealthBar.GetHealthO
 
 So easier difficulties gain more per hit and lose less per overhit, but lose more per miss. Hard differs from Expert only in its gains. The main page's [Failing paragraph](README.md#failing-and-no-fail) gives the Expert row.
 
-**On drums**, a hit gains once per pad press (`BaseHitLogic<DrumNoteGroup>.HitNote`, 0x3F53170). A miss loses once per missed note, not once per lane, though every missed lane is added to the missed count. The loss is the miss amount times `NoteMissMultiplier`, which is 1 unless Triple Threat raises it to 4 (`DrumsHitLogic.MissNote`, 0x4CA2310, which overrides the base copy and never calls it; `HealthBar.LoseHealthMiss`, 0x4C5EF50). An overhit loses through `HealthBar.LoseHealthOverhit` (0x4C5F040), called from `DrumsHitLogic.Overhit` (0x4CA2440). Drums never get the sustain health payout: only the guitar and gamepad sustain classes call `HealthBar.GainHealthSustainCompleted`.
+**On drums**, a hit gains once per pad press (`BaseHitLogic<DrumNoteGroup>.HitNote`, 0x3F53170). A miss loses once per missed note, not once per lane, though the missed count grows by the note's lane count (the decompile uses 1 instead when a flag on the hit logic is off; that flag was not looked up, `DrumsHitLogic.MissNote` lines 1574 to 1581 and 1731 of its decompiled file). The loss is the miss amount times `NoteMissMultiplier`, which is 1 unless Triple Threat raises it to 4 (`DrumsHitLogic.MissNote`, 0x4CA2310, which overrides the base copy and never calls it; `HealthBar.LoseHealthMiss`, 0x4C5EF50). An overhit loses through `HealthBar.LoseHealthOverhit` (0x4C5F040), called from `DrumsHitLogic.Overhit` (0x4CA2440). Drums never get the sustain health payout: only the guitar and gamepad sustain classes call `HealthBar.GainHealthSustainCompleted`.
 
 **In Judgements mode** the hit and miss amounts come from a table instead, chosen by difficulty, with one column per grade (`HealthBar.JudgementHealthValues`, built by `HealthBar..cctor`, 0x4C5FC60; read by `GainHealthNoteHit` 0x4C5E3B0 and `LoseHealthMiss` 0x4C5EF50). There is no Stage Power bonus, and the miss multiplier is ignored.
 
@@ -313,7 +313,7 @@ With Triple Threat held, a miss runs the instrument's miss hook four times, so G
 Each desire's constructor reads one count from the chart's `CampaignTrackData` (section 7), multiplies it by a factor chosen by the tour's venue, truncates it and stores it. The arithmetic is single-precision float. The tour's goal modifier (`TourStats.GoalPercentageModifier`) starts at 100 and then scales the stored goal:
 
 - A "must reach" goal is stored × modifier ÷ 100.
-- A "must stay under" goal is stored × (200 − modifier) ÷ 100, and a result below 2 becomes 1 (`CrowdDesire.ScaleThresholdByInvertedPercentageModifier`, 0x4C57CB0). So a "stay under" goal always allows at least one event.
+- A "must stay under" goal is stored × (200 − modifier) ÷ 100, and a result below 2 becomes 1 (`CrowdDesire.ScaleThresholdByInvertedPercentageModifier`, 0x4C57CB0). These desires are done while their counter is below the goal (`DesireMaxOverhit.IsCompleted`, 0x4CB6990), so the goal is never below 1, and a goal of 1 means the event must never happen.
 
 At the starting modifier of 100 both give the stored goal unchanged. The venue factors, for venue 0, 1, 2, 3 and any later venue:
 
@@ -355,7 +355,7 @@ At the end of a song (`Tour.FinishSong`, 0x4A33570), each completed desire with 
 | `DebuffReducedStartingCrowdEnergy` | `DebuffReducedStartingCrowdEnergy` | 1 | the bar starts 3 ticks lower |
 | `DebuffStreakLengthForMultiplier` | `DebuffStreakLenghtIncrement` | 2 | 2 more notes per multiplier step |
 | `DebuffCrowdEnergyRegenStreakRequirement` (0x4CB4880) | `DebuffCrowdEnergyRegenStreakRequirement` | 5 | health gains need 5 more streak |
-| `DebuffMinStreakToEarnScore` | `DebuffMinStreakToEarnScore` | 5 | notes score nothing below a 5 higher streak |
+| `DebuffMinStreakToEarnScore` | `DebuffMinStreakToEarnScore` | 5 | notes score nothing below a 5 higher streak (**inferred** from the field name; the reader was not found) |
 | `DebuffColorNoteScoreReduction` (0x4CB4800) | one lane of `PermanentLaneScoreDebuff` | 5 | a permanent 5-point cut on one lane |
 
 How the Stage Power debuffs change the meter is on [the main page, section 1](README.md#1-star-power-stage-power) and [the tour and modifiers page](tour-and-modifiers.md). Which debuff each desire gets, which lane the colour debuff picks, and where scoring subtracts it are **unverified**.
@@ -383,7 +383,7 @@ The record is converted to and from JSON for the server (`ToFinalStatsJson` 0x4C
 
 ### Accuracy
 
-**In the normal mode, accuracy is notes hit ÷ note count** (`BaseHitLogic.GetAccuracy`, 0x3F52840, the same for every instrument; 0 when the count is 0). Every hit counts the same, so an Okay counts as much as a Perfect. **In Judgements mode** it is the judgement score ÷ the best score possible on the notes resolved so far, so it is 0 until the first note resolves, and is left unset if that maximum is 0.
+**In the normal mode, accuracy is notes hit ÷ note count** (`BaseHitLogic.GetAccuracy`, 0x3F52840, read in its drums copy; 0 when the count is 0). Every hit counts the same, so an Okay counts as much as a Perfect. **In Judgements mode** it is the judgement score ÷ the best score possible on the notes resolved so far, so it is 0 until the first note resolves, and is left unset if that maximum is 0.
 
 ### The band record
 
@@ -391,7 +391,7 @@ The record is converted to and from JSON for the server (`ToFinalStatsJson` 0x4C
 
 ### Letter grades
 
-**Only Judgements mode has a letter grade.** The normal mode shows stars. The `LetterGrade` type is used nowhere else but the best-judgement record and its icons (`LetterGradeHelper.FromJudgementsAccuracy`, 0x4C69690; `PlayerResultStats.get_JudgementsLetter`; `ResultStats.get_BandJudgementsLetter`, which reads the band accuracy). The thresholds, from D to Perfect, are on [the main page's Judgements section](README.md#judgements-mode). The grade enum is Miss 0, Okay 1, Good 2, Great 3, Perfect 4; the letter enum runs D 0 to Perfect 8.
+**Only Judgements mode has a letter grade.** The normal mode shows stars. In the game's type dump, the `LetterGrade` type is used nowhere else but the best-judgement record and its icons (`LetterGradeHelper.FromJudgementsAccuracy`, 0x4C69690; `PlayerResultStats.get_JudgementsLetter`; `ResultStats.get_BandJudgementsLetter`, which reads the band accuracy). The thresholds, from D to Perfect, are on [the main page's Judgements section](README.md#judgements-mode). The grade enum is Miss 0, Okay 1, Good 2, Great 3, Perfect 4; the letter enum runs D 0 to Perfect 8.
 
 ## Still open
 
