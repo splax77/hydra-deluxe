@@ -183,6 +183,10 @@ int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag) {
 }
 
 void turn_safe_paths_on_once(Settings& s) {
+    if (s.last_run_version.empty()) {
+        s.safe_paths = true;
+        return;
+    }
     const std::optional<core::AppVersion> last = core::parse_version(s.last_run_version);
     if (last && !core::is_newer_version(*last, kLastSafePathsOffRelease)) s.safe_paths = true;
 }

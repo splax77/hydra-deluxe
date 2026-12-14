@@ -747,6 +747,9 @@ void AppState::finish_mode_switch() {
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
+    // After settings_error, which save_settings reads; before the store open,
+    // which takes these settings.
+    record_running_version();
     if (mode == app::GameMode::StageTour)
         set_stage_tour_install(search_stage_tour_install());
     start_store_open();
@@ -1361,6 +1364,16 @@ std::string available_text(const core::AppVersion& version) {
 
 std::string installer_log_path() { return join_folder(update_folder(), "setup.log"); }
 
+void AppState::record_running_version() {
+    const core::AppVersion running = core::running_version();
+    if (core::parse_version(settings.last_run_version) == running) return;
+    app::turn_safe_paths_on_once(settings);
+    committed_settings_.safe_paths = settings.safe_paths;
+    settings.last_run_version = core::version_text(running);
+    committed_settings_.last_run_version = settings.last_run_version;
+    save_settings();
+}
+
 void AppState::start_updates() {
     // The first start after any version change says so once. An empty value
     // is a first start, which has nothing to compare.
@@ -1369,13 +1382,7 @@ void AppState::start_updates() {
     if (!settings.last_run_version.empty() && last != running)
         set_update_phase(UpdateState::Phase::Updated,
                          "Updated to " + core::named_version(running) + ".");
-    if (last != running) {
-        app::turn_safe_paths_on_once(settings);
-        committed_settings_.safe_paths = settings.safe_paths;
-        settings.last_run_version = core::version_text(running);
-        committed_settings_.last_run_version = settings.last_run_version;
-        save_settings();
-    }
+    record_running_version();
     // The installer a declined start kept goes at the next start.
     try {
         std::error_code ec;

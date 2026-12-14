@@ -948,26 +948,32 @@ TEST_CASE("hydra_replay refuses --speed 0 and text, and pulls a speed outside th
     }
 }
 
-// --safe-paths turns the app's "Safe paths" setting on in the settings the
-// run builds, and dump and score record that setting; without the flag it
-// keeps the app's default. That default is on too, so the two runs record
-// the same value: what this shows is that neither run drops the setting.
-TEST_CASE("hydra_replay --safe-paths sets the Safe paths setting") {
+// --safe-paths and --no-safe-paths turn the app's "Safe paths" setting on and
+// off in the settings the run builds, and dump and score record that setting;
+// with neither the run keeps the app's default, which is on, so
+// --no-safe-paths is the flag that moves it.
+TEST_CASE("hydra_replay --safe-paths and --no-safe-paths set the Safe paths setting") {
     CliSandbox box("replay_safe_paths");
     const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
     const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
     const std::string out = (box.dir / "out.json").u8string();
     const bool default_safe_paths = hydra::app::Settings::defaults(hydra::app::GameMode::CloneHero).safe_paths;
+    REQUIRE(default_safe_paths);
 
+    struct Case {
+        const char* flag;  // nullptr: no flag
+        bool want;
+    };
     for (const char* command : {"dump", "score"}) {
-        for (const bool flag : {false, true}) {
+        for (const Case c : {Case{nullptr, default_safe_paths}, Case{"--no-safe-paths", false},
+                             Case{"--safe-paths", true}}) {
             std::vector<std::string> args = {command, "--chart", chart, "--out", out};
-            if (flag) args.push_back("--safe-paths");
+            if (c.flag) args.push_back(c.flag);
             const RunResult r = run_exe(replay, args);
-            INFO(command << (flag ? " --safe-paths" : "") << " printed: " << r.output);
+            INFO(command << " " << (c.flag ? c.flag : "(no flag)") << " printed: " << r.output);
             CHECK(r.exit_code == 0);
             if (r.exit_code != 0) continue;
-            CHECK(read_json_file(out)["safe_paths"].get<bool>() == (flag ? true : default_safe_paths));
+            CHECK(read_json_file(out)["safe_paths"].get<bool>() == c.want);
             std::error_code ec;
             fs::remove(fs::u8path(out), ec);
         }

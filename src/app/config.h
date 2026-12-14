@@ -497,10 +497,12 @@ inline constexpr core::AppVersion kLastSafePathsOffRelease{3, 5, 1};
 
 // The one-time switch for people who already had Hydra: turns `s`'s Safe
 // paths on when its last_run_version names kLastSafePathsOffRelease or an
-// earlier release. An empty last_run_version (a first start, which already
-// has the default) or one parse_version cannot read changes nothing.
-// AppState::start_updates calls it on the start that writes the running
-// version back, so it fires once per settings file.
+// earlier release, or is empty. Every load now records a version, so an
+// empty one comes from an earlier release that saved the file after a game
+// switch, or from a missing file, which already has the default. One
+// parse_version cannot read changes nothing. AppState::record_running_version
+// calls it on the load that writes the running version back, so it fires
+// once per settings file.
 void turn_safe_paths_on_once(Settings& s);
 
 // The label of the panel button that applies Settings::with_analysis_defaults.

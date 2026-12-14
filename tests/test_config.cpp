@@ -510,9 +510,12 @@ TEST_CASE("turn_safe_paths_on_once: on for a file an off-by-default release save
         CHECK_FALSE(switched(version_text(v), false));
         CHECK(switched(version_text(v), true));
     }
-    // No version (a first start, which has the default) and one parse_version
-    // cannot read change nothing.
-    for (const char* text : {"", "3.5", "3.5.1.0", "3.5.x", "later"}) {
+    // No version: a file an earlier release saved after a game switch, which
+    // never wrote one. It comes on.
+    CHECK(switched("", false));
+    CHECK(switched("", true));
+    // A version parse_version cannot read changes nothing.
+    for (const char* text : {"3.5", "3.5.1.0", "3.5.x", "later"}) {
         CAPTURE(text);
         CHECK_FALSE(switched(text, false));
         CHECK(switched(text, true));

@@ -1115,6 +1115,12 @@ private:
 
     // The updater's start-up work, which both constructors run.
     void start_updates();
+    // When the loaded settings file names a version other than the running
+    // one: the one-time Safe paths switch (app::turn_safe_paths_on_once),
+    // then the running version written back, both saved. Every load of a
+    // settings file runs it: start_updates at a start, finish_mode_switch
+    // after a game switch.
+    void record_running_version();
     // Whether the release the last check found is the one Skip this version
     // hid.
     bool found_release_skipped() const;
