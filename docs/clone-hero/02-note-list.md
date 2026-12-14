@@ -2,7 +2,7 @@
 
 This page covers how Clone Hero turns the chart's drum notes into the note list it scores.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-26.
+Last write-back: 2026-12-14.
 
 ## Cymbals and toms
 
@@ -252,13 +252,13 @@ Found: 2026-10-30, session b02ab3e6 (the reference build).
 
 ### NL-21 drums0dnoflip does not turn flip off in the game
 
-Rule: in the game `drums0dnoflip` counts as a span start (its 7th character is d), adds only a no-flip flag to notes that are not already Disco, and is too long to end an open drums0d span, so an earlier drums0d keeps flipping through it. Hydra reads it as flip off on purpose. This replaces the older reading "it looks only at the 7th character".
+Rule: in the game `drums0dnoflip` counts as a span start (its 7th character is d), adds only a no-flip flag to notes that are not already Disco, and is too long to end an open drums0d span, so an earlier drums0d keeps flipping through it. Hydra reads it as flip off on purpose. The November build 1.1.0.6161 does the same as 6142; build 1.0 differs (NL-83). This replaces the older reading "it looks only at the 7th character".
 Label: Proven in the game's code
-Evidence: `code/6142/disco_apply_215CD50.asm` lines 105 and 107 (the 7th character and the length 13), 137 to 148 (the compare with "dnoflip"), 223 (the end needs length 6) and 282 to 289 (Disco set, or the 0x40 flag only when Disco is clear); decompile lines 48364 to 48476. A video of a human full-combo run backs it: on 2026-09-27 a Pro Drums run of Periphery's Marigold scored 693,780 against Hydra's optimal of 664,700. A copy of the chart with the marker renamed (the copy was not kept), so flip stays on, matched the on-screen score at 101 readings, and its optimal is 693,980, 200 above the run (card 2026-09-28-1b0a7cd8). The run left no result file.
-Game code (6142): RVA `0x215CD50`, the listing above.
-Hydra: `is_disco_off_marker` in src/parse/song.cpp lines 328 to 334.
+Evidence: `code/6142/disco_apply_215CD50.asm` lines 105 and 107 (the 7th character and the length 13), 137 to 148 (the compare with "dnoflip"), 223 (the end needs length 6) and 282 to 289 (Disco set, or the 0x40 flag only when Disco is clear); decompile lines 48364 to 48476. A video of a human full-combo run backs it: on 2026-09-27 a Pro Drums run of Periphery's Marigold scored 693,780 against Hydra's optimal of 664,700. A copy of the chart with the marker renamed (the copy was not kept), so flip stays on, matched the on-screen score at 101 readings, and its optimal is 693,980, 200 above the run (card 2026-09-28-1b0a7cd8). The run left no result file. In build 6161 the same steps are `code/6161/disco_apply_2155A00.asm` lines 45 and 47 (the 7th character and the length 13), 87 (the compare with "dnoflip"), 157 and 160 (the end needs `drums` and length 6) and 218 to 224 (the flag edit).
+Game code (6142): RVA `0x215CD50`, the listing above. Build 6161: RVA `0x2155A00`, `code/6161/disco_apply_2155A00.asm`, and its end search RVA `0x21597B0`, `code/6161/disco_end_search_21597B0.asm`.
+Hydra: `is_disco_off_marker` in src/parse/song.cpp lines 394 to 400.
 Ruling: deliberate difference: "this is a bug in clone hero, not an intentional feature. it will be fixed in a future update." (card 2026-09-28-1b0a7cd8, 03:43 UTC); D19: "`drums0dnoflip` stays off (Hydra does not copy Clone Hero's bug)."
-Found: 2026-09-27, session 1b0a7cd8; re-read 2026-10-30 in session b02ab3e6 (the reference build).
+Found: 2026-09-27, session 1b0a7cd8; re-read 2026-10-30 in session b02ab3e6 (the reference build); build 6161 read 2026-12-14, session 2a1bdb5f.
 
 ### NL-22 Disco flip swaps red and yellow only with Pro Drums on
 
@@ -279,6 +279,16 @@ Game code (6142): not found: data, not code.
 Hydra: none.
 Ruling: none found.
 Found: 2026-09-27, session 1b0a7cd8; looked at again 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+### NL-83 In build 1.0, drums0dnoflip ends a disco span
+
+Rule: in 1.0 a mix event starts a disco span when its text ends in `d`, and the span ends at the next event of the same difficulty whose text does not end in `d`. So `drums0dnoflip` ends an open `drums0d` span, as `drums0` does, and Hydra's reading matches 1.0 here. 1.0 has no no-flip flag. Only TOM_YELLOW, CYM_YELLOW and TOM_RED notes get the Disco flag.
+Label: Proven in the game's code
+Evidence: `code/4045/disco_apply.cs` line 10 (the start needs a last character `d`), lines 17 to 31 with the helper at lines 57 to 67 (the end is the next same-difficulty event whose last character is not `d`), lines 32 to 37 (the end tick, or the last note plus 2) and lines 39 to 53 (the flag edit); `code/4045/disco_apply.md` says how the lines were made. The text `noflip` appears nowhere in the 1.0 decompile.
+Game code (4045): the disco method and its next-event helper, `code/4045/disco_apply.cs` lines 1 to 67.
+Hydra: `is_disco_on_marker` and `is_disco_off_marker` in src/parse/song.cpp lines 382 to 400.
+Ruling: none needed: Hydra follows 1.1 (ADR 0023), and this block records how 1.0 differs.
+Found: 2026-12-14, session 2a1bdb5f.
 
 ## 2x kick and the Double Kick setting
 
