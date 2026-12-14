@@ -66,6 +66,8 @@ inline void save(hydra::store::RecordStore& store, const std::string& song_id,
 inline void save_no_paths(hydra::store::RecordStore& store, const std::string& song_id) {
     hydra::HydraRecord empty;
     empty.sp_cap = hydra::kCloneHeroSpCap;
+    // Searched under the same settings it is filed under.
+    empty.safe_paths = settings().batch_run().settings.safe_paths;
     save(store, song_id, settings(), empty);
 }
 
