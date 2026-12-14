@@ -1234,6 +1234,24 @@ TEST_CASE("safe paths: a pinned window that reads short is refused as short, and
     hydra::pathbuilder::CoachList list;
     REQUIRE_NOTHROW(list = hydra::pathbuilder::coach_list(*holder, run, safe_settings(true)));
     CHECK(list.failure == hydra::pathbuilder::impossible_window_text("short", false));
+
+    // A path opened from a file is realized without Safe paths judging it, so
+    // its window that reads short stays in the player's list. Removing a
+    // later window keeps that one, and the removal is refused with the
+    // sentence for it, not thrown as a broken state. The holder's own windows
+    // run past the short one on Tapped Out's first such path; when they do
+    // not, there is no later window to remove and this part has nothing to
+    // check.
+    const std::vector<PinnedWindow> kept = pinned_windows(*holder);
+    if (kept.size() > short_at + 1) {
+        hydra::pathbuilder::ClickResult removed;
+        REQUIRE_NOTHROW(removed = hydra::pathbuilder::remove_window(
+                            graph, safe_settings(true), kept, kept.back().act_tick));
+        CHECK_FALSE(removed.windows.has_value());
+        CHECK(removed.detail.empty());
+        CHECK(removed.message.find(hydra::app::kSafePathsName) != std::string::npos);
+        CHECK(removed.message != std::string(hydra::app::kSomethingWentWrong));
+    }
 }
 
 // ---- the overlap check on a written chart ---------------------------------
