@@ -34,6 +34,7 @@
 #include "app/user_messages.h"  // settings_off_sentence
 #include "app_state_fixtures.h"
 #include "audio_chart_fixtures.h"
+#include "core/app_version.h"  // running_version, version_text
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "core/winstr.h"
@@ -181,6 +182,8 @@ TEST_CASE("a Stale converted record is replaced on click") {
     Settings settings;
     // Conversion files the old rows as Safe-paths-off rows (add_safe_paths_column).
     settings.safe_paths = false;
+    // A user already on this version keeps their Safe paths choice (turn_safe_paths_on_once).
+    settings.last_run_version = hydra::core::version_text(hydra::core::running_version());
     const hydra::app::AnalysisResult fresh =
         hydra::app::analyze_chart_file(song.notespath, settings.to_analysis_settings());
     REQUIRE(fresh.record.paths.size() > 1);  // so the converted record lacks some paths
