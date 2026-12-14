@@ -59,7 +59,7 @@ How Unity itself defines that clock's zero is outside the game's code (**unknown
 3. Else if the song's request names the empty venue, one of seven venues at random (`UnityEngine.Random.Range`): Steel and Sound, Dive Bar, Cathedral, Arena, Arena Ext, Skatepark and Gibson Garage (`LoadingRoutineHelpers._randomFallbackVenues`, bytes read from `global-metadata.dat`).
 4. Otherwise the venue in the request.
 
-This venue is the stage the player sees. It is not the chart's venue track ([section 2 of the main page](README.md#the-chart)), which is a list of timed cues covered in [section 6](#6-the-venue) below.
+This venue is the stage the player sees. It is not the chart's venue track ([section 2 of the main page](README.md#the-chart)), which is a list of timed cues covered in [section 10](#10-the-venue) below.
 
 ### The lead-in
 
@@ -102,3 +102,59 @@ No code draws or times a count-in. The count-in is an audio stem: `SongAudio` ma
 **The analytics record.** `GameplayAnalyticsReporter.TrySubmit` (0x4BB4260) sends one record per run to the game's own server, at most once. It sends nothing in offline mode, when the time in the song is under a millisecond, or when no local, non-bot player is left. The record holds the end time, the play time in milliseconds, the game type ("quickplay", "practice", "campaign" or "karaoke"; `ToGameType`, 0x4BB4010), the venue (`ToStageId`, 0x4BB4150) and one entry per local, non-bot player. Each entry holds the instrument, the difficulty, whether this is the first time on that instrument, the input device ("keyboard", "gamepad" or none; `ToInputDevice`, 0x4BB40B0), and two ids from the player's look. None of it reaches the score.
 
 The first-time flag has a side effect. `InstrumentPlayHistory.ConsumeFirstTime` (0x4B03E60) adds the instrument to a list kept in the settings file (`SettingsContainer.Analytics`). What it does after the add, a save call and its return value, is **unverified**.
+
+## 4. What the game sends to its server during a run
+
+The main page says no replay is saved on the PC and the run is streamed to the server instead ([What Hydra's numbers can be checked against](README.md#what-hydras-numbers-can-be-checked-against)). This is what that stream holds.
+
+**It is the players' inputs, sent about once a second.** The manager holds one input list per player (`_trackerInputs`). Each entry is a `GameInput` of 16 bytes: the stamped time in microseconds, the action number and a value. In `UpdateGameplayLogic` (0x4BC0CC0), once a second of song time has passed since the last send (`PERFORMANCE_FREQUENCY`, set to 1 second in the static constructor 0x4BC34C0), the manager calls `PerformanceServerJson.SendInputs` without waiting. `SendInputs` (state machine 0x4BDD340) skips the send if one is still running. Otherwise it copies each player's unsent inputs out, sends them, and removes the sent ones from the list.
+
+**Who fills the list.** `GameplayManager.SpawnPlayer` hands each player's list to the controller and on to the engine, which holds it beside a separate list of recorded inputs. That the engine adds each press to it is **inferred**; who calls the add is **unverified**.
+
+**The start.** `<StartPerformanceServer>d__253.MoveNext` (0x4BDE470) opens the stream with a header naming the host and the players. Each player's entry holds the account id, profile id, name, instrument, difficulty and note count. The stream's time-out is (chart end time × 2) ÷ song speed.
+
+**Pauses and the end.** Each resume sends the pause: its song time and its length in seconds (`PerformanceServerJson.AddPause`, 0x4BCF410). At the end, `<EndPerformanceServer>d__254.MoveNext` (0x4BD7870) calls `EndReplay` (state machine 0x4BD88D0) with the song id, the chart hash, the engine version 26102301 (`EngineConfig.ENGINE_VERSION`), the speed, the game mode, the end time and each player's stats. `EndReplay` also writes a metadata record with the performance id, party id, song id, song hash, engine version, song speed, replay length, game type, game mode and player count. The scout reports the server's reply is only logged (**unverified**).
+
+**The wire format is not in the decompile.** The bytes are written by `TrackingStreamSession` in `RebirthApiClient.Core.Track`, which is outside the game's own namespaces. It writes text through a `StreamWriter`, but the exact format is **unknown**. A binary variant, `PerformanceServerBinary`, exists but no caller of it was found, so it looks unused in this build (**inferred** from a search, not a proof).
+
+### Online play: when a player is dropped
+
+**A remote player who goes silent for 10 seconds of ping time is removed from the song.** `GameplayManager.DisconnectHandler` keeps, for each remote player, a `LastPing` time and a `Disconnected` flag. Its threshold is 10.0 seconds (the bits 0x41200000, set in its constructor 0x4BCDB60).
+
+- Every packet from a player sets their `LastPing` back to 0 (`Refresh`, 0x4BCD770, called by `GameplayManager.OnPacketReceived`, 0x4BBA740).
+- `TickAll` (0x4BCD930) adds one frame's time to every `LastPing`. It runs only in an online room, and at most once per 0.04 s of song time (`ONLINE_UPDATE_THRESHOLD`, the double at RVA 0x62D3760).
+- When a remote player's `LastPing` passes 10, `HandlePotentialDisconnect` (0x4BB8C20) removes them from the song and shows a "disconnected" notice.
+- If packets from that player start again, `OnPacketReceived` puts them back with their saved input list and shows a "reconnected" notice.
+
+**Inferred:** a tick adds only one frame's time but comes at most every 0.04 s, so above about 25 frames per second the real wait is longer than 10 s. At 60 frames per second it is about 30 s. This follows from the two rules above; it was not run.
+
+The gameplay scene's `GameplayNetworkErrorHandler` shows the dialogs for a new party leader, a lost host, a party that is gone, and a failed load (`OnHostChanged` 0x4BC46B0, `HandleServerError` 0x4BC41F0, `HandleLoadFailed` 0x4BC4200). None of them changes a score or a time.
+
+## 5. Calibration
+
+[Section 6 of the main page](README.md#calibration) says the player's input calibration is stored per device in whole milliseconds and that the audio and video calibration do not move the press stamp. Section 1 above shows where the audio and video calibration go instead: into `SongTime`, `VisualTime`, the audio sync and the song's end test.
+
+### Where the input calibration is kept
+
+**The number is stored under the device's layout name, not per physical device.** `PlayerExtensions.GetInputCalibrationMilliseconds` (0x4B0CAE0) takes the player's main device, reads its Unity layout name (the name of the kind of device, such as a gamepad or keyboard layout), and looks that up in the profile's `InputCalibration` dictionary. A missing name gives 0. `SetInputCalibrationMilliseconds` (0x4B0D350) writes under the same name. `GetInputCalibration` (0x4B0CB60) divides by 1000.0 (the double at RVA 0x62D2E88) to give seconds. So two kits that show up under the same layout name share one number (**inferred** from the key).
+
+**With a MIDI kit paired, play comes from the kit but the calibration comes from the main device.** Each player has a main input set and an optional paired MIDI set. `InputManager.GetPreferredInputs` (0x497D960) returns the MIDI set when there is one, else the main set (read again for this page). `PlayerInputs.SendGameplayInput` (0x49A82F0) drops any press that does not come from that preferred set. So with a MIDI kit paired, presses from the keyboard or gamepad are dropped. But the calibration getter reads only the main device (`PlayerExtensions.GetDevice`, 0x4B0C990). So the kit is calibrated with the number stored under the main device's layout name. That the second item of the pair is the MIDI set rests on the method names; the tuple has no item names in the dump.
+
+The microphone has its own latency setting, `MicrophoneInputLatency`, in the profile's microphone settings. It is a separate field from the input calibration.
+
+### The calibration minigame
+
+**It measures the offset with the same stamping code the game judges with.** `CalibrationMinigame` loads the song `calibration_track` into its own song player (`LoadCalibrationChart`, 0x4B7AFA0). `HandleInput` (0x4B7A800) stamps each press with `SongPlayer.TranslateInputTimestamp` (0x48FCB20), as gameplay does.
+
+**Which note a press counts for.** It steps through the calibration chart's notes one by one. The scout reads them as the guitar Expert track (**unverified**). A press counts for the current note when it falls between halfway back to the previous note and halfway on to the next. The sample is the press time minus the note time. The screen shows it in milliseconds under `Menu.Calibration.Minigame.Hit`.
+
+**Turning samples into an offset.** `CalibrationUtils.CrunchSamples` (0x4A59870):
+
+1. It takes the median of the samples.
+2. It takes the median distance of the samples from that median and multiplies it by a scene value. A second scene value sets a floor. The larger of the two is the cut-off.
+3. It throws away every sample at or beyond the cut-off from the median.
+4. If fewer than 16 samples are left (`MINIMUM_SAMPLE_COUNT`), there is no result. Otherwise the offset is the mean of the kept samples.
+
+The two scene values are **unknown**. When the spread of the kept samples is above another scene value, the screen shows `Menu.Calibration.Minigame.ResultHighVariance` instead. `AcceptResults` (0x4B7A5E0) writes the result to a setting picked in the scene, so whether a given minigame sets the input, audio or video number is **unknown**.
+
+**The calibration screens hide the score.** `AdjustTab.ResetInputTestState` (0x4B78EF0), `AdjustTab.StartTestingInputs` (0x4B79290), `InputDeviceCalibrationAdjust.ResetState` (0x4BA17E0) and its `ResetInputTestState` (0x4BA15A0) set the highway's HUD to show only the judgements, the hit window, the accuracy meter and the accuracy stats (the value 3840, `HUD_VISIBILITY` in the dump).
