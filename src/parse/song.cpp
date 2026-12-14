@@ -405,38 +405,166 @@ std::optional<MixEvent> parse_mix_event(std::string_view text) {
     return MixEvent{*number, std::string(v)};
 }
 
+// The parts of `s` cut at every `sep`, empty parts kept, as .NET's
+// String.Split(char[]) gives them.
+std::vector<std::string_view> split_at(std::string_view s, char sep) {
+    std::vector<std::string_view> parts;
+    size_t from = 0;
+    for (size_t at = s.find(sep); at != std::string_view::npos; at = s.find(sep, from)) {
+        parts.push_back(s.substr(from, at - from));
+        from = at + 1;
+    }
+    parts.push_back(s.substr(from));
+    return parts;
+}
+
+// Clone Hero 1.0's .chart mix reader (NL-84, code/4045/mix_readers.cs lines 1
+// to 16): the mix event `text` spells, or nothing. `text` is the line's text
+// as 1.0 cuts it (chart_text_ch10). 1.0 refuses the whole chart when the
+// number does not read; Hydra reads no marker there instead.
+std::optional<MixEvent> parse_mix_event_ch10_chart(std::string_view text) {
+    if (!starts_with(text, "mix") && !starts_with(text, "[mix")) return std::nullopt;
+    if (text.find("drums") == std::string_view::npos) return std::nullopt;
+    const std::vector<std::string_view> parts = split_at(text, '_');
+    if (parts.size() != 3) return std::nullopt;
+    const std::optional<int32_t> number = dotnet_int32(parts[1]);
+    if (!number) return std::nullopt;
+    std::string_view body = parts[2];
+    if (ends_with(body, "]")) body.remove_suffix(1);
+    return MixEvent{*number, std::string(body)};
+}
+
+// Clone Hero 1.0's .mid mix reader (NL-84, code/4045/mix_readers.cs lines 20
+// and 26 to 33): the mix event a drum track's raw text spells, or nothing.
+// 1.0 refuses the whole chart when the number does not read or the third part
+// is shorter than 5 characters; Hydra reads no marker there instead.
+std::optional<MixEvent> parse_mix_event_ch10_mid(std::string_view text) {
+    if (text.size() <= 5 || !starts_with(text, "[mix ")) return std::nullopt;
+    const std::vector<std::string_view> parts = split_at(text.substr(1, text.size() - 2), ' ');
+    if (parts.size() != 3) return std::nullopt;
+    const std::optional<int32_t> number = dotnet_int32(parts[1]);
+    if (!number || parts[2].size() < 5) return std::nullopt;
+    if (parts[2].substr(0, 5) != "drums" || parts[0] != "mix") return std::nullopt;
+    return MixEvent{*number, std::string(parts[2])};
+}
+
+// One E line of a .chart drum section, with its text as each game version's
+// .chart reader cuts it (DiscoSections::add_chart).
+struct ChartText {
+    int64_t tick = 0;
+    // The text after "E", trimmed: what 1.1 hands its mix parser (NL-19).
+    std::string trimmed;
+    // The text 1.0 cuts from the line (chart_text_ch10), or nothing when 1.0
+    // does not read the line as an E line.
+    std::optional<std::string> cut;
+};
+
 // One difficulty's disco sections: the one owner of "is this tick inside a
 // disco section of this difficulty", for both formats. A reader hands it every
 // text the game would test as a mix event, in the order the game adds them to
 // the difficulty's list, then calls finish() before it asks about any chord,
-// because a section's end is searched over the whole list (NL-20).
+// because a section's end is searched over the whole list (NL-20, NL-83).
 //
-// `rule` is the game version the run follows. Both versions read by Clone
-// Hero 1.1's rule here (NL-17 to NL-21).
+// `rule` is the game version the run follows: Clone Hero 1.1's mix reading
+// and sections (NL-17 to NL-21) under FillDeadlineRule::Ch11, and Clone Hero
+// 1.0's (NL-83, NL-84) under FillDeadlineRule::Ch10.
 class DiscoSections {
 public:
     DiscoSections(Difficulty difficulty, FillDeadlineRule rule)
         : difficulty_(difficulty_chart_codes(difficulty).mix_digit - '0'), rule_(rule) {}
 
-    // A text event at `tick`: a .chart E line's whole trimmed text (NL-19), or
-    // a .mid drum track's raw text (NL-17). Both game readers hand the text to
-    // the mix parser only when it starts with `[mix` or `mix`, and keep the
-    // event only for the difficulty it names.
-    void add(int64_t tick, std::string_view text) {
-        if (!starts_with(text, "[mix") && !starts_with(text, "mix")) return;
-        std::optional<MixEvent> mix = parse_mix_event(text);
-        if (!mix || mix->difficulty != difficulty_) return;
+    // A .mid drum track's text event at `tick`, raw (NL-17, NL-84).
+    void add_mid(int64_t tick, std::string_view text) {
+        keep(tick, rule_ == FillDeadlineRule::Ch10 ? parse_mix_event_ch10_mid(text)
+                                                   : parse_mix_event_ch11(text));
+    }
+
+    // A .chart drum section's E line (NL-19, NL-84). 1.1 reads its trimmed
+    // text, and 1.0 the text its own reader cuts.
+    void add_chart(const ChartText& line) {
+        if (rule_ == FillDeadlineRule::Ch10) {
+            keep(line.tick, line.cut ? parse_mix_event_ch10_chart(*line.cut) : std::nullopt);
+        } else {
+            keep(line.tick, parse_mix_event_ch11(line.trimmed));
+        }
+    }
+
+    // Works out the sections from every event added, by the rule's version.
+    void finish() {
+        spans_.clear();
+        if (rule_ == FillDeadlineRule::Ch10) {
+            finish_ch10();
+        } else {
+            finish_ch11();
+        }
+    }
+
+    // Whether a note at `tick` lies inside a section: from its start tick to its
+    // end tick minus 1, both included (NL-20, NL-83).
+    bool covers(int64_t tick) const {
+        for (const Span& s : spans_)
+            if (tick >= s.first && tick <= s.last) return true;
+        return false;
+    }
+
+private:
+    struct Event {
+        int64_t tick;
+        std::string body;
+    };
+    struct Span {
+        int64_t first;
+        int64_t last;
+    };
+
+    // Clone Hero 1.1 hands a text to its mix parser only when it starts with
+    // `[mix` or `mix`, in both formats (NL-17, NL-19).
+    static std::optional<MixEvent> parse_mix_event_ch11(std::string_view text) {
+        if (!starts_with(text, "[mix") && !starts_with(text, "mix")) return std::nullopt;
+        return parse_mix_event(text);
+    }
+
+    // Both versions keep an event only for the difficulty it names (NL-17,
+    // NL-84). 1.0 reads a section edge from a text's last character, which an
+    // empty text lacks; what the game does with one was not read, so Hydra
+    // keeps no empty text.
+    void keep(int64_t tick, std::optional<MixEvent> mix) {
+        if (!mix || mix->difficulty != difficulty_ || mix->body.empty()) return;
         events_.push_back({tick, std::move(mix->body)});
     }
 
-    // Works out the sections from every event added (NL-20, NL-21). A text with
-    // `d` 7th starts one, unless it reads `dnoflip` there: that start gives its
-    // notes only the no-flip flag, which no step that swaps notes reads
-    // (NL-22). A section ends at the next text of exactly 6 characters, so a
-    // longer one never ends it. With no end it runs to the last note's tick
+    // Clone Hero 1.0's sections (NL-83, code/4045/disco_apply.cs): a text
+    // ending in `d` starts one, unless its tick lies before the end of the
+    // section found last; it ends at the next text that does not end in `d`,
+    // so `drums0dnoflip` ends one. With no end it runs to the last note's tick
     // plus 2, which covers every note from its start.
-    void finish() {
-        spans_.clear();
+    void finish_ch10() {
+        int64_t last_end = 0;
+        for (size_t i = 0; i < events_.size(); ++i) {
+            const Event& start = events_[i];
+            if (start.body.back() != 'd' || start.tick < last_end) continue;
+            int64_t end = std::numeric_limits<int64_t>::max();
+            for (size_t j = i + 1; j < events_.size(); ++j) {
+                if (events_[j].body.back() != 'd') {
+                    end = events_[j].tick;
+                    break;
+                }
+            }
+            last_end = end;
+            const int64_t last = end == std::numeric_limits<int64_t>::max() ? end : end - 1;
+            // The range helper finds nothing when the end is not past the
+            // start (code/4045/disco_range.cs line 3).
+            if (last >= start.tick) spans_.push_back({start.tick, last});
+        }
+    }
+
+    // Clone Hero 1.1's sections (NL-20, NL-21). A text with `d` 7th starts
+    // one, unless it reads `dnoflip` there: that start gives its notes only the
+    // no-flip flag, which no step that swaps notes reads (NL-22). A section
+    // ends at the next text of exactly 6 characters, so a longer one never
+    // ends it. With no end it runs to the last note's tick plus 2, which covers
+    // every note from its start.
+    void finish_ch11() {
         for (size_t i = 0; i < events_.size(); ++i) {
             const std::string& body = events_[i].body;
             if (body.size() < 7 || body[6] != 'd') continue;
@@ -454,25 +582,8 @@ public:
         }
     }
 
-    // Whether a note at `tick` lies inside a section: from its start tick to its
-    // end tick minus 1, both included.
-    bool covers(int64_t tick) const {
-        for (const Span& s : spans_)
-            if (tick >= s.first && tick <= s.last) return true;
-        return false;
-    }
-
-private:
-    struct Event {
-        int64_t tick;
-        std::string body;
-    };
-    struct Span {
-        int64_t first;
-        int64_t last;
-    };
     int difficulty_;
-    [[maybe_unused]] FillDeadlineRule rule_;
+    FillDeadlineRule rule_;
     std::vector<Event> events_;
     std::vector<Span> spans_;
 };
@@ -1482,7 +1593,7 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
             int64_t at = 0;
             for (const Message& msg : track.messages) {
                 at += msg.time;
-                if (msg.str_attr == Message::StrAttr::Text) disco_->add(at, msg.str);
+                if (msg.str_attr == Message::StrAttr::Text) disco_->add_mid(at, msg.str);
             }
         }
         disco_->finish();
@@ -1828,9 +1939,9 @@ private:
     // and the events section as its practice sections in file order; each is
     // unset when the file has no closed section of that name.
     std::optional<std::vector<ChartLine>> drum_lines_;
-    // The same drum section's text events as (tick, the E line's trimmed
-    // text), in file order: what DiscoSections is filled from.
-    std::vector<std::pair<int64_t, std::string>> drum_texts_;
+    // The same drum section's E lines, in file order: what DiscoSections is
+    // filled from.
+    std::vector<ChartText> drum_texts_;
     std::optional<std::vector<SongSection>> event_sections_;
     // The events section's first end event (Song::end_event_tick).
     std::optional<int64_t> event_end_tick_;
@@ -1933,6 +2044,22 @@ std::string_view next_chart_line(std::string_view text, size_t& pos) {
     return line;
 }
 
+// The text Clone Hero 1.0's .chart reader cuts from a track line (NL-84,
+// code/4045/chart_mix_text.cs lines 3, 10, 11 and 49 to 61): from five
+// characters past the tick's last digit to the first '\r' or '\n', nothing
+// trimmed. `tick` is the line's tick, a view into `text`. Nothing when the
+// fourth of those five characters is not the `E` that makes it an E line in
+// 1.0; an empty text when the line ends inside the five.
+std::optional<std::string> chart_text_ch10(std::string_view text, std::string_view tick) {
+    const size_t after_tick = static_cast<size_t>(tick.data() - text.data()) + tick.size();
+    size_t line_end = text.find_first_of("\r\n", after_tick);
+    if (line_end == std::string_view::npos) line_end = text.size();
+    if (after_tick + 3 >= line_end || text[after_tick + 3] != 'E') return std::nullopt;
+    const size_t from = after_tick + 5;
+    if (from >= line_end) return std::string();
+    return std::string(text.substr(from, line_end - from));
+}
+
 // The line that closes a section, for load_sections and the count below.
 constexpr std::string_view kSectionCloseLine = "}";
 
@@ -1969,7 +2096,7 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data,
     bool in_drum_section = false;  // any difficulty's (is_chart_drum_section)
     std::optional<ChartSection> whole;
     std::vector<ChartLine> drums;
-    std::vector<std::pair<int64_t, std::string>> drum_texts;
+    std::vector<ChartText> drum_texts;
     std::vector<SongSection> events;
     std::optional<int64_t> events_end;
     // Every section's latest note end (an N line's tick plus its sustain,
@@ -2058,10 +2185,12 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data,
                     const ChartLine l = classify_chart_line(lhs, rhs, nullptr);
                     take_note_end(l);
                     if (keep == Keep::Drums && l.kind != LineKind::Prop) drums.push_back(l);
-                    // An E line's text goes whole, trimmed, to the game's mix
-                    // test (NL-19); `rhs` starts with the "E" word here.
+                    // An E line goes to the disco sections with its text cut
+                    // as each game version cuts it; `rhs` starts with the "E"
+                    // word here, and `lhs` is the tick.
                     if (keep == Keep::Drums && l.kind == LineKind::Event)
-                        drum_texts.emplace_back(l.tick, std::string(trim_view(rhs.substr(1))));
+                        drum_texts.push_back({l.tick, std::string(trim_view(rhs.substr(1))),
+                                              chart_text_ch10(text, lhs)});
                     // The chart's two flags come from every difficulty's drum
                     // section, as Clone Hero's .chart loader shares them
                     // across its drum tracks (CR-18): a fifth-pad note raises
@@ -2307,7 +2436,7 @@ Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
     // Every text event of the drum section, in file order, before any chord,
     // since a section's end may come after the notes it covers.
     disco_.emplace(difficulty, fills_rule_);
-    for (const auto& [tick, text] : drum_texts_) disco_->add(tick, text);
+    for (const ChartText& line : drum_texts_) disco_->add_chart(line);
     disco_->finish();
 
     // Each difficulty is its own section ("ExpertDrums", "HardDrums", ...);

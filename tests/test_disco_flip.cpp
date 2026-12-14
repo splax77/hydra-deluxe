@@ -4,6 +4,7 @@
 #include "doctest.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -171,24 +172,40 @@ std::vector<bool> swapped(const Song& song, const std::vector<Hit>& hits) {
     return out;
 }
 
-// The swaps in both formats, Pro Drums on, under Clone Hero 1.1's rule.
-// `mid_marks` and `chart_marks` hold the same markers in each format's
-// usual spelling.
+// An Expert reading with Pro Drums on or off.
+ChartReading expert_reading(bool pro) {
+    ChartReading reading{Difficulty::Expert};
+    reading.prodrums = pro;
+    return reading;
+}
+
+// The swaps of one Expert chart in one format, loaded under `rule`.
+std::vector<bool> mid_swaps(FillDeadlineRule rule, const std::vector<Mark>& marks,
+                            const std::vector<Hit>& hits, bool pro = true) {
+    return swapped(load_songbytes_mid(expert_mid(marks, hits), expert_reading(pro),
+                                      core::default_rules(), rule),
+                   hits);
+}
+std::vector<bool> chart_swaps(FillDeadlineRule rule, const std::vector<Mark>& marks,
+                              const std::vector<Hit>& hits, bool pro = true) {
+    return swapped(load_songbytes_chart(expert_chart(marks, hits), expert_reading(pro),
+                                        core::default_rules(), rule),
+                   hits);
+}
+
+// The swaps in both formats, Pro Drums on, under `rule` (Clone Hero 1.1's
+// unless named). `mid_marks` and `chart_marks` hold the same markers in each
+// format's usual spelling.
 void check_both(const std::vector<Mark>& mid_marks, const std::vector<Mark>& chart_marks,
-                const std::vector<Hit>& hits, const std::vector<bool>& want) {
-    const ChartReading reading{Difficulty::Expert};
-    REQUIRE(reading.prodrums);
+                const std::vector<Hit>& hits, const std::vector<bool>& want,
+                FillDeadlineRule rule = FillDeadlineRule::Ch11) {
     {
         INFO(".mid");
-        CHECK(swapped(load_songbytes_mid(expert_mid(mid_marks, hits), reading,
-                                         core::default_rules(), FillDeadlineRule::Ch11),
-                      hits) == want);
+        CHECK(mid_swaps(rule, mid_marks, hits) == want);
     }
     {
         INFO(".chart");
-        CHECK(swapped(load_songbytes_chart(expert_chart(chart_marks, hits), reading,
-                                           core::default_rules(), FillDeadlineRule::Ch11),
-                      hits) == want);
+        CHECK(chart_swaps(rule, chart_marks, hits) == want);
     }
 }
 
@@ -206,8 +223,9 @@ std::vector<Mark> chart_marks(const std::vector<std::pair<uint32_t, std::string>
 }
 
 void check_bodies(const std::vector<std::pair<uint32_t, std::string>>& bodies,
-                  const std::vector<Hit>& hits, const std::vector<bool>& want) {
-    check_both(mid_marks(bodies), chart_marks(bodies), hits, want);
+                  const std::vector<Hit>& hits, const std::vector<bool>& want,
+                  FillDeadlineRule rule = FillDeadlineRule::Ch11) {
+    check_both(mid_marks(bodies), chart_marks(bodies), hits, want, rule);
 }
 
 }  // namespace
@@ -273,6 +291,176 @@ TEST_CASE("disco 1.1: a marker naming another difficulty changes nothing here") 
     const std::vector<Mark> chart = {{0, "mix_3_drums0d"}, {100, "mix_2_drums0"},
                                      {300, "mix_3_drums0"}, {400, "mix_2_drums0d"}};
     check_both(mid, chart, {{50, 'R'}, {200, 'R'}, {500, 'R'}}, {true, true, false});
+}
+
+// ---- Clone Hero 1.0's rule (NL-83, NL-84), under FillDeadlineRule::Ch10 ---
+//
+// The same Expert charts, loaded with Pro Drums on under the 1.0 rule. Each
+// case names the block its answer comes from.
+
+namespace {
+
+constexpr FillDeadlineRule kCh10 = FillDeadlineRule::Ch10;
+
+const Diff& diff_row(Difficulty d) {
+    for (const Diff& x : kDiffs)
+        if (x.d == d) return x;
+    FAIL("no row for the difficulty in the literal table");
+    return kDiffs[0];
+}
+
+}  // namespace
+
+TEST_CASE("disco 1.0: a .chart marker splits at underscores") {
+    // NL-84: the text must split at underscores into exactly three parts, and
+    // one trailing ] comes off the third.
+    const std::vector<std::pair<std::string, bool>> spellings = {
+        {"mix_3_drums0d", true}, {"[mix_3_drums0d]", true}, {"mix 3 drums0d", false}};
+    for (const auto& [text, reads] : spellings) {
+        CAPTURE(text);
+        CHECK(chart_swaps(kCh10, {{0, text}}, {{0, 'R'}}) == std::vector<bool>{reads});
+    }
+}
+
+TEST_CASE("disco 1.0: a .mid marker starts with [mix and splits at single spaces") {
+    // NL-84: the text must start with "[mix ", lose its first and last
+    // character, and split at single spaces into exactly three parts.
+    const std::vector<std::pair<std::string, bool>> spellings = {
+        {"[mix 3 drums0d]", true}, {"mix_3_drums0d", false}, {"[mix  3 drums0d]", false}};
+    for (const auto& [text, reads] : spellings) {
+        CAPTURE(text);
+        CHECK(mid_swaps(kCh10, {{0, text}}, {{0, 'R'}}) == std::vector<bool>{reads});
+    }
+}
+
+TEST_CASE("disco 1.0: dnoflip ends the section") {
+    // NL-83: a section ends at the next text that does not end in d, and
+    // drums0dnoflip ends in p.
+    check_bodies({{0, "drums0d"}, {100, "drums0dnoflip"}},
+                 {{50, 'R'}, {200, 'R'}, {250, 'Y'}}, {true, false, false}, kCh10);
+}
+
+TEST_CASE("disco 1.0: a text ending in d starts a section and any other text ends it") {
+    // NL-83: only the last character counts, so drumsd starts a section here.
+    for (const std::string start : {"drums0d", "drumsd"}) {
+        CAPTURE(start);
+        check_bodies({{0, start}}, {{50, 'R'}}, {true}, kCh10);
+    }
+    for (const std::string end : {"drums0", "drums0easy"}) {
+        CAPTURE(end);
+        check_bodies({{0, "drums0d"}, {100, end}}, {{50, 'R'}, {150, 'R'}}, {true, false}, kCh10);
+    }
+}
+
+TEST_CASE("disco 1.0: a section with no end runs through the last note") {
+    // NL-83: with no end the section ends two ticks after the last note.
+    check_bodies({{100, "drums0d"}}, {{50, 'R'}, {150, 'R'}, {300, 'Y'}, {900, 'R'}},
+                 {false, true, true, true}, kCh10);
+}
+
+TEST_CASE("disco: the 1.0 setting reaches the section rule") {
+    // One chart under both rules. drums0dnoflip ends the first section in 1.0
+    // (NL-83) and not in 1.1 (NL-21), so the note at 200 swaps only in 1.1.
+    // drumsd starts a section in 1.0 and is too short to start one in 1.1
+    // (NL-20), so the note at 500 swaps only in 1.0.
+    const std::vector<std::pair<uint32_t, std::string>> bodies = {
+        {0, "drums0d"}, {100, "drums0dnoflip"}, {300, "drums0"}, {400, "drumsd"}, {600, "drums0"}};
+    const std::vector<Hit> hits = {{50, 'R'}, {200, 'R'}, {500, 'R'}, {700, 'R'}};
+    {
+        INFO("1.1");
+        check_bodies(bodies, hits, {true, true, false, false}, FillDeadlineRule::Ch11);
+    }
+    {
+        INFO("1.0");
+        check_bodies(bodies, hits, {true, false, true, false}, kCh10);
+    }
+}
+
+TEST_CASE("disco 1.0: the flag swaps red and yellow only on Pro Drums") {
+    // NL-83: a red tom becomes a yellow cymbal, and a yellow tom or yellow
+    // cymbal becomes a red tom, only on Pro Drums. The .chart's yellow is a tom
+    // and the .mid's a cymbal, so both yellows are covered.
+    const std::vector<std::pair<uint32_t, std::string>> bodies = {{0, "drums0d"}};
+    const std::vector<Hit> hits = {{50, 'R'}, {60, 'Y'}};
+    const auto check_swap = [](const Song& song) {
+        REQUIRE(song.sequence.size() == 2);
+        const std::optional<ChordNote> red = song.sequence[0].chord.at(NoteColor::Yellow);
+        const std::optional<ChordNote> yellow = song.sequence[1].chord.at(NoteColor::Red);
+        REQUIRE(red.has_value());
+        REQUIRE(yellow.has_value());
+        CHECK(red->cymbaltype == NoteCymbalType::Cymbal);
+        CHECK(yellow->cymbaltype == NoteCymbalType::Normal);
+    };
+    {
+        INFO(".mid");
+        check_swap(load_songbytes_mid(expert_mid(mid_marks(bodies), hits), expert_reading(true),
+                                      core::default_rules(), kCh10));
+        CHECK(mid_swaps(kCh10, mid_marks(bodies), hits, false) == std::vector<bool>{false, false});
+    }
+    {
+        INFO(".chart");
+        check_swap(load_songbytes_chart(expert_chart(chart_marks(bodies), hits),
+                                        expert_reading(true), core::default_rules(), kCh10));
+        CHECK(chart_swaps(kCh10, chart_marks(bodies), hits, false) ==
+              std::vector<bool>{false, false});
+    }
+}
+
+TEST_CASE("disco 1.0: the start tick is inside a section and the end tick is not") {
+    // NL-83: a note on the start tick is inside, and one on the end tick is not.
+    check_bodies({{100, "drums0d"}, {200, "drums0"}},
+                 {{99, 'R'}, {100, 'R'}, {199, 'R'}, {200, 'R'}}, {false, true, true, false},
+                 kCh10);
+}
+
+TEST_CASE("disco 1.0: a number that does not read, or a short .mid third part, is no marker") {
+    // NL-84: 1.0 refuses the whole chart on these texts. Hydra loads the chart
+    // and reads no marker in their place, so the open section runs on.
+    const std::vector<Hit> hits = {{50, 'R'}, {150, 'R'}};
+    for (const std::string bad : {"[mix x drums0]", "[mix 3 drum]"}) {
+        CAPTURE(bad);
+        CHECK(mid_swaps(kCh10, {{0, "[mix 3 drums0d]"}, {100, bad}}, hits) ==
+              std::vector<bool>{true, true});
+    }
+    CHECK(chart_swaps(kCh10, {{0, "mix_3_drums0d"}, {100, "mix_x_drums0"}}, hits) ==
+          std::vector<bool>{true, true});
+}
+
+TEST_CASE("disco 1.0: a .chart text is cut five characters past the tick, untrimmed") {
+    // NL-84: the text runs from just after " = E " to the line's end, with
+    // nothing trimmed. A second space after E makes it start with a space, so
+    // it is no marker; a trailing space makes its last character a space, so
+    // it ends a section instead of starting one. 1.1 trims both (NL-19).
+    const std::vector<Hit> one = {{50, 'R'}};
+    CHECK(chart_swaps(kCh10, {{0, " mix_3_drums0d"}}, one) == std::vector<bool>{false});
+    CHECK(chart_swaps(FillDeadlineRule::Ch11, {{0, " mix_3_drums0d"}}, one) ==
+          std::vector<bool>{true});
+    const std::vector<Mark> trailing = {{0, "mix_3_drums0d"}, {100, "mix_3_drums0d "}};
+    const std::vector<Hit> two = {{50, 'R'}, {150, 'R'}};
+    CHECK(chart_swaps(kCh10, trailing, two) == std::vector<bool>{true, false});
+    CHECK(chart_swaps(FillDeadlineRule::Ch11, trailing, two) == std::vector<bool>{true, true});
+    // NL-84: the number is read as a whole number with spaces and a sign
+    // allowed, so each of these names Expert.
+    for (const std::string text : {"mix_03_drums0d", "mix_+3_drums0d", "mix_ 3 _drums0d"}) {
+        CAPTURE(text);
+        CHECK(chart_swaps(kCh10, {{0, text}}, one) == std::vector<bool>{true});
+    }
+}
+
+TEST_CASE("disco 1.0: a .chart marker counts only in its own section, naming its own difficulty") {
+    // NL-84: a marker naming Hard in the Expert section does nothing there,
+    // neither ending Expert's section nor starting one.
+    CHECK(chart_swaps(kCh10, {{0, "mix_3_drums0d"}, {100, "mix_2_drums0"}, {300, "mix_3_drums0"},
+                              {400, "mix_2_drums0d"}},
+                      {{50, 'R'}, {200, 'R'}, {500, 'R'}}) == std::vector<bool>{true, true, false});
+    // A marker naming Expert in the Hard section does nothing to Expert.
+    const std::string sections =
+        testchart::section(diff_row(Difficulty::Hard).section, testchart::line(0, "E mix_3_drums0d")) +
+        testchart::section(expert().section, testchart::line(50, "N 1 0"));
+    const Song song = load_songbytes_chart(testchart::chart_bytes(sections), expert_reading(true),
+                                           core::default_rules(), kCh10);
+    REQUIRE(song.sequence.size() == 1);
+    CHECK_FALSE(song.sequence[0].chord.at(NoteColor::Yellow).has_value());
 }
 
 TEST_CASE("disco: Band Like That keeps its lower difficulties' hi-hat on yellow") {
