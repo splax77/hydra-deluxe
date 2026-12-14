@@ -196,3 +196,224 @@ In plain words: inside one kind, a song needs any one of its matching boxes tick
 ### Categories
 
 `CategoryList`, `SongCategory` and `SubCategory` hold a category name, a group name, a search name, a song list and sub-categories. The only place in the decompile that makes one is `CategoryList`'s own static constructor, which makes an empty list. The other two constructors have no caller by name. So nothing in the game's own code builds a filled category list (**inferred**: a search by name can miss a call made through shared code).
+
+## 6. The results screen
+
+After a run, the results screen shows one panel per player, built from that player's result record, `PlayerResultStats` (`ResultsPanelMenu.Initialize`, 0x4B35A60). The README's [What Hydra's numbers can be checked against](README.md#what-hydras-numbers-can-be-checked-against) lists what that record holds. This section says what the panel does with it.
+
+**Page 1** shows these:
+- **Score.** The `Score` field, printed as a localized number. In the normal mode it is the committed score plus the pending score. In Judgements mode it is the judgement score (`PlayerResultStats..ctor`, 0x4C6EC50).
+- **Accuracy.** The `Accuracy` field, printed as a percentage and cut off, not rounded (`Localize.Percent<TruncateFloat>`).
+- **Full combo.** An icon picked from the `FullCombo` field.
+- **Stars.** The `Stars` field, rounded to a whole number by a helper whose name the decompile does not show, and shown only in the normal mode.
+- **Letter.** The letter grade, shown only in Judgements mode.
+- **Difficulty.** The difficulty name, hidden in Karaoke.
+- **Song speed.** A song speed line, switched on only when the speed is not 1.0. The test compares the gap from 1.0 with a small tolerance; that it is Unity's `Mathf.Approximately` is **inferred** from its constants.
+- **No Score.** If the player's modifier flags include `NoteModifier.NoScore` (bit 20), the panel's content is hidden and the panel has one page.
+
+**The other pages.** Page 2 has rows for notes hit, notes missed, overhits, best streak, average multiplier and Stage Power phrases. Page 3 has per-colour hit rows and kick hits, and it is hidden for vocals and harmony. A last page lists practice sections. These row names come from the panel's field list in the dump, and the page switching is in `UpdateShownPage` (0x4B37950). Each row's text was not read. How the "out of" totals on these rows are built is **unverified**.
+
+**The score earned while Stage Power was off is not shown here.** No code in `ResultsPanelMenu` reads that field. This is a search of one class, so another screen may still show it.
+
+### Which accuracy the screen shows
+
+**In the normal mode, accuracy is notes hit over notes in the chart.** The record takes it from the engine's `GetAccuracy`. For drums, guitar and pads that is `BaseHitLogic.GetAccuracy` (0x3F52840): notes hit divided by the hit logic's note count, or 0 when the count is 0. Only vocals work it out another way (`VocalsHitLogic.GetAccuracy`, 0x4C789C0).
+
+**In Judgements mode, accuracy is the judgement score over its maximum.** The record asks the engine for `GetJudgementScore`, which returns two 32-bit halves. The low half is the score. Accuracy is the low half divided by the high half. If the high half is 0, accuracy stays 0.
+
+**The letter grades that same field.** `PlayerResultStats.get_JudgementsLetter` (0x4C70370) reads only `Accuracy`. Its eight cut-offs were read from the binary and are the ones the README's [Judgements mode](README.md#judgements-mode) lists, giving D up to Perfect (`LetterGrade` 0 to 8).
+
+## 7. When a run is saved
+
+The save file is `leveling/progression.bin` in the save folder the README names. After each run the results screen calls `ProgressionTracker.UpdateSongStats` (0x4B12D80) with the song, the run's `ResultStats` and the game type (`Results.<StartAsync>d__24.MoveNext`, 0x4B41650). That is the only caller in the decompile. It then calls `CosmeticsManager.ApplyResultStats` with the same song and stats.
+
+**A run carries a save allowance.** `ResultStats.SaveAllowance` has three values: Allowed 0, PartiallyDisabled 1 and CompletelyDisabled 2. The game types are Quickplay 0, Practice 1, Campaign 2 and Karaoke 3. `UpdateSongStats` does this:
+1. **CompletelyDisabled: nothing is written.** It returns at once.
+2. **Allowed, and not Karaoke: the song's best scores are updated** (section 8). So Quickplay, Practice and Campaign runs all update the song bests.
+3. **Allowed or PartiallyDisabled, any game type: practice bests, XP and quests are updated** for every player. The file is then saved if the XP was not 0, a best changed, or a quest goal was finished.
+
+**What sets the allowance.** It starts at Allowed. Two things change it, both in `RebirthCommon.Engine.Band`.
+- `Band.DisableSaves` (0x4C53A90) sets it to CompletelyDisabled. `GameplayManager.OnPlayerRemoved` (0x4BBB4D0) always calls it when a player leaves the song partway. `GameplayManager.<OnPlayerAdded>d__195.MoveNext` (0x4BDBD80) calls it when a player joins partway, in a branch that also fails the new player at once. That branch runs only when a byte of `GameplayManager` is 0, and what that byte is was not worked out. The log lines are "Cancelled performance tracking due to player leaving mid song" and "...joining mid song".
+- `Band.OnPlayerFail` (0x4C53AA0) adds 1 to the band's count of failing players. When that count equals the number of players and the allowance is still Allowed, it sets PartiallyDisabled. `Band.OnPlayerRecovered` (0x4C53B10) takes 1 off the count but never puts the allowance back.
+
+**A failed run never reaches the song bests.** There are two ways. When every player has failed at once, the allowance becomes PartiallyDisabled, so step 2 is skipped. And `BestSongStats.Update` (0x4B00100) skips any player whose `Failed` flag is set, in both modes. `Failed` is read from the engine's health bar when the record is built. One player failing in a band that otherwise finishes skips only that player, and also stops the band best from changing.
+
+**A failed run still adds XP and practice bests**, because PartiallyDisabled passes step 3.
+
+## 8. Best scores
+
+**Bests are kept per song id, then per instrument, difficulty and modifier set. Song speed is not part of the key** (`BestSongStats.Update`, 0x4B00100). Normal mode and Judgements mode keep separate bests: the update takes the first branch when the run's `BandMode` is Standard (0) and the second otherwise.
+
+A player's normal-mode best is a `BestQuickplayStats` record. Its update rule is in `BestQuickplayStats.Update` (0x4AFF240), and `BestSongStats.Update` repeats the same rule inline:
+
+| Field | What a new run does to it |
+|---|---|
+| High score (64-bit) | Replaced only when the new score is strictly higher. |
+| Accuracy at the high score | Copied with the high score. |
+| Stars | Copied with the high score. |
+| Best accuracy | Replaced whenever the new accuracy is strictly higher, whatever the score. |
+| Full combo | Turned on once, never off. |
+
+So different runs can supply different fields. The high score, its accuracy and its stars come from the highest-scoring run. The best accuracy comes from the most accurate run. The full-combo mark is on if any run was a full combo.
+
+The Judgements best is a `BestJudgementStats` record: the score, an accuracy and the full-combo mark (`BestJudgementStats.Update`, 0x4AFE450). It follows the same three rules: score only when higher, accuracy only when higher, full combo only turns on.
+
+**Modifiers are part of the key only when the "Enable modifiers" setting is on.** `BestSongStats.Update` reads that setting (`SettingsContainer.EnableModifiers`). If it is on and the player's modifier flags are not 0, the best is stored under those flags, and the band best is not updated. In every other case the key is 0. Which modifiers a drummer can pick is not checked on this page.
+
+**The band best.** `BestSongStats` also keeps one band best: band score, accuracy, stars and full combo. It changes only when no player failed, no player had a modifier key, and every player had a different instrument. It follows the same rules as a player's best.
+
+**The stars achievement.** After a song's bests change, `UpdateSongStats` adds up, over every saved song that has a normal-mode record, the band stars cut to a whole number per song. It sets the `QuickplayStar` achievement to that total.
+
+### Practice bests
+
+**Practice bests are kept per song id, instrument, difficulty and section number. Modifiers and the `Failed` flag play no part** (`BestPracticeStats.Update`, 0x4AFE6A0). It runs once per player from `UpdateSongStats`, whenever the allowance is Allowed or PartiallyDisabled, for any game type.
+1. If the saved list of section names is a different length from the run's sections, the names are replaced and every saved instrument entry is cleared. Only the count is compared.
+2. If a section's saved note total differs from the run's, the saved section record is overwritten whole.
+3. Otherwise, if the saved total is not 0: more hits replace the hits and the speed. Equal hits and a strictly higher speed replace only the speed. The full-combo mark turns on when the run had one and never turns off, even on a run with fewer hits.
+
+A saved section's accuracy is best hits over total notes (`GetAccuracy`, 0x4B0F620), or 0 when the total is 0. A second method, `UpdateSectionStats` (0x4B12BC0), has no caller in the decompile.
+
+## 9. The save file's byte layout
+
+`progression.bin` holds every best, the XP, the quests and the daily bonus. All integers are little-endian. A string is a 7-bit length of its UTF-8 bytes, then the bytes (`StreamExtensions.Write`, 0x4C654F0). A true-or-false value is one byte. An instrument or difficulty key is one byte, and a modifier set is an int64. The layout comes from `ProgressionInfo.Save` (0x4B10720) and the `Write` methods. A checker parsed the real 5,399-byte file on this machine with it, to its last byte.
+
+| Part | Holds |
+|---|---|
+| Header | int32 version 26,090,401 (`ProgressionInfo.VERSION`, 0x18E1BA1) |
+| XP | uint32 total XP, uint32 last-seen total XP, uint32 character tokens, uint32 instrument tokens |
+| Songs | int32 count. Each: song id string, then a song record |
+| Practice | int32 count. Each: song id string, then a practice record |
+| Quests | int32 count. Each: quest id string, int32 index, one byte reward collected, then a goal progress record |
+| Daily bonus | int64 last daily bonus (a .NET `DateTime` in its binary form), uint32 day count, then 10 reward id strings |
+| Last write | int64 time of saving, in the same form |
+
+**A song record** (`BestSongStats`):
+1. One byte: has normal-mode bests.
+2. If 1: the band record, then an int32 count of instruments. Each instrument: a byte, then an int32 count of difficulties. Each difficulty: a byte, then an int32 count of modifier sets. Each set: the int64 flags, then a normal-mode record.
+3. One byte: has Judgements bests.
+4. If 1: the same nesting with Judgements records.
+
+A normal-mode record is 21 bytes: int64 score, float accuracy at the high score, float best accuracy, float stars, one byte full combo (`BestQuickplayStats.Write`, 0x4AFF290). A Judgements record is 13 bytes: int64 score, float accuracy, one byte full combo (`BestJudgementStats.Write`, 0x4AFE490). Two more lists in `BestSongStats` are caches rebuilt on load and are not saved.
+
+**A practice record** (`BestPracticeStats.Write`, 0x4AFEA00):
+1. An int32 count of section names, then the names.
+2. An int32 count of instruments. Each instrument: an int32 count of difficulties. Each difficulty: one section record per section, then one byte for the difficulty. After an instrument's last difficulty: one byte for the instrument. So these key bytes come after the data they name.
+3. A section record is 13 bytes: int32 total notes, float speed, int32 best hits, one byte full combo (`PracticeSectionStats.Write`, 0x4B0F6C0).
+
+**A goal progress record** is a double for the progress so far, then the saved goal: the target stat as text, a byte for the aggregation, a byte for the filter count (the game throws at 256 or more), each filter as target text, a comparison byte and a double, then the goal's own comparison byte and double.
+
+**What is not saved.** The level and the XP needed for the next level are not stored. `ProgressionInfo.Load` (0x4B0F800) works them out again from the total XP (section 10). A file whose version is not 26,090,401 makes `Load` return false; it then only resets the daily bonus date and the last write time. `Load` also lowers the last-seen XP to the total XP if it is higher. A saved quest whose id the game does not know is skipped. A daily reward id that is not found is replaced from the daily reward pool.
+
+## 10. Levels and XP
+
+### Levels
+
+**Each level needs more XP than the last.** `XpHelper.GetInnerXpToReachLevel(level)` (0x4B18100) is trunc(500 + 500 × F(level)), where trunc cuts toward zero. The 500 is a double read from the binary (RVA 0x62D36E8). F is a routine at RVA 0x957140 that the decompile does not name. Its code holds the constants 1/ln 10 and log10 2, so F is the base-10 logarithm (**inferred**). The same routine serves `GetTotalXpToReachLevel` (0x4B182A0), `GetLevelFromTotalXp` (0x4B18180) and `Load`.
+
+A save starts at level 0 with a threshold of 500. Worked from the formula, not read from the game:
+
+| Level | XP for that level | Total XP to reach it |
+|---|---|---|
+| 1 | 500 | 500 |
+| 2 | 650 | 1,150 |
+| 3 | 738 | 1,888 |
+| 4 | 801 | 2,689 |
+| 5 | 849 | 3,538 |
+
+Levels 10 and 100 cost exactly 1,000 and 1,500 only if the routine returns exactly 1.0 and 2.0 for them, which is **unverified**. The save on this machine holds a total of 3,081 XP, which this table makes level 4.
+
+**Adding XP.** `ProgressionTracker.AddXp` (0x4B118F0) adds to the total, then loops while the total is at or past the next threshold. Each pass raises the level by 1, fires `OnLevelChanged`, grants the level's reward, sets the `Centenarian` achievement to the new level, queues the reward for the level-up screen, and raises the threshold by the next level's XP. The reward depends on the new level L:
+
+| New level | Reward |
+|---|---|
+| L ÷ 5 leaves 0 | One cosmetic from the big pool (`CosmeticsManager.RewardFromBigPool`), or 2 character tokens if none is left. |
+| L ÷ 5 leaves 1 | 3 instrument tokens. |
+| L ÷ 5 leaves 2 or 3 | One cosmetic from the small pool (`RewardFromSmallPool`), or 3 instrument tokens if none is left. |
+| L ÷ 5 leaves 4 | 2 character tokens. |
+
+### The XP a run adds
+
+`UpdateSongStats` adds XP once per run, after it has gone through every player. The amount is passed in a register, so a checker read it from the machine code around 0x4B135E4. The step runs for any game type, Karaoke too, and does not test `Failed`.
+
+**Each player adds one term**, chosen by instrument.
+
+For every instrument except vocals and harmony, the term is notes hit × accuracy × d, times 1.25 more on a full combo. Notes hit is the record's total hit count. d depends on difficulty: Beginner and Easy 0.375, Medium 0.3125, Hard 0.275, Expert and Expert+ 0.25.
+
+For vocals and harmony, v depends on difficulty: Beginner and Easy 0.5, Medium 0.75, Hard 0.9, Expert and Expert+ 1.0. On a full combo the term is total notes × v × 12.5, and accuracy is not used. Otherwise it is (5 × Perfect + 3.75 × Great + 2.5 × Good + 1.25 × Okay) × accuracy × v, using the record's counts of each grade.
+
+**The band size scales the sum.** One player keeps it whole. Two players multiply it by 0.6, three by 0.45, and any other count by 0.4.
+
+**The result is rounded and added.** The rounding routine at RVA 0x2D60 sends an exact half to the even whole number; its other branches were not read. The result goes to `AddXp`. Nothing here uses the song's length, the stars, the score or the song speed.
+
+Worked example, with made-up inputs: one guitarist on Expert hits 1,000 notes at 0.90 accuracy without a full combo. The term is 1,000 × 0.90 × 0.25 = 225, and one player keeps it whole, so the run adds 225 XP. With a full combo it is 281.25, which rounds to 281.
+
+### The XP a tour song adds
+
+Tour songs have their own formula, `ProgressionTracker.AddTourSongXp` (0x4B11480). Its only caller is `Tour.FinishSong` (0x4A33570). Every constant is a double read from the binary.
+1. Minutes = seconds played ÷ 60 (RVA 0x6112E30).
+2. XP = minutes rounded to a whole number, halves away from zero (`Math.Round` mode 1), × 40 (RVA 0x62D2FB8).
+3. Doubled if the song was passed.
+4. × 1.5 for a final boss (RVA 0x62D2E70). Otherwise × 1.25 for a boss (RVA 0x62D36C0).
+5. Plus 400 if the song was passed and it was the final boss (RVA 0x62D36E0).
+6. The 0x2D60 rounding turns it into a whole number, `AddXp` adds it, and the file is saved.
+
+Worked example: a passed, ordinary tour song of 200 seconds. 200 ÷ 60 = 3.33, which rounds to 3. 3 × 40 = 120, doubled to 240 XP. Whether a tour song also passes through `UpdateSongStats` is **unknown**.
+
+## 11. Goals, quests, rewards, daily bonus and achievements
+
+### Goals
+
+**A goal is a target over runs' results.** A `Goal` holds a target stat, an aggregation, filters, a comparison and a value. The comparisons are Equal 0, NotEqual 1, LessThan 2, GreaterThan 3, LessThanOrEqual 4 and GreaterThanOrEqual 5. The aggregations are Additive 0, Averaged 1, RankedHighest 2 and RankedLowest 3.
+
+**How a goal reads a run** (`GoalProgress.UpdateProgressWithResult`, 0x4A042D0). A goal that is not valid throws. A filter whose target is band score (0) or band accuracy (1) is checked against the band's number, and if one fails the run changes nothing. A filter whose target is band full combo (2) throws "Unreachable". Then, if the goal's own target is one of those three band stats, every player must pass all filters and the band value counts once. Otherwise each player who passes all filters adds one value. How `Goal.DoesPassAllFilters` and the stat look-up work is **unverified**.
+
+**How a value is added in** (`GoalProgress.ProcessNewValue`, 0x4A04030). Additive adds the value to the progress. RankedHighest takes the value when it is strictly higher. RankedLowest takes it when it is strictly lower. Averaged throws "Unreachable". Progress starts at 0 (`GoalProgress..ctor`, 0x4A046C0), so a RankedLowest goal can only improve to a value below 0. Whether a shipped quest has one is in the game's assets, not its code.
+
+**When a goal is done.** Progress over the goal's value is at least 1.0 (`get_IsCompleted`, 0x4A04700). `GoalComparisonHelper.CompareWith` was not read.
+
+### Quests
+
+**A quest is a chain of goals with one reward.** Its state is Collected once the reward is taken, Complete once every goal is done, and Incomplete before that (`QuestProgress.GetState`, 0x4B14300). `UpdateSongStats` calls `QuestProgress.Update` (0x4B14380) for every quest after each run:
+1. A quest with every goal done changes nothing.
+2. The run is fed to the current goal. If that goal is not done, nothing counts as changed, so partial progress is saved only when something else changed.
+3. If it is done, the next goal becomes current. Progress carries over when the next goal has the same target, the same aggregation and matching filters; otherwise it starts at 0. If the next goal is already done too, the loop goes on, so one run can finish several goals.
+
+`QuestProgress.Collect` (0x4B14170) does nothing if the reward was taken or the goals are not all done. Otherwise it fires `Quest.OnCompletion`, gives the reward, marks it taken and saves.
+
+The save on this machine holds one quest, with the id `Test`: one goal of green notes hit, Additive, at least 1, with 100 progress and the reward not taken. Its daily reward list holds the ids `XpRewardTest1` and `XpRewardTest2`.
+
+### Rewards
+
+The amounts live in the game's assets, so only the code's defaults are known.
+- `XpReward.Give` (0x4B18370) calls `AddXp` with its amount (default 500).
+- `CharacterTokenReward.Give` (0x4B01D30) adds its token count to the character tokens (default 1).
+- `InstrumentTokenReward.Give` (0x4B04110) adds its token count to the instrument tokens (default 1).
+- `MultiReward.Give` (0x4B082F0) adds instrument tokens, then character tokens, then XP through the same level-up loop as `AddXp`. If a level was gained it also calls `CosmeticsManager.UpdateLevelCosmetics` and `CosmeticsManager.Save`.
+
+### Daily bonus
+
+The save keeps a ten-entry daily reward queue and a day count (`DAILY_QUEUE_LENGTH` is 10). `ProgressionTracker.GetDailyBonus` hands out the next reward, and `DailyBonusConfig` holds special days and a reward pool. Beyond the save and load of the queue, these were read by name only.
+
+### Achievements
+
+There are 50 achievements, `AchievementType` 1 (`SoundcheckComplete`) to 50 (`StageSlayer`). They come in three kinds: counted, checkbox and song-tracking.
+
+**A counted achievement** (`CountedAchievement.set_Progression`, 0x4A4F9A0) stops changing once it reaches its requirement. Until then a lower value is ignored unless the achievement allows decreasing, and a decrease never goes below 0. When the value reaches the requirement, `Achievement.OnCompletion` fires. Whenever the stored value is at or above the requirement, the code also passes the achievement id to the platform integration. Whether any achievement allows decreasing is **unverified**, so whether `QuickplayStar` can fall is **unverified** too.
+
+Two triggers were read: each level-up sets `Centenarian` to the new level, and a changed song best sets `QuickplayStar` to the band star total (section 8). What sets the other 48 is **unknown**.
+
+## 12. How the save file is written and loaded
+
+**Saving** (`FileHelper.SaveFile`) takes a lock and writes the whole file to `<path>.tmp`. Then `ReplaceWithBackup` (0x49AF100) puts it in place. If the real file exists, `File.Replace(temp, path, path + ".bak", true)` swaps it in and keeps the old file as `<path>.bak`. If not, the temp file is moved into place. The decompile tests whether the file exists twice in a row, so this two-way split is **inferred**. On this machine the save folder holds `progression.bin` and `progression.bin.bak`, both 5,399 bytes.
+
+**Loading** (`FileHelper.LoadSingleFile`, 0x49AE9F0) opens the file read-only and calls the object's `Load`. It reports Loaded (0), Missing (1) when there is no file, or Rejected (2) when `Load` returned false, for example on a wrong version. A fourth value, Unreadable (3), exists, but how it arises is **unverified**.
+
+**Recovery** (`FileHelper.TryLoadFile`, 0x49AFA70). When the first load fails, a Missing file tries `.tmp` and then `.bak`. A Rejected or Unreadable file tries `.bak` and then `.tmp`. Each is tried only if it exists. A recovered file logs "Recovered {path} from {recoveryPath}" and counts as loaded. If nothing recovers and some attempt was Unreadable, it logs "Failed to load {path} ... or recover it from a temporary or backup file". Otherwise it fails without a log.
+
+## 13. Leaderboards and the player stats menu
+
+**The game reads four server boards:** Score 0, ModifiedScore 1, Judgement 2 and ModifiedJudgement 3 (`RebirthApiManager.ELeaderboardMode`). `Leaderboard.GetLeaderboardMode` (0x4B46E30) and `TopTenLeaderboard.GetLeaderboardMode` (0x4B25070) pick one the same way. Standard mode gives 0 or 1, Judgements mode gives 2 or 3, and a "show modifiers" switch picks between each pair.
+
+**That switch is the viewer's choice, not a mark on a run.** `Leaderboard.Initialize` (0x4B470E0) turns it on when the screen is opened for a song speed other than 100%, and `ToggleShowModifiers` flips it. So these methods choose which board the screen reads. They do not decide which board a run is sent to. No code in this area sends a run, so that is **unknown**.
+
+**The player stats menu shows made-up numbers.** Its left side (`<RefreshLeft>d__12.MoveNext`, 0x4B59D70) waits one second, then makes 8 tiles. Each says "Notes Hit", a random number from `Random.Range(1000, 5000000)` and "Top 1%". Its right side (`<RefreshRight>d__13.MoveNext`, 0x4B5B0D0) waits 1.5 seconds, then makes 5 rows, each "Song by Artist" with a random score from `Random.Range(500000, 3000000)`. Neither reads any stats. So no number on this menu is the player's own. Whether any path in the game opens the menu is **unknown**.
