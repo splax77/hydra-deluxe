@@ -16,6 +16,8 @@ A second pass on 2026-12-11 sent three more scouts, each followed by a fresh che
 
 A fourth pass on 2026-12-11 looked for anything else that changes a drum score. Four scouts each took one angle: every writer of the score, what chart loading does to the notes, player options and game modes, and note matching. A fifth pass then read the solo bonus and Judgements mode in full. A fresh checker tried to disprove every finding against the code, and the main session re-read the meter cap, the kick rule, the disco-flip test, the Judgements formula and the drum Stage Power factory itself.
 
+A further pass on 2026-12-13 read the decompile in 15 areas: the engine core, guitar, gamepad, vocals, drums, health and stats, run modifiers, the chart format, the gameplay client, progression, the campaign, settings and input, visuals and venues, network and platform, and menus. It ran in two waves. In each, a scout read one area and a second agent then tried to disprove every claim against the code. Their reports are the `pass5-*` and `pass6-*` files in `findings\`. The corrections they found are folded into this page, and their detail is on the six pages listed at the top.
+
 Each claim below names its method and its RVA (the method's address inside `GameAssembly.dll`), so it can be found in the dump. A claim marked **inferred** follows from code that was read but was not itself read line by line. A claim marked **unknown** was not settled.
 
 The game calls star power "Stage Power". Its code also calls the meter "Octane".
