@@ -1,0 +1,5 @@
+Hydra Deluxe 3.6.1 moves one label on the Paths tab: the timeline's end measure goes back under the timeline's right end. Your saved results stay as they are, so there is nothing to analyze again.
+
+**Update from the app.** If you run 2.12.0 or later, the bar at the top of the window offers this release the next time Hydra Deluxe starts; click `Update`. If you run 2.11.0 or 2.11.1 with its update check on, a line under the toolbar offers it once its daily check runs. From 2.10.2 or earlier, download the `-setup.exe` file below and run it.
+
+**The timeline's labels mark its two ends.** The timeline above the activations runs from the song's first measure to its last, and its two labels name those measures, such as `m1` and `m305`. Since 2.8.0 both labels sat side by side under the timeline's left end, where they read as stray text. Now the first measure sits under the left end and the last measure under the right end. In a window too narrow for both on one line, the last measure moves to a line of its own, still at the right.
