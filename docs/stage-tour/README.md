@@ -200,7 +200,26 @@ The flags list reaches only the Expert notes, so flams exist only on Expert and 
 
 **Gamepad** tracks (`GamePadTrack.LoadFromDat`, 0x4C5C400) hold two phrase lists, then four difficulties of time difference, lanes byte and sustain length.
 
-The **vocals**, **venue** and **lip sync** layouts were not decoded (unknown).
+**Vocals** (`VocalsTrack.LoadLeadFromDat`, 0x4C4FDE0, read on 2026-12-13). The file holds the lead part only. Every list's running time starts again at 0. The reads, in order:
+1. **Phrases.** An int32 count, then for each phrase a start (measured from the previous phrase's end), a length and a type byte (`LoadVocalPhraseList`, 0x4C50440). The type is `VocalPhraseType`: 0 is a plain phrase, 1 a Stage Power phrase, 2 percussion.
+2. **A second phrase list,** in the same layout. A track with one part reads it here; a track with more parts reads harmony lines instead. It is empty in every chart.
+3. **Range shifts:** a list of (start, length) pairs. Empty in every chart.
+4. **Lyric shifts:** a list of single times. Empty in every chart.
+5. **Power windows:** (start, length) pairs. These are the windows section 1 says a singer deploys Stage Power in.
+6. **Power phrases:** (start, length) pairs.
+7. **Tuning:** an int32 in cents (`TuningInMidiCents`). It is 0 except in 2 songs, which are −50.
+8. **Lyrics:** an int32 count, then for each lyric a time and a string (a 7-bit length, then UTF-8).
+9. **The note line:** an int32 count, then for each point a time and one byte. The low 7 bits are the pitch, and bit 7 set means the voice is on (`VocalSplinePoint.get_Pitch` masks 0x7F; `get_State` returns `Off`, value 1, when bit 7 is clear).
+10. **Two percussion lists** (playable, then sound only): single times. Empty in every chart.
+11. **Key signatures:** an int32 count, then for each entry two int64s and a byte (`KeySignatureChange`). Every chart has one entry. What the two int64s hold was not worked out.
+
+The pitch is a MIDI note number. `SpecialPitches` (static constructor, 0x4C49E00) sets 0 as `Talkie` (spoken, unpitched), 1 as `Clappie`, and the sung range as 36 to 84.
+
+How the lyrics and the note line fit together comes from the data, not from game code. Each lyric owns exactly two points of the note line, in order. The first sits at the lyric's time with the voice on. The second is on when the next lyric is the empty string, and off otherwise. An empty lyric is a slide: the voice glides from the held point to the empty lyric's own pitch. So a sung note is one lyric plus the empty lyrics after it, and it ends at the next off point. A lyric ending in `-` or `=` joins the next syllable. An `_` stands where an apostrophe would (`don_t`). The game's text clean-up (`VocalsEngineTrack.ReinterpretSpecialCharacters`, 0x4C759C0) replaces some characters, but the decompile hides which ones, so the meaning of `_` and `=` is unproven.
+
+This layout reads all 128 charts to their last byte: the 95 listed songs all have vocals, and the 33 hidden entries have an empty vocals track. The parser is `tools\vocals_check.py` in the work folder. The rule that pairs lyrics with the note line held in all 95 songs when they were converted to Clone Hero charts.
+
+The **venue** and **lip sync** layouts were not decoded (unknown).
 
 This layout was checked on real data on 2026-12-11. All 128 decrypted charts parse with it, with no errors and no bytes left over in any track. The parser is `tools\stdecrypt\ChartCheck.cs` in the work folder. Drums are charted in all 128 songs, guitar in 115, bass/rhythm in 116, vocals in 95 and the four-lane gamepad in 98. 96 songs have drum fills and 50 have guitar solos.
 
@@ -214,10 +233,11 @@ The decrypted manifest is JSON (`SongContainer.LoadManifest`, 0x4C40BA0). Its `S
 
 ### Reading the files: the tools
 
-Two tools in the work folder, `C:\Users\Patrick\Downloads\StageTour-decomp\tools\`, do the whole job:
+These tools sit in the work folder, `C:\Users\Patrick\Downloads\StageTour-decomp\tools\`:
 - **`extract_keys.ps1`** pulls the 64 key assets out of `resources.assets` and prints each MD5.
-- **`stdecrypt`** (.NET 8, x64) calls `AssetLoading.dll`. Its `list` command reads the index; `manifest` writes the JSON; `chart <id|all>` writes each song file; `audio <id> [bytes]` writes the start of the FSB5 stream; and `parse` checks every chart.
+- **`stdecrypt`** (.NET 8, x64) calls `AssetLoading.dll`. Its `list` command reads the index; `manifest` writes the JSON; `chart <id|all>` writes each song file; `audio <id> [bytes]` writes the start of the FSB5 stream; and `parse` checks every chart. Its `export <folder> <setup header> [id]` command writes each listed song as a Clone Hero song folder: a `notes.mid` with drums, guitar, bass and vocals, a `song.ini` from the manifest, the album art, and one `.ogg` per stem. The `.ogg` files are the bank's own Vorbis packets, rebuilt the way Hydra's `fsb5_stream_ogg_vorbis` does it, with the setup header from `third_party\vgmstream`.
 - **`flipcount.ps1`** (PowerShell, no build) reads the decrypted charts and counts, for Expert, the snare, yellow-pad and yellow-cymbal notes inside and outside each chart's disco-flip spans.
+- **`vocals_check.py`** (Python, standard library only) reads the vocals track of every decrypted chart to its last byte.
 
 `AssetLoading.dll` must sit beside `stdecrypt.exe`, and it only runs on Windows x64. Decrypted files go to `decrypted\`. They are licensed music and charts: they stay out of the repo and are never shared.
 
@@ -486,7 +506,8 @@ Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are
 - **Judgements details.** The menu and HUD wording, which accuracy the results screen grades, and which health row goes with Medium, Hard and Expert.
 - **High-score file layout.** The byte layout of `progression.bin`.
 - **AutoStagePower.** What the AutoStagePower modifier does on drums.
-- **Unread layouts.** The vocals, venue and lip sync track layouts.
+- **Unread layouts.** The venue and lip sync track layouts.
+- **Vocals details.** What the key-signature int64s hold, what `_` and `=` mean in a lyric, and how the engine reads the lyric-to-note-line pairing (section 2, "Vocals"; the pairing is known from the data only).
 - **Modifier bodies.** Most run modifiers have been read by name only.
 - **End of song.** What happens to Stage Power at song end is inferred, not read.
 - **Gamepad base score.** Whether the gamepad's base score, which counts lanes, gives the right star thresholds when chords pay per note.
