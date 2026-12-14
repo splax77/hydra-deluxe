@@ -250,7 +250,7 @@ The "finale" version is the stronger one the last venue uses. Its constructor ta
 | Brain Drain | At song start it switches off every Stage Power phrase of the player's meter, on any instrument, so no phrase can pay out. | `OnSongStart`, 0x4CB35D0 | |
 | Xtra Xtra | Shares Brain Drain's song start. Every note hit also adds 1 unit to the Stage Power meter. | `OnSongStart` 0x4CB35D0, `OnNoteHit` 0x4CB47A0 | |
 | Consumed | Switches off every Consumable at song start and back on at song end. | `OnSongStart` 0x4CB3780, `OnSongEnd` 0x4CB3600 | |
-| Double Trouble (finale: Triple Trouble) | Crowd energy lost per note × 2, or × 3 on the finale version. | `GetNoteHealthLoss`, 0x4CB38B0 | |
+| Double Trouble (finale: Triple Trouble) | Crowd energy lost per note × 2, or × 3 on the finale version. | `GetNoteHealthLoss`, 0x4CB38B0 | that the id `Finale_TripleTrouble` is this class's finale version is **inferred** from the id list |
 | Driving Automatic | Deploys Stage Power the moment it becomes available. | `OnStarPowerAvailable`, 0x4CB3900 | **unverified** |
 | Fading Star (and finale) | Every missed note drains 2 units from the Stage Power meter, or 5 on the finale version. | `OnNoteMiss`, 0x4CB3960 | |
 | Jackal (and finale) | Notes refill crowd energy only while the streak is at least 10, or 20 on the finale version. | `CanGainHealthFromNotes`, 0x4CB39E0 | |
