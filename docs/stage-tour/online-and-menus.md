@@ -84,3 +84,67 @@ A change of status is logged. A change to Disconnected runs the connection-lost 
 - `<LeaveEmptyPartyAsync>d__28.MoveNext` (0x4A73390) leaves the room if the player is in one. It then clears every local player's ready state, resets the menu pages and closes the dialog.
 
 **A player who drops out can rejoin.** `RejoinManager.<CheckForRejoin>d__2.MoveNext` (0x4A705E0) runs when the player is in no room but the client remembers a previous one. It rejoins that room straight away, reads its settings and status, then shows a two-button "game in progress" dialog. Decline leaves the room (`RejoinManager.<>c.<CheckForRejoin>b__2_1`, 0x4A79640). Accept leads to `RejoinManager.<StartRejoin>d__3` (0x4A77580), which loads the gameplay scene (**inferred**: the accept button's own callback was not traced).
+
+## 3. Playing online as a band
+
+### The messages band members send each other
+
+**Band members keep in step with small JSON messages sent inside their room.** JSON is a plain-text format of named values. `SocialManager.OnPlayerMessage` (0x48CD450) reads each message and looks for one of these keys: `type` with the value `setlistSongSelected` (that message also carries a song id and a player id), `FinalStats`, `BandFailed`, `NoFail`, `SyncStart`, `SyncResponse`, `HostAlive`, `StartSong`, `SyncTimeout` and `LoadComplete`. One player is the room's host. The host handles some of these messages and the other players handle the rest.
+
+### Starting a song together
+
+**The host times the start so every player begins at the same moment.** Every time below is Unity's clock since the game started (`Time.realtimeSinceStartupAsDouble`), in seconds, on the machine that reads it. The timers come from `SocialManager`'s class constructor (0x48D6D30); its numbers were read from the game binary, because the decompile does not print them.
+
+1. **Each player says when its song has loaded.** On a player who is not the host, `GameplayManager.InitializeGameplayRoutine.<Begin>d__8.MoveNext` sends `LoadComplete` and then waits. The host skips that message and waits too.
+2. **The host measures each player's round trip.** When a player's `LoadComplete` arrives, the host notes its own clock and sends that player a direct `SyncStart` message. The player notes the time of host contact and answers with a direct `SyncResponse` that holds its own clock. The host stores that clock, and the round trip: the time from its `SyncStart` to the answer (`OnPlayerMessage`, 0x48CD450).
+3. **The host decides when everyone is ready.** The host calls `SocialManager.HostStartSong` (0x48CB0F0) every frame until it returns true. It throws an error unless the player is in a room, the room is in its gameplay state and the player is the host. It waits for every other player to have a round trip. After 10 seconds (`SyncHandshakeTimeout`) a player with none is left behind.
+4. **The host sends each player its start time.** The lead time is the longest round trip plus 1 second. Each synced player gets a direct `StartSong` holding `(its clock + lead) − half its round trip + (host time now − host time at its SyncStart)`. In words: take the player's clock from the handshake, move it on to the host's present moment, add the lead, and take off half the round trip. Half, because the player read its clock about half a round trip after the host sent `SyncStart` (**inferred**; the arithmetic itself is read). The host starts its own song at its clock now plus the lead.
+5. **A player left behind goes back to the menu.** The host sends it `SyncTimeout` and logs a warning that the player "failed to sync before the gameplay start timeout". That player logs "Host gave up waiting for this client to sync before the gameplay start" and loads the main menu.
+
+So the song starts for everyone about one longest round trip plus 1 second after the host's last check. A player who has not answered within 10 seconds is left out.
+
+**The host keeps sending a heartbeat until the song starts.** `SocialManager.<HostSendAlivePings>d__309.MoveNext` (0x48EA7C0) sends every other player a direct `HostAlive` message every 2 seconds (`SyncHandshakeRetryInterval`). It stops when the song has a start time. It is started from `SocialManager.<SetRoomStateToGameplay>d__308.MoveNext` (0x4906010); whether only the host starts it is **unverified**. A player who hears nothing from the host for 10 seconds gives up with the error "Timed out waiting for the host to respond." (the same `InitializeGameplayRoutine` wait).
+
+A constant `SyncHandshakeMaxAttempts` equals 5, but no code that reads it was found (**unverified**).
+
+### What the band exchanges while playing
+
+**During a song each player sends a `PlayData` packet to the room.** `GameplayManager.<SendOnlinePlayData>d__212` calls `SocialManager.SendGameplayStatPacket` (state machine 0x49033B0). That method sends nothing, and logs a warning, unless the room is in its gameplay state. Otherwise it calls `RoomHandle.SendPlayData`. `GameplayManager` subscribes to `SocialManager`'s `OnGameplayStatPacketReceived` event, so it hears the other players' packets. The receiving side, `SocialManager.OnPlayDataSync` (0x48CF2E0), accepts a packet only for the current room in its gameplay state, finds the sender by network id and passes the packet on (**unverified**: the second pass did not re-read it).
+
+A `PlayData` packet holds the engine time, score, streak, note index, solo index, solo notes hit, Stage Power meter ticks, the Stage Power activation tick, the singing note and phrase result, the sustain indices, the health ticks and a failed flag (`RebirthCommon.Engine.PlayData` in the type dump). The copy that travels (`RebirthApiClient.Core.Room.PlayData`) adds the Judgements score and its maximum. So the room carries each player's score, streak and Stage Power state during play. How a receiving player's game uses another player's packet, for display only or more, is **unknown**.
+
+This adds to the main page. Its section [What Hydra's numbers can be checked against](README.md#what-hydras-numbers-can-be-checked-against) says the game streams time-stamped inputs to its server. It also sends this score packet to the room.
+
+**The input stream is a separate link.** The network client has `StartReplay` (with the party, song, speed and players), `ConnectToReplayServer` (0x488EB40), `SendInputs` (a block of bytes, 0x4892EC0) and `EndReplay` (with each player's stats, 0x488F3F0). Only their signatures are known; their bodies are not decompiled.
+
+**Other players' final numbers come from their own games.** At the end of a song each player calls `SocialManager.SendFinalResultStats` (0x48D1FA0). It builds a JSON object from its own result (`ResultStats.ToFinalStatsJson`), puts it under the key `FinalStats` and sends it as a direct message. A receiving player stores it (`StoreFinalResultStats`, 0x48D4F30), and the results screen applies it (`Results.<ApplyFinalResultStats>d__25` calls `SocialManager.TryApplyFinalResultStats`, 0x48D56A0). So the final stats the main page says are applied to other band members are those players' own numbers, relayed through the server, not a score the server worked out. Which players receive the message was not read.
+
+**A band fails together, on the host's word.** The `BandFailed` message is accepted only from the room's host: `OnPlayerMessage` checks the sender's id against the host's and ignores anyone else. It then reads the `NoFail` flag and raises the band-failed event. `SocialManager.HostBroadcastBandFailed` (0x48CAF30) sends it. Which gameplay code calls that is **unverified**. When a band fails is on the main page, [Failing and No Fail](README.md#failing-and-no-fail).
+
+**Whether the server re-scores a run cannot be read from the game.** No decompiled method receives a score the server worked out and applies it to the local player. The only numbers that arrive from outside are other players' `FinalStats` and `PlayData`, which their own games worked out. What the server does with the input stream is **unknown**.
+
+## 4. Parties and matchmaking
+
+**A party is a "room" on the server, and the host drives it.** `SocialManager` holds a room's whole life. A room is described by a `RoomDefinition`: the most members, the most viewers, a visibility (Public 0, FriendsOnly 1, Private 2), a region, a matchmaking filter, and whether members may edit its details. A room's state is one of Menu 0, MusicLibrary 1, DifficultySelect 2, Gameplay 3, Results 4 and VenueSelection 5.
+
+**The default room is a four-person, friends-only room.** `SocialManager`'s class constructor (0x48D6D30) sets the default to 4 members, 0 viewers, friends-only, no region, no filter, and members may not edit it. A room can also hold a custom definition; where one is set was not read.
+
+**The party timers**, all set in that constructor:
+
+| Timer | Value |
+|---|---|
+| Console session creation timeout | 15 seconds |
+| Room creation timeout | 30 seconds |
+| Quick search for an open party, total time | 5 minutes |
+| Quick search, first wait between tries | 5 seconds |
+| Quick search, added to the wait after each try | 2 seconds |
+| Host heartbeat period (`SyncHandshakeRetryInterval`) | 2 seconds |
+| Song-start handshake timeout (`SyncHandshakeTimeout`) | 10 seconds |
+
+**The room actions the code has** include creating a room, starting and stopping matchmaking, changing visibility, enabling crossplay, starting a song and broadcasting a band fail (`SocialManager.CreateRoomIfNot` 0x48C87C0, `StartMatchmaking` 0x48D4940, `StopMatchmaking` 0x48D4E10, `SetRoomVisibility` 0x48D41B0, `EnableCrossPlay` 0x48C9250, `HostStartSong` 0x48CB0F0, `HostBroadcastBandFailed` 0x48CAF30). Matchmaking seems to pause while the room is full and resume when a place opens (`StopMatchmakingIfRoomIsFull` 0x48D4A60, `ResumeMatchmakingIfPausedForFullRoom` 0x48D1C50; **inferred** from the names). The party menus on top (`CreatePartyMenu`, `SearchOpenPartyMenu`, `MatchmakingView`, `PartyInviteView` and the friends menus) were read by name only.
+
+**A quick search for an open party keeps trying for up to 5 minutes.** `SocialManager.<QuickSearchOpenParty>d__260.MoveNext` (0x48F5B70) tries to join a room. Success ends the search. A network error, being offline, or a refusal from the server (statuses 400, 401 and 403) stops it with "Quick search for an open party stopped". Any other answer waits and tries again. The waits are 5, 7, 9, 11 seconds and so on. When 5 minutes have passed the search ends as timed out. On the menu, `SearchOpenPartyMenu` waits 2 minutes (`<ShowSearchingWaitPopupAfterDelay>d__18.MoveNext`, 0x4B29FB0) and then shows a "long search" dialog, but only if the search is still running. What that dialog's buttons do was not read.
+
+**A Steam invite joins you into the same room.** `SteamworksManager` writes a rich-presence "connect" string that starts with `+joincode`. `SocialManager.JoinRoomFromPlatformInviteAsync` (0x48CC560) joins from it. `SocialManager.LeaveRoomAfterPlatformUserChangedAsync` (0x48CCA50) leaves the room when the Steam user changes. The same join code can arrive on the command line (section 8).
+
+**The friends list refreshes on a timer.** `FriendManagerMenu` uses an 8-character friend code. Its refresh routine (`<RestartFriendsRefreshAfterDelay>d__54.MoveNext`, 0x4B74B70) waits 4 seconds for each of up to 5 quick refreshes, else 15 seconds, then refreshes the list, but only if the connectivity handler's check passes. Unblocking a friend, or approving or denying a request, sets up those 5 quick refreshes. Each refresh starts the routine again, so after the quick ones the list refreshes every 15 seconds.
