@@ -418,6 +418,16 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x21554E0 | mix parser, the November build's twin of 0x215C750 | [code/6161/mix_parser_21554E0.asm](6161/mix_parser_21554E0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
 | 0x20C6840 | mix digit map, the November build's twin of 0x210D990 | [code/6161/mix_digit_map_20C6840.asm](6161/mix_digit_map_20C6840.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
 | 0x21597B0 | disco end search, the November build's twin of 0x21600C0 | [code/6161/disco_end_search_21597B0.asm](6161/disco_end_search_21597B0.asm) | 6161 | a capstone script in session 2a1bdb5f's scratch folder, not kept |
+| 0x20E3DF0 | chart E handler, the November build's twin of 0x213CAF0 | [code/6161/chart_e_handler_20E3DF0.asm](6161/chart_e_handler_20E3DF0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x21383B0 | mid drum reader, the November build's twin of 0x2155050 | [code/6161/mid_drum_reader_21383B0.asm](6161/mid_drum_reader_21383B0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x20E2340 | mix event add, the November build's twin of 0x213B130 | [code/6161/mix_event_add_20E2340.asm](6161/mix_event_add_20E2340.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x21671D0 | mix event init, the record fill both 6161 readers call | [code/6161/mix_event_init_21671D0.asm](6161/mix_event_init_21671D0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x20B6480 | track lookup, the November build's twin of 0x20CFD40 | [code/6161/track_lookup_20B6480.asm](6161/track_lookup_20B6480.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x253FF0 | track index, the sum 6142's track lookup does in line | [code/6161/track_index_253FF0.asm](6161/track_index_253FF0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x20B9A80 | note builder, the November build's twin of 0x20D2EA0 | [code/6161/note_builder_20B9A80.asm](6161/note_builder_20B9A80.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x216E820 | Pro Drums step (the disco swap), the November build's twin of 0x20F1420 | [code/6161/pro_drums_step_216E820.asm](6161/pro_drums_step_216E820.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x2188E80 | disco flag getter, the November build's twin of 0x214B780 | [code/6161/disco_flag_get_2188E80.asm](6161/disco_flag_get_2188E80.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
+| 0x607830 | tick range search, the November build's twin of 0x5FAD90 | [code/6161/tick_range_search_607830.asm](6161/tick_range_search_607830.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
 | 0x212D620 | add timesig | [code/6142/add_timesig_212D620.asm](6142/add_timesig_212D620.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x209A70 | baseplayer slot42 | [code/6142/baseplayer_slot42_209A70.asm](6142/baseplayer_slot42_209A70.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x2F9BC0 | calibrator audio result | [code/6142/calibrator_audio_result_2F9BC0.asm](6142/calibrator_audio_result_2F9BC0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |

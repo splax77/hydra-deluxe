@@ -1,0 +1,11 @@
+# mid_drum_reader_21383B0 (build 6161, RVA `0x21383B0`, the twin of 6142's `0x2155050`)
+
+Made 2026-12-14 in session 2a1bdb5f with `ch_facts dis` (`build-cpp/Release/ch_facts.exe`) from the build 6161 `GameAssembly.dll` named in `disco_apply_2155A00.md`, with the 6161 dump for names. It reads one MIDI drum track. The 6161 dump gives it the same obfuscated method name and the same arguments as 6142's `0x2155050` (`dump.cs` line 544822). A scan of the DLL for direct calls finds one caller, at `0x21398AD`, inside `0x2138FA0`, which carries the same name as 6142's `0x2155C00`, the caller the 6142 note names.
+
+Lines 53 to 59: the first call loads `[ENABLE_CHART_DYNAMICS]`, `mix`, `ENABLE_CHART_DYNAMICS` and `[mix`. This page reads only the text-event part; the note part was not compared line by line.
+
+Lines 360 to 367: is the event a text event, with its text at +0x20? Lines 368 to 379: does the raw text start with `[mix` or `mix` (String.StartsWith, no trim)? No goes to line 425. Lines 380 to 411: call the mix parser `0x21554E0` (`mix_parser_21554E0.asm`) with the raw text and the event's tick (+0x10); false goes to line 425. Lines 412 to 418: get the track for the instrument byte and the parsed difficulty with `0x20B6480` (`track_lookup_20B6480.asm`). Lines 419 to 424: add the mix event to that track with `0x20E2340` (`mix_event_add_20E2340.asm`). Lines 425 to 438: the two `ENABLE_CHART_DYNAMICS` equality tests, either of which sets the local dynamics byte.
+
+`track_lookup_20B6480.asm` lines 18 to 25 get the track's index from `0x253FF0` (`track_index_253FF0.asm`): the instrument times a stride plus the difficulty, or -1 for difficulty 0xFF, which throws `Invalid difficulty` (lines 66 to 82). 6142's `0x20CFD40` works the index out in line; 6161 calls a helper, with the same sum. `mix_event_add_20E2340.asm` takes a record from the track's pool (+0x28), fills it with `0x21671D0` (`mix_event_init_21671D0.asm`: tick at +0x10, difficulty at +0x18, text at +0x20) and adds it to the track's mix-event list (+0x90), as 6142's `0x213B130` does with three stores in line.
+
+Plain consequence: the same as 6142 (NL-17). The raw text goes whole to the parser, and the event goes only to the track of the difficulty it names.

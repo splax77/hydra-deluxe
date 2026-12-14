@@ -10,6 +10,6 @@ Lines 211 and 213: only note types 0xE (red) and 0xF (yellow) are touched. Lines
 
 Plain consequence: the same as 6142. A `drums0dnoflip` inside an open `drums0d` span changes nothing, and flip goes on through it.
 
-Not read: which string-literal slots hold `dnoflip` and `drums` (the slice length 7 and the compare shape imply them; the literal `dnoflip` is in `global-metadata.dat`), and the tick-to-index helper the range step calls.
+Not read: which string-literal slots hold `dnoflip` and `drums` (the slice length 7 and the compare shape imply them; the literal `dnoflip` is in `global-metadata.dat`). The range search it calls at line 192 is read in `tick_range_search_607830.md`.
 
 An uncalled copy: build 6161 also holds a near copy of this function at `0x2159060` (body `0x215915A` to `0x2159563`). Its only caller, `0x2157940`, has no caller of its own (a scan of the code for direct calls and `lea` references found none), and the per-track step `0x21550B0` calls the real path `0x2156C90` for Drums (6) and Pro Drums (9). The copy compares a 6th-character `d`, a 5-character slice against the literal `drums_striker_cover_blue`, and edits only note types 0x60 and 0x2E, which the note-type enum (0 to 18) does not hold. So it changes no disco play. Build 6142 has no such copy that a scan for the same instructions found; the code at `0x214D1E0` there is a 40-byte unrelated function. Read 2026-12-14, session 2a1bdb5f.
