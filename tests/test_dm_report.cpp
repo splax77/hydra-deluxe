@@ -882,6 +882,9 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     CHECK(a.other_cap.find(dmr::clone_hero_cap_phrase()) != std::string::npos);
     CHECK(a.legacy_fills.find(fill_rule_name(fill_rule_for(false), FillRuleNameStyle::Long)) !=
           std::string::npos);
+    // It names the checkbox to untick by the panel row's own label.
+    CHECK(a.legacy_fills.find(std::string("untick \"") + hydra::app::kLegacyFillsName + "\"") !=
+          std::string::npos);
 
     // Every difficulty but Expert, and every cap but Clone Hero's, refuses
     // with the same sentence.

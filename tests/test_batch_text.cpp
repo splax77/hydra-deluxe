@@ -13,7 +13,7 @@
 #include "cli/batch_scope.h"
 #include "core/model.h"  // counted, format_ms_whole, fill_refuses, is_e0
 #include "core/song.h"  // FillDeadlineRule
-#include "search/graph.h"  // fill_rule_description, kCh11FillLeadBeats
+#include "search/graph.h"  // fill_rule_name
 #include "ui/library_parts.h"
 
 using hydra::counted;
@@ -118,7 +118,7 @@ TEST_CASE("settings button: lists only the settings that differ from the default
     {
         Settings t;
         t.legacy_fills = true;
-        CHECK(settings_changes_summary(t) == "1.0 fills");
+        CHECK(settings_changes_summary(t) == "1.0 rules");
     }
     {
         Settings t;
@@ -235,16 +235,23 @@ TEST_CASE("batch text: the Early fill window help text") {
           hydra::kMaxEarlyFillWindowMs);
 }
 
-// D74 item 4: the tooltip's deadline sentences are the ones the reports use,
-// fill_rule_description's for each rule.
-TEST_CASE("batch text: the 1.0 fills help text uses the shared fill-rule sentences") {
+// The user's limit for this tooltip: "the tooltip can contain a short
+// description of what that means, two sentences maximum." (session
+// 2a1bdb5f-07b8-4376-b5fa-5840198f63fa). A sentence ends at a full stop that
+// is followed by a space or ends the text; the stop inside "1.0" ends none.
+TEST_CASE("batch text: the 1.0 rules help text is two sentences at most and names both games") {
     const std::string help = legacy_fills_help_text();
-    const std::string ch11 = hydra::fill_rule_description(hydra::FillDeadlineRule::Ch11);
-    const std::string ch10 = hydra::fill_rule_description(hydra::FillDeadlineRule::Ch10);
-    CHECK(help.find(ch11) != std::string::npos);
-    CHECK(help.find(ch10) != std::string::npos);
-    // The 1.1 sentence names the lead the search uses, in beats.
-    CHECK(ch11.find(std::to_string(hydra::kCh11FillLeadBeats) + " beats") != std::string::npos);
+    REQUIRE(!help.empty());
+    int sentences = 0;
+    for (size_t i = 0; i < help.size(); ++i)
+        if (help[i] == '.' && (i + 1 == help.size() || help[i + 1] == ' ')) ++sentences;
+    CAPTURE(help);
+    CHECK(sentences >= 1);
+    CHECK(sentences <= 2);
+    // Each game version is named by its one owner, in the long style.
+    for (hydra::FillDeadlineRule rule : {hydra::FillDeadlineRule::Ch10, hydra::FillDeadlineRule::Ch11})
+        CHECK(help.find(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long)) !=
+              std::string::npos);
 }
 
 TEST_CASE("batch text: the empty library says what to do next") {

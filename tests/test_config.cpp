@@ -221,7 +221,7 @@ TEST_CASE("the 1.0 fills setting reaches the search and the result's key togethe
 
 TEST_CASE("command-line settings take the fill rule from the flag, the rest from the INI") {
     // hydra_batch and hydra_bench both load through load_for_command_line, so
-    // a bench digest matches a batch run whatever the app's "1.0 fills" box
+    // a bench digest matches a batch run whatever the app's "1.0 rules" box
     // was left on (perf follow-up B).
     const ScratchPaths paths("cmdline_fills");
     auto write_ini = [&](const std::string& text) {

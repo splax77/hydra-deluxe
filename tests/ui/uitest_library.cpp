@@ -572,6 +572,49 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).early_fill_window_ms == top);
 }
 
+// The panel's 1.0 row reads the words the user chose for it: "1.0 rules. the
+// tooltip can contain a short description of what that means, two sentences
+// maximum." (session 2a1bdb5f-07b8-4376-b5fa-5840198f63fa). So the row's name
+// is "1.0 rules", its (?) shows the help text, and ticking the box makes the
+// settings button read "1.0 rules". The help text's two-sentence limit is
+// checked in tests/test_batch_text.cpp.
+void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app_at_default_settings(ctx, h);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+    if (ctx->IsError()) return;
+    ImGuiWindow* panel = open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(on_screen(h, "1.0 rules"));
+    if (ctx->IsError()) return;
+    const ImGuiTestItemInfo box = ctx->ItemInfo("**/##legacyfills");
+    if (ctx->IsError()) return;
+
+    // The (?) sits after the row's name, as on the early fill window's row.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float marker_x = panel->ContentRegionRect.Min.x +
+                           ImGui::CalcTextSize(hydra::ui::detail::kLegacyFillsName).x +
+                           style.ItemInnerSpacing.x +
+                           ImGui::CalcTextSize("(?)").x * 0.5f;
+    ctx->MouseMoveToPos(ImVec2(marker_x, box.RectFull.GetCenter().y));
+    const std::string help = hydra::ui::detail::legacy_fills_help_text();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, help); }, 5));
+    if (ctx->IsError()) return;
+
+    ctx->ItemCheck("**/##legacyfills");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+        return on_screen(h, "Analysis settings: 1.0 rules");
+    }, 5));
+    if (ctx->IsError()) return;
+    ctx->ItemUncheck("**/##legacyfills");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
 // The panel's "Song speed" box keys a result like the early-fill window: set
 // to 150 by its label, the settings button reads "Analysis settings: Song
 // speed 150%", and the open song is analyzed again at 150% and saved beside
@@ -2876,6 +2919,7 @@ const std::vector<TestEntry>& library_tests() {
         {"settings-reset", test_settings_reset},
         {"settings-safe-paths", test_settings_safe_paths},
         {"settings-early-fill", test_settings_early_fill},
+        {"settings-legacy-fills-text", test_settings_legacy_fills_text},
         {"settings-song-speed", test_settings_song_speed},
         {"rules-error", test_rules_error},
         {"settings-error", test_settings_error},

@@ -1,7 +1,7 @@
 // The chart loaders as the tests call them. parse/song.h's loaders take the
 // rules and the fill rule with no default, so production code that forgets
 // the fill rule fails to compile (D115: the Preview read 1.1 fills under the
-// "1.0 fills" setting that way). Tests mostly read charts the way the
+// "1.0 rules" setting that way). Tests mostly read charts the way the
 // app's default settings do, so this header names their fill rule once,
 // kTestFillRule, and gives each loader the shorter forms the tests used
 // before. A test about another game version's fills passes its rule to the
@@ -21,7 +21,7 @@
 namespace hydra {
 
 // The fill rule every test load uses unless it names its own: Clone Hero
-// 1.1's generator, the app's default ("1.0 fills" off).
+// 1.1's generator, the app's default ("1.0 rules" off).
 inline constexpr FillDeadlineRule kTestFillRule = FillDeadlineRule::Ch11;
 
 #define HYDRA_TEST_LOADER(name, Source)                                                        \

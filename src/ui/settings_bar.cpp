@@ -10,7 +10,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // IsPopupOpen by id, SetKeyOwner
 #include "parse/song.h"    // display_title
-#include "search/graph.h"  // fill_rule_name, fill_rule_description
+#include "search/graph.h"  // fill_rule_name
 #include "ui/app_state.h"
 #include "ui/fonts.h"
 #include "ui/library_parts.h"
@@ -27,10 +27,9 @@ namespace hydra::ui::detail {
 std::string legacy_fills_help_text() {
     const std::string old_rule = fill_rule_name(FillDeadlineRule::Ch10, FillRuleNameStyle::Long);
     const std::string new_rule = fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long);
-    return "Spawn drum fills by " + old_rule + "'s rule instead of " + new_rule +
-           "'s. A fill only appears if your Star Power was ready in time. " +
-           fill_rule_description(FillDeadlineRule::Ch11) + " " +
-           fill_rule_description(FillDeadlineRule::Ch10) + " Tick this only for runs played on " +
+    return "Follow " + old_rule + "'s rules instead of " + new_rule +
+           "'s for when drum fills spawn and where disco sections swap red and yellow. "
+           "Tick this only for runs played on " +
            old_rule + ".";
 }
 
@@ -205,10 +204,10 @@ void render_sp_cap_row(AppState& app, bool locked) {
     end_disabled_input(locked);
 }
 
-// The 1.0 fills and early fill window rows, drawn for a game with early
+// The legacy-fills and early fill window rows, drawn for a game with early
 // fills (has_early_fill).
 void render_fill_rows(AppState& app, bool locked) {
-    begin_row("1.0 fills", legacy_fills_help_text().c_str());
+    begin_row(kLegacyFillsName, legacy_fills_help_text().c_str());
     if (setting_checkbox("##legacyfills", &app.settings.legacy_fills, locked))
         app.commit_settings();
 

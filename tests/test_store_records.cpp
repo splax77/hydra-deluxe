@@ -1463,6 +1463,16 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
     CHECK(store.lookup_one("old", at4()).status == RecordStatus::Stale);
     CHECK(store.settled_song_ids(at4()).count("old") == 0u);
 
+    // "3.5.2+passedfill" is the stamp on every result saved by a build that
+    // read a chart's disco markers by one rule under both fill rules. The user
+    // chose that such results read Stale until re-analysed.
+    const std::string before_disco_rules = "3.5.2+passedfill";
+    REQUIRE_FALSE(kResultsStamp.is_current(before_disco_rules));
+    store.save_under_build_for_test(prepare_record("before_disco", at4(), fixture().record),
+                                    before_disco_rules);
+    CHECK(store.lookup_one("before_disco", at4()).status == RecordStatus::Stale);
+    CHECK(store.settled_song_ids(at4()).count("before_disco") == 0u);
+
     // A real release's stamp: the v2.12.1 library's profile carries none
     // this build accepts, so its records read Stale and none is on the skip
     // list.

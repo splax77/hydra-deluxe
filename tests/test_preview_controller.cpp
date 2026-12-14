@@ -1255,7 +1255,7 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     CHECK_FALSE(pc.has_error());
 }
 
-// The Preview tab builds its key's fill rule from the "1.0 fills" setting
+// The Preview tab builds its key's fill rule from the "1.0 rules" setting
 // (fill_rule_for), so ticking it reloads the notes under the other game
 // version's fills, as another mode does.
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {

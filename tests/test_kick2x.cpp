@@ -88,7 +88,7 @@ TEST_CASE("Dynamics: one kick total follows the 2x Bass setting") {
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
         const app::DynamicsBreakdown bd =
-            app::count_dynamics(app::load_dynamics_song(path, ChartReading{Difficulty::Expert}));
+            app::count_dynamics(app::load_dynamics_song(path, ChartReading{Difficulty::Expert}, kTestFillRule));
         const app::DynamicsCounts kick = bd.row(DynamicsRow::Kick);
         const app::DynamicsCounts kick2x = bd.row(DynamicsRow::Kick2x);
         if (kick2x.all() > 0) ++charts_with_2x;

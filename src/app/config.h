@@ -357,7 +357,7 @@ struct Settings {
     static Settings load();
     // The settings a command-line run works under: load()'s, except the fill
     // rule, which comes from the run's own kLegacyFillsFlag and never from
-    // the app's "1.0 fills" setting. So a run means the same thing whatever
+    // the app's kLegacyFillsName setting. So a run means the same thing whatever
     // the app was left on. The tools with that flag reach it through
     // load_tool_settings.
     static Settings load_for_command_line(bool legacy_fills_flag);
@@ -535,6 +535,10 @@ inline constexpr const char* kResetToDefaultsLabel = "Reset to defaults";
 // phrase, the batch confirm's line and the Path Builder's refusal of a
 // window that reads short all print it.
 inline constexpr const char* kSafePathsName = "Safe paths";
+
+// The Settings::legacy_fills switch's name, as the panel row, the settings
+// button's phrase and the leaderboard comparison's refusal all print it.
+inline constexpr const char* kLegacyFillsName = "1.0 rules";
 
 // One field of the analysis set: the Settings member, the panel setting it
 // belongs to and the key part it is filed under. Its default is the one

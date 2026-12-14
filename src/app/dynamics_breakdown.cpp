@@ -182,17 +182,17 @@ DynamicsBreakdown count_dynamics(const Song& song) {
 
 // ---- the count's parse ------------------------------------------------------
 
-Song load_dynamics_song(const std::string& notespath, const ChartReading& reading) {
+Song load_dynamics_song(const std::string& notespath, const ChartReading& reading,
+                        FillDeadlineRule fills) {
     ChartReading counted = reading;
     counted.bass2x = kDynamicsParseBass2x;
-    // The count reads only the chords' dynamics (kNotesOnlyFills).
-    return load_songpath(notespath, counted, core::default_rules(), kNotesOnlyFills);
+    return load_songpath(notespath, counted, core::default_rules(), fills);
 }
 
 bool analysis_parse_counts_dynamics(bool bass2x) { return bass2x == kDynamicsParseBass2x; }
 
 DynamicsBreakdown dynamics_for_settings(const std::string& notespath, const ChartReading& reading,
-                                        const Song* analysis_song) {
+                                        FillDeadlineRule fills, const Song* analysis_song) {
     if (analysis_song && analysis_parse_counts_dynamics(reading.bass2x))
         return count_dynamics(*analysis_song);
     // The shuffle's seed reads the first notes, kicks included, so with 2x
@@ -201,11 +201,11 @@ DynamicsBreakdown dynamics_for_settings(const std::string& notespath, const Char
     const bool pads_differ = reading.noteshuffle && !analysis_parse_counts_dynamics(reading.bass2x);
     ChartReading counted = reading;
     counted.noteshuffle = reading.noteshuffle && !pads_differ;
-    DynamicsBreakdown bd = count_dynamics(load_dynamics_song(notespath, counted));
+    DynamicsBreakdown bd = count_dynamics(load_dynamics_song(notespath, counted, fills));
     if (!pads_differ) return bd;
     const DynamicsBreakdown pads = count_dynamics(
         analysis_song ? *analysis_song
-                      : load_songpath(notespath, reading, core::default_rules(), kNotesOnlyFills));
+                      : load_songpath(notespath, reading, core::default_rules(), fills));
     for (size_t i = 0; i < bd.rows.size(); ++i)
         if (is_pad_row(static_cast<DynamicsRow>(i))) bd.rows[i] = pads.rows[i];
     return bd;

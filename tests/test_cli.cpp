@@ -309,7 +309,7 @@ TEST_CASE("hydra_batch --legacy-fills writes the tool's own hydra.db under the 1
     // The sandboxed exe's default database is hydra.db beside it, in the
     // sandbox: the file the app itself would read. Each record carries its
     // fill rule in its profile, so 1.0 results may go there, as the app's
-    // "1.0 fills" setting already puts them (D115 item 6).
+    // "1.0 rules" setting already puts them (D115 item 6).
     CliSandbox box("owndb");
     RunResult r = run_exe(box.batch, {"--legacy-fills", box.folder()});
     INFO(r.output);
@@ -747,7 +747,7 @@ TEST_CASE("hydra_fillcompare refuses --old and --new and names --db") {
 }
 
 TEST_CASE("hydra_fillcompare compares both rules out of one database") {
-    // The app's "1.0 fills" setting keeps both rules' results in one file.
+    // The app's "1.0 rules" setting keeps both rules' results in one file.
     CliSandbox box("fillcompare_one");
     const std::string db = box.db("both.db");
     {

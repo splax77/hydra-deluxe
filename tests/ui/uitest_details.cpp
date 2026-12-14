@@ -25,6 +25,7 @@
 #include "core/model.h"
 #include "core/stars.h"
 #include "core/winstr.h"  // join_folder, os_path
+#include "search/graph.h"  // fill_rule_for
 #include "ui/details_parts.h"  // kOpenInPathBuilderLabel and its hints
 #include "imgui_internal.h"
 #include "ui/app_state.h"
@@ -75,7 +76,7 @@ void set_sp_cap(ImGuiTestContext* ctx, int cap) {
     close_settings_panel(ctx);
 }
 
-// Ticks or unticks "1.0 fills" the same way.
+// Ticks or unticks "1.0 rules" the same way.
 void set_legacy_fills(ImGuiTestContext* ctx, bool on) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -224,7 +225,7 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     }, 60));
 }
 
-// "1.0 fills" keys a result like the SP cap does: ticking it analyzes the open
+// "1.0 rules" keys a result like the SP cap does: ticking it analyzes the open
 // song again as a 1.0 result and saves that row beside the 1.1 one (D90 item
 // 1), and unticking analyzes it as 1.1 again, with the 1.1 best path. The
 // leaderboard comparison greys out while it is on.
@@ -505,8 +506,8 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
     // (app::load_dynamics_song): its 2x kicks are there to leak.
     hydra::ChartReading expert = h.app->settings.reading();
     expert.difficulty = hydra::Difficulty::Expert;
-    const hydra::app::DynamicsBreakdown at_expert = hydra::app::count_dynamics(
-        hydra::app::load_dynamics_song(h.app->selected->notespath, expert));
+    const hydra::app::DynamicsBreakdown at_expert = hydra::app::count_dynamics(hydra::app::load_dynamics_song(
+        h.app->selected->notespath, expert, hydra::fill_rule_for(h.app->settings.legacy_fills)));
     IM_CHECK_NO_RET(at_expert.row(hydra::app::DynamicsRow::Kick2x).all() > 0);
     IM_CHECK_NO_RET(!hydra::app::dynamics_kick2x_fact(at_expert).empty());
     // None reached Hard: no 2x kick row, so no header fact.

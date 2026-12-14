@@ -17,7 +17,7 @@ hydra_batch <folder> [...]     ...or specific folders instead (the two don't mix
 hydra_batch --redo             Re-analyze charts already stored
 hydra_batch --db <path>        Target a specific database
 hydra_batch --rules <path>     Take the rule choices from this file, not hydra_rules.ini
-hydra_batch --legacy-fills     Score fills by Clone Hero 1.0's rule
+hydra_batch --legacy-fills     Follow Clone Hero 1.0's fill and disco-marker rules
 
 hydra_fillcompare              Compare Clone Hero 1.0 and 1.1 fill results, chart by chart
 hydra_fillcompare --db <path>  Compare the results in a specific database
@@ -50,12 +50,12 @@ app sets it aside and starts a fresh library. A file from 2.2.0 to 2.7.0 is
 converted on its first open, by the app or by either tool. ADR 0031 has both
 rules.
 
-Clone Hero 1.1 changed when a drum fill appears. The app's **1.0 fills**
-setting scores by the older 1.0 rule instead. Each result remembers which rule
+Clone Hero 1.1 changed when a drum fill appears. The app's **1.0 rules**
+setting follows the older 1.0 fill rule instead, and Clone Hero 1.0's disco-marker rule too. Each result remembers which rule
 made it, so a song's 1.0 and 1.1 results sit side by side in `hydra.db`.
 
 `hydra_batch --legacy-fills` does the same from the command line. It ignores
-the app's 1.0 fills setting and goes by the flag alone. Its results go into the
+the app's 1.0 rules setting and goes by the flag alone. Its results go into the
 same database as any other run, the app's own `hydra.db` unless `--db` names
 another, beside the 1.1 results.
 
