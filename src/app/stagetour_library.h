@@ -42,21 +42,17 @@ namespace hydra::app {
 std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vector<uint8_t>& manifest_json,
                                                                  const stagetour::PackageIndex& index);
 
-// What one scan of a package found: its entries and the results stamp its
-// install's rows are written with (store::stage_tour_install_stamp).
+// What one scan of a package found: its entries.
 struct StageTourScan {
     std::vector<store::ChartLibraryEntry> entries;
-    std::string results_stamp;
 };
 
 // Scans the package `package`: reads its index, finds the manifest's key asset in `keys`, decrypts the manifest through
 // `decryptor` and makes the entries with stage_tour_library_entries. Reads
-// no chart. `steam_build_id` is the install's build id
-// (stagetour::InstallSearch::build_id). Throws std::runtime_error when the
-// build id is empty, when no key asset has the manifest's MD5, or when any
-// step above throws.
-StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
-                                      std::string_view steam_build_id);
+// no chart. Throws std::runtime_error when no key asset has the manifest's
+// MD5, or when any step above throws.
+StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys,
+                                      stagetour::Decryptor& decryptor);
 
 }  // namespace hydra::app
 

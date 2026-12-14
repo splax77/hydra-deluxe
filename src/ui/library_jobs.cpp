@@ -154,12 +154,11 @@ app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
 }  // namespace
 
 StoreOpenJob::StoreOpenJob(std::string db_path, app::GameMode mode, core::RulesStamp rules,
-                           app::Settings settings, std::optional<StageTourPlace> stage_tour)
+                           app::Settings settings)
     : db_path_(std::move(db_path)),
       mode_(mode),
       rules_(std::move(rules)),
       settings_(std::move(settings)),
-      stage_tour_(std::move(stage_tour)),
       gate_(g_store_open_gate) {}
 
 StoreOpenJob::~StoreOpenJob() { shutdown(); }
@@ -227,7 +226,7 @@ void StoreOpenJob::run() {
                               row_count(p.rows_total));
             };
             store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
-                app::store_results(mode_, stage_tour_ ? stage_tour_->build_id : std::string()));
+                                                          app::store_results(mode_));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill

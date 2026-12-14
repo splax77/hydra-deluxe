@@ -155,11 +155,9 @@ public:
     // the open mode (app::game_mode), so the open finds `mode`'s results
     // whichever mode is open while it runs.
     // `settings` is copied: its chart mode, SP cap and lens pick the
-    // summaries the library shows, as reload_library's do. `stage_tour` is
-    // the Stage Tour install the store is opened for: its build id keys the
-    // results. Clone Hero's open passes none.
+    // summaries the library shows, as reload_library's do.
     StoreOpenJob(std::string db_path, app::GameMode mode, core::RulesStamp rules,
-                 app::Settings settings, std::optional<StageTourPlace> stage_tour = std::nullopt);
+                 app::Settings settings);
     ~StoreOpenJob();
 
     void start();
@@ -205,7 +203,6 @@ private:
     app::GameMode mode_;
     core::RulesStamp rules_;
     app::Settings settings_;
-    std::optional<StageTourPlace> stage_tour_;
     std::unique_ptr<store::RecordStore> store_;
     LibraryModel library_;
     std::string library_problem_;
@@ -533,8 +530,7 @@ public:
     // Makes this a Stage Tour click: the song is analyzed by
     // app::stage_tour_item_analyzer on `songs`' install, so it reads as the
     // batch reads it. A Stage Tour song has no chart file, so the job skips
-    // the chart-changed check (the results stamp covers a game update) and
-    // counts no Dynamics: Stage Tour pays none (core/game_rules.h). Call
+    // the chart-changed check and counts no Dynamics: Stage Tour pays none (core/game_rules.h). Call
     // before start().
     void read_stage_tour(StageTourPlace songs) { stage_tour_ = std::move(songs); }
 

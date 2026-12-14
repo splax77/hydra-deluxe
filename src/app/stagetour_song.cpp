@@ -98,9 +98,8 @@ AnalysisResult analyze_song_file(const std::vector<uint8_t>& file, const Analysi
 
 }  // namespace
 
-StageTourSongs::StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt,
-                               std::string build_id)
-    : build_id_(std::move(build_id)), decrypt_(decrypt), install_(stagetour::read_install_index(folder)) {}
+StageTourSongs::StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt)
+    : decrypt_(decrypt), install_(stagetour::read_install_index(folder)) {}
 
 namespace {
 
@@ -162,7 +161,7 @@ StageTourScan StageTourSongs::scan() {
     const std::string folder = stage_tour_chart_folder();
     StageTourScan out;
     with_decryptor([&](const ByteSource& package, stagetour::Decryptor& decryptor) {
-        out = scan_stage_tour_package(package, install_.keys, decryptor, build_id_);
+        out = scan_stage_tour_package(package, install_.keys, decryptor);
         std::set<std::string> current;
         for (const stagetour::PackageSong& song : install_.index.songs) {
             try {
@@ -192,7 +191,7 @@ std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
         return held.songs;
     // Another install: the old one goes once its last holder drops it.
     held.songs.reset();
-    auto songs = std::make_shared<StageTourSongs>(folder, decrypt, build_id);
+    auto songs = std::make_shared<StageTourSongs>(folder, decrypt);
     held.folder = folder;
     held.decrypt = decrypt;
     held.build_id = build_id;

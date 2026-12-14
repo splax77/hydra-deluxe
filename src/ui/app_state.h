@@ -413,7 +413,7 @@ public:
     // settings, remembers `mode` (remember_game_mode) and opens its store
     // and library on store_open_job, as at startup. The tick() after that
     // open finishes swaps all of them in together. Stage Tour's store opens
-    // for the install found (stage_tour_install), for its build id. With no
+    // only when its install is found (stage_tour_install). With no
     // install the switch still goes through and the mode holds no store
     // (stage_tour_without_install). Refused while can_switch_mode says no,
     // with kBatchRunningStatus during a batch.

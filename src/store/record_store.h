@@ -674,12 +674,11 @@ public:
     // rules this process runs under. A row stamped with any other fingerprint
     // reads Stale. core::RulesStamp::none() (a bad hydra_rules.ini) makes every
     // row Stale. progress: told what the open is doing (OpenProgressFn); empty
-    // for a caller with nothing to show. results: whose results the file
-    // holds, and for a Stage Tour install which install (StoreResults,
-    // store/stored_versions.h), so which results stamp every save writes,
-    // every lookup reads as current and every save's purge keeps; a row with
-    // any other stamp, such as the other game's or another install's, reads
-    // Stale.
+    // for a caller with nothing to show. results: which game's results the
+    // file holds (StoreResults, store/stored_versions.h), so which results
+    // stamp every save writes, every lookup reads as current and every save's
+    // purge keeps; a row with any other stamp, such as the other game's,
+    // reads Stale.
     //
     // Throws KindedError: Cancelled when `progress` asked to stop,
     // OldLibraryRefused for a file too old to convert under Refuse,

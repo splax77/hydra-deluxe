@@ -8,8 +8,6 @@
 #include "core/strutil.h"            // append_name
 #include "app/song_length.h"         // stated_length_ms
 #include "json.hpp"
-#include "parse/stagetour_chart.h"   // kChartVersion
-#include "store/stored_versions.h"  // stage_tour_install_stamp
 
 namespace hydra::app {
 
@@ -133,19 +131,14 @@ std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vect
     return out;
 }
 
-StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
-                                      std::string_view steam_build_id) {
-    if (steam_build_id.empty())
-        throw std::runtime_error("Steam's app manifest for Stage Tour names no build id, so Hydra cannot tell "
-                                 "when a game update makes its results stale.");
+StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys,
+                                      stagetour::Decryptor& decryptor) {
     const stagetour::PackageIndex index = stagetour::read_package_index(package);
     const stagetour::KeyAsset* key = stagetour::find_key_asset(keys, index.manifest_key_asset_md5);
     if (key == nullptr)
         throw std::runtime_error("None of the game's key assets decrypts the song package's manifest.");
     StageTourScan out;
     out.entries = stage_tour_library_entries(decryptor.manifest(index, *key), index);
-    out.results_stamp =
-        store::stage_tour_install_stamp(stagetour::kPackageVersion, stagetour::kChartVersion, steam_build_id);
     return out;
 }
 

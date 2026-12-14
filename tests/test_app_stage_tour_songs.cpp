@@ -195,8 +195,6 @@ TEST_CASE("app stage tour: Stage Tour's open reads the same library whichever mo
     // settings' results under different profiles.
     REQUIRE_FALSE(settings.profile(GameMode::StageTour) == settings.profile(GameMode::CloneHero));
     const std::string db = hydra::app::db_path(GameMode::StageTour);
-    const hydra::ui::StageTourPlace place{t.folder, hydra::app::stage_tour_decrypt(),
-                                          t.app.stage_tour_install().build_id};
     // The app lets go of Stage Tour's store, so the opens below are the only
     // ones on its file.
     t.switch_to(GameMode::CloneHero);
@@ -206,7 +204,7 @@ TEST_CASE("app stage tour: Stage Tour's open reads the same library whichever mo
     const auto open_while = [&](GameMode open) {
         const ScopedGameMode scoped(open);
         hydra::ui::StoreOpenJob job(db, GameMode::StageTour,
-                                    hydra::core::RulesStamp::of(settings.rules), settings, place);
+                                    hydra::core::RulesStamp::of(settings.rules), settings);
         job.start();
         job.wait();
         REQUIRE(job.ok());

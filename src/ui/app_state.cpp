@@ -100,14 +100,13 @@ void AppState::start_store_open(app::GameMode mode, const app::Settings& open_se
                                 const std::string& open_rules_error,
                                 const stagetour::InstallSearch& install) {
     const bool stage_tour = mode == app::GameMode::StageTour;
-    // Stage Tour's store needs the install's build id (app::store_results), so
-    // with no install the mode holds no store (stage_tour_without_install).
+    // With no Stage Tour install the mode holds no store, and the window shows
+    // the install's reason instead (stage_tour_without_install).
     if (stage_tour && !install.found()) return;
     store_open_job = std::make_unique<StoreOpenJob>(
         app::db_path(mode), mode,
         open_rules_error.empty() ? core::RulesStamp::of(open_settings.rules) : core::RulesStamp::none(),
-        open_settings,
-        stage_tour ? std::optional<StageTourPlace>(stage_tour_place_of(install)) : std::nullopt);
+        open_settings);
     store_open_job->start();
 }
 

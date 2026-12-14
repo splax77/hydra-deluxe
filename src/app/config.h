@@ -86,11 +86,8 @@ std::string_view settings_file_name(GameMode mode);
 
 // The results a store for the mode holds, so which results stamp it writes
 // and reads (store::StoreResults). Every store the app opens takes it from
-// here. Clone Hero's takes no build id. Stage Tour's is for one install, named
-// by `steam_build_id` (stagetour::InstallSearch::build_id); with none, this
-// throws std::invalid_argument, so no Stage Tour store opens without an
-// install.
-store::StoreResults store_results(GameMode mode, std::string_view steam_build_id = {});
+// here. Nothing about the game's install goes into it.
+store::StoreResults store_results(GameMode mode);
 
 // The user's database and settings file, next to the exe
 // (database_file_name / settings_file_name), or the mode's PathOverrides
@@ -180,11 +177,10 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed
-// under other rules reads Stale. `steam_build_id` is the Stage Tour install's
-// (store_results); Clone Hero's ignores it.
+// under other rules reads Stale. The open mode's game picks the results it
+// holds (store_results).
 std::unique_ptr<store::RecordStore> open_store(
-    const std::string& db, core::RulesStamp rules = core::default_stamp(),
-    std::string_view steam_build_id = {});
+    const std::string& db, core::RulesStamp rules = core::default_stamp());
 
 // The Preview's authored highway art (exe_dir()\assets\preview by default).
 std::string asset_dir();

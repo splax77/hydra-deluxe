@@ -41,7 +41,7 @@
         "const st::KeyAssets assets = st::read_key_assets_files(data);",
         "const st::PackageIndex index = st::read_package_index_file(package);",
         "st::DllDecryptor decryptor(dll, package);",
-        "return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);"
+        "return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor());"
       ],
       "must_not_match": [
         "return app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan();",
