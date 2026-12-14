@@ -687,8 +687,11 @@
 - 2026-12-13 cb755f83 Brief gate nested quote issue (2026-12-13) | hooks, agents, review, planning | The session ended with the quote check removed from the hooks gates by a new session, and with three of the four rulings filed on Hydra main; the held-review ruling was left unfiled.
 - 2026-12-13 2e18f162 Python rules for scratch folders (2026-12-13) | hooks, agents, docs, tests | The session ended with the scratch-folder Python rule merged into hooks main and live, and with three Hydra agent docs updated on Hydra main as c41675ccf.
 - 2026-12-13 58f7080a Remove the quote parser from the hooks gates (2026-12-13) | hooks, agents, review, docs | The session ended with the quote parser removed from hooks main at 15f0519, after a fresh reviewer signed it and all 322 tests in the seven touched test files passed. The held-review ruling was left unfiled.
+- 2026-12-13 7f78abf1 Screen flicker switching Clone Hero and Stage Tour (2026-12-13) | hooks, agents, planning, review, ui-timings | The mode switch change was merged into Hydra main as 2bcb64616, after the join's last build passed every test and a real-window recording showed no blank frame. The merge gate fix went into the hooks repo as 5a287d7, and the Hydra merge then went through. Nothing was pushed.
 - 2026-12-13 e040f415 Squeeze 207.1 ms timing origin (2026-12-13) | squeeze, squeeze-rating, shown-timing, frontend-squeeze | The session ended with the fix merged to main as 4bade0100, and the rebuild of main's Hydra copy blocked by a running Hydra window that held a file open.
 - 2026-12-13 fe29f75d Claude claim checker messages (2026-12-13) | hooks, agents, review, planning | The session ended with the chat check removed from hooks main at 9b8e8ff, after a fresh reviewer signed it, so no hook wakes a session for an unread chat message any more.
+- 2026-12-13 f815ede4 Brief gate: refuse a BRIEF line with no SAID line (2026-12-13) | hooks, agents, review, tests | The fix was merged to hooks main as 6c2e759, from branch commit 1dd8b2c, after one fresh reviewer signed it with no findings.
+- 2026-12-14 acc30e4f Judgement mode in Stage Tour (2026-12-14) | timing-step, score-categories, lane, chart | The session answered the three questions from the Stage Tour reference page and the game's code, and the user's last message led to a plain restatement of the rule.
 
 ## Proposed tags
 
