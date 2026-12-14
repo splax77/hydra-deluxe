@@ -1599,7 +1599,7 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
             for (const Message& msg : track.messages) {
                 at += msg.time;
                 if (msg.str_attr == Message::StrAttr::Text)
-                    disco_->add_mid(at, msg.str, msg.type == MType::Text);
+                    disco_->add_mid(at, msg.str, msg.type == Message::Type::Text);
             }
         }
         disco_->finish();
