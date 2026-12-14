@@ -778,13 +778,14 @@ TEST_CASE("midi: the lean read keeps the end event") {
         concat({track_name("EVENTS"), after(1920, text_event("[end]")), end_of_track()}),
     });
     // The song parser reads through the lean reader, so the song's end event
-    // is the lean read's answer, in the full reading and the notes-only one.
+    // is the lean read's answer, through the tests' short loader and the full
+    // one with the rules and fill rule named.
     const hydra::Song full = hydra::load_songbytes_mid(file, hydra::ChartReading{});
     CHECK(full.end_event_tick == std::optional<int64_t>(1920));
-    const hydra::Song notes_only = hydra::load_songbytes_mid(file, hydra::ChartReading{},
-                                                             hydra::core::default_rules(),
-                                                             hydra::kNotesOnlyFills);
-    CHECK(notes_only.end_event_tick == std::optional<int64_t>(1920));
+    const hydra::Song named = hydra::load_songbytes_mid(file, hydra::ChartReading{},
+                                                        hydra::core::default_rules(),
+                                                        hydra::kTestFillRule);
+    CHECK(named.end_event_tick == std::optional<int64_t>(1920));
 }
 
 // ---- the last note end (Song::last_note_end_tick) -------------------------
@@ -816,9 +817,9 @@ TEST_CASE("midi: a bass sustain past the last drum note is the last note end; BE
     }
     CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}).last_note_end_tick ==
           std::optional<int64_t>(2000));
-    // The notes-only reading gives the same tick.
+    // The full loader, with the rules and fill rule named, gives the same tick.
     CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}, hydra::core::default_rules(),
-                                    hydra::kNotesOnlyFills)
+                                    hydra::kTestFillRule)
               .last_note_end_tick == std::optional<int64_t>(2000));
 }
 
