@@ -165,9 +165,10 @@ TEST_CASE("Open in Path Builder hint: Stage Tour's says Stage Power, Clone Hero'
 
 TEST_CASE("Path Builder impossible window: Stage Tour's message says Stage Power, Clone Hero's reads as before") {
     using pathbuilder::impossible_window_text;
-    // The reasons search_target gives for a window that cannot happen
-    // (TargetResult::failed_reason, search/pather.h).
-    const std::vector<std::string> reasons = {"activation", "window_end", "sqout"};
+    // The reasons search_target gives for a window that cannot happen, and
+    // best_finish's for one Safe paths refuses (TargetResult::failed_reason,
+    // search/pather.h).
+    const std::vector<std::string> reasons = {"activation", "window_end", "sqout", "short"};
     // The two whose message at the clicked window names the meter.
     for (const char* reason : {"activation", "window_end"}) {
         CAPTURE(reason);

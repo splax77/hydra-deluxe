@@ -34,6 +34,7 @@
 #include "app/user_messages.h"  // settings_off_sentence
 #include "app_state_fixtures.h"
 #include "audio_chart_fixtures.h"
+#include "core/app_version.h"  // running_version, version_text
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "core/winstr.h"
@@ -178,7 +179,11 @@ TEST_CASE("the click's save marks both open reports out of date") {
 TEST_CASE("a Stale converted record is replaced on click") {
     ScratchPaths paths("appstate_click_converted");
     const ChartLibraryEntry song = corpus_chart("click_converted");
-    const Settings settings;
+    Settings settings;
+    // Conversion files the old rows as Safe-paths-off rows (add_safe_paths_column).
+    settings.safe_paths = false;
+    // A user already on this version keeps their Safe paths choice (turn_safe_paths_on_once).
+    settings.last_run_version = hydra::core::version_text(hydra::core::running_version());
     const hydra::app::AnalysisResult fresh =
         hydra::app::analyze_chart_file(song.notespath, settings.to_analysis_settings());
     REQUIRE(fresh.record.paths.size() > 1);  // so the converted record lacks some paths
@@ -190,7 +195,7 @@ TEST_CASE("a Stale converted record is replaced on click") {
     }
     hydra::test::exec_on_file(paths.db, hydra::test::v220_layout_sql().c_str());
 
-    std::unique_ptr<AppState> app = app_with(paths, {song});  // opening converts the file
+    std::unique_ptr<AppState> app = app_with(paths, {song}, settings);  // opening converts the file
     REQUIRE(app->store->lookup_one(song.md5, settings.profile()).status == RecordStatus::Stale);
     REQUIRE(records_and_paths_in(paths) == std::make_pair(int64_t{1}, int64_t{1}));
 

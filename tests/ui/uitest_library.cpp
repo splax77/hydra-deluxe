@@ -447,17 +447,17 @@ void test_settings_reset(ImGuiTestContext* ctx) {
 }
 
 // The panel's "Safe paths" row (Safe paths plan, S3 checks A, B and D): the
-// box is there and unticked on a fresh settings file; ticking it puts the
+// box is there and ticked on a fresh settings file; unticking it puts the
 // switch's phrase in the settings button and the Reset tooltip, and Reset
-// unticks it; it and the Path limit's checkbox and number move apart.
+// ticks it again; it and the Path limit's checkbox and number move apart.
 void test_settings_safe_paths(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     using hydra::ui::detail::kSafePathsName;
     const hydra::app::Settings at_defaults = h.app->settings;
-    // A: off on a fresh settings file.
-    IM_CHECK_NO_RET(!at_defaults.safe_paths);
-    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    // A: on on a fresh settings file.
+    IM_CHECK_NO_RET(at_defaults.safe_paths);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).safe_paths);
 
     if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
@@ -467,44 +467,44 @@ void test_settings_safe_paths(ImGuiTestContext* ctx) {
     const ImGuiTestItemInfo box = ctx->ItemInfo("**/##safepaths");
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
-    IM_CHECK_NO_RET((box.StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
+    IM_CHECK_NO_RET((box.StatusFlags & ImGuiItemStatusFlags_Checked) != 0);
 
-    // B and D: the tick names the switch, and leaves the Path limit alone.
-    hydra::app::Settings safe = at_defaults;
-    safe.safe_paths = true;
-    IM_CHECK_NO_RET(!button_reads(h, safe));  // the tick must change the words
+    // B and D: the untick names the switch, and leaves the Path limit alone.
+    hydra::app::Settings unsafe = at_defaults;
+    unsafe.safe_paths = false;
+    IM_CHECK_NO_RET(!button_reads(h, unsafe));  // the untick must change the words
     if (ctx->IsError()) return;
-    ctx->ItemCheck("**/##safepaths");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.safe_paths && button_reads(h, safe); }, 5));
+    ctx->ItemUncheck("**/##safepaths");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.safe_paths && button_reads(h, unsafe); }, 5));
     IM_CHECK_NO_RET(hydra::ui::detail::settings_button_label(h.app->settings, false).find(kSafePathsName) !=
              std::string::npos);
     IM_CHECK_NO_RET(hydra::ui::detail::reset_settings_tooltip(h.app->settings, false).find(kSafePathsName) !=
              std::string::npos);
     IM_CHECK_NO_RET(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
     IM_CHECK_NO_RET(h.app->settings.mslimit_value == at_defaults.mslimit_value);
-    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
 
-    // D, the other way round: the Path limit's checkbox leaves the switch on.
+    // D, the other way round: the Path limit's checkbox leaves the switch off.
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##mslimit");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.mslimit_enabled != at_defaults.mslimit_enabled;
     }, 5));
-    IM_CHECK_NO_RET(h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
     IM_CHECK_NO_RET(h.app->settings.mslimit_value == at_defaults.mslimit_value);
 
-    // B: Reset unticks it.
+    // B: Reset ticks it again.
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Reset to defaults");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
-    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(h.app->settings.safe_paths);
     IM_CHECK_NO_RET(h.app->settings.mslimit_enabled == at_defaults.mslimit_enabled);
-    IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).safe_paths);
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).safe_paths);
     if (ctx->IsError()) return;
     ctx->Yield(2);
     IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET((ctx->ItemInfo("**/##safepaths").StatusFlags & ImGuiItemStatusFlags_Checked) == 0);
+    IM_CHECK_NO_RET((ctx->ItemInfo("**/##safepaths").StatusFlags & ImGuiItemStatusFlags_Checked) != 0);
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
@@ -2755,21 +2755,35 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // the next start shows no note.
     seams.serve(update_fixtures::real_reply_at("v" + running));
     if (ctx->IsError()) return;
-    restart_app(seams, [](Settings& s) { s.last_run_version = "0.0.1"; });
+    // The same start is the one-time Safe paths switch's (turn_safe_paths_on_once):
+    // a file an off-by-default release saved with Safe paths off comes back on,
+    // and the file keeps it.
+    IM_CHECK_NO_RET(hydra::core::is_newer_version(hydra::app::kLastSafePathsOffRelease,
+                                                  *hydra::core::parse_version("0.0.1")));
+    restart_app(seams, [](Settings& s) {
+        s.last_run_version = "0.0.1";
+        s.safe_paths = false;
+    });
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, updated); }, 5));
     IM_CHECK_NO_RET(Settings::load_file(h.ini_path).last_run_version == running);
+    IM_CHECK_NO_RET(h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(Settings::load_file(h.ini_path).safe_paths);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/OK##update");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return phase_is(Phase::None) && !on_screen(h, updated); }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kUpToDateText); }, 10));
     if (ctx->IsError()) return;
-    restart_app(seams, {});
+    // A start at the running version again: the switch has fired for this
+    // file, so the user's own untick, made after it, stays.
+    restart_app(seams, [](Settings& s) { s.safe_paths = false; });
     if (ctx->IsError()) return;
     ctx->Yield(3);
     IM_CHECK_NO_RET(phase_is(Phase::None));
     IM_CHECK_NO_RET(!on_screen(h, updated));
+    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(!Settings::load_file(h.ini_path).safe_paths);
     IM_CHECK_NO_RET(seams.launcher_calls.load() == 0);
 }
 

@@ -34,7 +34,8 @@
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, open_stage_tour_songs
 #include "audio/device.h"           // PreviewAudioDevice
-#include "core/model.h"          // group_thousands, counted, format_ms, badge_timings
+#include "core/app_version.h"       // running_version, version_text
+#include "core/model.h"             // group_thousands, counted, format_ms, badge_timings
 #include "core/note_window.h"       // squeeze_window_ends, WindowEnds
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
@@ -1692,6 +1693,65 @@ void test_mode_switch_every_frame(ImGuiTestContext* ctx) {
                              "switch from Stage Tour with no install to Clone Hero, its open held");
 }
 
+// The one-time Safe paths switch reaches a file a game switch loads
+// (app::adopt_running_version, run by AppState::start_mode_switch_open before
+// the new mode's store opens): Stage Tour's file holds Safe paths off
+// and either an old version or no version line, as an earlier release left
+// it. The switch turns it on and saves the running version; the user's
+// untick after that survives switching back and forth.
+void test_stage_tour_safe_paths_switch(ImGuiTestContext* ctx) {
+    using hydra::app::Settings;
+    Harness& h = harness(ctx);
+    const std::string running = hydra::core::version_text(hydra::core::running_version());
+    for (const bool with_version : {true, false}) {
+        reset_app(h);
+        const std::string steam = write_steam_with_install(
+            h.stagetour_dir, song_with_fill(), std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+        ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+        {
+            Settings old = Settings::defaults(GameMode::StageTour);
+            old.safe_paths = false;
+            if (with_version) old.last_run_version = "0.0.1";
+            IM_CHECK_NO_RET(old.save_file(h.stagetour_ini_path, GameMode::StageTour));
+            const Settings written = Settings::load_file(h.stagetour_ini_path, GameMode::StageTour);
+            IM_CHECK_NO_RET(!written.safe_paths);
+            IM_CHECK_NO_RET(written.last_run_version == old.last_run_version);
+        }
+        if (ctx->IsError()) return;
+
+        switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(h.app->settings_error.empty());
+        IM_CHECK_NO_RET(h.app->settings.safe_paths);
+        {
+            const Settings saved = Settings::load_file(h.stagetour_ini_path, GameMode::StageTour);
+            IM_CHECK_NO_RET(saved.safe_paths);
+            IM_CHECK_NO_RET(saved.last_run_version == running);
+        }
+        if (ctx->IsError()) return;
+
+        // The user's own untick, made after the switch, stays.
+        open_settings_panel(ctx);
+        if (ctx->IsError()) return;
+        ctx->ItemUncheck("**/##safepaths");
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.safe_paths; }, 5));
+        if (ctx->IsError()) return;
+        close_settings_panel(ctx);
+        if (ctx->IsError()) return;
+        switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+        if (ctx->IsError()) return;
+        switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+        IM_CHECK_NO_RET(!Settings::load_file(h.stagetour_ini_path, GameMode::StageTour).safe_paths);
+        if (ctx->IsError()) return;
+        // Clone Hero is left where the next test expects it.
+        switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+        if (ctx->IsError()) return;
+    }
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -1708,6 +1768,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-toolbar-stays", test_mode_switch_toolbar_stays},
         {"mode-switch-preview-plays", test_mode_switch_preview_plays},
         {"mode-switch-every-frame", test_mode_switch_every_frame},
+        {"stage-tour-safe-paths-switch", test_stage_tour_safe_paths_switch},
     };
     return tests;
 }

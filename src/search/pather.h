@@ -33,7 +33,8 @@ struct SearchSettings {
     int depth_value = kDefaultDepthValue;
     std::optional<double> ms_filter;
     // The user's "Safe paths" option (EngineOptions::safe_paths). The main
-    // search reads it; the all-0 pass and the Path Builder never do.
+    // search and best_finish read it; the all-0 pass and search_target never
+    // do.
     bool safe_paths = false;
     // The SP meter ceiling in bars (4 = Clone Hero's rule).
     int sp_cap = kCloneHeroSpCap;
@@ -127,8 +128,10 @@ std::vector<PinnedWindow> activation_pins(std::vector<int64_t> ticks);
 // activation tick of the first window none does, and `failed_reason` says
 // which part of that window broke: "activation" (the engine cannot activate
 // there), "window_end" (it activates, but its Star Power cannot end on the
-// pinned node) or "sqout" (it ends there, on a different squeeze-out). When
-// paths come back, `realized_prefix` is the window count.
+// pinned node), "sqout" (it ends there, on a different squeeze-out) or, from
+// best_finish with Safe paths on only, "short" (search_target realizes it,
+// but it reads short, so Safe paths refuses it). When paths come back,
+// `realized_prefix` is the window count.
 struct TargetResult {
     std::vector<Path> paths;
     // One entry per path, as keep_target_paths fills its `promoted`.
@@ -213,9 +216,9 @@ std::vector<Path> keep_prefix_paths(std::vector<Path> paths,
 // it is. A caller that runs many searches on one chart builds it once.
 ScoreGraph search_graph(const Song& song, const SearchSettings& settings);
 
-// The options a best-finish run uses: the main search's depth and soft Path
-// limit (the ones analyze_chart reads), following `windows` (their act ticks,
-// and the ends of those pinned in full) and running free after the last one
+// The options a best-finish run uses: the main search's depth, soft Path
+// limit and Safe paths (the ones analyze_chart reads), following `windows`
+// (their act ticks, and the ends of those pinned in full) and running free after the last one
 // (EngineOptions::free_after). The one place that says so; best_finish runs
 // them, and a test of the engine's free_after reads them here too.
 EngineOptions best_finish_options(const SearchSettings& settings,
@@ -225,15 +228,18 @@ EngineOptions best_finish_options(const SearchSettings& settings,
 // after the last one (EngineOptions::free_after), searched with
 // best_finish_options. The Path limit does not judge a pinned window
 // (EngineOptions::target_act_ticks), so a pinned window that needs tighter
-// timing than the limit is still priced. The result never outscores the main
-// search's best: that is the optimal path whatever the limit says, and a
-// pinned search only chooses among paths the free one could. So pinning more
-// windows never raises the total. The windows are checked
-// and sorted as search_target checks them, with the same exceptions. With no
-// window it returns the main search's paths (analyze_chart's). When nothing
-// comes back, realized_prefix, failed_tick and failed_reason are
-// search_target's answer for the same windows on the same graph.
-// paths.front() is the best finish.
+// timing than the limit is still priced. Safe paths judges every activation,
+// pinned or not, so with it on a pinned window that reads short is refused.
+// The result never outscores the main search's best: that is the optimal
+// path whatever the limit says (the best safe path with Safe paths on), and a
+// pinned search only chooses among paths the free one could, so pinning more
+// windows never raises the total. The windows are checked and sorted as
+// search_target checks them, with the same exceptions. With no window it
+// returns the main search's paths (analyze_chart's). When nothing comes back,
+// realized_prefix, failed_tick and failed_reason are search_target's answer
+// for the same windows on the same graph, unless Safe paths refuses an
+// earlier window that search_target realizes: then that window is the failed
+// one, and failed_reason is "short". paths.front() is the best finish.
 TargetResult best_finish(const ScoreGraph& graph, const SearchSettings& settings,
                          std::vector<PinnedWindow> windows);
 

@@ -136,7 +136,7 @@ The panel has three groups. A change applies the moment you make it, and there i
 | `Clone Hero rules` | `Song speed` | 100%<!-- default: kNormalSpeedPercent --> |
 | `Paths kept` | `Score range` | 4<!-- default: kDefaultDepthValue --> scores |
 | `Paths kept` | `Path limit` | on<!-- default: Settings::mslimit_enabled -->, 10 ms<!-- default: Settings::mslimit_value --> |
-| `Paths kept` | `Safe paths` | off<!-- default: Settings::safe_paths --> |
+| `Paths kept` | `Safe paths` | on<!-- default: Settings::safe_paths --> |
 
 At the bottom of the panel, `Reset to defaults` puts every setting in the panel back to its default in one click, so the button reads `Analysis settings: defaults` again. It leaves your song folders and everything outside the panel alone. Hover over it to see what it will undo, for example `Resets: Pro Drums off · SP cap 5 bars`. It is greyed out when the settings are already the defaults.
 
@@ -166,7 +166,7 @@ While a batch runs, the settings are locked. The button's label ends in ` (locke
 
 `Path limit`, when checked, keeps extra paths only when every squeeze and required early fill on them is within this many milliseconds. That keeps alternates you can realistically hit. A path that ties the best score is kept even when its timing is over the limit, and its figure shows in orange; below the best score, a path over the limit is dropped. Lower or negative values demand more slack. The limit compares raw milliseconds: for a squeeze, the gap at the SP end; for an early fill, the gap at the fill deadline. It does not account for frontend timing scaling (see the Paths tab), so a kept path can be a bit harder than its number suggests where an activation has a scale line (the Paths tab shows it when `Effective figures` is on).
 
-`Safe paths`, when checked, drops every path that holds a squeeze or early fill whose `Dynamic Hit Window:` row reads short (see the Paths tab). It drops the best path too, so the paths you see are the best ones whose every row reads `safe`. It is separate from the `Path limit`: neither setting reads the other, and a path that ties the best score gets no exception here. It is off by default. The Path Builder ignores it. Results are kept per setting, so a result with Safe paths on and one with it off sit side by side.
+`Safe paths`, when checked, drops every path that holds a squeeze or early fill whose `Dynamic Hit Window:` row reads short (see the Paths tab). It drops the best path too, so the paths you see are the best ones whose every row reads `safe`. It is separate from the `Path limit`: neither setting reads the other, and a path that ties the best score gets no exception here. It is on by default. The Path Builder follows it too, for the windows you pin as well as the ones it picks for you. When a window you pin reads short, the Path Builder refuses it and says why. To pin it anyway, uncheck `Safe paths`. Results are kept per setting, so a result with Safe paths on and one with it off sit side by side.
 
 ## Searching the library
 

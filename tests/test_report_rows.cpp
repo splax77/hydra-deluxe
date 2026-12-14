@@ -72,6 +72,7 @@ AnalysisResult fixture_analyzer(const std::string& path, const AnalysisSettings&
     HydraRecord record = test::tied_variant_record();
     record.sp_cap = settings.sp_cap;
     record.legacy_fills = settings.legacy_fills;
+    record.safe_paths = settings.safe_paths;
     return AnalysisResult{std::move(record), test::beat_song({}, {}, 13440)};
 }
 

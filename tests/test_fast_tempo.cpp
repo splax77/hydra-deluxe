@@ -180,7 +180,9 @@ TEST_CASE("fast tempo: the crash charts analyze, one SqIn step per SqIn") {
 // walks off SP between such an end and its phrase.
 TEST_CASE("fast tempo: a phrase a SqIn spent banks no bar when SP ends before it") {
     const Song song = fixture("sqin_end_before_phrase.chart");
-    const app::AnalysisSettings cfg = scores_settings(3);
+    app::AnalysisSettings cfg = scores_settings(3);
+    // It checks squeezed-in paths Safe paths drops.
+    cfg.safe_paths = false;
 
     const ScoreGraph graph(song, std::optional<int>(graph_build_cap(cfg.sp_cap, song.sp_phrase_count())),
                            FillDeadlineRule::Ch11, cfg.rules);
@@ -422,7 +424,9 @@ TEST_CASE("fast tempo: two spent phrases ahead, with or without a banked one, pr
         const FuzzChart fc = fuzz_chart(c.seed);
         const std::vector<uint8_t> bytes(fc.text.begin(), fc.text.end());
         const Song song = load_songbytes_chart(bytes, ChartReading{});
-        const app::AnalysisSettings cfg = scores_settings(c.cap);
+        app::AnalysisSettings cfg = scores_settings(c.cap);
+        // It checks squeezed-in paths Safe paths drops.
+        cfg.safe_paths = false;
         HydraRecord rec;
         if (!analyzes(song, cfg, rec)) continue;
         check_record_banks(song, rec);

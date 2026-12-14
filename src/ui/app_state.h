@@ -281,6 +281,10 @@ struct StartupSettings {
     std::string rules_error;
     std::string settings_error;
     stagetour::InstallSearch install;
+    // Whether app::adopt_running_version changed `settings`, so the file is
+    // saved once the mode is the open one. Only a game switch sets it; a
+    // start saves through AppState::record_running_version.
+    bool version_adopted = false;
 };
 
 // ---- the mode Hydra opens in -----------------------------------------------
@@ -1028,13 +1032,16 @@ private:
     void drop_view_job();
     // The second step, from tick() and wait_store_open(): once no job still
     // holds the old store (store_in_use), reads the new mode's settings and
-    // rules into pending_start_, searches for the Stage Tour install,
-    // remembers the mode (remember_game_mode) and starts its open. The old
-    // mode stays in place. With no store to open, the swap follows at once.
+    // rules into pending_start_, runs the one-time Safe paths switch on those
+    // settings (app::adopt_running_version), searches for the Stage Tour
+    // install, remembers the mode (remember_game_mode) and starts its open.
+    // The old mode stays in place. With no store to open, the swap follows at
+    // once.
     void start_mode_switch_open();
     // The third step, the swap: lets go of the old mode's jobs, reports and
     // store, makes the pending mode the open one, moves pending_start_ in,
-    // and clears the pending mode. The caller then moves the new store and
+    // saves the new mode's file when the switch changed it, and clears the
+    // pending mode. The caller then moves the new store and
     // library in (take_opened_store), so both land in the same tick().
     void finish_mode_switch();
     // Every change of stage_tour_install_ goes through here, so the Preview,
@@ -1197,6 +1204,11 @@ private:
 
     // The updater's start-up work, which both constructors run.
     void start_updates();
+    // A start's app::adopt_running_version on the open settings: when it
+    // changes them, committed_settings_ takes the same values and the file
+    // is saved. start_updates runs it; a game switch runs
+    // app::adopt_running_version itself (start_mode_switch_open).
+    void record_running_version();
     // Whether the release the last check found is the one Skip this version
     // hid.
     bool found_release_skipped() const;

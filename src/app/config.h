@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "app/analysis.h"
+#include "core/app_version.h"
 #include "core/error_kind.h"
 #include "core/game_rules.h"
 #include "core/rules.h"
@@ -276,9 +277,10 @@ struct Settings {
     // The "Safe paths" option. It rides SearchSettings::safe_paths into the
     // main search, which says which paths it drops. Its own switch: it reads
     // nothing of the Path limit above, and the Path limit reads nothing of
-    // it. Off by default. Part of a result's key through lens(). INI line:
-    // safe_paths=0.
-    bool safe_paths = false;
+    // it. On by default; a file saved by an earlier release that started it
+    // off gets it turned on once (turn_safe_paths_on_once). Part of a
+    // result's key through lens(). INI line: safe_paths=1.
+    bool safe_paths = true;
 
     // The backend tables' display window: when enabled, only backend rows
     // within +/- this many ms are shown (squeezed-out rows always show).
@@ -498,10 +500,41 @@ struct Settings {
 // call this: it keeps running on the defaults instead (AppState::settings_error).
 int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag);
 
+// The last release that started Safe paths off. Every save writes the
+// safe_paths line, so a file that release or an earlier one saved holds
+// "off" whether or not the user chose it.
+inline constexpr core::AppVersion kLastSafePathsOffRelease{3, 5, 1};
+
+// The one-time switch for people who already had Hydra: turns `s`'s Safe
+// paths on when its last_run_version names kLastSafePathsOffRelease or an
+// earlier release, or is empty. Every load the app makes now records a
+// version (adopt_running_version), so an empty one comes from an earlier
+// release that saved the file after a game switch, or from a missing file,
+// which already has the default. One parse_version cannot read changes
+// nothing. Only adopt_running_version calls it, so it fires once per
+// settings file.
+void turn_safe_paths_on_once(Settings& s);
+
+// The settings file's first load by this release: when `s`'s
+// last_run_version is not the running version (core::running_version), it
+// runs turn_safe_paths_on_once and sets last_run_version to the running
+// version, and returns true, so the caller saves the file. It changes nothing
+// and returns false when the file already names the running version. The app
+// runs it on every settings file it loads, before that file's settings open a
+// store: AppState::record_running_version at a start, and
+// AppState::start_mode_switch_open after a game switch reads the new mode's
+// file.
+bool adopt_running_version(Settings& s);
+
 // The label of the panel button that applies Settings::with_analysis_defaults.
 // render_reset_button (src/ui/settings_bar.cpp) draws it, and the leaderboard
 // comparison's footer names it, so the footer's advice says what the button says.
 inline constexpr const char* kResetToDefaultsLabel = "Reset to defaults";
+
+// The safe-paths switch's name, as the panel row, the settings button's
+// phrase, the batch confirm's line and the Path Builder's refusal of a
+// window that reads short all print it.
+inline constexpr const char* kSafePathsName = "Safe paths";
 
 // One field of the analysis set: the Settings member, the panel setting it
 // belongs to and the key part it is filed under. Its default is the one

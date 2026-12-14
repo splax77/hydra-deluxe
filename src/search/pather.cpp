@@ -321,6 +321,22 @@ std::vector<PinnedWindow> prefix_of(const std::vector<PinnedWindow>& windows, si
     return std::vector<PinnedWindow>(windows.begin(), windows.begin() + (std::ptrdiff_t)k);
 }
 
+// The longest prefix length `realizes(k)` accepts, below `refused`, a length
+// it is known to refuse. Some path realizes no window at all (decline every
+// fill), and realizing the first k + 1 windows realizes the first k (decline
+// the last one), so the accepted lengths run from 0 up to some k and a binary
+// search finds that k. Window k is then the first one no path realizes.
+template <class Realizes>
+size_t longest_realized_prefix(size_t refused, const Realizes& realizes) {
+    size_t realized = 0;
+    while (refused - realized > 1) {
+        const size_t mid = realized + (refused - realized) / 2;
+        if (realizes(mid)) realized = mid;
+        else refused = mid;
+    }
+    return realized;
+}
+
 }  // namespace
 
 // Every target search orders and checks its windows here (see pather.h).
@@ -352,17 +368,10 @@ TargetResult target_on_graph(const ScoreGraph& graph, const std::vector<PinnedWi
     out.realized_prefix = windows.size();
     if (!out.paths.empty() || windows.empty()) return out;
 
-    // The whole list failed. Some path realizes no window at all (decline
-    // every fill), and realizing the first k + 1 windows realizes the first
-    // k (decline the last one), so the realized prefix lengths run from 0 up
-    // to some k and the binary search finds that k. Window k is the one no
-    // path realizes.
-    size_t realized = 0, failed = windows.size();
-    while (failed - realized > 1) {
-        const size_t mid = realized + (failed - realized) / 2;
-        if (run_target(graph, prefix_of(windows, mid), nullptr).empty()) failed = mid;
-        else realized = mid;
-    }
+    // The whole list failed: find the first window no path realizes.
+    const size_t realized = longest_realized_prefix(windows.size(), [&](size_t k) {
+        return !run_target(graph, prefix_of(windows, k), nullptr).empty();
+    });
     out.realized_prefix = realized;
     const PinnedWindow& broke = windows[realized];
     out.failed_tick = broke.act_tick;
@@ -390,9 +399,6 @@ TargetResult target_on_graph(const ScoreGraph& graph, const std::vector<PinnedWi
 EngineOptions best_finish_options(const SearchSettings& settings,
                                   const std::vector<PinnedWindow>& windows) {
     EngineOptions options = main_search_options(settings);
-    // Safe paths is the main list's option only: the Path Builder never runs
-    // a safe search.
-    options.safe_paths = false;
     pin_windows(options, windows);
     options.free_after = true;
     return options;
@@ -416,22 +422,34 @@ TargetResult search_target(const ScoreGraph& graph, std::vector<PinnedWindow> wi
     return target_on_graph(graph, windows);
 }
 
-TargetResult best_finish(const ScoreGraph& graph, const SearchSettings& settings,
-                         std::vector<PinnedWindow> windows) {
-    sort_and_check_windows(windows);
-    TargetResult out;
+namespace {
+
+// best_finish's search over windows already checked; empty when they cannot
+// happen.
+std::vector<Path> finish_paths(const ScoreGraph& graph, const SearchSettings& settings,
+                               const std::vector<PinnedWindow>& windows,
+                               std::vector<bool>* promoted) {
     try {
-        out.paths = keep_prefix_paths(run_search(graph, best_finish_options(settings, windows)),
-                                      windows, &out.promoted);
+        return keep_prefix_paths(run_search(graph, best_finish_options(settings, windows)),
+                                 windows, promoted);
     } catch (const std::runtime_error&) {
         // With nothing pinned this is the main search, where an empty
         // frontier is a broken state, so it propagates as it does from
         // analyze_chart. With pins it means the windows cannot happen, which
-        // is the normal failure, named below.
+        // is the normal failure, named by best_finish.
         if (windows.empty()) throw;
-        out.paths.clear();
-        out.promoted.clear();
+        if (promoted) promoted->clear();
+        return {};
     }
+}
+
+}  // namespace
+
+TargetResult best_finish(const ScoreGraph& graph, const SearchSettings& settings,
+                         std::vector<PinnedWindow> windows) {
+    sort_and_check_windows(windows);
+    TargetResult out;
+    out.paths = finish_paths(graph, settings, windows, &out.promoted);
     out.realized_prefix = windows.size();
     if (!out.paths.empty()) return out;
 
@@ -440,6 +458,22 @@ TargetResult best_finish(const ScoreGraph& graph, const SearchSettings& settings
     out.realized_prefix = target.realized_prefix;
     out.failed_tick = target.failed_tick;
     out.failed_reason = target.failed_reason;
+    if (!settings.safe_paths) return out;
+
+    // search_target judges no window, and Safe paths judges every one, so
+    // best_finish can refuse a window search_target realizes. The first
+    // window best_finish refuses comes no later than search_target's (or is
+    // the last one, when search_target realizes them all). When it comes
+    // earlier, Safe paths refused it: it reads short.
+    const size_t refused = std::min(target.realized_prefix + 1, windows.size());
+    const size_t realized = longest_realized_prefix(refused, [&](size_t k) {
+        return !finish_paths(graph, settings, prefix_of(windows, k), nullptr).empty();
+    });
+    if (realized < target.realized_prefix) {
+        out.realized_prefix = realized;
+        out.failed_tick = windows[realized].act_tick;
+        out.failed_reason = "short";
+    }
     return out;
 }
 

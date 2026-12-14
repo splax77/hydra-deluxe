@@ -794,6 +794,9 @@ void AppState::start_mode_switch_open() {
     // The new mode's settings and rules are read without touching the open
     // mode's; they move in at the swap (finish_mode_switch).
     StartupSettings start = load_startup_settings(mode);
+    // The one-time Safe paths switch runs before the store open takes these
+    // settings; the file is saved at the swap (finish_mode_switch).
+    start.version_adopted = app::adopt_running_version(start.settings);
     if (mode == app::GameMode::StageTour) start.install = search_stage_tour_install();
     remember_game_mode(mode);
     start_store_open(mode, start.settings, start.rules_error, start.install);
@@ -836,6 +839,11 @@ void AppState::finish_mode_switch() {
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
+    // The one-time Safe paths switch start_mode_switch_open made reaches the
+    // new mode's own file. Here, after app::set_game_mode and settings_error,
+    // because save_settings writes the open mode's file and skips one that
+    // failed to load.
+    if (start.version_adopted) save_settings();
     if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));
     // Cleared before the new store moves in: the open's scan request asks
     // can_scan, which refuses while a switch waits.
@@ -1465,6 +1473,13 @@ std::string available_text(const core::AppVersion& version) {
 
 std::string installer_log_path() { return join_folder(update_folder(), "setup.log"); }
 
+void AppState::record_running_version() {
+    if (!app::adopt_running_version(settings)) return;
+    committed_settings_.safe_paths = settings.safe_paths;
+    committed_settings_.last_run_version = settings.last_run_version;
+    save_settings();
+}
+
 void AppState::start_updates() {
     // The first start after any version change says so once. An empty value
     // is a first start, which has nothing to compare.
@@ -1473,11 +1488,7 @@ void AppState::start_updates() {
     if (!settings.last_run_version.empty() && last != running)
         set_update_phase(UpdateState::Phase::Updated,
                          "Updated to " + core::named_version(running) + ".");
-    if (last != running) {
-        settings.last_run_version = core::version_text(running);
-        committed_settings_.last_run_version = settings.last_run_version;
-        save_settings();
-    }
+    record_running_version();
     // The installer a declined start kept goes at the next start.
     try {
         std::error_code ec;

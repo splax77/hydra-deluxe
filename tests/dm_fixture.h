@@ -42,10 +42,12 @@ inline hydra::store::Profile profile(const std::string& mode = kMode) {
     return settings(mode).profile_at_clone_hero_cap();
 }
 
-// The corpus chart every fixture record is made from.
+// The corpus chart every fixture record is made from. Its search settings are
+// settings()'s (Settings::batch_run), the ones its records are filed under.
 inline const hydra::app::AnalysisResult& sample_chart() {
     static const hydra::app::AnalysisResult result = [] {
         hydra::app::AnalysisSettings analysis;
+        static_cast<hydra::SearchSettings&>(analysis) = settings().batch_run().settings;
         analysis.depth_value = 0;
         return corpus::first_analyzed_with_paths(analysis);
     }();
@@ -64,6 +66,8 @@ inline void save(hydra::store::RecordStore& store, const std::string& song_id,
 inline void save_no_paths(hydra::store::RecordStore& store, const std::string& song_id) {
     hydra::HydraRecord empty;
     empty.sp_cap = hydra::kCloneHeroSpCap;
+    // Searched under the same settings it is filed under.
+    empty.safe_paths = settings().batch_run().settings.safe_paths;
     save(store, song_id, settings(), empty);
 }
 

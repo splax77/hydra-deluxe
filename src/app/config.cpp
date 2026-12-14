@@ -182,6 +182,23 @@ int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag) {
     return 0;
 }
 
+void turn_safe_paths_on_once(Settings& s) {
+    if (s.last_run_version.empty()) {
+        s.safe_paths = true;
+        return;
+    }
+    const std::optional<core::AppVersion> last = core::parse_version(s.last_run_version);
+    if (last && !core::is_newer_version(*last, kLastSafePathsOffRelease)) s.safe_paths = true;
+}
+
+bool adopt_running_version(Settings& s) {
+    const core::AppVersion running = core::running_version();
+    if (core::parse_version(s.last_run_version) == running) return false;
+    turn_safe_paths_on_once(s);
+    s.last_run_version = core::version_text(running);
+    return true;
+}
+
 namespace {
 
 // ---- the key table: every hydra_settings.ini key, once ----------------------

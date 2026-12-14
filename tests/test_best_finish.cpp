@@ -57,17 +57,22 @@ void on_every_corpus_chart(const app::AnalysisSettings& cfg, Visit&& visit) {
 }  // namespace
 
 // Identity 1: with nothing pinned, the best finish is the main search's best
-// path, string and total, on every corpus chart.
+// path, string and total, on every corpus chart, with Safe paths on and off.
 TEST_CASE("best finish: with nothing pinned it is Hydra's best path on every corpus chart") {
-    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    on_every_corpus_chart(cfg, [&](const Song& song, const HydraRecord& rec) {
-        const TargetResult got = best_finish(song, cfg, {});
-        CHECK_FALSE(got.paths.empty());
-        if (got.paths.empty()) return;
-        CHECK(got.paths.front().pathstring() == rec.best_path().pathstring());
-        CHECK(got.paths.front().totalscore() == rec.best_path().totalscore());
-        CHECK(got.realized_prefix == 0);
-    });
+    for (const bool safe_paths : {true, false}) {
+        CAPTURE(safe_paths);
+        app::Settings settings;
+        settings.safe_paths = safe_paths;
+        const app::AnalysisSettings cfg = settings.to_analysis_settings();
+        on_every_corpus_chart(cfg, [&](const Song& song, const HydraRecord& rec) {
+            const TargetResult got = best_finish(song, cfg, {});
+            CHECK_FALSE(got.paths.empty());
+            if (got.paths.empty()) return;
+            CHECK(got.paths.front().pathstring() == rec.best_path().pathstring());
+            CHECK(got.paths.front().totalscore() == rec.best_path().totalscore());
+            CHECK(got.realized_prefix == 0);
+        });
+    }
 }
 
 // Identity 2: every window of a corpus chart's best path pinned in full.

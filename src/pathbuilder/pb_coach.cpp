@@ -58,6 +58,16 @@ std::string impossible_window_text(const std::string& failed_reason, bool at_cli
 
 std::string impossible_window_text(const std::string& failed_reason, bool at_click,
                                    app::GameMode game) {
+    // Safe paths refused the window: it can happen, but it reads short.
+    if (failed_reason == "short") {
+        const std::string turn_off = " Turn " + std::string(app::kSafePathsName) + " off to ";
+        if (!at_click)
+            return "This window makes one of your later windows read short, and " +
+                   std::string(app::kSafePathsName) + " is on, so the path stays as it was." +
+                   turn_off + "pin this window.";
+        return std::string(app::kSafePathsName) + " is on, and this window reads short." +
+               turn_off + "pin it.";
+    }
     if (!at_click)
         return "This window makes one of your later windows impossible, so the path stays as "
                "it was.";
@@ -145,8 +155,10 @@ std::vector<PinnedWindow> pins_around(const std::vector<PinnedWindow>& windows, 
 // those windows for the player's own path. `clicked` is the window the click
 // put in; a failure says, in impossible_window_text, whether it broke there.
 // A removal (`clicked` empty) keeps only windows the player's path already
-// realized, so a failure there is a bug and throws. No pin left: no window
-// and no path.
+// realized, so a failure there is a bug and throws, except "short": a path
+// opened from a file or pasted is realized without Safe paths judging it, so
+// a window it keeps can read short, and the removal is refused as such. No
+// pin left: no window and no path.
 ClickResult repin(const ScoreGraph& graph, const SearchSettings& settings,
                   const std::vector<PinnedWindow>& pins, std::optional<int64_t> clicked) {
     ClickResult out;
@@ -156,6 +168,11 @@ ClickResult repin(const ScoreGraph& graph, const SearchSettings& settings,
             return out;
         }
         auto refusal = [&](const TargetResult& failed) {
+            if (!clicked && failed.failed_reason == "short")
+                return std::string(app::kSafePathsName) +
+                       " is on, and a window left in your path reads short, so the path stays "
+                       "as it was. Turn " +
+                       app::kSafePathsName + " off to change this path.";
             if (!clicked)
                 throw std::logic_error("remove_window: the windows before the removed one no "
                                        "longer realize (" + failed.failed_reason + ")");
@@ -259,6 +276,10 @@ std::vector<app::CandidateFinish> candidate_finishes(const ScoreGraph& graph,
         std::vector<PinnedWindow> pins = windows;
         pins.push_back(PinnedWindow{tick, std::nullopt, false, std::nullopt});
         TargetResult bf = best_finish(graph, settings, std::move(pins));
+        // Safe paths refuses a fill whose every window reads short; it has no
+        // best finish to price, so it is left out, as end_choices leaves out
+        // an end with none.
+        if (bf.paths.empty() && bf.failed_reason == "short") continue;
         if (bf.paths.empty())
             throw std::logic_error("candidate_finishes: no path activates at tick " +
                                    std::to_string(tick) + " (" + bf.failed_reason + ")");

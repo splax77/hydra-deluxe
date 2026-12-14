@@ -41,7 +41,9 @@ struct EngineOptions {
     bool hard_ms_filter = false;
     // The user's "Safe paths" option: drop outright every path that holds a
     // squeeze or early fill whose Dynamic Hit Window row reads short, the top
-    // path too. Which rows show and when one reads short are
+    // path too. It judges every activation, a pinned one too
+    // (target_act_ticks), so a pinned window that reads short empties the
+    // frontier. Which rows show and when one reads short are
     // core/note_window.h's (squeeze_window_ends, early_fill_row). It is its
     // own switch: it reads neither ms_filter nor hard_ms_filter, and they do
     // not read it. Off, the search does no part of this work.
@@ -54,7 +56,7 @@ struct EngineOptions {
     // spawn in time, a tick that is not a fill node) empties the frontier,
     // which surfaces as the usual std::runtime_error. A pinned activation is
     // never judged by ms_filter: the caller chose it, so the limit judges
-    // only the activations the search chooses itself.
+    // only the activations the search chooses itself. safe_paths judges it.
     std::optional<std::vector<int64_t>> target_act_ticks;
     // With target_act_ticks: follow the pins only up to the last pinned
     // activation, and let every later fill branch as a plain search does, so

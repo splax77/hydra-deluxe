@@ -88,7 +88,9 @@ struct Args {
     std::optional<int> depth;
     std::optional<std::string> efill;
     std::optional<std::string> speed;
-    bool safe_paths = false;  // --safe-paths: the app's "Safe paths" on
+    // --safe-paths / --no-safe-paths: the app's "Safe paths" on or off;
+    // unset = the setting's default.
+    std::optional<bool> safe_paths;
     std::optional<bool> prodrums;
     std::optional<bool> bass2x;
     std::optional<bool> noteshuffle;
@@ -119,18 +121,18 @@ void usage() {
         "                     [--path <dump-or-target.json>] [--index N]\n"
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths]\n"
+        "                     [--speed N] [--safe-paths | --no-safe-paths]\n"
         "  hydra_replay dump --chart <file> [--cap N] [--efill N]\n"
         "                     [--ms N|off] [--depth-mode scores|points] [--depth N]\n"
         "                     [--out <json>] [--pretty] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths]\n"
+        "                     [--speed N] [--safe-paths | --no-safe-paths]\n"
         "  hydra_replay target --chart <file> [--ticks \"t1,t2,...\"]\n"
         "                     [--acts \"actTick:deactTick[:sqoutMs],...\"]\n"
         "                     [--path <dump-or-target.json>] [--index N] [--cap N]\n"
         "                     [--efill N]\n"
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths]\n"
+        "                     [--speed N] [--safe-paths | --no-safe-paths]\n"
         "  hydra_replay selfcheck [--chart <file>] [--legacy-fills] [--verbose]\n"
         "  hydra_replay score --game stagetour --song <id> [--install <folder>]\n"
         "                     [score's other options]\n"
@@ -188,8 +190,9 @@ void usage() {
         "it the run uses that setting's default. A number outside the setting's\n"
         "range is pulled to its nearest edge, as the app's box does; 0 or below,\n"
         "or text that is not a whole number, is refused.\n"
-        "Every command but selfcheck takes --safe-paths: search with the app's\n"
-        "\"Safe paths\" setting on. Without it the setting is off.\n"
+        "Every command but selfcheck takes --safe-paths or --no-safe-paths:\n"
+        "search with the app's \"Safe paths\" setting on or off. Without either\n"
+        "the run uses that setting's default; given both, the last one wins.\n"
         "dump and score write the speed the chart was timed at as\n"
         "\"speed_percent\" and the Safe paths setting as \"safe_paths\".\n"
         "Every command takes --rules <file>: the rule choices to price under\n"
@@ -274,7 +277,7 @@ app::Settings settings_from(const Args& a) {
 
     // Safe paths goes through Settings, so the search and the record key
     // carry it together, as the app's "Safe paths" setting does.
-    if (a.safe_paths) s.safe_paths = true;
+    if (a.safe_paths) s.safe_paths = *a.safe_paths;
 
     // The 1.0 fill rule goes through Settings, so the search and the record
     // key carry it together, as the app's "1.0 fills" setting does.
@@ -967,6 +970,7 @@ int main() {
             else if (k == "--efill") a.efill = next();
             else if (k == "--speed") a.speed = next();
             else if (k == "--safe-paths") a.safe_paths = true;
+            else if (k == "--no-safe-paths") a.safe_paths = false;
             else if (k == "--acts") a.acts = next();
             else if (k == "--path") a.path = next();
             // Parsed strictly: std::atoi turns a typo into 0, which would

@@ -67,7 +67,8 @@ struct CoachList {
 CoachList coach_list(const Path& shown, const app::LadderRun& run,
                      const SearchSettings& settings);
 
-// What the builder says when a window cannot happen: a target search's
+// What the builder says when a window cannot happen, or Safe paths refuses
+// it: a target search's
 // failed_reason (TargetResult) in plain words. `at_click` says whether the
 // window that broke is the one just clicked. `game` names the meter
 // (app::power_name); the form with no `game` reads the open mode
@@ -190,7 +191,8 @@ using CandidateProgress =
 // best_finish with `windows` pinned as they are and a window on the tick
 // pinned by its activation alone; its best total is the candidate's
 // BF(n + f). One search per tick, one at a time; `progress` hears each as it
-// lands. A tick no path activates on throws std::logic_error, because the
+// lands. A tick Safe paths refuses (best_finish's "short") is left out. Any
+// other tick no path activates on throws std::logic_error, because the
 // screen hands only the fills the engine lists as open after the last window
 // (Path::trailing_skipped_fill_ticks). The window checks are best_finish's.
 std::vector<app::CandidateFinish> candidate_finishes(const ScoreGraph& graph,

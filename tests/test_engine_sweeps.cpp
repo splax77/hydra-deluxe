@@ -25,6 +25,8 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
+#include "app/path_costs.h"     // build_ladder, cost_list, cost_tier
+#include "app/user_messages.h"  // kSomethingWentWrong
 #include "chart_text.h"  // testchart::line, section, chart_bytes
 #include "core/model.h"
 #include "core/note_window.h"
@@ -39,6 +41,7 @@
 #include "overlap_chart.h"  // overlap_song
 #include "parse/chart_reading.h"
 #include "parse/song.h"
+#include "pathbuilder/pb_coach.h"  // impossible_window_text, coach_list
 #include "record_fixtures.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -809,23 +812,34 @@ TEST_CASE("graph_build_cap: never taller than the song's phrases, never below on
 
 namespace {
 
-// How many of `path`'s rows read short: each squeeze's row and the early
-// fill row of every activation it walks, its variant tail included. An
-// owner that gives no row adds nothing. `timing` is the song's, the one
-// `chords` was built under. Every search these tests judge runs under the
+// How many of `act`'s rows read short: each squeeze's row and its early fill
+// row. An owner that gives no row adds nothing. `timing` is the song's, the
+// one `chords` was built under. Every search these tests judge runs under the
 // default rules (SearchSettings), so the row asks with their squeeze-out rule.
+int act_short_rows(const Activation& act, const ChordTimes& chords, const SongTiming& timing) {
+    int n = 0;
+    for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+        const std::optional<WindowEnds> row =
+            squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
+        if (row && row->is_short()) ++n;
+    }
+    const std::optional<WindowEnds> fill = early_fill_row(act, chords);
+    if (fill && fill->is_short()) ++n;
+    return n;
+}
+
+// The same over every activation `path` walks, its variant tail included.
 int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& timing) {
     int n = 0;
-    for (const Activation& act : path.walk_activations()) {
-        for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> row =
-                squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
-            if (row && row->is_short()) ++n;
-        }
-        const std::optional<WindowEnds> fill = early_fill_row(act, chords);
-        if (fill && fill->is_short()) ++n;
-    }
+    for (const Activation& act : path.walk_activations()) n += act_short_rows(act, chords, timing);
     return n;
+}
+
+// `path`'s activations in the order it walks them, its variant tail included.
+std::vector<const Activation*> walked(const Path& path) {
+    std::vector<const Activation*> out;
+    for (const Activation& act : path.walk_activations()) out.push_back(&act);
+    return out;
 }
 
 // Test::path_identities, keeping only the paths with no short row.
@@ -1089,12 +1103,17 @@ TEST_CASE("safe paths: the all-0 section does not change") {
     CHECK(compared > 0);
 }
 
-// Test F. The Path Builder never runs a safe search: best_finish and
-// search_target give the same result for the same windows with the option on
-// and off.
-TEST_CASE("safe paths: the Path Builder does not change") {
+// Test F. The Path Builder's best finish follows the Safe paths setting the
+// way the main search does (best_finish_options carries it), and judges every
+// activation, the pinned one too: with the option on, a pinned window that
+// reads short comes back refused ("short", on its tick), and otherwise every
+// path it returns starts with the pinned window and no activation reads short.
+// search_target judges nothing, so it gives the same result for the same
+// windows with the option on and off.
+TEST_CASE("safe paths: the Path Builder's best finish follows the setting, search_target does not") {
     const std::vector<PinnedWindow> none;
-    CHECK_FALSE(best_finish_options(safe_settings(true), none).safe_paths);
+    CHECK(best_finish_options(safe_settings(true), none).safe_paths);
+    CHECK_FALSE(best_finish_options(safe_settings(false), none).safe_paths);
     int compared = 0;
     for (const std::string& path : corpus::chart_paths()) {
         if (compared == 3) break;
@@ -1104,11 +1123,28 @@ TEST_CASE("safe paths: the Path Builder does not change") {
         const HydraRecord& rec = corpus::analyzed(path, safe_settings(false));
         if (rec.paths.empty() || rec.best_path().activations.empty()) continue;
         ++compared;
+        const ChordTimes chords = chord_times(song);
         std::vector<PinnedWindow> first = pinned_windows(rec.best_path());
         first.resize(1);
-        const TargetResult finish_off = best_finish(song, safe_settings(false), first);
+        CHECK(best_finish_options(safe_settings(true), first).safe_paths);
+        // The full pin fixes the window, so whether it reads short is read
+        // off the path it came from.
+        const bool pinned_short =
+            act_short_rows(*walked(rec.best_path()).front(), chords, song.timing()) > 0;
+        CAPTURE(pinned_short);
         const TargetResult finish_on = best_finish(song, safe_settings(true), first);
-        CHECK(test::path_identities(finish_off.paths) == test::path_identities(finish_on.paths));
+        CHECK(finish_on.paths.empty() == pinned_short);
+        if (pinned_short) {
+            CHECK(finish_on.failed_reason == "short");
+            CHECK(finish_on.failed_tick == std::optional<int64_t>(first.front().act_tick));
+        }
+        for (const Path* p : flatten_paths(finish_on.paths)) {
+            CAPTURE(p->pathstring());
+            const std::vector<const Activation*> acts = walked(*p);
+            REQUIRE_FALSE(acts.empty());
+            CHECK(acts.front()->timecode.ticks() == first.front().act_tick);
+            for (const Activation* act : acts) CHECK(act_short_rows(*act, chords, song.timing()) == 0);
+        }
         const std::vector<PinnedWindow> all = pinned_windows(rec.best_path());
         const TargetResult target_off = search_target(song, safe_settings(false), all);
         const TargetResult target_on = search_target(song, safe_settings(true), all);
@@ -1116,6 +1152,106 @@ TEST_CASE("safe paths: the Path Builder does not change") {
         CHECK(target_off.failed_reason == target_on.failed_reason);
     }
     CHECK(compared > 0);
+}
+
+// Test F2. With Safe paths on, a window the caller pins is judged like any
+// other, so a best finish through a pinned window that reads short is
+// refused: nothing comes back, the window's tick is failed_tick and the
+// reason is "short", the one the Path Builder words for it. With Safe paths
+// off the same pins come back, and search_target, which judges nothing,
+// realizes them either way. The Path Builder's ladder over those pins stops
+// there with the same reason, and its cost list prices the windows before it
+// without a negative cost. Tapped Out (testdata/input) has paths with such a
+// window under Safe paths off; the case pins, in full, the first path in that
+// list that holds one, up to and including its first activation that reads
+// short. Were pins exempt from Safe paths, the window would come back.
+TEST_CASE("safe paths: a pinned window that reads short is refused as short, and the ladder stops there") {
+    const std::string chart = corpus::chart_named("Mike Orlando - Tapped Out");
+    REQUIRE_FALSE(chart.empty());
+    const Song& song = corpus::song(chart, ChartReading{});
+    const ChordTimes chords = chord_times(song);
+    const HydraRecord& rec = corpus::analyzed(chart, safe_settings(false));
+    const Path* holder = nullptr;
+    size_t short_at = 0;
+    for (const Path* p : flatten_paths(rec.paths)) {
+        const std::vector<const Activation*> acts = walked(*p);
+        for (size_t i = 0; i < acts.size() && holder == nullptr; ++i)
+            if (act_short_rows(*acts[i], chords, song.timing()) > 0) {
+                holder = p;
+                short_at = i;
+            }
+        if (holder != nullptr) break;
+    }
+    REQUIRE_MESSAGE(holder != nullptr, "no path in Tapped Out's list with Safe paths off reads short");
+    CAPTURE(holder->pathstring());
+    std::vector<PinnedWindow> pins = pinned_windows(*holder);
+    pins.resize(short_at + 1);
+
+    const std::optional<int64_t> short_tick = pins[short_at].act_tick;
+
+    // Safe paths on: refused at the window that reads short.
+    const TargetResult refused = best_finish(song, safe_settings(true), pins);
+    CHECK(refused.paths.empty());
+    CHECK(refused.realized_prefix == short_at);
+    CHECK(refused.failed_tick == short_tick);
+    CHECK(refused.failed_reason == "short");
+    for (const bool at_click : {true, false}) {
+        CAPTURE(at_click);
+        CHECK(hydra::pathbuilder::impossible_window_text(refused.failed_reason, at_click) !=
+              std::string(hydra::app::kSomethingWentWrong));
+        CHECK(hydra::pathbuilder::impossible_window_text(refused.failed_reason, at_click) !=
+              hydra::pathbuilder::impossible_window_text("activation", at_click));
+    }
+
+    // Safe paths off: the same pins come back, through the window that reads
+    // short.
+    const TargetResult kept = best_finish(song, safe_settings(false), pins);
+    REQUIRE_FALSE(kept.paths.empty());
+    CHECK(kept.realized_prefix == pins.size());
+    const std::vector<const Activation*> front = walked(kept.paths.front());
+    REQUIRE(front.size() >= pins.size());
+    for (size_t i = 0; i < pins.size(); ++i) CHECK(front[i]->timecode.ticks() == pins[i].act_tick);
+    CHECK(act_short_rows(*front[short_at], chords, song.timing()) > 0);
+
+    // search_target prices the windows named, whatever Safe paths says.
+    CHECK_FALSE(search_target(song, safe_settings(true), pins).paths.empty());
+
+    // The ladder stops at the refused window with the same answer; every
+    // window before it is priced, and no cost is below zero.
+    const ScoreGraph graph = search_graph(song, safe_settings(true));
+    hydra::app::LadderRun run;
+    REQUIRE_NOTHROW(run = hydra::app::build_ladder(graph, safe_settings(true), pins));
+    CHECK_FALSE(run.complete);
+    CHECK(run.failed_reason == "short");
+    CHECK(run.failed_tick == short_tick);
+    CHECK(run.realized_prefix == short_at);
+    REQUIRE(run.ladder.bf.size() == short_at + 1);
+    const hydra::app::CostList costs = hydra::app::cost_list(run.ladder);
+    for (const int64_t cost : costs.windows) {
+        CHECK(cost >= 0);
+        CHECK_NOTHROW(hydra::app::cost_tier(cost, run.ladder.bf.front()));
+    }
+    hydra::pathbuilder::CoachList list;
+    REQUIRE_NOTHROW(list = hydra::pathbuilder::coach_list(*holder, run, safe_settings(true)));
+    CHECK(list.failure == hydra::pathbuilder::impossible_window_text("short", false));
+
+    // A path opened from a file is realized without Safe paths judging it, so
+    // its window that reads short stays in the player's list. Removing a
+    // later window keeps that one, and the removal is refused with the
+    // sentence for it, not thrown as a broken state. The holder's own windows
+    // run past the short one on Tapped Out's first such path; when they do
+    // not, there is no later window to remove and this part has nothing to
+    // check.
+    const std::vector<PinnedWindow> held = pinned_windows(*holder);
+    if (held.size() > short_at + 1) {
+        hydra::pathbuilder::ClickResult removed;
+        REQUIRE_NOTHROW(removed = hydra::pathbuilder::remove_window(
+                            graph, safe_settings(true), held, held.back().act_tick));
+        CHECK_FALSE(removed.windows.has_value());
+        CHECK(removed.detail.empty());
+        CHECK(removed.message.find(hydra::app::kSafePathsName) != std::string::npos);
+        CHECK(removed.message != std::string(hydra::app::kSomethingWentWrong));
+    }
 }
 
 // ---- the overlap check on a written chart ---------------------------------

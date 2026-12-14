@@ -587,11 +587,11 @@ nowhere else; back come that path's squeeze variants with their windows, meter
 and skips stamped the engine's way. The search folds equal-scoring paths into
 one another, so a real player's path is often not in any record no matter how
 deep the search; this is how you get its number anyway.
-`score`, `dump` and `target` take `--speed N` and `--safe-paths`,
+`score`, `dump` and `target` take `--speed N`, `--safe-paths` and `--no-safe-paths`,
 the same as the app's "Song speed" and "Safe paths" settings. `--speed N`
 times the chart at N percent; a number outside the setting's range is pulled
 to its nearest edge, and 0 or text that is not a whole number is refused.
-Without either flag the run uses the setting's default. `dump` and `score`
+Without a flag the run uses the setting's default (Safe paths is on); given both safe-paths flags, the last wins. `dump` and `score`
 write the speed the chart was timed at as `speed_percent` and the
 Safe paths setting as `safe_paths`, so a file says which run made it.
 `hydra_replay selfcheck` is what keeps the numbers honest: it re-analyzes

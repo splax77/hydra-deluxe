@@ -125,7 +125,7 @@ TEST_CASE("settings round-trip through an INI file") {
     s.depth_mode = 1;
     s.mslimit_enabled = false;
     s.mslimit_value = 42;
-    s.safe_paths = true;
+    s.safe_paths = !Settings{}.safe_paths;
     s.backendlimit_enabled = true;
     // Unlike mslimit_value, so a swap of the two shows.
     s.backendlimit_value = s.mslimit_value + 1;
@@ -449,11 +449,14 @@ TEST_CASE("speed_percent reaches the reading and the result's key, and with_char
     CHECK(run.profile == p150);
 }
 
-// The user's words: "make it default off". A file that never had the line
-// loads it off too.
-TEST_CASE("safe_paths: defaults to off, and a file without the line loads off") {
-    CHECK_FALSE(Settings{}.safe_paths);
-    CHECK_FALSE(load_ini_text("safe_missing", "sp_cap=8\n").safe_paths);
+// The user's words: "small change to hydra - make safe paths the default"
+// (session 2b49ce48-adb8-4f04-8621-a80bd8a67f6e). A file that never had the
+// line loads it on too.
+TEST_CASE("safe_paths: defaults to on, and a file without the line loads on") {
+    CHECK(Settings{}.safe_paths);
+    for (const hydra::app::GameMode mode : {hydra::app::GameMode::CloneHero, hydra::app::GameMode::StageTour})
+        CHECK(Settings::defaults(mode).safe_paths);
+    CHECK(load_ini_text("safe_missing", "sp_cap=8\n").safe_paths);
     CHECK(load_ini_text("safe_on", "safe_paths=1\n").safe_paths);
     CHECK_FALSE(load_ini_text("safe_off", "safe_paths=0\n").safe_paths);
     // Not an on/off value: refused, as every on/off key refuses one.
@@ -474,12 +477,58 @@ TEST_CASE("safe_paths: on and off each survive a save and a load") {
     }
 }
 
+// The one-time switch for people who already had Hydra
+// (turn_safe_paths_on_once). The user chose "Switch everyone on once" for
+// them. The versions are read off kLastSafePathsOffRelease, so each check
+// stays on the right side of the boundary the constant names.
+TEST_CASE("turn_safe_paths_on_once: on for a file an off-by-default release saved, nothing else") {
+    using hydra::core::AppVersion;
+    using hydra::core::version_text;
+    const AppVersion last = hydra::app::kLastSafePathsOffRelease;
+    REQUIRE(last.patch > 0);
+    const auto switched = [](const std::string& version, bool safe) {
+        Settings s;
+        s.last_run_version = version;
+        s.safe_paths = safe;
+        hydra::app::turn_safe_paths_on_once(s);
+        // The switch never touches the version: start_updates writes that.
+        CHECK(s.last_run_version == version);
+        return s.safe_paths;
+    };
+    // That release, and earlier ones, started Safe paths off: it comes on.
+    for (const AppVersion& v : {last, AppVersion{last.major, last.minor, last.patch - 1}, AppVersion{0, 0, 1}}) {
+        CAPTURE(version_text(v));
+        CHECK(switched(version_text(v), false));
+        CHECK(switched("v" + version_text(v), false));
+        CHECK(switched(version_text(v), true));
+    }
+    // A later release already started it on, so an off there is the user's
+    // own choice and stays.
+    for (const AppVersion& v : {AppVersion{last.major, last.minor, last.patch + 1},
+                                AppVersion{last.major, last.minor + 1, 0}, AppVersion{last.major + 1, 0, 0}}) {
+        CAPTURE(version_text(v));
+        CHECK_FALSE(switched(version_text(v), false));
+        CHECK(switched(version_text(v), true));
+    }
+    // No version: a file an earlier release saved after a game switch, which
+    // never wrote one. It comes on.
+    CHECK(switched("", false));
+    CHECK(switched("", true));
+    // A version parse_version cannot read changes nothing.
+    for (const char* text : {"3.5", "3.5.1.0", "3.5.x", "later"}) {
+        CAPTURE(text);
+        CHECK_FALSE(switched(text, false));
+        CHECK(switched(text, true));
+    }
+}
+
 // Safe paths rides to_analysis_settings into the search and lens() into the
 // result's key, moves nothing else in the key, and Reset to defaults turns it
-// off.
+// on.
 TEST_CASE("safe_paths reaches the search and the result's key together") {
     namespace store = hydra::store;
-    const Settings off;
+    Settings off;
+    off.safe_paths = false;
     Settings on;
     on.safe_paths = true;
 
@@ -506,9 +555,9 @@ TEST_CASE("safe_paths reaches the search and the result's key together") {
     CHECK(run.profile.lens.safe_paths == 1);
     CHECK(run.profile == p_on);
 
-    // Reset to defaults turns it off.
-    CHECK_FALSE(on.with_analysis_defaults().safe_paths);
-    CHECK(on.with_analysis_defaults().lens() == off.lens());
+    // Reset to defaults turns it on.
+    CHECK(off.with_analysis_defaults().safe_paths);
+    CHECK(off.with_analysis_defaults().lens() == on.lens());
 }
 
 // The user's words: "this will be separate from the path ms limit". Each
@@ -518,6 +567,7 @@ TEST_CASE("safe_paths and the Path limit move separately") {
         CAPTURE(limit_on);
         Settings base;
         base.mslimit_enabled = limit_on;
+        base.safe_paths = false;
         // Turning Safe paths on leaves the limit's lens columns and the
         // search's limit as they were.
         Settings safe = base;

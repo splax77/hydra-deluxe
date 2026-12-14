@@ -802,6 +802,13 @@ private:
     bool is_pinned_fill(int64_t fill_tick) const { return pin_index(fill_tick).has_value(); }
     // The tick of the fill activation `act` started on.
     int64_t act_fill_tick(int32_t act) const { return node(acts_[(size_t)act].act_node).tick; }
+    // Whether the caller pinned activation `act` (EngineOptions::target_act_ticks).
+    // The caller chose it, so the Path limit (act_within_limit) does not judge
+    // it. Safe paths (judge_safe) judges every activation and does not ask.
+    // False for no activation.
+    bool is_pinned_act(int32_t act) const {
+        return act >= 0 && is_pinned_fill(act_fill_tick(act));
+    }
     // Whether the fill on `fill_tick` follows the caller's pins rather than
     // branching freely: every fill of a targeted search, or with
     // EngineOptions::free_after only those at or before the last pin.
@@ -848,7 +855,7 @@ private:
     bool act_is_unsafe(int32_t act, int32_t live_end_tail);
     // Marks `p` unsafe when its newest activation is (act_is_unsafe). Called
     // in the sweep step a timing joins the path; does nothing with the
-    // option off.
+    // option off. A pinned activation is judged like any other.
     void judge_safe(SearchPath& p, int32_t live_end_tail);
 
     // The fills on the base track in chart order, for ready_class.
@@ -1592,9 +1599,7 @@ bool Engine::branch_deactivate(SearchPath& p, SearchPath* child, bool* has_child
 // fill_within_limit, the pieces Activation::within_ms_limit asks too.
 bool Engine::act_within_limit(int32_t act) const {
     if (act < 0 || !has_ms_filter_) return true;
-    // The caller chose a pinned activation, so the limit does not judge it
-    // (EngineOptions::target_act_ticks).
-    if (is_pinned_fill(act_fill_tick(act))) return true;
+    if (is_pinned_act(act)) return true;
     const Act& a = acts_[(size_t)act];
     for (int32_t s = a.sq_tail; s >= 0; s = sqs_[(size_t)s].prev) {
         const SPSqueeze sq{sqs_[(size_t)s].kind, sqs_[(size_t)s].offset};

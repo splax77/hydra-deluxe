@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/analysis.h"
@@ -175,14 +176,14 @@ TEST_CASE("build_activations: rows and backend rows line up") {
 
 namespace {
 
-// Calls visit(chart, song, record) for every corpus chart under the app's
-// default settings, with the chart captured, and requires at least one such
+// Calls visit(chart, song, record) for every corpus chart under `settings`,
+// with the chart captured, and requires at least one such
 // chart. The one chart passed over is one with no notes at that difficulty,
 // which the app refuses to analyze (require_notes). Any other chart that
 // fails to analyze throws, failing the test with the chart named.
 template <typename Visit>
-void for_each_corpus_chart(Visit&& visit) {
-    const AnalysisSettings cfg = Settings().to_analysis_settings();
+void for_each_corpus_chart(const Settings& settings, Visit&& visit) {
+    const AnalysisSettings cfg = settings.to_analysis_settings();
     int charts = 0;
     for (const std::string& chart : corpus::chart_paths()) {
         CAPTURE(chart);
@@ -193,6 +194,12 @@ void for_each_corpus_chart(Visit&& visit) {
         visit(chart, song, rec);
     }
     REQUIRE(charts > 0);
+}
+
+// The same under the app's default settings.
+template <typename Visit>
+void for_each_corpus_chart(Visit&& visit) {
+    for_each_corpus_chart(Settings(), visit);
 }
 
 // Calls visit(chart, song, record, path) for every kept path of every corpus
@@ -1729,19 +1736,22 @@ namespace {
 // A corpus chart analyzed the way burnout() analyzes it
 // (song_details_fixtures.h), once per test run, at the app's default
 // early-fill window.
-const AnalysisResult& analyzed_like_the_gui(const std::string& name) {
-    static std::map<std::string, AnalysisResult> cache;
-    auto it = cache.find(name);
+const AnalysisResult& analyzed_like_the_gui(const std::string& name, bool safe_paths = Settings().safe_paths) {
+    static std::map<std::pair<std::string, bool>, AnalysisResult> cache;
+    const std::pair<std::string, bool> key{name, safe_paths};
+    auto it = cache.find(key);
     if (it == cache.end()) {
         const std::string path = corpus::chart_named(name);
         if (path.empty()) throw std::runtime_error(name + " is not in testdata/input");
-        const AnalysisSettings settings = scratch_settings().to_analysis_settings();
-        it = cache.emplace(name, analyze_chart_file(path, settings)).first;
+        Settings s = scratch_settings();
+        s.safe_paths = safe_paths;
+        it = cache.emplace(key, analyze_chart_file(path, s.to_analysis_settings())).first;
     }
     return it->second;
 }
 
-const AnalysisResult& tapped_out() { return analyzed_like_the_gui("Mike Orlando - Tapped Out"); }
+// Its cases check paths Safe paths drops (a short squeeze out, E0 on a short path).
+const AnalysisResult& tapped_out() { return analyzed_like_the_gui("Mike Orlando - Tapped Out", false); }
 const AnalysisResult& focus() { return analyzed_like_the_gui("SoundHaven - Focus [Ariana Grande]"); }
 const AnalysisResult& beg() { return analyzed_like_the_gui("Evans Blue - Beg"); }
 // A fast-tempo fixture, analyzed the same way. Its folder has no song.ini, so
@@ -2214,7 +2224,10 @@ TEST_CASE("dynamic hit window: activation_badges alone carries no tag") {
 // the backend, the anchor first, whichever way its sentence says to press.
 TEST_CASE("dynamic hit window: every corpus row") {
     std::map<std::string, RowKindsSeen> seen_by_chart;
-    for_each_corpus_chart([&](const std::string& chart, const Song& song, const HydraRecord& rec) {
+    // It checks rows on paths Safe paths drops (Tapped Out's short squeeze out).
+    Settings safe_paths_off;
+    safe_paths_off.safe_paths = false;
+    for_each_corpus_chart(safe_paths_off, [&](const std::string& chart, const Song& song, const HydraRecord& rec) {
         RowKindsSeen& seen = seen_by_chart[chart];
         const ChordTimes chords = chord_times(song);
         const SongTiming& timing = song.timing();
