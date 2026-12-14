@@ -272,3 +272,144 @@ The pad calls `HitNote` once per lane press, with a mask made from the one press
 ### Stage Power on the pad
 
 The pad's Stage Power button works like the guitar's ([section 1](README.md#1-star-power-stage-power)). The pad has no activation note and no whammy gain. `PadFactory.CreateStarPowerProvider` (0x4CAA0C0) makes no provider in Practice or in Judgements mode, so the pad has no Stage Power there, like the drums.
+
+## Vocals
+
+Vocals score sung time, not notes ([section 4](README.md#4-scoring)). This section says how the engine decides that singing is correct, how a phrase is rated, and the exact Stage Power rule. The track's file layout is in [section 2](README.md#the-chart).
+
+A pitch here is held in tenths of a semitone (the code's `MidiTenths`): 10 × the MIDI note number, so one unit is 10 cents. Times are microseconds (µs).
+
+### What the engine receives
+
+**One number per input.** Each input carries a pitch in tenths, or -1 for silence; a Stage Power button press arrives in the same slot as the value 3 (`VocalsHitLogic.UpdateInputState`, 0x4C7DC80). A pitch turns "singing" on and stores the pitch. A -1 turns it off and clears the pitch. Any value other than 3 and -1 is taken as a pitch, so there is no separate percussion input. Bots and remote players are skipped: `UpdateHitLogic` (0x4C7D530) returns at once for them.
+
+**Notes are built from the note line.** Each "voice on" point is paired with the point after it. The note runs from the first point to the second, and its pitch is a straight line between their two pitches, rounded to a tenth (`VocalsEngineTrack.Create`, 0x4C74EB0; `VocalEngineNote.GetInterpolatedPitch`, 0x4C73370). A note whose lower pitch is 0 is a talkie (spoken), and one whose lower pitch is 1 is a clappie, a percussion note (`get_IsTalkie` 0x4C735D0, `get_IsClappie` 0x4C73500).
+
+**Unpitched Only (65,536)** rewrites every note that is not a clappie to the talkie pitch 0 (`VocalsEngineTrack.Create`), so every sung note passes the pitch test.
+
+### Is the pitch correct?
+
+**The sung pitch must be a singable note and close enough to the chart.** Rounded to a MIDI note, it must be from 36 to 84, or it fails (`VocalsDifficultySetting.IsPitchCloseEnough`, 0x4C747F0; `SpecialPitches.IsValidSingingNote`, 0x4C49D80). Then `|charted − sung|` must be within a tolerance set by the difficulty:
+
+| Difficulty | Tolerance (tenths) | Cents |
+|---|---|---|
+| Beginner | 60 | 600 |
+| Easy | 60 | 600 |
+| Medium | 40 | 400 |
+| Hard | 20 | 200 |
+| Expert | 10 | 100 |
+| Expert+ | 10 | 100 |
+
+The Beginner row is read from `QuickplaySettings..cctor` (0x4C70930). The other rows rest on the constant names in dump.cs, because the constructor's decompile stops after the first setting, so they are **unverified**. The settings are picked by difficulty, 0 Beginner to 5 Expert+ (`VocalScoringConstants.GetVocalDifficultySetting`, 0x4C743F0). So Expert+ has its own, tighter settings, although vocals have only one chart.
+
+**The song's tuning moves the chart first.** The tuning in cents is multiplied by 0.1 and added to the charted pitch, then rounded to a whole tenth, halves away from zero. A song tuned −50 cents asks for notes 5 tenths lower.
+
+**Octave does not matter.** If the sung pitch is more than the tolerance above the chart, the engine moves it down 12 semitones as often as needed; if below, it moves it up. Then it measures. The Octave Enforcement modifier (524,288) turns this off (`VocalsHitLogic.IsPitchCloseEnoughForDifficultyChosen`, 0x4C7A0D0). A separate octave shift, used for the pitch the screen shows, changes only after the same shift has been needed for more than 500 ms (`FindCandidates`, 0x4C77F00; `GetOctaveAdjustedSungPitch`, 0x4C791B0). It is not what the pitch test compares.
+
+**Talkies, clappies and Karaoke skip the test.** A talkie or clappie counts as correct for any sound at all. In Karaoke mode (`GameplayType` 3) the test always passes.
+
+### The timing window
+
+The window is one size per difficulty, the same before the note's start and after its end (`VocalsFactory.CreateTimingWindow`, 0x4C75E50). It opens at the note's start minus the size and closes at the note's end plus the size (`BaseTimingWindow..ctor` 0x4C9E410, `IsNoteInWindow` 0x4C9E1E0, `IsNoteMissed` 0x4C9E2A0). The vocals window does not shrink for close notes; its size is the full value times a scale that starts at 1.0. Section 5 left the sizes open. They are:
+
+| Difficulty | Each side | In µs |
+|---|---|---|
+| Beginner | 0.6 s | 600,000 |
+| Easy | 0.5 s | 500,000 |
+| Medium | 0.45 s | 449,999 |
+| Hard | 0.4 s | 400,000 |
+| Expert | 0.35 s | 349,999 |
+| Expert+ | 0.3 s | 300,000 |
+
+The µs values are cut to a whole microsecond: `Microseconds.FromSeconds` (0x4C3EA50) truncates, and the constants are floats, so 0.45 and 0.35 land one microsecond short. The Beginner row is read; the other rows are **unverified**, for the reason the pitch table gives.
+
+### Rating a phrase
+
+**A phrase is rated when it ends, from the share of its sung time that was correct.** While the player sings correctly, the engine stores stretches of time. At the end, the correct time, capped at the phrase's sung-note time, is divided by that sung-note time (`PhraseScoreInformation.GetPlayerPhrasePercentage`, 0x4C6D280).
+
+**The game has a rests penalty, but it appears never to apply.** The machine code at the end of that method gives `final = max(0, correctShare − min(restsToNotesRatio, 1.0) × restsFraction)`, where `restsFraction` is the time sung during rests, minus an allowance, divided by the phrase's rest time. But nothing was found that ever adds to the time sung during rests: the method meant to update it is empty (`PhraseScoreInformation.UpdateOversinging`, its bytes a bare return), and every store found writes zero. So in this build singing during rests appears to cost nothing, and the final percentage is the correct share (**inferred**). The allowances are 2.5 s for Beginner (read) and, by the constant names, 2 s Easy, 1.5 s Medium, 1.25 s Hard and 1 s Expert and Expert+ (**unverified**).
+
+For the same reason, the rule that oversinging inside a phrase resets the streak never fires (**inferred**). It exists: when the player sings with no note in the window, the engine raises an "oversinging" event and, the first time a phrase is marked oversung, calls `ResetStreak` (`SelectFromCandidates`, 0x4C7B8B0). Nothing in the vocals engine sets that mark.
+
+**The ratings** (`VocalsDifficultySetting.GetPhraseJudgementFor`, 0x4C74710): at or above Perfect gives Perfect, at or above Great gives Great, at or above Good gives Good, at or above Okay gives Okay, and below Okay is a miss.
+
+| Difficulty | Okay | Good | Great | Perfect |
+|---|---|---|---|---|
+| Beginner | 35% | 40% | 45% | 50% |
+| Easy | 45% | 50% | 55% | 60% |
+| Medium | 55% | 60% | 65% | 70% |
+| Hard | 65% | 70% | 75% | 80% |
+| Expert | 75% | 80% | 85% | 90% |
+| Expert+ | 80% | 85% | 90% | 95% |
+
+The Beginner row is read from the constructor. The other rows rest on the constant names (`VOCAL_PERCENTAGE_CORRECT_FOR_*`) and are **unverified**.
+
+### What a phrase hit and miss do
+
+`EndPhrase` (0x4C779B0) rates the phrase, banks its points, then calls `MissPhrase` for a miss and `HitPhrase` for anything else.
+
+- **Points are kept either way.** The phrase's pending points are committed before the hit-or-miss split (`CommitPendingScore`, 0x4C77560), so a missed phrase keeps what was sung in it.
+- **Streak.** A hit adds 1 to the streak, through the run modifiers' streak hook (`HitPhrase` 0x4C79590, `IncreasePhraseStreak` 0x4C79C10). The vocal engine steps the multiplier every 1 streak instead of every 10 (`VocalsFactory.CreateEngineConfig`, 0x4C75AE0). So vocals reach 4x after 3 phrase hits.
+- **Stage Power.** If the phrase's last note lies in a Stage Power phrase, `StarPowerProvider.CompletePhraseHit` (0x4CAC9D0) adds the usual 2 measures. It takes no rating, so an Okay pays the same as a Perfect.
+- **Crowd energy.** A hit sends the phrase gain and a miss sends minus the phrase loss (`MissPhrase`, 0x4C7A370), through `HealthBar.SendSharedSingersHealthChange`. `Band.OnSingerCrowdEnergyUpdated` (0x4C53B20) divides the change by the number of singers, truncating, and gives each singer's health that share. A share of 0 does nothing. So a gain of 5 shared by two singers gives each 2.
+
+Crowd energy per phrase:
+
+| Difficulty | Gain on hit | Gain on hit during Stage Power | Loss on miss |
+|---|---|---|---|
+| Beginner | 10 | 25 | 5 |
+| Easy | 10 | 20 | 8 |
+| Medium | 10 | 15 | 10 |
+| Hard | 5 | 15 | 15 |
+| Expert | 5 | 10 | 15 |
+| Expert+ | 5 | 10 | 15 |
+
+The Beginner row is read; the others rest on the constant names (**unverified**). `HitPhrase` sends the plain gain. Whether anything sends the Stage Power column is **unverified**: its getter shares an address with unrelated getters, so a search by name cannot rule a reader out.
+
+### Scoring details
+
+Section 4 gives the rule of 400 points per second sung. The details:
+
+- **Rounding.** A stretch pays `(µs ÷ 1,000,000) × 400 × multiplier`, in doubles (`TrackExtensions.CalculateScore`, 0x4C4CB90). The phrase's stretches are summed and rounded to a whole number, halves away from zero (`PhraseScoreInformation.CalculatePendingScore`, 0x4C6BAB0).
+- **The multiplier of each moment.** When the multiplier changes, the engine closes the stretch and starts a new one (`BankSingingTime`, 0x4C6B930). In Judgements mode the multiplier is fixed at 1.0 (`SingingNote`, 0x4C7C570).
+- **Clappies pay 200 each** (`PhraseScoreInformation.CalculateClappieScore`, 0x4C6BAA0). Any voiced sound in the window hits one.
+- **The base score** for star thresholds is 200 per clappie plus the sung-note time in seconds × 400, rounded, summed over the phrases (`VocalEngineLyricPhrase.CalculatePhraseBaseScore`, 0x4C725E0; `VocalsHitLogic.CalculateBaseScore`, 0x4C76FE0).
+- **Accuracy** on the results is `(Perfect + Great × 0.9 + Good × 0.8 + Okay × 0.7) ÷ (all rated phrases, misses included)`, rounded to two decimals (`VocalScoringConstants.GetAccuracyPercentage`, 0x4C742B0; the weights are floats read from the file).
+
+**A phrase of only clappies is rated by hits.** Its rating is clappies hit ÷ clappies, through the same thresholds, and a zero is raised to Okay, so it is never a miss (`GetJudgementResultForPhrase`, 0x4C6C310). `HitPhrase` then returns at once for it: no streak, no Stage Power and no crowd energy.
+
+**AutoClap (262,144)** hits every clappie for the player as time passes it (`VocalsHitLogic.AutoClap`, 0x4C76DF0).
+
+*Worked example (Expert, no modifiers).* A phrase has 4.0 s of sung notes. Okay needs 75% of that, 3.0 s of correct singing. A player sings correctly for 3.5 s at a steady 2x. The stretch pays round(3.5 × 400 × 2) = 2,800. 3.5 ÷ 4.0 is 87.5%, so the phrase is rated Great. The streak rises by 1, and the next phrase is sung at 3x. The phrase adds round(4.0 × 400) = 1,600 to the base score.
+
+### The Stage Power rule in full
+
+[Section 1](README.md#1-star-power-stage-power) gives the outline. Each update outside Karaoke, `VocalsHitLogic.UpdateHitLogic` (0x4C7D530) does this:
+
+1. It clears the provider's "button held" flag.
+2. It runs a request clock only while a power window is active and the player is singing, or the Stage Power button is down, or the AutoStagePower modifier (131,072) is on. Otherwise the clock resets.
+3. The clock also needs the meter to allow a deploy (`CanActivate`: at least half a bar, Stage Power off) and no request already waiting. Otherwise it resets.
+4. With AutoStagePower or the button, the request is made at once. Otherwise the player must sing without a break for 550 ms (`STAR_POWER_REQUEST_SINGING_TIME`, 550,000 µs, set in 0x4C7E550). One update with no pitch resets the clock.
+5. When the power window has ended and a request is waiting, the engine sets "button held", which deploys Stage Power.
+
+**"Singing" means any voiced sound, right or wrong.** The test reads the singing flag, which any pitch sets. So humming a wrong note for 550 ms inside a window makes a request.
+
+**Stage Power phrases come from their own list.** `VocalsEngineTrack.Create` builds them from the chart's power-phrase spans (`VocalsTrack.PowerPhrases`, +0x38), not from the phrase type byte. It does this only when Stage Power is on for the track and the No Score modifier is off.
+
+**Karaoke** has no request clock. After a hit on a Stage Power phrase, if Stage Power can start, the request is raised at once (`HitPhrase`, 0x4C79590).
+
+**The Karaoke settings** are one fixed set, whatever the difficulty (`KarokeSettings..cctor`, 0x4C694E0, all read): window 0.5 s each side; ratings Okay 45%, Good 45%, Great 55%, Perfect 60%; crowd energy gain 10, Stage Power gain 25, loss 10; rests allowance 1.5 s. Its pitch tolerance of 90 tenths is never used, because Karaoke skips the pitch test. Because Okay and Good are both 45%, a Karaoke phrase at 45% or more is Good, and Okay never happens.
+
+**Constants nothing seems to read.** dump.cs lists `REQUIRED_JUDGEMENT_FOR_STAGE_POWER_GAIN = 3` (Great), `STAGE_POWER_ACTIVATION_ENERGY = 0.2` and `ROUND_PHRASE_SCORE_UP_TO_NEAREST = 100`, and a `RoundFinalPercentage` method with no caller found. `HitPhrase` never compares the rating, so the "Great is needed" constant does not match what the game does. A compiler can inline a constant, so "nothing reads them" is **inferred**.
+
+### Lyrics on screen
+
+**A lyric goes into a phrase, not onto a note.** `AssemblePhrases` (0x4C76410) puts each lyric into the first phrase whose end is not before the lyric's time. A lyric past the last phrase logs "Lyric found beyond end of phrase markings". Nothing ties a lyric to a note for scoring.
+
+**Joining syllables** (`VocalEngineLyricPhrase.AddLyric`, 0x4C71AE0). An empty lyric is ignored, and a lyric that is exactly `+` is skipped. A space goes before each new lyric unless the previous one ended in `-` or `=`. Every `-` is then deleted.
+
+**The character clean-up** (`VocalsEngineTrack.ReinterpretSpecialCharacters`, 0x4C759C0), read from the machine code: `_` becomes an apostrophe, `^` is deleted, `=` becomes a hyphen, and `§` becomes a tie-mark picture (`<sprite name="Undertie">`). So a lyric ending in `-` joins the next syllable with no hyphen, and one ending in `=` joins it and shows a hyphen.
+
+### Key signatures
+
+A key-signature entry is a start time, an end time (both µs) and a key byte (`KeySignatureChange..ctor`, 0x4C3D360). The byte is 0 to 11 for C major to B major and 12 to 23 for C minor to B minor; the root is the value mod 12 and `IsMinor` is "above 11" (0x4C3D370). `IsNoteInTonicTriad` (0x4C3D4A0) is true for the root, the third and the fifth. Only the vocal stave drawing calls these (`RebirthClient.VocalStaveLines`), so the key changes no score or judging (**inferred** from that search). The scale intervals sit in data the decompile does not show, so that they are the usual major and natural-minor steps is **unverified**.
