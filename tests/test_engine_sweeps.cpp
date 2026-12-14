@@ -1242,11 +1242,11 @@ TEST_CASE("safe paths: a pinned window that reads short is refused as short, and
     // run past the short one on Tapped Out's first such path; when they do
     // not, there is no later window to remove and this part has nothing to
     // check.
-    const std::vector<PinnedWindow> kept = pinned_windows(*holder);
-    if (kept.size() > short_at + 1) {
+    const std::vector<PinnedWindow> held = pinned_windows(*holder);
+    if (held.size() > short_at + 1) {
         hydra::pathbuilder::ClickResult removed;
         REQUIRE_NOTHROW(removed = hydra::pathbuilder::remove_window(
-                            graph, safe_settings(true), kept, kept.back().act_tick));
+                            graph, safe_settings(true), held, held.back().act_tick));
         CHECK_FALSE(removed.windows.has_value());
         CHECK(removed.detail.empty());
         CHECK(removed.message.find(hydra::app::kSafePathsName) != std::string::npos);
