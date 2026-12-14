@@ -186,3 +186,89 @@ The pass ignores style, so HOPOs and taps are doubled too, and the style step af
 `GuitarHitLogic.UpdateBotState` (0x4C81210) plays for the player. Each update it clears the held mask, adds the lanes of every live sustain that has not ended, and, once the next note's time has come, adds that note's lanes and strums down. The normal hit logic then decides the hit, so the bot hits each note exactly at its time. When the bot's Stage Power ends, the held mask is set back to the player's own frets (`GuitarHitLogic.OnStarPowerReleased`, 0x4C809D0). While Stage Power is on, the fret event shows the bot's mask together with the player's own (`RaiseBotFretChange`, 0x4C80A90).
 
 `GetNoteCounts` (0x4C7F930) returns the number of notes and 5 times the sum of their lane counts. What the second number is used for is **unknown**.
+
+## Gamepad
+
+The gamepad has guitar colours but plays like drums. Every lane of a chord is its own press, and each press is scored, counted in the streak and credited to phrases on its own. It has no strum and no whammy. A press that hits nothing is an overhit (a press that matches no note): it costs the streak, the held sustains, the current Stage Power phrase and health.
+
+### Two pads, five buttons
+
+There are two pads, a four-lane and a five-lane one. They are tracks 9 and 10 in [section 2](README.md#the-chart). Instrument 30 (`FourLanePad`) takes the four-lane track and 31 (`FiveLanePad`) the five-lane one. Anything else throws an error whose text says "Selection does not map a five fret instrument" (`PadTrack.Create`, 0x4CAA740).
+
+**The buttons** (`GamepadAction`, dump.cs) are Green 0, Red 1, Yellow 2, Blue 3 and Orange 4, then Stage Power 5 and Whammy 6. A press on action *n* is chart lane *n*+1, and lane *k* is the mask bit 2^(*k*−1) (`PadLaneMask`). The pad listens like this (`GamepadHitLogic.UpdateInputState`, 0x4CA4A00):
+
+- Actions 0 to 3 are lane buttons on both pads. Action 4 is a lane button only on the five-lane pad; the four-lane pad ignores it.
+- Action 5 sets the same two Stage Power flags the guitar button sets. The pad has no tilt.
+- Action 6, Whammy, is ignored. The pad gets no whammy gain.
+- A button counts as pressed at the value 1.0 (the float at RVA 0x6104C08).
+- With the Toogle Bot on and Stage Power active, a lane press is not recorded.
+
+A release never makes a press. The pressed lane is cleared after each update (`GamepadHitLogic.PostHitLogic`, 0x4CA3E50).
+
+**On the four-lane pad, buttons 3 and 4 count as blue and orange.** Where the game needs a guitar colour for a pad lane, as for the colour charms and debuffs, it converts the lane with `PadLaneExtensions.ToGuitarLaneMask` (0x4C63190). The five-lane pad maps lanes 1 to 5 to green, red, yellow, blue, orange. The four-lane pad maps lanes 1 to 4 to green, red, blue, orange, skipping yellow. So a Blue charm touches the four-lane pad's third button and an Orange one its fourth (`GetLaneBonuses`, 0x3F85B80). The arithmetic of that bonus on the pad is **unverified**. Where else the game uses this colour was not read.
+
+### The pad chart, beyond section 2
+
+A pad track holds two phrase lists, Stage Power phrases then solos, and no face-off or other event lists. Then come four difficulties, each an int32 event count followed by events of a time step, one lanes byte and a sustain length (`GamePadTrack.LoadFromDat`, 0x4C5C400). The sustain length is a raw count of microseconds.
+
+**How events become notes.** An event at the same time as the last note is merged into it; the lane bits are OR-ed. The lane count adds up the set bits among the low 4 or 5 bits of each event, so two same-time events that set the same lane count it twice. Each event with a sustain adds one sustain that holds that event's lanes, not the merged chord's.
+
+**Phrase totals count lanes.** For each note inside a Stage Power phrase, `PadTrack.Create` adds the note's lane count to the phrase's total (`PowerPhrase.TotalNotes`). Solos count the same way. So a pad phrase pays out only when every lane of every note in it is hit, as on drums. Section 1 left this open.
+
+### Note modifiers that change a pad track
+
+`PadTrack.Create` (0x4CAA740) applies these while it builds the track.
+
+- **Mirror Notes (16)** reverses a lane table: `[8,4,2,1,16]` on four lanes and `[16,8,4,2,1]` on five. Each note's lanes go through that table even when Note Shuffle is off.
+- **To The Left (32) and To The Right (64)** rotate every note mask and sustain mask by one lane (`PadTrack.ApplyRotation`, 0x4CAA410). To The Left gives -1, or +1 with Mirror on. To The Right gives +1, or -1 with Mirror on. With both set, only To The Left applies. A positive rotation moves lane *k* to lane *k*+1 and the last lane wraps to lane 1; a negative one moves the other way.
+- **Note Shuffle (128).** For each lane in a note, the game draws a lane with `SquirrelNoise5.Next(0, N)`. It swaps the two table entries only if the drawn lane's last sustain has ended by this note's time, and either the drawn lane is higher, or it is lower and not in the note. The note's new mask is built from the table. The first sustain of the note that holds the lane takes the same new lane, and that lane is then busy until the sustain ends. The table is never reset, so the mapping drifts through the chart. What the seed is made from is **unverified**.
+- **Improper Phrasing (8)** adds up to three notes after a phrase, that lie in no phrase, to the phrase before them, and that phrase's total grows by their lane count.
+- **Brain Drain (1) and Xtra Xtra** empty the Stage Power phrase list.
+- **Green Yellow Flip (2) and Red Blue Flip (4)** change nothing on a pad.
+
+### Matching a press
+
+**A press hits one lane of one note.** The lane must still be unhit in the note (`GamepadHitLogic.CanNoteBeHit`, 0x4CA3600). That is the whole test. A chord is hit lane by lane, in any order, and each lane press is graded on its own time. The note is done when no lane is left (`BaseHitLogic<PadNoteGroup>.HitNote`, 0x3F88120).
+
+**The scan** (`GamepadHitLogic.UpdateHitLogic`, 0x4CA4640) walks from the current note:
+1. A note past its window is missed, and the walk ends.
+2. With no press, or a note whose window has not opened, the walk ends.
+3. If the pressed lane is in the note, it is hit. Every earlier unhit note is missed first (`TryToSkipPreviousNotes`, 0x3F9C8F0).
+4. Otherwise, with a streak running or at the chart's first note, the walk ends. With no streak, it moves to the next note.
+
+This is the guitar's skip-ahead rule from section 5. Each queued input runs its own update (`Engine<PadNoteGroup>.UpdateInputs`, 0x1C54280), so a chord's presses are handled one at a time.
+
+**The pad window does not shrink.** The pad's window class returns its full 90 ms early and 70 ms late sizes whatever the neighbouring notes are (`BaseTimingWindow.UpdateTimingWindow`, 0x4C9E320, with the pad's `DefaultTimingWindow`). Only song speed scales it.
+
+**A press that hits nothing is an overhit.** `UpdateHitLogic` then calls `BaseSustainHitLogic<PadNoteGroup>.Overstrum` (0x3FD2760). It breaks every live sustain, resets the streak, switches off the current note's Stage Power phrase, takes health (`HealthBar.LoseHealthOverhit`), adds 1 to the overstrum count (`EngineStats` +0x50), marks the current section as having an overhit (`SectionStats.Overhit`) and raises the overhit event. Three cases cost nothing:
+- The current note is the chart's first note.
+- Every note is done and no sustain is ringing.
+- The button was already held before this press and a live sustain uses its lane (`UpdateHitLogic`, 0x4CA4640, tests the held masks at +0xEC and +0xE8 before it calls `Overstrum`).
+
+Whether a pad overhit also makes the next hit Okay, as the drum overhit does, was not looked for.
+
+### Scoring, streak and phrases per lane press
+
+The pad calls `HitNote` once per lane press, with a mask made from the one pressed lane (`_currentHitLane`, +0xF4; read in `UpdateHitLogic`, 0x4CA4640). So everything `HitNote` does happens once per lane, not once per chord:
+
+- **Score.** `GamepadHitLogic.GetScoreForNote` (0x4CA37E0) pays the base 50 plus the colour bonus of the lane hit. It has no lane-count factor, and it runs per press, so a three-lane chord pays three separate 50s, each at the multiplier of its own moment.
+- **Streak.** `GetStreakForNoteHit` (0x4CA3AE0) gives 1 per press, so a three-lane chord adds 3, and the multiplier can step up in the middle of a chord.
+- **Stage Power phrases.** Each press in a phrase credits the phrase once. One missed lane switches the phrase off (`MissNote` calls `DisablePhrase`).
+- **Misses.** A missed note counts one miss per lane left unhit (`BaseHitLogic.MissNote`, 0x3F8AA50), resets the streak and switches off its phrase.
+- **Judgements.** `GetNoteCounts` (0x4CA36C0) returns the total lanes and 5 times that, and each hit adds (grade + 1) times the lanes hit. So a Judgements score counts 5 per lane, as on drums.
+
+*Worked example (defaults, no modifiers).* A three-lane chord comes after 8 notes of streak. The first press makes the streak 9 and pays 50 × 1 = 50. The second makes it 10, the multiplier 2, and pays 100. The third makes it 11 and pays 100. The chord paid 250.
+
+**Solos.** A pad solo pays 100 for each `HitNote` call that hits a solo note, paid once at the end with no multiplier, as on drums (`SoloPhrase.AddHit`, 0x4C99510; `FinishSolo`, 0x3F83110). Misses and overhits take nothing off it. It is paid when the solo's last note is hit or missed (`TryFinishSolo`, 0x3F9B430). With one lane per call, as read above, that is 100 per lane.
+
+### Sustains on the pad
+
+**Each held lane is its own live sustain.** When a press hits a note with sustains, `StartSustain` (0x3FD6F80) starts one live sustain for each lane that both the press and a sustain share. A chord is hit one lane at a time, so each lane press starts its own. A lane keeps its sustain while its button is held (`GamepadHitLogic.IsSustainHoldable`, 0x4CA3DE0).
+
+**Every live sustain is paid on its own** (`BaseSustainHitLogic<PadNoteGroup>.UpdateSustains`, 0x3FDABB0). Each update adds up the running points of the sustains still held. A sustain that ends, bursts or drops is banked. Its points are `Math.Ceiling(multiplier × ticks held ÷ (resolution ÷ 25) + base)` (`CalculateSustainTotalScore`, 0x3FC9930), so a quarter note held pays 25 at 1x. Nothing in that path depends on the chord's size: a sustain on three lanes pays 75 per quarter note at 1x. The burst point is a sixteenth note before the end, and a released sustain gets 20 ms of grace (`SUSTAIN_DROP_LENIENCY_LENGTH`, set in 0x3FDDE90), the same numbers section 4 gives.
+
+**A multi-lane sustain pays more than the star thresholds count.** The pad's base score adds 50 per lane for notes, which matches play. But it adds each sustain only once, at 25 per quarter note rounded up (`TrackExtensions.CalculateBaseScore<PadNoteGroup, PadSustain>`, 0x1265F20), because the pad's `HasFretLeniency` is false and the per-lane branch is skipped. Play pays that sustain once per lane. So a two-lane sustain pays twice what the base score counted, and the star thresholds are set from the smaller number. Whether any pad chart has a multi-lane sustain was not counted.
+
+### Stage Power on the pad
+
+The pad's Stage Power button works like the guitar's ([section 1](README.md#1-star-power-stage-power)). The pad has no activation note and no whammy gain. `PadFactory.CreateStarPowerProvider` (0x4CAA0C0) makes no provider in Practice or in Judgements mode, so the pad has no Stage Power there, like the drums.
