@@ -176,10 +176,9 @@ void AppState::collect_store_open() {
             if (switch_open) {
                 // Clone Hero's store, settings and library never left, so
                 // dropping the switch is the whole way back. The song and
-                // the report build the click stopped end as they would have
+                // the report builds the click stopped end as they would have
                 // at the click.
-                release_open_song();
-                report_stopped_by_switch_ = false;
+                end_switch_holds();
                 pending_mode_.reset();
                 pending_start_.reset();
                 remember_game_mode(app::GameMode::CloneHero);
@@ -475,6 +474,7 @@ void AppState::close_details() {
     // running behind a hidden panel.
     if (preview) preview->close();
     drop_view_job();
+    view_box_hold_.reset();
     if (viewed.state == ViewedSong::State::Analyzing) {
         viewed = ViewedSong{};
         record_generation.bump();
@@ -572,8 +572,25 @@ void AppState::dismiss_view_error() {
 }
 
 bool AppState::view_running() const {
+    if (view_box_hold_) return view_box_hold_->running;
     return view_pending ||
            (view_thread_alive() && view_job->generation() == view_generation.n);
+}
+
+bool AppState::view_cancelling() const {
+    if (view_box_hold_) return view_box_hold_->cancelling;
+    // The latest request's own job; none while it waits for an older,
+    // cancelled one to exit (view_pending).
+    return !view_pending && view_job && view_job->is_cancelled();
+}
+
+float AppState::view_fraction() const {
+    if (view_box_hold_) return view_box_hold_->fraction;
+    return !view_pending && view_job ? view_job->progress() : -1.0f;
+}
+
+double AppState::view_box_clock(double now) const {
+    return view_box_hold_ ? view_box_hold_->clock : now;
 }
 
 bool AppState::view_holds_space() const {
@@ -581,6 +598,7 @@ bool AppState::view_holds_space() const {
 }
 
 bool AppState::view_progress_shown() const {
+    if (view_box_hold_) return view_box_hold_->shown;
     return view_running() &&
            progress_delay_passed(
                std::chrono::duration<double>(std::chrono::steady_clock::now() - view_requested_at_)
@@ -736,8 +754,16 @@ void AppState::begin_mode_switch(app::GameMode mode) {
     // panel stays on screen, locked, until the swap lets it go
     // (release_open_song), and a report build stopped here still reads as
     // building until then (path_report_build), so nothing drawn changes at
-    // the click.
-    if (preview) preview->pause();
+    // the click. The click's progress box, a loading Preview's bar and a
+    // comparison build keep the look they had too (view_box_hold_,
+    // PreviewController::hold_load_progress, dm_stopped_by_switch_).
+    if (preview) {
+        preview->pause();
+        preview->hold_load_progress();
+    }
+    view_box_hold_.reset();
+    view_box_hold_ = ViewBoxHold{view_running(), view_progress_shown(), view_cancelling(), view_fraction(),
+                                 frame_clock_};
     drop_view_job();
     report_stopped_by_switch_ = path_report_build() == ReportBuild::Building;
     close_batch_confirm();
@@ -746,7 +772,7 @@ void AppState::begin_mode_switch(app::GameMode mode) {
         report_job->cancel();
         parked_reports.push_back(std::move(report_job));
     }
-    cancel_dm_report();
+    dm_stopped_by_switch_ = park_dm_report();
     dm_picker_open = false;
     dm_picker_popup_pending = false;
     // The rest of this frame draws the old mode untouched: a later tick()
@@ -784,8 +810,7 @@ void AppState::finish_mode_switch() {
     StartupSettings start = std::move(*pending_start_);
     pending_start_.reset();
     // The song panel the wait kept on screen goes with the old mode.
-    release_open_song();
-    report_stopped_by_switch_ = false;
+    end_switch_holds();
     // Every job left has finished, and each holds the old store: they go
     // before it does, with the reports they built from it.
     scan_job.reset();
@@ -843,7 +868,8 @@ bool AppState::any_job_running() const {
            (update_download_job && !update_download_job->finished());
 }
 
-void AppState::tick(double /*now*/) {
+void AppState::tick(double now) {
+    frame_clock_ = now;
     collect_store_open();
     if (!show_details && details_ui.prev_open) close_details();
     details_ui.prev_open = show_details;
@@ -1032,16 +1058,27 @@ void AppState::cancel_dm_fetch() {
 }
 
 void AppState::cancel_dm_report() {
-    if (!dm_report_job) return;
+    if (park_dm_report()) dm_report.mark_cancelled();
+}
+
+bool AppState::park_dm_report() {
+    if (!dm_report_job) return false;
     // One that already finished has its result: keep it, not the cancel.
     if (dm_report_job->finished()) {
         collect_dm_report();
-        return;
+        return false;
     }
     dm_report_job->cancel();
     parked_dm_reports.push_back(std::move(dm_report_job));
     dm_report_job.reset();
-    dm_report.mark_cancelled();
+    return true;
+}
+
+void AppState::end_switch_holds() {
+    release_open_song();
+    report_stopped_by_switch_ = false;
+    if (dm_stopped_by_switch_) dm_report.mark_cancelled();
+    dm_stopped_by_switch_ = false;
 }
 
 void AppState::start_dm_fetch() {
@@ -1156,6 +1193,7 @@ void AppState::settle_report_wait() {
 }
 
 ReportBuild AppState::dm_report_build() const {
+    if (dm_stopped_by_switch_) return ReportBuild::Building;
     return dm_report_job && !dm_report_job->finished() ? ReportBuild::Building : dm_report.last;
 }
 

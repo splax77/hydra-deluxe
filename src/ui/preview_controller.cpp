@@ -240,9 +240,14 @@ void PreviewController::start_scene_job() {
 }
 
 PreviewController::LoadProgress PreviewController::load_progress() const {
+    if (held_progress_) return *held_progress_;
     if (!job_) return {};
     PreviewLoadJob::Progress p = job_->progress();
     return {p.fraction(), p.label(), p.time_left_text()};
+}
+
+void PreviewController::hold_load_progress() {
+    if (job_) held_progress_ = load_progress();
 }
 
 void PreviewController::close() {
@@ -256,6 +261,7 @@ void PreviewController::close() {
     base_job_.reset();
     base_started_ = false;
     first_load_done_ = false;
+    held_progress_.reset();
     retired_scene_jobs_.clear();
     retired_base_jobs_.clear();
     retired_notes_jobs_.clear();

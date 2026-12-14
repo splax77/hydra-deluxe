@@ -213,19 +213,16 @@ void render_panel_notices(AppState& app) {
 // kViewProgressDelaySeconds, and there's no "Done!" (D87 items 6 and 10).
 void render_view_progress(AppState& app) {
     if (!app.view_progress_shown()) return;
-    // The latest request's own job; none while it waits for an older,
-    // cancelled one to exit (AppState::view_pending).
-    const ViewJob* job = app.view_pending ? nullptr : app.view_job.get();
     ImGui::BeginChild("analyzeprogress", ImVec2(0, px(140)), ImGuiChildFlags_Borders);
-    if (job && job->is_cancelled()) {
+    if (app.view_cancelling()) {
         ImGui::TextUnformatted("Cancelling...");
     } else {
-        double t = ImGui::GetTime();
+        double t = app.view_box_clock(ImGui::GetTime());
         int dots = (int)(t * 2) % 4;
         ImGui::Text("Analyzing %s%.*s", app::game_rules(app.game_mode()).song_word, dots, "...");
         // A real bar once the search starts reporting; until the first tick
         // (parse + graph build) there's nothing to show, so leave it off.
-        const float f = job ? job->progress() : -1.0f;
+        const float f = app.view_fraction();
         if (f >= 0.0f) progress_bar_percent(f);
         // A long chart can take a while; the user needs an out that isn't
         // killing the app.

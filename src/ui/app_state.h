@@ -598,6 +598,14 @@ public:
     // has waited kViewProgressDelaySeconds since start_view.
     bool view_running() const;
     bool view_progress_shown() const;
+    // What the click's progress box draws: whether it reads "Cancelling...",
+    // its bar's fraction (below 0 before the search reports one), and the
+    // clock its animated dots read, given the frame's own clock `now`. While
+    // a mode switch waits, these and view_running give what they gave at the
+    // click (view_box_hold_), so the box draws as it did then.
+    bool view_cancelling() const;
+    float view_fraction() const;
+    double view_box_clock(double now) const;
     // Whether the song panel holds its rows' places (HeldRow): the open song
     // is analyzing again after its result was shown, as after a setting
     // change. Which requests count as analyzing again is view_reanalysis_'s
@@ -982,6 +990,34 @@ private:
     // under way; path_report_build reads it until the swap or a failed open
     // ends the switch.
     bool report_stopped_by_switch_ = false;
+    // The same for a comparison build: dm_report_build reads it until the
+    // swap, and a failed open marks the build cancelled then
+    // (end_switch_holds).
+    bool dm_stopped_by_switch_ = false;
+    // The click's progress box as it stood when a mode switch's click
+    // stopped its job: view_running, view_progress_shown, view_cancelling,
+    // view_fraction and view_box_clock read it while it is set.
+    // close_details clears it.
+    struct ViewBoxHold {
+        bool running = false;
+        bool shown = false;
+        bool cancelling = false;
+        float fraction = -1.0f;
+        double clock = 0.0;
+    };
+    std::optional<ViewBoxHold> view_box_hold_;
+    // The clock tick() was last given: the frame's own, which the click's
+    // box reads for its dots.
+    double frame_clock_ = 0.0;
+    // A comparison build still running is cancelled and parked; one that
+    // already finished lands its result. Returns whether one was stopped.
+    // cancel_dm_report and begin_mode_switch call it.
+    bool park_dm_report();
+    // Lets go of everything a mode switch held on screen: the song it kept
+    // open (release_open_song) and the report builds it stopped, which end
+    // as they would have at the click. The swap and a failed switch's open
+    // call it.
+    void end_switch_holds();
     // close_details for a song a mode switch kept on screen: the panel
     // closes, and the song is no longer selected or viewed. The swap and a
     // failed switch's open call it.
