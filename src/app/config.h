@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "app/analysis.h"
+#include "core/app_version.h"
 #include "core/error_kind.h"
 #include "core/game_rules.h"
 #include "core/rules.h"
@@ -276,9 +277,10 @@ struct Settings {
     // The "Safe paths" option. It rides SearchSettings::safe_paths into the
     // main search, which says which paths it drops. Its own switch: it reads
     // nothing of the Path limit above, and the Path limit reads nothing of
-    // it. Off by default. Part of a result's key through lens(). INI line:
-    // safe_paths=0.
-    bool safe_paths = false;
+    // it. On by default; a file saved by an earlier release that started it
+    // off gets it turned on once (turn_safe_paths_on_once). Part of a
+    // result's key through lens(). INI line: safe_paths=1.
+    bool safe_paths = true;
 
     // The backend tables' display window: when enabled, only backend rows
     // within +/- this many ms are shown (squeezed-out rows always show).
@@ -487,6 +489,19 @@ struct Settings {
 // settings file's twin of load_tool_rules (app/rules_file.h). The app does not
 // call this: it keeps running on the defaults instead (AppState::settings_error).
 int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag);
+
+// The last release that started Safe paths off. Every save writes the
+// safe_paths line, so a file that release or an earlier one saved holds
+// "off" whether or not the user chose it.
+inline constexpr core::AppVersion kLastSafePathsOffRelease{3, 5, 1};
+
+// The one-time switch for people who already had Hydra: turns `s`'s Safe
+// paths on when its last_run_version names kLastSafePathsOffRelease or an
+// earlier release. An empty last_run_version (a first start, which already
+// has the default) or one parse_version cannot read changes nothing.
+// AppState::start_updates calls it on the start that writes the running
+// version back, so it fires once per settings file.
+void turn_safe_paths_on_once(Settings& s);
 
 // The label of the panel button that applies Settings::with_analysis_defaults.
 // render_reset_button (src/ui/settings_bar.cpp) draws it, and the leaderboard

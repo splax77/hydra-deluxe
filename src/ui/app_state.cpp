@@ -1370,6 +1370,8 @@ void AppState::start_updates() {
         set_update_phase(UpdateState::Phase::Updated,
                          "Updated to " + core::named_version(running) + ".");
     if (last != running) {
+        app::turn_safe_paths_on_once(settings);
+        committed_settings_.safe_paths = settings.safe_paths;
         settings.last_run_version = core::version_text(running);
         committed_settings_.last_run_version = settings.last_run_version;
         save_settings();

@@ -950,14 +950,14 @@ TEST_CASE("hydra_replay refuses --speed 0 and text, and pulls a speed outside th
 
 // --safe-paths turns the app's "Safe paths" setting on in the settings the
 // run builds, and dump and score record that setting; without the flag it
-// keeps the app's default.
+// keeps the app's default. That default is on too, so the two runs record
+// the same value: what this shows is that neither run drops the setting.
 TEST_CASE("hydra_replay --safe-paths sets the Safe paths setting") {
     CliSandbox box("replay_safe_paths");
     const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
     const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
     const std::string out = (box.dir / "out.json").u8string();
-    const bool default_safe_paths = hydra::app::Settings{}.safe_paths;
-    REQUIRE_FALSE(default_safe_paths);
+    const bool default_safe_paths = hydra::app::Settings::defaults(hydra::app::GameMode::CloneHero).safe_paths;
 
     for (const char* command : {"dump", "score"}) {
         for (const bool flag : {false, true}) {

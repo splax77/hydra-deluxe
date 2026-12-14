@@ -321,8 +321,8 @@ void test_batch_confirm_note_shuffle(ImGuiTestContext* ctx) {
 }
 
 // The confirm's "Safe paths" line (Safe paths plan, S3 check C): it reads the
-// value describe_settings gives the settings the app holds, "off" on a fresh
-// settings file and "on" once the panel's box is ticked.
+// value describe_settings gives the settings the app holds, "on" on a fresh
+// settings file and "off" once the panel's box is unticked.
 void test_batch_confirm_safe_paths(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -349,20 +349,20 @@ void test_batch_confirm_safe_paths(ImGuiTestContext* ctx) {
         ctx->Yield(2);
         IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
     };
-    IM_CHECK_NO_RET(!h.app->settings.safe_paths);
+    IM_CHECK_NO_RET(h.app->settings.safe_paths);
     if (ctx->IsError()) return;
-    confirm_reads(false);
+    confirm_reads(true);
     if (ctx->IsError()) return;
 
     ctx->SetRef("//Hydra");
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    ctx->ItemCheck("**/##safepaths");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.safe_paths; }, 5));
+    ctx->ItemUncheck("**/##safepaths");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.safe_paths; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
     if (ctx->IsError()) return;
-    confirm_reads(true);
+    confirm_reads(false);
 }
 
 // The confirm lists every setting and the real count; Escape backs out,
