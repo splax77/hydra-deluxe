@@ -49,14 +49,15 @@ inline AudioTailChart audio_tail_chart() {
 
 // ---- a batch record saved for one chart --------------------------------------
 
-// An analysis that kept no paths, made under `profile`: its SP cap, ms limit
-// and fill rule are read from the profile, so the two never disagree
-// (prepare_record refuses a mismatch).
+// An analysis that kept no paths, made under `profile`: its SP cap, ms limit,
+// fill rule and Safe paths are read from the profile, so the two never
+// disagree (prepare_record refuses a mismatch).
 inline HydraRecord empty_analysis_under(const store::Profile& profile) {
     HydraRecord record;
     record.sp_cap = profile.cap.exact;
     if (profile.lens.ms_enabled) record.ms_limit = profile.lens.ms_value;
     record.legacy_fills = profile.lens.legacy_fills != 0;
+    record.safe_paths = profile.lens.safe_paths != 0;
     return record;
 }
 

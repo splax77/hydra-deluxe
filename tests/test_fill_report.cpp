@@ -56,6 +56,8 @@ void save(store::RecordStore& store, bool legacy_fills, const std::string& hash,
 void put_no_paths(store::RecordStore& store, bool legacy_fills, const std::string& hash) {
     HydraRecord empty;
     empty.sp_cap = kCloneHeroSpCap;
+    // Searched under the same settings it is filed under (save's profile).
+    empty.safe_paths = testdm::settings().batch_run().settings.safe_paths;
     save(store, legacy_fills, hash, empty);
 }
 

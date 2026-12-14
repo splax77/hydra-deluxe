@@ -42,10 +42,12 @@ inline hydra::store::Profile profile(const std::string& mode = kMode) {
     return settings(mode).profile_at_clone_hero_cap();
 }
 
-// The corpus chart every fixture record is made from.
+// The corpus chart every fixture record is made from. Its search settings are
+// settings()'s (Settings::batch_run), the ones its records are filed under.
 inline const hydra::app::AnalysisResult& sample_chart() {
     static const hydra::app::AnalysisResult result = [] {
         hydra::app::AnalysisSettings analysis;
+        static_cast<hydra::SearchSettings&>(analysis) = settings().batch_run().settings;
         analysis.depth_value = 0;
         return corpus::first_analyzed_with_paths(analysis);
     }();
