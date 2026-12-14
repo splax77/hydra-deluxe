@@ -406,10 +406,142 @@ Section 4 gives the rule of 400 points per second sung. The details:
 
 **A lyric goes into a phrase, not onto a note.** `AssemblePhrases` (0x4C76410) puts each lyric into the first phrase whose end is not before the lyric's time. A lyric past the last phrase logs "Lyric found beyond end of phrase markings". Nothing ties a lyric to a note for scoring.
 
-**Joining syllables** (`VocalEngineLyricPhrase.AddLyric`, 0x4C71AE0). An empty lyric is ignored, and a lyric that is exactly `+` is skipped. A space goes before each new lyric unless the previous one ended in `-` or `=`. Every `-` is then deleted.
+**Joining syllables** (`VocalEngineLyricPhrase.AddLyric`, 0x4C71AE0). An empty lyric is ignored, and a lyric that is exactly `+` is skipped. A space goes before each new lyric unless the previous one ended in `-` or `=`. When a lyric ends in `-` or `=`, its `-` characters are deleted (`Replace("-", "")`) before the clean-up below.
 
 **The character clean-up** (`VocalsEngineTrack.ReinterpretSpecialCharacters`, 0x4C759C0), read from the machine code: `_` becomes an apostrophe, `^` is deleted, `=` becomes a hyphen, and `§` becomes a tie-mark picture (`<sprite name="Undertie">`). So a lyric ending in `-` joins the next syllable with no hyphen, and one ending in `=` joins it and shows a hyphen.
 
 ### Key signatures
 
 A key-signature entry is a start time, an end time (both µs) and a key byte (`KeySignatureChange..ctor`, 0x4C3D360). The byte is 0 to 11 for C major to B major and 12 to 23 for C minor to B minor; the root is the value mod 12 and `IsMinor` is "above 11" (0x4C3D370). `IsNoteInTonicTriad` (0x4C3D4A0) is true for the root, the third and the fifth. Only the vocal stave drawing calls these (`RebirthClient.VocalStaveLines`), so the key changes no score or judging (**inferred** from that search). The scale intervals sit in data the decompile does not show, so that they are the usual major and natural-minor steps is **unverified**.
+
+## Drums
+
+The main page already holds the drum rules that change a path: the overhit and Stage Power in [section 1](README.md#1-star-power-stage-power), the squeeze timing in [its subsection](README.md#exactly-when-stage-power-starts-and-ends-on-drums), fills in [section 3](README.md#3-activations-drum-fills), scoring and solos in [section 4](README.md#4-scoring), and matching and rolls in [section 5](README.md#5-the-hit-window). This section adds the rest: how a hit reaches the engine, what the extra chart lists do, and what accent and ghost notes do.
+
+A drum lane number is 0 kick, 1 snare (the input calls it RedPad), 2 yellow pad, 3 blue pad, 4 green pad, 5 yellow cymbal, 6 blue cymbal and 7 green cymbal (`DrumLane` and `DrumsAction`, dump.cs).
+
+### From a pad hit to the engine
+
+**Drums have 8 inputs, all hits.** `DrumsAction` holds the eight lanes above and nothing else. There is no hi-hat pedal input, no Stage Power button and no velocity input.
+
+**A hit becomes one timed press.** Each pad handler calls `PlayerInputs.HandleGameplayDrum` (0x49A6600) with its lane. A press is queued only when the control newly goes down; a release sends nothing. So a held pad sends one press, not a stream. The press is stamped with the input callback's time.
+
+**Velocity is ignored.** `DrumsHitLogic.UpdateInputState` (0x4CA3330) acts on any non-zero value and never reads the value again. A soft MIDI hit, a hard one and a keyboard key all count the same. Nothing grades velocity or detects accents and ghosts from input.
+
+**Lefty Flip remaps the lanes before the engine.** `FourLaneDrumsController.QueueInput` (0x4BEA800) reads the profile's `LeftyFlip` and, when it is on, changes the lane:
+
+| Pad pressed | Lane the engine gets |
+|---|---|
+| Kick | Kick |
+| Snare | Green pad |
+| Yellow pad | Blue pad |
+| Blue pad | Yellow pad |
+| Green pad | Snare |
+| Yellow cymbal | Blue cymbal |
+| Blue cymbal | Yellow cymbal |
+| Green cymbal | Green cymbal |
+
+The chart's notes are not mirrored. So Lefty Flip is not only a drawing option on drums, as [Display-only options](README.md#display-only-options) says: it maps a physical pad to a different lane. It changes no path, because the drawn highway is mirrored to match (the drawing code was not read, so that part is **unverified**).
+
+**Four-lane drums fold cymbal presses at input too.** In the same method, when the profile's instrument is `FourLaneDrums`, a cymbal press (5, 6 or 7) becomes its pad (2, 3 or 4). Pro drums keep cymbals. Lefty Flip runs first and the fold second. This is the input side of the chart fold in section 2.
+
+**When a press is dropped.** `QueueInput` first lifts a too-early time (`Engine.ClampInputTime`, 0x1C470C0): if the engine's current time is at or past its furthest update time, an input older than the current time is given the current time. Then, for a bot, it queues nothing. Otherwise it drops an input older than the furthest update time ("Input during rewind. Ignoring") and queues the rest. **inferred** from those two reads: in a normal run every input is lifted to at least the current time, so nothing is dropped. The drop fires only when the engine runs behind its furthest time, which is a rewind, as when Practice jumps back.
+
+**MIDI.** A MIDI kit is an input device from the third-party "Minis" package. The game's own MIDI code only pairs a device (`InputManager.MidiInputListener`, 0x497E820; `Profile.PairedMidiDevice`) and picks a control scheme (`SetPlayerMidiScheme`, 0x4980F70). A paired kit's hits arrive as the same eight inputs. Which MIDI note maps to which pad is in the game's input assets, not in code (**unverified**: not unpacked).
+
+### The chart lists the main page does not detail
+
+**The flags list.** Section 2 says a last list sets flags on Expert notes. It is an int32 count, then for each entry a time step and a flags byte (`FourLaneDrumTrack.LoadFromDat`, 0x4C5AE10). For each entry the loader walks forward through the Expert notes to the first note at or after the running time, stores the byte as that note's flags, and steps past it. The byte replaces what was there. Two entries at one time flag two different notes. Only Expert notes are touched. The bits are `PlusKickOnly` 1, `NonPlusKickOnly` 2 and `Flam` 4 (`DrumFlags`).
+
+**The three animation lists.** After the eight phrase lists come three lists for the stage drummer, each an int32 count, then a time step and a payload per entry:
+
+| List | Payload | What it drives |
+|---|---|---|
+| Body animations | a `DrummerBodyAnimationType` byte and a float speed | which body clip the drummer plays |
+| Leg animations | a `DrummerLegMode` byte (Off 0, Auto 1, ForceLeft 2, ForceRight 3, PlayLeft 4, PlayRight 5, CloseLeft 6, OpenLeft 7) | what the legs do |
+| Hi-hat animations | a `DrummerHihatMode` byte (Close 0, Open 1, Chick 2, Splash 3) | what the hi-hat foot does |
+
+They change no score, phrase, fill or path. `DrumTrack.Create` (0x4C9F020) builds the engine's drum track without them. They are not part of the chart hash (`FourLaneDrumTrack.ComputeHashes`, 0x4C5A7A0, hashes the phrase lists and the notes only). But they do count for emptiness: a drum track with only animation entries is not empty (`FourLaneDrumTrack.IsEmpty`, 0x4C5AC10).
+
+The venue's drummer reads them (`ChartDrummerAnimationController`, 0x4C24FC0). It always reads the Expert notes for the drummer's kicks and hi-hats, whatever difficulty the player picked. In Auto leg mode, an ordinary kick goes to the right foot and a kick flagged Expert+ only goes to the left (`ProcessKicks`, 0x4C16D40).
+
+### Accent and ghost notes
+
+**They change only how a note is drawn.** The note's dynamics byte holds an accent bit and a ghost bit per colour (`DrumDynamicsMask`): bits 0 to 3 accent the snare, yellow, blue and green, and bits 4 to 7 ghost them. A cymbal shares its pad colour's bits, the kick has none, and accent wins when both are set (`DrumNoteGroup.GetDynamics`, 0x4C9ECB0). No `DrumsHitLogic` method reads dynamics. So accent and ghost change no score, streak, health, grade, multiplier or phrase credit. Only the drawing code (`GetLaneStyle`, 0x4C9ED80) uses them.
+
+**The results never count them on drums.** `DrumsHitLogic.AddNoteStatEvents` (0x4CA13A0) builds each lane's statistics record with a dynamics value of 0. The results screen counts ghost and accent notes from that field, so its ghost and accent counters stay 0 on drums, whatever the chart holds.
+
+**The flam statistic is unreliable.** The same method marks a record as a flam by comparing a lane mask with a colour code, two different numberings. It can be true for the wrong lane (the blue pad's mask 8 equals yellow's colour 8). This is **inferred** from comparing the two codes, and it feeds one statistic only.
+
+### Modifiers the drum track tests
+
+`DrumTrack.Create` (0x4C9F020) tests four modifiers. Brain Drain and Xtra Xtra empty the Stage Power phrase list, and No Kicks is in [No Kicks](README.md#no-kicks). The other two:
+
+- **No Dynamics (32,768)** writes every note's dynamics byte as 0, which only changes the drawing.
+- **Improper Phrasing (8)** counts up to three notes after a phrase, that lie in no phrase, into the phrase before them. The phrase's total grows by their lane count. That those extra lanes must then be hit for the phrase to pay is **unverified**.
+
+The quickplay drum menu offers only No Kicks (`NoteModifierSets..cctor`, 0x4C6AD00, read from the binary), so a quickplay player cannot turn these two on. Whether a tour sets them was not looked for.
+
+**AutoStagePower does nothing on drums.** The only code found that tests its bit is the vocals Stage Power rule. A search of the decompile found no drum reader, and the menu does not offer it. A test in a method the decompile does not show would be missed.
+
+### What changes the streak gain on a drum hit
+
+`DrumsHitLogic.GetStreakForNoteHit` (0x4CA1A50) starts at 1 and passes the value through every active run modifier in turn (`RunActorNoteStatFunction`, 0x15F8780), in the order: the single actor, then Inspirations, Consumables and Crowd Desires. Three modifiers change it:
+
+| Modifier | What it does to the gain |
+|---|---|
+| Double Time (`InspireDoubleTime`, 0x4CBD530) | adds 1 on every hit |
+| Hyperdrive (`InspireHyperdrive`, 0x4CBEED0) | adds 1 while Stage Power is on |
+| Strike Bowler (`InspireStrikeBowler`, 0x4CC1450) | on every 10th hit in a row, adds 5 and restarts the count |
+
+These bodies are shared with the guitar and pad, so the rule is the same on every instrument. With Double Time and Strike Bowler, a hit gains 2, and every 10th Strike Bowler hit gains 7. Section 4's modifier table does not list Strike Bowler.
+
+### The rest of the drum hit logic
+
+Section 5 cites the main drum methods. The others, and the details section 5 leaves out:
+
+- **`UpdateHitLogic` (0x4CA3080)** walks the notes in order. A note past its window is missed, and one miss ends the walk. A note not yet in its window, or no press, also ends it. A note the press matches is hit. After the walk, a press that hit nothing is an overhit, **even when the walk ended on a miss**.
+- **`CanNoteBeHit` (0x4CA15C0)** is true when the pressed lane is still unhit in the note, or is the note's flam lane.
+- **`UpdateBotState` (0x4CA2F40)** presses the highest-numbered lane of the next note, or its flam lane, once the note's time comes.
+- **`PostHitLogic` (0x4CA2A50)** clears the press, then runs the shared base method (0x3F55C60), which calls each run modifier's time-update hook. No drum-only rule lives there.
+- **`RunInstrumentActorNoteHit` (0x4CA2A90) and `RunInstrumentActorNoteMiss` (0x4CA2C50)** run the run modifiers' hooks on each hit and each miss.
+- **The roll helpers** `IsCurrentTimeInTremoloLane` (0x4CA2230), `IsNoteInTremoloLane` (0x4CA22C0) and `IsMaskInTremoloLaneAtTime` (0x4CA2270) wrap `TryGetTremoloLaneAtTime`. The mask forms are true only when the whole mask lies inside the roll's lanes.
+- **`IsCymbal` (0x4CA2260)** is true for lanes 5, 6 and 7. **`GetBitIndex` (0x4CA1630)** returns the lowest set bit's index, or -1.
+
+**The drum controller** (`FourLaneDrumsController`) builds the track and the engine (`Initialize` 0x4BE9AB0, `CreateEngine` 0x4BE9710). It does nothing of its own on a miss or an overhit: those handlers share an empty body. It also holds a second "validation" engine and track that no decompiled method creates; where they come from is **unknown**.
+
+## Still open
+
+These are what the check files leave open for the four areas.
+
+**Guitar and bass**
+- What the fret-position and active-instrument lists are for, and whether anything reads them.
+- The chord, HOPO, tap and "starts while a sustain rings" chart counts were not recounted.
+- What the second number from `GetNoteCounts` is used for.
+- The five unnamed helpers in the sustain and miss paths (`FUN_18054D660`, `FUN_18054D780`, `FUN_18054D980`, `FUN_18054DB20`, `FUN_18054DF40`) have no decompiled body, so the burst test they make and the exact pay arithmetic in that path are unread there.
+- Whether the chart's own sustain flag byte is read by a raw offset somewhere.
+- That the player sees the second five-fret track labelled "bass".
+
+**Gamepad**
+- What the Note Shuffle seed is made from.
+- The colour-bonus arithmetic for pad lanes.
+- How many pad charts have a sustain on more than one lane, which decides whether the star thresholds are ever too low.
+- Whether a pad overhit makes the next hit Okay.
+- The pad bot, pad run modifiers and the highway colours were not read.
+
+**Vocals**
+- The pitch, window, rating, allowance and crowd-energy rows other than Beginner rest on constant names, not on read code.
+- The scale intervals behind `IsNoteInKey`.
+- The value of the Stage Power multiplier term on vocals.
+- Whether anything sends the "gain during Stage Power" crowd energy.
+- What applies the Judgements-mode constants 0.25, 0.5, 0.75 and 1.0.
+- Whether a Karaoke miss costs crowd energy: one line seen in passing suggests it does not, but it was not traced.
+- Harmonies, the display classes and the octave candidates were not read.
+
+**Drums**
+- Which MIDI note maps to which pad.
+- Whether a tour or campaign sets No Dynamics, Improper Phrasing or AutoStagePower on drums.
+- Whether `ProcessKicks` is the only visual reader of a drum flag.
+- Where the controller's validation engine is created.
+- Why the chart hash and the emptiness test handle four difficulty slots, and how Expert+ maps onto them.
+- What the tour bookkeeping in the shared `PostHitLogic` does.
