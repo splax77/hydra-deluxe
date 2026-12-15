@@ -110,6 +110,12 @@ struct DirEntry {
 // folder can't be read.
 std::vector<DirEntry> list_dir(const std::string& dir_utf8);
 
+// One file's entry, read by its full path without listing its folder: the
+// same name, size and time list_dir gives that file, and no file is opened.
+// Empty when nothing is found there, or the path holds a wildcard (* or ?),
+// which Windows would take as a search.
+std::optional<DirEntry> file_entry(const std::string& path_utf8);
+
 // This executable's full path, UTF-8, at any length (the buffer grows until
 // GetModuleFileNameW stops truncating).
 std::string exe_path_utf8();
