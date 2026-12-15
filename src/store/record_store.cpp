@@ -1860,34 +1860,53 @@ void RecordStore::mark_hardest_figure_filled(const Profile& profile) {
 
 namespace {
 
+// How many characters the text `s` holds before its terminating zero.
+constexpr size_t text_length(const char* s) {
+    size_t n = 0;
+    while (s[n]) ++n;
+    return n;
+}
+
+// A column list held as text of its own, with room for `N` characters and
+// the terminating zero.
+template <size_t N>
+struct ColumnListText {
+    char text[N + 1];
+};
+
+// The column list `head`, a comma, a space and then the column list `tail`,
+// at build time. `N` is the two lists' lengths plus the two joining
+// characters.
+template <size_t N>
+constexpr ColumnListText<N> joined_column_lists(const char* head, const char* tail) {
+    ColumnListText<N> out{};
+    size_t i = 0;
+    for (const char* c = head; *c; ++c) out.text[i++] = *c;
+    out.text[i++] = ',';
+    out.text[i++] = ' ';
+    for (const char* c = tail; *c; ++c) out.text[i++] = *c;
+    out.text[i] = '\0';
+    return out;
+}
+
+// The charts table's columns before the song.ini ones (kSongIniColumnList,
+// library_file.h), which follow them.
+constexpr const char* kLibraryColumnsBeforeSongIni =
+    "md5, name, artist, charter, album, path, folder, sig, stated_length_ms, delay_ms";
+constexpr ColumnListText<text_length(kLibraryColumnsBeforeSongIni) + 2 +
+                         text_length(kSongIniColumnList)>
+    kLibraryColumnText = joined_column_lists<text_length(kLibraryColumnsBeforeSongIni) + 2 +
+                                             text_length(kSongIniColumnList)>(
+        kLibraryColumnsBeforeSongIni, kSongIniColumnList);
+
 // The charts table's columns as one library entry fills them, in the order
 // rebuild_chart_library writes them and read_library_entries reads them.
-constexpr const char* kLibraryColumnList =
-    "md5, name, artist, charter, album, path, folder, sig, stated_length_ms, delay_ms, "
-    "five_lane_drums, pro_drums, ini_path";
+constexpr const char* kLibraryColumnList = kLibraryColumnText.text;
 // Both walk the slots by hand, so the assert stops the build when the list
 // grows and they don't.
 static_assert(count_list_names(kLibraryColumnList) == 13,
               "rebuild_chart_library and read_library_entries walk thirteen slots: grow them "
               "with the list");
-
-// Whether `list` ends with a comma, a space and then `tail`.
-constexpr bool list_ends_with(const char* list, const char* tail) {
-    const char* l = list;
-    while (*l) ++l;
-    const char* t = tail;
-    while (*t) ++t;
-    while (t != tail) {
-        if (l == list) return false;
-        --l;
-        --t;
-        if (*l != *t) return false;
-    }
-    return l - list >= 2 && l[-1] == ' ' && l[-2] == ',';
-}
-static_assert(list_ends_with(kLibraryColumnList, kSongIniColumnList),
-              "the library columns end with the song.ini columns, by the names "
-              "library_file.h probes for");
 
 // LibraryOrder::ByName. The name compares byte for byte (the column has no
 // COLLATE, so SQLite's BINARY), and copies of one name keep the order the scan
