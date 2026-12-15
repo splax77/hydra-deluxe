@@ -186,7 +186,9 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         const bool ends_fill = ts.has_activation();
         const CategoryScores sg = category_scores(
             ts.chord, combo, with_notes || ends_fill ? &per_note : nullptr, sqout_rule);
-        ChordScoreRow row;
+        // The row is filled in place in the list, because a row built on the
+        // stack and then copied in leaves the CPU waiting on the copy.
+        ChordScoreRow& row = out.rows.emplace_back();
         row.notes = sg.notes;
         row.combo = sg.combo;
         row.sp = sg.sp;
@@ -202,7 +204,6 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         row.note_begin = static_cast<uint32_t>(out.notes.size());
         if (with_notes) out.notes.insert(out.notes.end(), per_note.begin(), per_note.end());
         row.note_end = static_cast<uint32_t>(out.notes.size());
-        out.rows.push_back(row);
         combo = sg.combo_after;
     }
     return out;
