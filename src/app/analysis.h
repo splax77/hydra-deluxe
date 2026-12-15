@@ -188,10 +188,13 @@ struct AnalysisResult {
 };
 // on_progress, if set, is called from the calling thread with a monotonic 0..1
 // fraction as the search sweeps the chart — for a single-chart progress bar.
-// It may throw AnalysisCancelled to stop the search.
+// It may throw AnalysisCancelled to stop the search. known_keys, if set, are
+// the chart's song.ini drum keys the caller already holds; the loader
+// (load_songpath_reading) says when it uses them.
 AnalysisResult analyze_chart_file(const std::string& filepath,
                                   const AnalysisSettings& settings,
-                                  const std::function<void(float)>& on_progress = {});
+                                  const std::function<void(float)>& on_progress = {},
+                                  const std::optional<ChartDrumKeys>& known_keys = std::nullopt);
 
 // Thrown out of a search's progress callback to stop a cancelled analysis.
 // It does not derive from std::exception, so no catch (const std::exception&)
@@ -211,6 +214,11 @@ std::function<void(float)> stop_on_cancel(const std::atomic<bool>* cancel);
 using ChartAnalyzer = std::function<AnalysisResult(
     const std::string& path, const AnalysisSettings& settings,
     const std::function<void(float)>& on_progress)>;
+
+// analyze_chart_file as a ChartAnalyzer, given no known keys. A function
+// with a defaulted parameter does not convert to a ChartAnalyzer by name, so
+// every place that wants the real analyzer asks here.
+ChartAnalyzer chart_file_analyzer();
 
 // Analyzes one library entry, for a chart that is not a file on disk: a Stage
 // Tour song lives inside the game's package, and its entry's md5 is the id the

@@ -638,7 +638,7 @@ void BatchJob::run() {
     // The pause gate and the "now analyzing" line sit in front of the real
     // analyzer, so run_batch and its pool stay as they are.
     const app::ChartAnalyzer inner =
-        analyze_ ? analyze_ : app::ChartAnalyzer(app::analyze_chart_file);
+        analyze_ ? analyze_ : app::chart_file_analyzer();
     callbacks.analyze = [this, inner](const std::string& path,
                                       const app::AnalysisSettings& settings,
                                       const std::function<void(float)>& on_progress) {
@@ -738,7 +738,7 @@ ViewJob::ViewJob(store::ChartLibraryEntry song, store::Profile profile,
       analysis_off_(analysis_off),
       generation_(generation),
       store_(store),
-      analyze_(g_view_analyzer ? g_view_analyzer : app::ChartAnalyzer(app::analyze_chart_file)),
+      analyze_(g_view_analyzer ? g_view_analyzer : app::chart_file_analyzer()),
       before_save_check_(g_view_before_save_check),
       after_save_check_(g_view_after_save_check) {}
 

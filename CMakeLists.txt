@@ -416,6 +416,7 @@ add_library(hydra_core STATIC
     src/core/app_version.cpp
     src/core/app_version.h
     src/core/backend_value.h
+    src/core/drum_keys.h
     src/core/sqout_chord.h
     src/core/version.h
 )

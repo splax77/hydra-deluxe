@@ -2774,14 +2774,18 @@ Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t
 }
 
 Song load_songpath_reading(const ByteSource& src, const std::string& path,
-                           const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills) {
+                           const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills,
+                           const std::optional<ChartDrumKeys>& known_keys) {
+    // Only a loose .mid or .chart reads a song.ini; the two containers below
+    // carry their own keys.
+    const auto loose_keys = [&] {
+        return known_keys ? *known_keys : chart_drum_keys_beside(path);
+    };
     switch (chart_format_of(path)) {
         case ChartFormat::Mid:
-            return load_songbytes_mid(read_all(src), chart_drum_keys_beside(path), reading, rules,
-                                      fills);
+            return load_songbytes_mid(read_all(src), loose_keys(), reading, rules, fills);
         case ChartFormat::Chart:
-            return load_songbytes_chart(read_all(src), chart_drum_keys_beside(path), reading,
-                                        rules, fills);
+            return load_songbytes_chart(read_all(src), loose_keys(), reading, rules, fills);
         case ChartFormat::Sng: return load_container_sng(src, reading, rules, fills);
         case ChartFormat::Srb: return load_container_srb(src, reading, rules, fills);
         case ChartFormat::None: break;
@@ -2790,8 +2794,9 @@ Song load_songpath_reading(const ByteSource& src, const std::string& path,
 }
 
 Song load_songpath(const std::string& path, const ChartReading& reading,
-                   const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills);
+                   const core::Rules& rules, FillDeadlineRule fills,
+                   const std::optional<ChartDrumKeys>& known_keys) {
+    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills, known_keys);
 }
 
 void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
@@ -2799,8 +2804,9 @@ void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
 }
 
 Song load_songpath_with_notes(const std::string& path, const ChartReading& reading,
-                              const core::Rules& rules, FillDeadlineRule fills) {
-    Song song = load_songpath(path, reading, rules, fills);
+                              const core::Rules& rules, FillDeadlineRule fills,
+                              const std::optional<ChartDrumKeys>& known_keys) {
+    Song song = load_songpath(path, reading, rules, fills, known_keys);
     require_notes(song, reading.difficulty, reading.prodrums);
     return song;
 }

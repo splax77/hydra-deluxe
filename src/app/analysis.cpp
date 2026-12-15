@@ -637,15 +637,23 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
 
 AnalysisResult analyze_chart_file(const std::string& filepath,
                                   const AnalysisSettings& settings,
-                                  const std::function<void(float)>& on_progress) {
+                                  const std::function<void(float)>& on_progress,
+                                  const std::optional<ChartDrumKeys>& known_keys) {
     // A chart with no charting at the asked difficulty (no Hard charting is
     // the common case) throws NoNotesError, which names that difficulty.
     // With Note Shuffle on, a chart the game freezes on throws
     // NoteShuffleFreezes here, and gets no path (D104 item 5).
     Song song = load_songpath_with_notes(filepath, settings.reading(), settings.rules,
-                                         fill_rule_for(settings.legacy_fills));
+                                         fill_rule_for(settings.legacy_fills), known_keys);
     HydraRecord record = analyze_chart(song, settings, on_progress);
     return AnalysisResult{std::move(record), std::move(song)};
+}
+
+ChartAnalyzer chart_file_analyzer() {
+    return [](const std::string& path, const AnalysisSettings& settings,
+              const std::function<void(float)>& on_progress) {
+        return analyze_chart_file(path, settings, on_progress);
+    };
 }
 
 std::function<void(float)> stop_on_cancel(const std::atomic<bool>* cancel) {
@@ -791,7 +799,7 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
     // the way ViewJob (the click's job) stops.
     const std::function<void(float)> check_cancel = stop_on_cancel(cancel);
     const ChartAnalyzer analyze =
-        callbacks.analyze ? callbacks.analyze : ChartAnalyzer(analyze_chart_file);
+        callbacks.analyze ? callbacks.analyze : chart_file_analyzer();
 
     // The batch's checkpoint setting, put back when run_batch leaves by any
     // way, an exception included (D86 item 3).

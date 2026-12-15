@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/drum_keys.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/song.h"
@@ -233,14 +234,8 @@ std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
 // the chart loaders (chart_drum_keys_beside) all read song.ini through here.
 std::map<std::string, std::string> read_song_ini_keys(const std::string& path);
 
-// The two song.ini keys that change how a drum chart is read: five_lane_drums
-// and pro_drums. The drum reader in song.cpp says what each one does
-// (midi_drum_chart_flags, ChartParser::parse); a .chart reads only the first.
-// Both false is a chart with neither key, or one with no song.ini.
-struct ChartDrumKeys {
-    bool five_lane_drums = false;
-    bool pro_drums = false;
-};
+// ChartDrumKeys, the two song.ini keys that change how a drum chart is read,
+// lives in core/drum_keys.h.
 
 // The two keys from a song.ini already read (read_song_ini_keys), or from a
 // .sng's metadata pairs (sng_read_metadata), which hold the same keys. Clone
@@ -251,9 +246,9 @@ ChartDrumKeys chart_drum_keys(const std::vector<std::pair<std::string, std::stri
 
 // The two keys from the song.ini in the folder of the notes file at
 // `notespath` (find_song_ini). A folder with no song.ini, or one that cannot
-// be read, gives neither key. Every loader given a .mid or .chart path reads
-// its keys through here, so the GUI's analysis, the Preview and the tools all
-// see the same ones.
+// be read, gives neither key. Every loader given a .mid or .chart path and no
+// known keys (load_songpath_reading) reads its keys through here, so the
+// GUI's analysis, the Preview and the tools all see the same ones.
 ChartDrumKeys chart_drum_keys_beside(const std::string& notespath);
 
 Song load_songpath_mid(const std::string& path, const ChartReading& reading,
@@ -295,9 +290,11 @@ Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t
 
 // Dispatch on the file extension (.mid/.chart/.sng/.srb, case-insensitive).
 // A .sng or .srb is read in pieces: its header, then only the notes, never
-// the audio and art that make up the rest of the file.
+// the audio and art that make up the rest of the file. `known_keys` is
+// load_songpath_reading's.
 Song load_songpath(const std::string& path, const ChartReading& reading,
-                   const core::Rules& rules, FillDeadlineRule fills);
+                   const core::Rules& rules, FillDeadlineRule fills,
+                   const std::optional<ChartDrumKeys>& known_keys = std::nullopt);
 
 // Throws NoNotesError when `song` has no notes. `difficulty` and `prodrums`
 // are the ones the song was loaded with, so the sentence names them. For a
@@ -305,19 +302,26 @@ Song load_songpath(const std::string& path, const ChartReading& reading,
 void require_notes(const Song& song, Difficulty difficulty, bool prodrums);
 
 // load_songpath, then require_notes: the chart at `path`, or NoNotesError
-// when it has no notes under `reading`.
+// when it has no notes under `reading`. `known_keys` is load_songpath_reading's.
 Song load_songpath_with_notes(const std::string& path, const ChartReading& reading,
-                              const core::Rules& rules, FillDeadlineRule fills);
+                              const core::Rules& rules, FillDeadlineRule fills,
+                              const std::optional<ChartDrumKeys>& known_keys = std::nullopt);
 
 // The one dispatch on the extension of `path`, its bytes read from `src`:
 // load_songpath passes the file (file_byte_source), load_songpath_from_bytes
 // the bytes in hand. A .mid or .chart is read whole; a .sng or .srb only in
-// the pieces its notes need. Tests pass a counting source to prove that. A
-// .mid or .chart takes its drum keys from the song.ini beside `path`
-// (chart_drum_keys_beside), never from `src`.
+// the pieces its notes need. Tests pass a counting source to prove that.
+//
+// A .mid or .chart takes its drum keys from `known_keys` when the caller
+// passes them, already read from the song.ini that goes with the chart, and
+// then opens no song.ini. With none passed it reads the song.ini beside
+// `path` (chart_drum_keys_beside). Never from `src`. A .sng or .srb ignores
+// `known_keys`: a .sng's keys come from its own metadata, and an .srb has
+// none.
 Song load_songpath_reading(const ByteSource& src, const std::string& path,
                            const ChartReading& reading, const core::Rules& rules,
-                           FillDeadlineRule fills);
+                           FillDeadlineRule fills,
+                           const std::optional<ChartDrumKeys>& known_keys = std::nullopt);
 
 }  // namespace hydra
 
