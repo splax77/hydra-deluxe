@@ -8,6 +8,7 @@
 #define HYDRA_CORE_SQOUT_CHORD_H
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -93,9 +94,37 @@ It offered_phrase(It first, It last, int64_t sp_end, std::optional<int64_t> path
     });
 }
 
+// A phrase chord and its 1-based place among the chart's phrase chords, or
+// nullptr and 0 for none. previous_phrases lists one per place in a song's
+// chord list, and banked_phrase_in_reach answers with one.
+struct PreviousPhrase {
+    const SongTimestamp* chord = nullptr;
+    int ordinal = 0;
+};
+
+// The last phrase chord before each place in `song.sequence`, worked out
+// once per song so a caller asking about many chords never walks back to
+// find it. Entry i is for the chord at index i; one more entry at the end is
+// for a place past the last chord. The chords point into song.sequence, so
+// the table holds only while that list is unchanged.
+inline std::vector<PreviousPhrase> previous_phrases(const Song& song) {
+    const std::vector<SongTimestamp>& seq = song.sequence;
+    std::vector<PreviousPhrase> out;
+    out.reserve(seq.size() + 1);
+    PreviousPhrase last;
+    for (const SongTimestamp& ts : seq) {
+        out.push_back(last);
+        if (ts.flag_sp) last = PreviousPhrase{&ts, last.ordinal + 1};
+    }
+    out.push_back(last);
+    return out;
+}
+
 // The last phrase chord the activation on `act_tick` cannot squeeze (the
 // banked side of activation_can_squeeze) that one of its SP ends could still
-// hold in its squeeze window, or nullptr.
+// hold in its squeeze window, with its place among the phrase chords, or
+// none. `previous` is previous_phrases(song); it throws when the table's
+// length does not fit the song.
 // `earliest_end` is the first SP end at which the activation can squeeze
 // anything: one SP bar after it (an SP end X decides a squeeze-out or a
 // plain end only for a path whose end is X or X's moved end: one bar on, or
@@ -107,22 +136,25 @@ It offered_phrase(It first, It last, int64_t sp_end, std::optional<int64_t> path
 // window chord. The search groups paths by it (engine.cpp). One tick of
 // slack keeps the reach wide enough for plusmeasure's rounding (decision
 // D40, recorded in ADR 0014).
-inline const SongTimestamp* banked_phrase_in_reach(const Song& song, int64_t act_tick,
-                                                   const Timecode& earliest_end) {
+inline PreviousPhrase banked_phrase_in_reach(const Song& song,
+                                             const std::vector<PreviousPhrase>& previous,
+                                             int64_t act_tick, const Timecode& earliest_end) {
     const std::vector<SongTimestamp>& seq = song.sequence;
+    if (previous.size() != seq.size() + 1)
+        throw std::logic_error("banked_phrase_in_reach: the phrase table is not this song's");
     // The chords this activation cannot squeeze come first in tick order;
     // activation_can_squeeze says where they stop.
-    auto it = std::partition_point(seq.begin(), seq.end(), [act_tick](const SongTimestamp& ts) {
-        return !activation_can_squeeze(act_tick, ts.timecode.ticks());
-    });
-    while (it != seq.begin() && !std::prev(it)->flag_sp) --it;
-    if (it == seq.begin()) return nullptr;
-    const SongTimestamp& banked = *std::prev(it);
+    const auto it =
+        std::partition_point(seq.begin(), seq.end(), [act_tick](const SongTimestamp& ts) {
+            return !activation_can_squeeze(act_tick, ts.timecode.ticks());
+        });
+    const PreviousPhrase banked = previous[static_cast<std::size_t>(it - seq.begin())];
+    if (!banked.chord) return {};
     const double reach_ms =
         song.timing().timecode(std::max<int64_t>(earliest_end.ticks() - 1, act_tick)).ms();
-    return within_squeeze_window(offset_from_sp_end(banked.timecode.ms(), reach_ms))
-               ? &banked
-               : nullptr;
+    return within_squeeze_window(offset_from_sp_end(banked.chord->timecode.ms(), reach_ms))
+               ? banked
+               : PreviousPhrase{};
 }
 
 // The phrase chords the activation on `act_tick` could have squeezed out at

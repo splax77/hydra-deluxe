@@ -117,6 +117,7 @@ ScoreGraph::ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
     proto_base_edge_ = new_edge();
     proto_sp_edge_ = new_edge();
     sp_phrase_count_ = song.sp_phrase_count();
+    previous_phrases_ = core::previous_phrases(song_);
 
     build();
 }
@@ -286,17 +287,17 @@ void ScoreGraph::store_multsqueeze(const MultSqueeze& msq) {
 
 void ScoreGraph::store_new_backend(const SongTimestamp& ts, int sp_points,
                                    int sqout_sp_points) {
-    BackendSqueeze backend;
-    backend.timecode = ts.timecode;
-    backend.chord = ts.chord;
-    backend.sp_points = sp_points;
-    backend.sqout_sp_points = sqout_sp_points;
-
+    // The row is filled where it sits in the list, so it is never built
+    // elsewhere and copied in.
     // Every deactivation edge still inside its window takes this row by its
     // range staying open (set_head_time closes it); nothing is copied. Which
     // phrase chord an edge squeezes out is decided once, in add_deact_edge
     // (core/sqout_chord.h), not here.
-    all_backends_.push_back(backend);
+    BackendSqueeze& backend = all_backends_.emplace_back();
+    backend.timecode = ts.timecode;
+    backend.chord = ts.chord;
+    backend.sp_points = sp_points;
+    backend.sqout_sp_points = sqout_sp_points;
 }
 
 std::vector<BackendSqueeze> ScoreGraph::edge_backends(const ScoreGraphEdge& e) const {
@@ -415,16 +416,10 @@ ScoreGraphEdge* ScoreGraph::add_act_edge(int frontend_sp_points, int64_t fill_le
 
     // A banked phrase some later SP end could still hold in its window
     // (core/sqout_chord.h). Almost always none: 500 ms has to span an SP bar.
-    if (const SongTimestamp* banked = core::banked_phrase_in_reach(
-            song_, act_edge->dest->timecode.ticks(),
-            plusmeasure(act_edge->dest->timecode, sp_bars_to_measures(1)))) {
-        int ordinal = 0;
-        for (const SongTimestamp& ts : song_.sequence) {
-            if (ts.flag_sp) ++ordinal;
-            if (&ts == banked) break;
-        }
-        act_edge->banked_phrase_ordinal = ordinal;
-    }
+    act_edge->banked_phrase_ordinal =
+        core::banked_phrase_in_reach(song_, previous_phrases_, act_edge->dest->timecode.ticks(),
+                                     plusmeasure(act_edge->dest->timecode, sp_bars_to_measures(1)))
+            .ordinal;
 
     base_track_head_->branch_edge = act_edge;
     return act_edge;
