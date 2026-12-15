@@ -305,17 +305,20 @@ static bool keeps_second_note(const GameRules& game, const ChordNote& held, cons
 }
 
 ChordNote& Chord::add_note(NoteColor color, NoteCymbalType cymbal) {
-    ChordNote fresh{color};
-    if (cymbal == NoteCymbalType::Cymbal) {
-        if (!allows_cymbals(color))
-            throw std::logic_error("add_note: " + color_str(color) + " cannot carry a cymbal");
-        set_lane_flag(fresh);
-    }
+    const bool flagged = cymbal == NoteCymbalType::Cymbal;
+    // Refused before any slot is written, so a throw leaves the chord as it was.
+    if (flagged && !allows_cymbals(color))
+        throw std::logic_error("add_note: " + color_str(color) + " cannot carry a cymbal");
     std::optional<ChordNote>& slot = at(color);
     if (!slot.has_value()) {
-        slot = fresh;
-        return *slot;
+        // An empty lane: the note is built in its own slot. set_lane_flag
+        // cannot throw here, as the lane can carry a cymbal.
+        ChordNote& note = slot.emplace(ChordNote{color});
+        if (flagged) set_lane_flag(note);
+        return note;
     }
+    ChordNote fresh{color};
+    if (flagged) set_lane_flag(fresh);
     // keeps_second_note is false for a lane with no cymbal, so second_note
     // is asked only of a lane that has the slot.
     if (!keeps_second_note(*game_rules_, *slot, fresh) || second_note(color).has_value())

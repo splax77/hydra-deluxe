@@ -120,6 +120,53 @@ TEST_CASE("chord second note: under Stage Tour a third yellow, or a second red, 
     CHECK(red.count() == 1);
 }
 
+TEST_CASE("chord second note: add_note keeps each note's own flag, and a refused cymbal leaves the chord as it was") {
+    const GameRules& game = kStageTourRules;
+    Chord c(game);
+
+    // A pad into an empty lane, then that colour's cymbal beside it: each
+    // reference add_note hands back is its own note, with its own flag.
+    ChordNote& pad = c.add_note(NoteColor::Yellow);
+    CHECK(pad.colortype == NoteColor::Yellow);
+    CHECK_FALSE(pad.is_cymbal());
+    ChordNote& cymbal = c.add_note(NoteColor::Yellow, NoteCymbalType::Cymbal);
+    CHECK(cymbal.colortype == NoteColor::Yellow);
+    CHECK(cymbal.is_cymbal());
+    CHECK(&pad != &cymbal);
+
+    // A cymbal into an empty lane carries its flag from the start.
+    ChordNote& blue = c.add_note(NoteColor::Blue, NoteCymbalType::Cymbal);
+    CHECK(blue.colortype == NoteColor::Blue);
+    CHECK(blue.is_cymbal());
+
+    // The chord holds all three, each as add_note made it, and none of them
+    // is a ghost, an accent or a 2x kick.
+    const Chord::NoteList list = c.note_list();
+    CHECK(list.size() == 3);
+    CHECK(yellow_pads(list) == 1);
+    CHECK(yellow_cymbals(list) == 1);
+    for (const ChordNote& note : list) {
+        CHECK_FALSE(note.is_dynamic());
+        CHECK_FALSE(note.is2x);
+    }
+    CHECK(c.at(NoteColor::Yellow).has_value());
+    CHECK_FALSE(c.at(NoteColor::Yellow)->is_cymbal());
+    CHECK(c.at(NoteColor::Blue).has_value());
+    CHECK(c.at(NoteColor::Blue)->is_cymbal());
+
+    // A cymbal on a lane that cannot carry one is the existing error, and
+    // the empty lane it named stays empty: no note is left half-built.
+    const Chord before = c;
+    CHECK_FALSE(c.at(NoteColor::Red).has_value());
+    CHECK_THROWS_AS(c.add_note(NoteColor::Red, NoteCymbalType::Cymbal), std::logic_error);
+    CHECK_FALSE(c.at(NoteColor::Red).has_value());
+    CHECK_FALSE(c.at(NoteColor::Kick).has_value());
+    CHECK_THROWS_AS(c.add_note(NoteColor::Kick, NoteCymbalType::Cymbal), std::logic_error);
+    CHECK_FALSE(c.at(NoteColor::Kick).has_value());
+    CHECK(c == before);
+    CHECK(c.count() == 3);
+}
+
 TEST_CASE("chord second note: under Stage Tour a marker on a two-note colour is refused loudly") {
     // A marker names a colour, not which of its two notes it marks.
     const GameRules& game = kStageTourRules;
