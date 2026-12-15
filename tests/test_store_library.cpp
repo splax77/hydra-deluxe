@@ -502,6 +502,34 @@ TEST_CASE("reidentify_chart moves the library row to the new md5 and deletes the
     std::remove(path.c_str());
 }
 
+TEST_CASE("reidentify_chart empties the row's drum keys and song.ini path") {
+    // The keys and path were read from the files before they changed; with
+    // the new fingerprint stored, keeping them would let a batch trust them.
+    const std::vector<ChartLibraryEntry> rows = analyzable_corpus_rows(2);
+    ChartLibraryEntry a = rows[0];
+    a.drum_keys = hydra::ChartDrumKeys{true, false};
+    a.ini_path = a.notespath + ".song.ini";
+    const ChartLibraryEntry& c = rows[1];
+    const std::string path = testtemp::temp_path("reidentify_clears_keys", ".db");
+    {
+        RecordStore store(path);
+        store.rebuild_chart_library({a});
+        const ChartLibraryCache before = store.chart_library_cache();
+        REQUIRE(before.count(a.notespath) == 1);
+        REQUIRE(before.at(a.notespath).drum_keys);
+        REQUIRE(before.at(a.notespath).ini_path == a.ini_path);
+
+        store.reidentify_chart(a.notespath, c.md5, c.sig);
+        const ChartLibraryCache after = store.chart_library_cache();
+        REQUIRE(after.count(a.notespath) == 1);
+        CHECK(after.at(a.notespath).md5 == c.md5);
+        CHECK(after.at(a.notespath).sig == c.sig);
+        CHECK_FALSE(after.at(a.notespath).drum_keys);
+        CHECK(after.at(a.notespath).ini_path.empty());
+    }
+    std::remove(path.c_str());
+}
+
 TEST_CASE("reidentify_chart keeps the old md5's rows while another library row has it") {
     const std::vector<ChartLibraryEntry> copies = two_copies("reidentify_keeps_charts");
     const std::string id = copies[0].md5;

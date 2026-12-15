@@ -1727,3 +1727,189 @@ TEST_CASE("Md5Hash gives RFC 1321's digests, fed whole or in pieces") {
     CHECK(hex_of({"12345678901234567890123456789012345678901234567890123456789012345678901234567890"}) ==
           "57edf4a22be3c955ac49da2e2107b67a");
 }
+
+// ---- song.ini drum keys from the scan to the batch ---------------------------
+//
+// The scan keeps each folder chart's drum keys and song.ini path
+// (discover_charts), and a batch hands each chart the keys batch_known_keys
+// allows. What a key does to the chart is the loader's, tested in
+// test_five_lane.cpp ("five-lane known keys").
+
+namespace {
+
+// A fresh, empty scratch folder for `tag`.
+std::string empty_dir(const std::string& tag) {
+    const std::string dir = testtemp::temp_dir(tag);
+    testtemp::remove_dir(dir);
+    std::filesystem::create_directories(hydra::os_path(dir));
+    return dir;
+}
+
+// A folder chart `name` under `root`: a notes.mid holding `notes` and a
+// song.ini holding `ini_lines` under [song]. The scan reads only the notes
+// file's bytes for its hash, so they need not be a real chart.
+std::string keyed_chart(const std::string& root, const std::string& name,
+                        const std::string& ini_lines, const std::string& notes = "notes") {
+    const std::string dir = root + "\\" + name;
+    std::filesystem::create_directories(hydra::os_path(dir));
+    testtemp::write_bytes(dir + "\\notes.mid", testtemp::bytes_of(notes));
+    testtemp::write_bytes(dir + "\\song.ini",
+                          testtemp::bytes_of("[song]\nname = " + name + "\n" + ini_lines));
+    return dir + "\\notes.mid";
+}
+
+// The scanned item whose notes path holds `part`.
+const ScanItem& item_with(const std::vector<ScanItem>& items, const std::string& part) {
+    for (const ScanItem& item : items)
+        if (item.notespath.find(part) != std::string::npos) return item;
+    FAIL("no scanned chart's path holds " << part);
+    throw std::logic_error("unreachable");
+}
+
+bool keys_are(const std::optional<hydra::ChartDrumKeys>& keys, bool five_lane, bool pro) {
+    return keys && keys->five_lane_drums == five_lane && keys->pro_drums == pro;
+}
+
+}  // namespace
+
+TEST_CASE("the scan keeps each folder chart's drum keys and song.ini path, a cached chart its stored ones") {
+    const std::string root = empty_dir("scan_drum_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    keyed_chart(root, "prodrums", "pro_drums = True\n");
+    keyed_chart(root, "nokeys", "");
+    testtemp::write_bytes(root + "\\archive.sng",
+                          testsng::make_sng({{"five_lane_drums", "True"}},
+                                            {{"notes.mid", testtemp::bytes_of("sng notes")}}));
+
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 4);
+    CHECK(keys_are(item_with(items, "fivelane").drum_keys, true, false));
+    CHECK(keys_are(item_with(items, "prodrums").drum_keys, false, true));
+    CHECK(keys_are(item_with(items, "nokeys").drum_keys, false, false));
+    // A .sng's keys are in its own metadata, which the loader reads; the scan
+    // keeps none for it, and it has no song.ini.
+    CHECK_FALSE(item_with(items, "archive.sng").drum_keys);
+    CHECK(item_with(items, "archive.sng").ini_path.empty());
+    for (const char* name : {"fivelane", "prodrums", "nokeys"}) {
+        const ScanItem& item = item_with(items, name);
+        CHECK(item.ini_path.find(name) != std::string::npos);
+        CHECK(file_exists_utf8(item.ini_path));
+    }
+
+    // A rescan whose cache holds each chart with its fingerprint unchanged and
+    // its keys the opposite of its song.ini's: the cached keys come back, so
+    // the scan did not read the song.ini again.
+    hydra::store::ChartLibraryCache cache;
+    for (const ScanItem& item : items) {
+        ScanItem stored = item;
+        if (stored.drum_keys)
+            stored.drum_keys =
+                hydra::ChartDrumKeys{!stored.drum_keys->five_lane_drums, !stored.drum_keys->pro_drums};
+        cache[stored.notespath] = stored;
+    }
+    auto [again, errors_again] = discover_charts({root}, ScanCallbacks{}, cache);
+    CHECK(errors_again.empty());
+    REQUIRE(again.size() == 4);
+    CHECK(keys_are(item_with(again, "fivelane").drum_keys, false, true));
+    CHECK(keys_are(item_with(again, "prodrums").drum_keys, true, false));
+    CHECK(keys_are(item_with(again, "nokeys").drum_keys, true, true));
+    CHECK(item_with(again, "fivelane").ini_path == item_with(items, "fivelane").ini_path);
+}
+
+TEST_CASE("batch_known_keys: a stored row's keys hold only while its files give the stored fingerprint") {
+    const std::string root = empty_dir("batch_known_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 1);
+    REQUIRE(keys_are(items[0].drum_keys, true, false));
+    // The row as the library reads it back, with keys opposite to the
+    // song.ini's, so a key given back shows it came from the row.
+    ScanItem row = items[0];
+    row.drum_keys = hydra::ChartDrumKeys{false, true};
+
+    // The files as the scan saw them: the row's keys, from either source.
+    CHECK(keys_are(batch_known_keys(row, BatchItems::StoredLibrary), false, true));
+    CHECK(keys_are(batch_known_keys(row, BatchItems::ThisRunsScan), false, true));
+    // A row with no keys: none, so the loader reads the song.ini.
+    ScanItem no_keys = row;
+    no_keys.drum_keys.reset();
+    CHECK_FALSE(batch_known_keys(no_keys, BatchItems::StoredLibrary));
+    CHECK_FALSE(batch_known_keys(no_keys, BatchItems::ThisRunsScan));
+    // A stored row with keys and no song.ini path: none.
+    ScanItem no_path = row;
+    no_path.ini_path.clear();
+    CHECK_FALSE(batch_known_keys(no_path, BatchItems::StoredLibrary));
+
+    // Each change below is one the folder listing's fingerprint
+    // (chart_files_sig) would also call a change.
+    SUBCASE("the song.ini rewritten to another size") {
+        testtemp::write_bytes(row.ini_path,
+                              testtemp::bytes_of("[song]\nfive_lane_drums = True\n; edited after the scan\n"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the song.ini deleted") {
+        std::filesystem::remove(hydra::os_path(row.ini_path));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the song.ini renamed") {
+        std::filesystem::rename(hydra::os_path(row.ini_path), hydra::os_path(row.ini_path + ".old"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the notes file rewritten to another size") {
+        testtemp::write_bytes(row.notespath, testtemp::bytes_of("other notes, longer than before"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+}
+
+TEST_CASE("run_batch hands each chart batch_known_keys' answer for where its items came from") {
+    const std::string root = empty_dir("batch_hands_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 1);
+    // The song.ini is gone before the batch, so only keys the scan kept can
+    // say five-lane.
+    std::filesystem::remove(hydra::os_path(items[0].ini_path));
+
+    const BatchRun run = Settings{}.batch_run();
+    hydra::store::RecordStore store(testtemp::temp_path("batch_hands_keys", ".db"));
+    std::vector<std::optional<hydra::ChartDrumKeys>> handed;
+    BatchCallbacks callbacks;
+    callbacks.analyze = [&handed](const std::string&, const AnalysisSettings&,
+                                  const std::function<void(float)>&,
+                                  const std::optional<hydra::ChartDrumKeys>& known_keys) -> AnalysisResult {
+        handed.push_back(known_keys);
+        throw std::runtime_error("this analyzer only records the keys it is given");
+    };
+    // One worker, so the analyzer runs one chart at a time.
+    run_batch(plan_batch(items, {}), run, store, 1, BatchItems::ThisRunsScan, callbacks);
+    run_batch(plan_batch(items, {}), run, store, 1, BatchItems::StoredLibrary, callbacks);
+    REQUIRE(handed.size() == 2);
+    // This run's scan: the scan's keys, though the song.ini is gone.
+    CHECK(keys_are(handed[0], true, false));
+    // The stored library: the song.ini is gone, so no keys are trusted.
+    CHECK_FALSE(handed[1]);
+}
+
+TEST_CASE("chart_files_sig_at gives chart_files_sig's fingerprint without listing the folder") {
+    const std::string root = empty_dir("sig_at");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    keyed_chart(root, "nokeys", "", "longer notes bytes");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 2);
+    // A file the scan never saw, beside one chart.
+    testtemp::write_bytes(root + "\\nokeys\\album.png", testtemp::bytes_of("png"));
+    for (const ScanItem& item : items) {
+        const std::string listed = chart_files_sig(item.notespath);
+        REQUIRE_FALSE(listed.empty());
+        CHECK(chart_files_sig_at(item.notespath, item.ini_path) == listed);
+        CHECK(listed == item.sig);
+    }
+    // A gone song.ini gives the empty fingerprint, as chart_files_sig does.
+    std::filesystem::remove(hydra::os_path(items[0].ini_path));
+    CHECK(chart_files_sig_at(items[0].notespath, items[0].ini_path).empty());
+    CHECK(chart_files_sig(items[0].notespath).empty());
+}
