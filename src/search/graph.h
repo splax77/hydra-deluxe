@@ -21,6 +21,7 @@
 #include "core/rules.h"
 #include "core/scoring.h"      // ChordScoreRow
 #include "core/song.h"
+#include "core/sqout_chord.h"  // PreviousPhrase
 #include "core/timing.h"
 
 namespace hydra {
@@ -330,6 +331,9 @@ private:
     // The Song's sp_phrase_count(), kept here for max_sp_bars() -- not tallied
     // by this graph itself.
     int sp_phrase_count_ = 0;
+    // The song's previous-phrase table (core::previous_phrases), made once
+    // for every activation edge's banked phrase (add_act_edge).
+    std::vector<core::PreviousPhrase> previous_phrases_;
     std::unordered_map<int64_t, Timecode> pending_deacts_;  // ticks -> Timecode
     std::vector<Timecode> deact_heap_;                      // min-heap on ticks
     std::vector<ScoreGraphEdge*> recent_deact_edges_;
