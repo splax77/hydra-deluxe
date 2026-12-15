@@ -341,8 +341,13 @@ private:
     // The Song's sp_phrase_count(), kept here for max_sp_bars() -- not tallied
     // by this graph itself.
     int sp_phrase_count_ = 0;
-    std::unordered_map<int64_t, Timecode> pending_deacts_;  // ticks -> Timecode
-    std::vector<Timecode> deact_heap_;                      // min-heap on ticks
+    // The pending SP ends, one per tick, kept sorted by tick in one block
+    // (graph.cpp's tick-list helpers). No reader depends on their order.
+    std::vector<Timecode> pending_deacts_;
+    // Where build gathers the next pending list when a phrase moves the
+    // ends; swapped with pending_deacts_ so neither block is freed.
+    std::vector<Timecode> new_pending_;
+    std::vector<Timecode> deact_heap_;  // min-heap on ticks
     std::vector<ScoreGraphEdge*> recent_deact_edges_;
     // The rows still near the head are all_backends_[recent_lo_, end): the
     // head only moves forward, so rows leave the window oldest first.
@@ -353,7 +358,14 @@ private:
     ScoreGraphEdge* proto_base_edge_ = nullptr;
     ScoreGraphEdge* proto_sp_edge_ = nullptr;
 
-    std::map<std::pair<int64_t, int64_t>, Timecode> plusmeasure_cache_;
+    // plusmeasure's answers, sorted by (start tick, measures added) in one
+    // block. Read only by key.
+    struct MeasureStep {
+        int64_t ticks;
+        int64_t measures;
+        Timecode result;
+    };
+    std::vector<MeasureStep> plusmeasure_cache_;
 
     // Set by add_deact_edge when a late choice's moved end lands at or
     // before its chord; build then fills same_pad_inputs_.
