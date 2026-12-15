@@ -287,6 +287,29 @@ constexpr const char* kFailureColumnsSql[] = {"failure_kind TEXT", "failure_text
 // table and add_album_column adds it to an older file's.
 constexpr const char* kAlbumColumnSql = "album TEXT";
 
+// The SQL type of each kSongIniColumnList column (library_file.h), in that
+// list's order: the two drum keys hold 0 or 1 and the path holds text. Each
+// is NULL on a row whose entry has none.
+constexpr const char* kSongIniColumnTypes[] = {"INTEGER", "INTEGER", "TEXT"};
+static_assert(count_list_names(kSongIniColumnList) ==
+                  static_cast<int>(sizeof(kSongIniColumnTypes) / sizeof(kSongIniColumnTypes[0])),
+              "every kSongIniColumnList column has its type in kSongIniColumnTypes");
+
+// Each kSongIniColumnList column with its type, as set_up_schema declares it
+// on a new charts table and add_song_ini_columns adds it to an older file's.
+std::vector<std::string> song_ini_columns_sql() {
+    std::vector<std::string> out;
+    std::string_view rest = kSongIniColumnList;
+    for (const char* type : kSongIniColumnTypes) {
+        const size_t comma = rest.find(',');
+        std::string_view name = rest.substr(0, comma);
+        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+        out.push_back(std::string(name) + " " + type);
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+    }
+    return out;
+}
+
 std::string record_tables_sql() {
     return std::string(
                "CREATE TABLE IF NOT EXISTS profiles ("
@@ -896,6 +919,8 @@ void RecordStore::set_up_schema(LibraryFileKind kind) {
     // resets the log (D93).
     exec(("PRAGMA journal_size_limit=" + std::to_string(kJournalSizeLimitBytes)).c_str());
 
+    std::string song_ini_columns;
+    for (const std::string& column : song_ini_columns_sql()) song_ini_columns += ",  " + column;
     exec((std::string("CREATE TABLE IF NOT EXISTS charts ("
                       "  md5    TEXT,"
                       "  name   TEXT,"
@@ -907,7 +932,8 @@ void RecordStore::set_up_schema(LibraryFileKind kind) {
           "  folder TEXT,"
           "  sig    TEXT,"
           "  stated_length_ms REAL,"
-          "  delay_ms REAL"
+          "  delay_ms REAL" +
+          song_ini_columns +
           ");"
           "CREATE TABLE IF NOT EXISTS meta ("
           "  key   TEXT PRIMARY KEY,"
@@ -945,6 +971,15 @@ void RecordStore::set_up_schema(LibraryFileKind kind) {
         kind == LibraryFileKind::LacksEarlyFillColumn ||
         kind == LibraryFileKind::LacksSpeedColumn || kind == LibraryFileKind::LacksSafePathsColumn)
         add_safe_paths_column();
+    // Every kind older than Current may hold a charts table from before the
+    // scan's song.ini columns; the table made just above already has them.
+    if (kind == LibraryFileKind::Convertible || kind == LibraryFileKind::LacksFailureColumns ||
+        kind == LibraryFileKind::LacksAlbumColumn ||
+        kind == LibraryFileKind::LacksEarlyFillColumn ||
+        kind == LibraryFileKind::LacksSpeedColumn ||
+        kind == LibraryFileKind::LacksSafePathsColumn ||
+        kind == LibraryFileKind::LacksSongIniColumns)
+        add_song_ini_columns();
     // The saves and the scan's purge leave a profile they emptied in place:
     // the deletion reads every record, too slow to run on each save. Every
     // read joins records to profiles, so an empty profile shows nowhere.
@@ -958,6 +993,22 @@ void RecordStore::add_album_column() {
         in_transaction([&] {
             if (charts_table_lacks_album(writer_.db))
                 exec((std::string("ALTER TABLE charts ADD COLUMN ") + kAlbumColumnSql).c_str());
+        });
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& e) {
+        throw KindedError(ErrorKind::DatabaseUpgrade, e.what());
+    }
+}
+
+void RecordStore::add_song_ini_columns() {
+    // A failure undoes every add (in_transaction), so the file is as it was:
+    // DatabaseUpgrade says so. Running out of memory keeps its own type.
+    try {
+        in_transaction([&] {
+            if (!charts_table_lacks_song_ini(writer_.db)) return;
+            for (const std::string& column : song_ini_columns_sql())
+                exec(("ALTER TABLE charts ADD COLUMN " + column).c_str());
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1812,12 +1863,31 @@ namespace {
 // The charts table's columns as one library entry fills them, in the order
 // rebuild_chart_library writes them and read_library_entries reads them.
 constexpr const char* kLibraryColumnList =
-    "md5, name, artist, charter, album, path, folder, sig, stated_length_ms, delay_ms";
+    "md5, name, artist, charter, album, path, folder, sig, stated_length_ms, delay_ms, "
+    "five_lane_drums, pro_drums, ini_path";
 // Both walk the slots by hand, so the assert stops the build when the list
 // grows and they don't.
-static_assert(count_list_names(kLibraryColumnList) == 10,
-              "rebuild_chart_library and read_library_entries walk ten slots: grow them "
+static_assert(count_list_names(kLibraryColumnList) == 13,
+              "rebuild_chart_library and read_library_entries walk thirteen slots: grow them "
               "with the list");
+
+// Whether `list` ends with a comma, a space and then `tail`.
+constexpr bool list_ends_with(const char* list, const char* tail) {
+    const char* l = list;
+    while (*l) ++l;
+    const char* t = tail;
+    while (*t) ++t;
+    while (t != tail) {
+        if (l == list) return false;
+        --l;
+        --t;
+        if (*l != *t) return false;
+    }
+    return l - list >= 2 && l[-1] == ' ' && l[-2] == ',';
+}
+static_assert(list_ends_with(kLibraryColumnList, kSongIniColumnList),
+              "the library columns end with the song.ini columns, by the names "
+              "library_file.h probes for");
 
 // LibraryOrder::ByName. The name compares byte for byte (the column has no
 // COLLATE, so SQLite's BINARY), and copies of one name keep the order the scan
@@ -1834,9 +1904,9 @@ std::string library_entry_select() {
 }
 
 // Every row `s` (a library_entry_select query) steps to. Rows an older scan
-// wrote never read their timing: none, not "none stated"; `timing_read`
-// (RecordStore::chart_meta_current) says which rows those are. `on_row`, when
-// set, is told each row as it is read (RowsReadFn).
+// wrote never read their timing, drum keys or song.ini path: none, not "none
+// stated"; `timing_read` (RecordStore::chart_meta_current) says which rows
+// those are. `on_row`, when set, is told each row as it is read (RowsReadFn).
 std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing_read,
                                                     const RowsReadFn& on_row) {
     std::vector<ChartLibraryEntry> out;
@@ -1850,7 +1920,13 @@ std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing
         e.notespath = column_text(s, 5);
         e.rootfolder = column_text(s, 6);
         e.sig = column_text(s, 7);
-        if (timing_read) e.timing = ChartTimingMeta{column_opt_f64(s, 8), column_opt_f64(s, 9)};
+        if (timing_read) {
+            e.timing = ChartTimingMeta{column_opt_f64(s, 8), column_opt_f64(s, 9)};
+            const std::optional<int64_t> five_lane = column_opt_i64(s, 10);
+            const std::optional<int64_t> pro = column_opt_i64(s, 11);
+            if (five_lane && pro) e.drum_keys = ChartDrumKeys{*five_lane != 0, *pro != 0};
+            e.ini_path = column_text(s, 12);
+        }
         out.push_back(std::move(e));
         if (on_row && !on_row(static_cast<int64_t>(out.size())))
             throw Cancelled("reading the chart list was stopped");
@@ -1884,6 +1960,15 @@ void RecordStore::rebuild_chart_library(const std::vector<ChartLibraryEntry>& it
             const ChartTimingMeta timing = item.timing.value_or(ChartTimingMeta{});
             bind_opt_f64(s, 9, timing.length_ms);
             bind_opt_f64(s, 10, timing.delay_ms);
+            if (item.drum_keys) {
+                sqlite3_bind_int(s, 11, item.drum_keys->five_lane_drums ? 1 : 0);
+                sqlite3_bind_int(s, 12, item.drum_keys->pro_drums ? 1 : 0);
+            } else {
+                sqlite3_bind_null(s, 11);
+                sqlite3_bind_null(s, 12);
+            }
+            if (item.ini_path.empty()) sqlite3_bind_null(s, 13);
+            else bind_text(s, 13, item.ini_path);
             step_done(s, "rebuild_chart_library");
         }
         // What this scan no longer lists goes, in this transaction, so a

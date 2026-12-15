@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "core/drum_keys.h"
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "store/library_file.h"
@@ -397,6 +398,12 @@ struct ChartLibraryEntry {
     // (list_chart_library says which rows those are). Whoever needs it then
     // reads it from the chart's files (app::chart_timing_meta).
     std::optional<ChartTimingMeta> timing;
+    // What the scan read from a folder chart's song.ini: its two drum keys
+    // (chart_drum_keys in parse/song.h reads them) and the song.ini's own
+    // path. Both empty for a .sng or .srb chart, which has no song.ini, and
+    // for a row an older scan wrote, as `timing` is.
+    std::optional<ChartDrumKeys> drum_keys;
+    std::string ini_path;
 };
 
 // What a rescan can reuse for a chart whose files are unchanged: the stored
@@ -876,9 +883,10 @@ public:
 
     // The whole library, in `order` (LibraryOrder). A negative limit means no
     // limit (SQLite's LIMIT convention). Searching is the library view's
-    // (query_matches in app/library_query.h), not SQL's. Each entry's timing
-    // is set only when the table's kChartMetaStamp is current, the stamp the
-    // scan that read it wrote; rows an older scan wrote carry none. `on_row`,
+    // (query_matches in app/library_query.h), not SQL's. Each entry's timing,
+    // drum keys and song.ini path are set only when the table's
+    // kChartMetaStamp is current, the stamp the scan that read them wrote;
+    // rows an older scan wrote carry none. `on_row`,
     // when set, is told each row as it is read (RowsReadFn); empty for a
     // caller with nothing to show.
     //
@@ -1005,6 +1013,13 @@ private:
     // KindedError(DatabaseUpgrade) with the file as it was. Only the scan's
     // stamp moves for the album (kChartMetaStamp); the results stamp does not.
     void add_album_column();
+    // Gives the charts table its kSongIniColumnList columns when it lacks
+    // them (charts_table_lacks_song_ini), in one transaction; every row it
+    // holds reads no drum keys and no song.ini path until the next scan
+    // rewrites it. A failure throws KindedError(DatabaseUpgrade) with the
+    // file as it was. Only the scan's stamp moves for these columns
+    // (kChartMetaStamp); the results stamp does not.
+    void add_song_ini_columns();
     // Gives the profiles table its early-fill window column when it lacks one
     // (profiles_table_lacks_early_fill), with the column in the table's
     // UNIQUE key too, so two profiles that differ only in the window never
