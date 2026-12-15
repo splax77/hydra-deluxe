@@ -52,6 +52,51 @@ TEST_CASE("strutil: trim_view trims like trim and points into the input") {
     CHECK(trim_view("   ").empty());
 }
 
+// is_ascii_space owns the whitespace set; trim_view must strip exactly that
+// set, no byte more and none fewer.
+TEST_CASE("strutil: trim_view strips exactly the bytes is_ascii_space names") {
+    // Where a non-empty view starts inside the text it was cut from.
+    const auto offset = [](std::string_view v, const std::string& text) {
+        return v.data() - text.data();
+    };
+    for (int i = 0; i < 256; ++i) {
+        const char c = static_cast<char>(i);
+        CAPTURE(i);
+        const std::string one(1, c);
+        const std::string_view v = trim_view(one);
+        if (is_ascii_space(c)) {
+            CHECK(v.empty());
+        } else {
+            REQUIRE(v.size() == 1);
+            CHECK(offset(v, one) == 0);
+        }
+        // The same byte inside a word is never touched, and on both sides of
+        // one it is stripped exactly when it is a space.
+        const std::string inner = std::string("a") + c + "b";
+        CHECK(std::string(trim_view(inner)) == inner);
+        const std::string around = std::string(1, c) + "x" + c;
+        CHECK(std::string(trim_view(around)) == (is_ascii_space(c) ? std::string("x") : around));
+    }
+    CHECK(trim_view("").empty());
+    CHECK(trim_view(" \t\r\n\v\f \t").empty());
+
+    const std::string front = " \t\vkey";
+    CHECK(std::string(trim_view(front)) == "key");
+    CHECK(offset(trim_view(front), front) == 3);
+
+    const std::string back = "key\f\r\n";
+    CHECK(std::string(trim_view(back)) == "key");
+    CHECK(offset(trim_view(back), back) == 0);
+
+    const std::string both = "\n  a = b \t";
+    CHECK(std::string(trim_view(both)) == "a = b");
+    CHECK(offset(trim_view(both), both) == 3);
+
+    const std::string middle = "a \t\r\n\v\f b";
+    CHECK(std::string(trim_view(middle)) == middle);
+    CHECK(offset(trim_view(middle), middle) == 0);
+}
+
 TEST_CASE("strutil: ends_with is exact and ends_with_ci ignores ASCII case") {
     CHECK(ends_with("song.mid", ".mid"));
     CHECK(ends_with(".mid", ".mid"));
