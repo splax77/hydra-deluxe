@@ -127,7 +127,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
     try {
         songs = hydra::app::open_stage_tour_songs(install.folder, st::Decrypt::Dll, install.build_id);
         scan = songs->scan();
-        store_ptr = hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules), install.build_id);
+        store_ptr = hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules));
     } catch (const std::exception& e) {
         return hydra::app::tool_error(e, 2);
     }

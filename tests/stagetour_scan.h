@@ -28,7 +28,7 @@ inline std::vector<hydra::store::ChartLibraryEntry> scan_test_package(const stby
     hydra::stagetour::KeyAssets keys;
     keys.assets.push_back(key);
     hydra::stagetour::PassThroughDecryptor decryptor(src);
-    return hydra::app::scan_stage_tour_package(src, keys, decryptor, "27266962").entries;
+    return hydra::app::scan_stage_tour_package(src, keys, decryptor).entries;
 }
 
 }  // namespace stscan

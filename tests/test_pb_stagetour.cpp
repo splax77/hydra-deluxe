@@ -61,8 +61,8 @@ std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, c
                                             {"song_a", "song_b"}, song_file, key_md5);
 }
 
-// The test's install, read undecrypted. Its build id only names the scan's
-// results stamp, which the builder does not store.
+// The test's install, read undecrypted. Its build id only keys the install
+// app::open_stage_tour_songs holds.
 StageTourPlace test_install(const std::string& folder) {
     return StageTourPlace{folder, st::Decrypt::PassThrough, "1"};
 }
@@ -92,12 +92,11 @@ private:
 };
 
 // The Stage Tour store on `db`, opened as the batch test opens it: under the
-// settings' rules, for `install`'s build.
-std::unique_ptr<hydra::store::RecordStore> open_stage_tour_db(const std::string& db, const app::Settings& settings,
-                                                              const StageTourPlace& install) {
-    return std::make_unique<hydra::store::RecordStore>(
-        db, hydra::core::RulesStamp::of(settings.rules), hydra::store::OpenProgressFn{},
-        hydra::store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion, install.build_id));
+// settings' rules.
+std::unique_ptr<hydra::store::RecordStore> open_stage_tour_db(const std::string& db, const app::Settings& settings) {
+    return std::make_unique<hydra::store::RecordStore>(db, hydra::core::RulesStamp::of(settings.rules),
+                                                       hydra::store::OpenProgressFn{},
+                                                       hydra::store::StoreResults::stage_tour());
 }
 
 // The install's library scan (StageTourSongs::scan), as Scan library makes it.
@@ -115,7 +114,7 @@ void save_rows_as_library(hydra::store::RecordStore& store, const std::vector<ap
 // Saves the install's scan as the library in the database at `db`, then
 // closes it.
 void save_scanned_library(const std::string& db, const app::Settings& settings, const StageTourPlace& install) {
-    const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db, settings, install);
+    const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db, settings);
     save_rows_as_library(*store, scan_entries(install));
 }
 
@@ -231,7 +230,7 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
 
         hydra::store::RecordStore db(
             db_file.path, hydra::core::RulesStamp::of(settings.rules), {},
-            hydra::store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion, install.build_id));
+            hydra::store::StoreResults::stage_tour());
         REQUIRE_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
         app::BatchCallbacks callbacks;
         callbacks.on_error = [&](const std::string&, const std::string& sentence, const std::string&) {
@@ -274,7 +273,7 @@ TEST_CASE("pb stagetour: the open's entry is the song's saved library row") {
     rows[0].album = "Saved Album";
     std::vector<app::ScanItem> saved;
     {
-        const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings, install);
+        const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings);
         save_rows_as_library(*store, rows);
         saved = store->list_chart_library_copies("song_a");
     }
@@ -335,7 +334,7 @@ TEST_CASE("pb stagetour: after a library scan, the open of a listed song opens n
     const std::shared_ptr<app::StageTourSongs> songs =
         app::open_stage_tour_songs(install.folder, install.decrypt, install.build_id);
     {
-        const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings, install);
+        const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings);
         save_rows_as_library(*store, songs->scan().entries);
     }
     const uint64_t opens = songs->decryptor_opens();
@@ -380,7 +379,7 @@ TEST_CASE("pb stagetour: a song with no saved row is refused by its id, while Hy
 
     // Hydra keeps its store open while the Path Builder runs; this one stays
     // open on the same file through both opens below.
-    const std::unique_ptr<hydra::store::RecordStore> held = open_stage_tour_db(db.path, settings, install);
+    const std::unique_ptr<hydra::store::RecordStore> held = open_stage_tour_db(db.path, settings);
     save_rows_as_library(*held, scan_entries(install));
     // "song_b" is in the package, but the manifest does not list it, so the
     // saved library has no row for it.

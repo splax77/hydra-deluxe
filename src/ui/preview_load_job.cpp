@@ -216,9 +216,8 @@ void PreviewLoadJob::run_stage_tour() {
     const app::KeepGoing keep_going = [this] { return !is_cancelled(); };
     if (!keep_going()) throw JobCancelled{};
     audio::OpenedStems opened = open_stems(mapped_tracks(std::move(sound.tracks)), keep_going);
-    // A Stage Tour song has no chart file of its own to have changed. A new
-    // game version marks its stored results Stale through the store's results
-    // stamp instead (app::store_results).
+    // A Stage Tour song has no chart file of its own to have changed, so no
+    // chart-changed check runs for it.
     land(std::move(notes), std::move(opened), false, std::move(sound.error));
 }
 

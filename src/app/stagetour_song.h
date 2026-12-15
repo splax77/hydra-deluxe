@@ -89,7 +89,7 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
 // open_stage_tour_songs is the one place it is made.
 class StageTourSongs {
 public:
-    StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt, std::string build_id);
+    StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt);
     StageTourSongs(const StageTourSongs&) = delete;
     StageTourSongs& operator=(const StageTourSongs&) = delete;
 
@@ -133,7 +133,6 @@ private:
     void with_decryptor(
         const std::function<void(const ByteSource& package, stagetour::Decryptor& decryptor)>& use) const;
 
-    std::string build_id_;
     stagetour::Decrypt decrypt_;
     stagetour::InstallIndex install_;
     std::mutex lock_;  // one decrypting read at a time through this handle

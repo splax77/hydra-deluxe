@@ -1,22 +1,23 @@
 // A store opened for Stage Tour's results stamps and checks every result with
 // Stage Tour's results stamp, and a store opened for Clone Hero's with Clone
 // Hero's (store/stored_versions.h, ResultsGame; plan 2026-12-12-stage-tour,
-// task C2). A store opened for one Stage Tour install stamps its rows with
-// that install's stamp, so a game update makes them Stale (StoreResults;
-// task S5).
+// task C2). Nothing about the game's install is part of a stamp, so a game
+// update leaves a saved Stage Tour result as it was (StoreResults).
 #include "doctest.h"
 
 #include <cstdint>
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "app/config.h"  // open_store, store_results, GameMode
 #include "core/rules.h"  // default_stamp
+#include "core/winstr.h"  // join_folder
 #include "db_file_util.h"  // scalar_on_file
 #include "scoped_game_mode.h"
+#include "stagetour/song_file.h"  // find_user_install
+#include "stagetour_install_folder.h"  // write_placeholder_install, write_game_assembly
 #include "store/record_store.h"
 #include "store/stored_versions.h"  // kResultsStamp, kStageTourResultsStamp, ResultsGame, StoreResults
 #include "store_fixtures.h"  // fixture, at4
@@ -57,22 +58,9 @@ int64_t records_stamped(const std::string& path, std::string_view stamp) {
                           "WHERE p.hyversion = '" + std::string(stamp) + "'");
 }
 
-// Two installs of the same game files that Steam numbers as different builds,
-// as a game update leaves them. The package and chart versions are any two
-// numbers; only the build id differs between the two.
-constexpr uint32_t kSomePackageVersion = 7;
-constexpr uint32_t kSomeChartVersion = 3;
-const std::string kBuildBefore = "1000";
-const std::string kBuildAfter = "1001";
-
-// A Stage Tour install's results.
-StoreResults some_install() {
-    return StoreResults::stage_tour_install(kSomePackageVersion, kSomeChartVersion, kBuildBefore);
-}
-
 // The other game's results.
 StoreResults other_game(const StoreResults& results) {
-    return results.game() == ResultsGame::StageTour ? StoreResults() : some_install();
+    return results.game() == ResultsGame::StageTour ? StoreResults() : StoreResults::stage_tour();
 }
 
 }  // namespace
@@ -83,7 +71,7 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
     REQUIRE_FALSE(kStageTourResultsStamp.is_current(kResultsStamp.written));
     REQUIRE_FALSE(kResultsStamp.is_current(kStageTourResultsStamp.written));
 
-    for (const StoreResults& game : {StoreResults(), some_install()}) {
+    for (const StoreResults& game : {StoreResults(), StoreResults::stage_tour()}) {
         const std::string own(written_results_stamp(game));
         const std::string other(written_results_stamp(other_game(game)));
         INFO("store for ", own);
@@ -134,44 +122,72 @@ TEST_CASE("stage tour: a store opened with no game named holds Clone Hero's resu
     CHECK(store.lookup_one("ch", at4()).status == RecordStatus::Ready);
 }
 
-TEST_CASE("stage tour: a store opened for an install reads its own rows as Ready, and a game "
-          "update makes them Stale until a save replaces them") {
-    const StoreResults before =
-        StoreResults::stage_tour_install(kSomePackageVersion, kSomeChartVersion, kBuildBefore);
-    const StoreResults after =
-        StoreResults::stage_tour_install(kSomePackageVersion, kSomeChartVersion, kBuildAfter);
-    const std::string before_stamp =
-        stage_tour_install_stamp(kSomePackageVersion, kSomeChartVersion, kBuildBefore);
-    const std::string after_stamp =
-        stage_tour_install_stamp(kSomePackageVersion, kSomeChartVersion, kBuildAfter);
-    // The stamp names the install: it is neither the bare Stage Tour stamp nor
-    // the other build's.
-    REQUIRE(before_stamp != std::string(kStageTourResultsStamp.written));
-    REQUIRE(before_stamp != after_stamp);
+TEST_CASE("stage tour: a Stage Tour store's stamps are Stage Tour's results stamp rule, with nothing "
+          "of the install") {
+    // What a Stage Tour store writes and accepts is kStageTourResultsStamp's,
+    // item by item, with nothing added to or taken from any stamp.
+    const StoreResults results = StoreResults::stage_tour();
+    CHECK(results.game() == ResultsGame::StageTour);
+    CHECK(written_results_stamp(results) == std::string(kStageTourResultsStamp.written));
+    CHECK(current_record_version(results) == std::string(kStageTourResultsStamp.written));
+    const std::vector<std::string> accepted = accepted_results_stamps(results);
+    REQUIRE(accepted.size() == kStageTourResultsStamp.accepted.size());
+    for (size_t i = 0; i < accepted.size(); ++i)
+        CHECK(accepted[i] == std::string(kStageTourResultsStamp.accepted[i]));
+}
 
-    const std::string path = testtemp::temp_path("results_install", ".db");
+TEST_CASE("stage tour: a game update leaves a saved result Ready") {
+    const ScopedGameMode stage(app::GameMode::StageTour);
+    const std::string scratch = testtemp::temp_dir("stage_tour_game_update");
+    testtemp::remove_dir(scratch);
+    const std::string folder = join_folder(scratch, "Stage Tour");
+    stfolder::write_placeholder_install(folder);  // outside any Steam library
+    const stagetour::InstallSearch before = stagetour::find_user_install(folder);
+    REQUIRE(before.found());
+    const std::string path = testtemp::temp_path("results_game_update", ".db");
     remove_db_files(path);
 
-    // A save under the first build files the record under that install's
-    // stamp, and only that one.
+    // A save with the install as found.
     {
-        RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {}, before);
-        store.save(prepare_record("song", at4(), fixture().record));
-    }
-    CHECK(profiles_stamped(path, before_stamp) == 1);
-    CHECK(profiles_not_stamped(path, before_stamp) == 0);
-
-    // Opened again for the same install, the row is current.
-    {
-        RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {}, before);
-        CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
-        CHECK(store.settled_song_ids(at4()).count("song") == 1u);
+        const auto store = app::open_store(path);
+        store->save(prepare_record("song", at4(), fixture().record));
     }
 
-    // Opened for the updated install, the same row is from another build:
-    // Stale for its build, not its rules, and off the batch's skip list.
+    // The game updates: its GameAssembly.dll changes size, so the search
+    // finds another build.
+    stfolder::write_game_assembly(folder, "the second build, which is longer");
+    const stagetour::InstallSearch after = stagetour::find_user_install(folder);
+    REQUIRE(after.found());
+    REQUIRE(after.build_id != before.build_id);
+
+    // The saved result is still current: Ready, not stale for its build, and
+    // on the batch's skip list.
     {
-        RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {}, after);
+        const auto store = app::open_store(path);
+        const RecordLookup got = store->lookup_one("song", at4());
+        CHECK(got.status == RecordStatus::Ready);
+        CHECK_FALSE(got.stale_build);
+        CHECK(store->settled_song_ids(at4()).count("song") == 1u);
+    }
+
+    remove_db_files(path);
+    testtemp::remove_dir(scratch);
+}
+
+TEST_CASE("stage tour: a result saved under an install's stamp reads Stale until a save replaces "
+          "it") {
+    // A row an earlier Hydra saved with the install's numbers after the stamp:
+    // " package <n> chart <n> build <id>".
+    const std::string install_stamp =
+        std::string(kStageTourResultsStamp.written) + " package 7 chart 3 build 1000";
+    const std::string path = testtemp::temp_path("results_old_install_stamp", ".db");
+    remove_db_files(path);
+    {
+        RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {},
+                          StoreResults::stage_tour());
+        store.save_under_build_for_test(prepare_record("song", at4(), fixture().record),
+                                        install_stamp);
+        // Stale for its build, not its rules, and off the batch's skip list.
         const RecordLookup got = store.lookup_one("song", at4());
         CHECK(got.status == RecordStatus::Stale);
         CHECK(got.stale_build);
@@ -179,19 +195,13 @@ TEST_CASE("stage tour: a store opened for an install reads its own rows as Ready
         CHECK(store.settled_song_ids(at4()).count("song") == 0u);
 
         // The next save replaces it: the new record is Ready, and the old
-        // build's record is purged from the file.
+        // stamp's record is purged from the file.
         store.save(prepare_record("song", at4(), fixture().record));
         CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
     }
-    CHECK(records_stamped(path, before_stamp) == 0);
-    CHECK(records_stamped(path, after_stamp) == 1);
-
+    CHECK(records_stamped(path, install_stamp) == 0);
+    CHECK(records_stamped(path, kStageTourResultsStamp.written) == 1);
     remove_db_files(path);
-}
-
-TEST_CASE("stage tour: an install's store needs a build id") {
-    CHECK_THROWS_AS(StoreResults::stage_tour_install(kSomePackageVersion, kSomeChartVersion, ""),
-                    std::invalid_argument);
 }
 
 TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stamp rule, untouched "
@@ -208,36 +218,33 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
         CHECK(accepted[i] == std::string(kResultsStamp.accepted[i]));
     CHECK(current_record_version() == std::string(kResultsStamp.written));
 
-    // A Stage Tour install's row is Stale in a Clone Hero store, and a save
-    // there purges it like any row the store cannot read.
+    // A Stage Tour row is Stale in a Clone Hero store, and a save there
+    // purges it like any row the store cannot read.
     const std::string path = testtemp::temp_path("results_install_ch", ".db");
     remove_db_files(path);
-    const std::string install_stamp =
-        stage_tour_install_stamp(kSomePackageVersion, kSomeChartVersion, kBuildBefore);
+    const std::string stage_tour_stamp = std::string(kStageTourResultsStamp.written);
     {
         RecordStore store(path);
         store.save_under_build_for_test(prepare_record("song", at4(), fixture().record),
-                                        install_stamp);
+                                        stage_tour_stamp);
         CHECK(store.lookup_one("song", at4()).status == RecordStatus::Stale);
         store.save(prepare_record("song", at4(), fixture().record));
         CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
     }
-    CHECK(records_stamped(path, install_stamp) == 0);
+    CHECK(records_stamped(path, stage_tour_stamp) == 0);
     CHECK(records_stamped(path, kResultsStamp.written) == 1);
     remove_db_files(path);
 }
 
-TEST_CASE("stage tour: the app's store opener takes the game from the open mode, and Stage Tour's "
-          "needs its install's build id") {
+TEST_CASE("stage tour: the app's store opener takes the game from the open mode") {
     // Keeps the mode open now and puts it back after the loop changes it.
     const ScopedGameMode restore(app::game_mode());
     for (app::GameMode mode : {app::GameMode::CloneHero, app::GameMode::StageTour}) {
         app::set_game_mode(mode);
         const bool stage = mode == app::GameMode::StageTour;
-        const StoreResults game = app::store_results(mode, kBuildBefore);
+        const StoreResults game = app::store_results(mode);
         CHECK(game.game() == (stage ? ResultsGame::StageTour : ResultsGame::CloneHero));
-        const auto store =
-            app::open_store(":memory:", core::default_stamp(), kBuildBefore);
+        const auto store = app::open_store(":memory:", core::default_stamp());
         store->save_under_build_for_test(prepare_record("own", at4(), fixture().record),
                                          written_results_stamp(game));
         CHECK(store->lookup_one("own", at4()).status == RecordStatus::Ready);
@@ -245,11 +252,7 @@ TEST_CASE("stage tour: the app's store opener takes the game from the open mode,
                                          written_results_stamp(other_game(game)));
         CHECK(store->lookup_one("other", at4()).status == RecordStatus::Stale);
     }
-    // Clone Hero's store takes no build id; a Stage Tour store with none is
-    // refused, so no Stage Tour store holds the bare Stage Tour stamp.
+    // Clone Hero's store opens with the opener's defaults.
     app::set_game_mode(app::GameMode::CloneHero);
     CHECK_NOTHROW(app::open_store(":memory:"));
-    app::set_game_mode(app::GameMode::StageTour);
-    CHECK_THROWS_AS(app::open_store(":memory:"), std::invalid_argument);
-    CHECK_THROWS_AS(app::store_results(app::GameMode::StageTour), std::invalid_argument);
 }
