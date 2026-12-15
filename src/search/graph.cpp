@@ -286,17 +286,17 @@ void ScoreGraph::store_multsqueeze(const MultSqueeze& msq) {
 
 void ScoreGraph::store_new_backend(const SongTimestamp& ts, int sp_points,
                                    int sqout_sp_points) {
-    BackendSqueeze backend;
-    backend.timecode = ts.timecode;
-    backend.chord = ts.chord;
-    backend.sp_points = sp_points;
-    backend.sqout_sp_points = sqout_sp_points;
-
+    // The row is filled where it sits in the list, so it is never built
+    // elsewhere and copied in.
     // Every deactivation edge still inside its window takes this row by its
     // range staying open (set_head_time closes it); nothing is copied. Which
     // phrase chord an edge squeezes out is decided once, in add_deact_edge
     // (core/sqout_chord.h), not here.
-    all_backends_.push_back(backend);
+    BackendSqueeze& backend = all_backends_.emplace_back();
+    backend.timecode = ts.timecode;
+    backend.chord = ts.chord;
+    backend.sp_points = sp_points;
+    backend.sqout_sp_points = sqout_sp_points;
 }
 
 std::vector<BackendSqueeze> ScoreGraph::edge_backends(const ScoreGraphEdge& e) const {
