@@ -1270,14 +1270,8 @@ TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini pa
     // The values are in the file, so what follows is the stamp's doing. The
     // condition is every kSongIniColumnList column IS NOT NULL.
     std::string all_set;
-    for (const char* c = kSongIniColumnList; *c; ++c) {
-        if (*c == ',') {
-            all_set += " IS NOT NULL AND";
-            continue;
-        }
-        all_set += *c;
-    }
-    all_set += " IS NOT NULL";
+    for (const std::string& name : song_ini_column_names())
+        all_set += (all_set.empty() ? "" : " AND ") + name + " IS NOT NULL";
     REQUIRE(scalar_on_file(file.path, "SELECT COUNT(*) FROM charts WHERE " + all_set) ==
             static_cast<int64_t>(rows.size()));
     make_chart_meta_stamp_stale(file.path);
