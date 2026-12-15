@@ -24,6 +24,35 @@ struct TickGreater {
     }
 };
 
+// A list of SP ends sorted by tick, at most one per tick
+// (ScoreGraph::pending_deacts_). Every lookup is a binary search.
+std::vector<Timecode>::const_iterator tick_place(const std::vector<Timecode>& list,
+                                                 int64_t ticks) {
+    return std::lower_bound(
+        list.begin(), list.end(), ticks,
+        [](const Timecode& tc, int64_t t) { return tc.ticks() < t; });
+}
+
+bool holds_tick(const std::vector<Timecode>& list, int64_t ticks) {
+    auto it = tick_place(list, ticks);
+    return it != list.end() && it->ticks() == ticks;
+}
+
+// Puts `tc` in its place, or writes it over the end already at its tick.
+void put_tick(std::vector<Timecode>& list, const Timecode& tc) {
+    auto it = tick_place(list, tc.ticks());
+    if (it != list.end() && it->ticks() == tc.ticks()) {
+        list[static_cast<size_t>(it - list.begin())] = tc;
+        return;
+    }
+    list.insert(it, tc);
+}
+
+void erase_tick(std::vector<Timecode>& list, int64_t ticks) {
+    auto it = tick_place(list, ticks);
+    if (it != list.end() && it->ticks() == ticks) list.erase(it);
+}
+
 // D32: whether a squeeze-in's new SP end, one SP bar past an SP end, lands
 // at or before the phrase that squeezes in. The graph builds nodes in chart
 // order, so a node for such an end has to be added when the SP end it moves
@@ -40,6 +69,7 @@ bool sqin_end_by_phrase(int64_t end_tick, int64_t phrase_tick) {
 ScoreGraphNode* ScoreGraph::new_node(const Timecode& tc, bool is_sp) {
     node_pool_.emplace_back();
     ScoreGraphNode* n = &node_pool_.back();
+    n->pool_index = static_cast<int32_t>(node_pool_.size() - 1);
     n->timecode = tc;
     n->is_sp = is_sp;
     return n;
@@ -47,15 +77,22 @@ ScoreGraphNode* ScoreGraph::new_node(const Timecode& tc, bool is_sp) {
 
 ScoreGraphEdge* ScoreGraph::new_edge() {
     edge_pool_.emplace_back();
-    return &edge_pool_.back();
+    ScoreGraphEdge* e = &edge_pool_.back();
+    e->pool_index = static_cast<int32_t>(edge_pool_.size() - 1);
+    return e;
 }
 
 Timecode ScoreGraph::plusmeasure(const Timecode& tc, int64_t add_measures) {
-    auto key = std::make_pair(tc.ticks(), add_measures);
-    auto it = plusmeasure_cache_.find(key);
-    if (it != plusmeasure_cache_.end()) return it->second;
+    const int64_t ticks = tc.ticks();
+    auto it = std::lower_bound(
+        plusmeasure_cache_.begin(), plusmeasure_cache_.end(), ticks,
+        [add_measures](const MeasureStep& s, int64_t t) {
+            return s.ticks < t || (s.ticks == t && s.measures < add_measures);
+        });
+    if (it != plusmeasure_cache_.end() && it->ticks == ticks && it->measures == add_measures)
+        return it->result;
     Timecode r = song_.timing().plusmeasure(tc, add_measures);
-    plusmeasure_cache_.emplace(key, r);
+    plusmeasure_cache_.insert(it, MeasureStep{ticks, add_measures, r});
     return r;
 }
 
@@ -117,6 +154,7 @@ ScoreGraph::ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
     proto_base_edge_ = new_edge();
     proto_sp_edge_ = new_edge();
     sp_phrase_count_ = song.sp_phrase_count();
+    previous_phrases_ = core::previous_phrases(song_);
 
     build();
 }
@@ -144,8 +182,7 @@ void ScoreGraph::build() {
             std::pop_heap(deact_heap_.begin(), deact_heap_.end(), cmp);
             Timecode pending_deact = deact_heap_.back();
             deact_heap_.pop_back();
-            if (pending_deacts_.find(pending_deact.ticks()) ==
-                pending_deacts_.end())
+            if (!holds_tick(pending_deacts_, pending_deact.ticks()))
                 continue;  // stale entry, already handled or extended past
             set_head_time(pending_deact);
             handle_deact(pending_deact, std::nullopt);
@@ -172,18 +209,18 @@ void ScoreGraph::build() {
             // extension from such an end says so (SpExtension::sqout_node).
             std::vector<Timecode> sqout_deacts;
             std::set<int64_t> sqout_ticks;
-            for (const auto& kv : pending_deacts_)
+            for (const Timecode& pending : pending_deacts_)
                 if (within_squeeze_window(
-                        offset_from_sp_end(timestamp.timecode.ms(), kv.second.ms()))) {
-                    sqout_deacts.push_back(kv.second);
-                    sqout_ticks.insert(kv.first);
+                        offset_from_sp_end(timestamp.timecode.ms(), pending.ms()))) {
+                    sqout_deacts.push_back(pending);
+                    sqout_ticks.insert(pending.ticks());
                 }
 
             // Timecodes this SP phrase can extend: pending deacts plus very
             // recently handled deacts (SqIn). Deduped by ticks via std::map.
             std::map<int64_t, Timecode> extendable;
-            for (const auto& kv : pending_deacts_)
-                extendable.emplace(kv.first, kv.second);
+            for (const Timecode& pending : pending_deacts_)
+                extendable.emplace(pending.ticks(), pending);
             for (ScoreGraphEdge* e : recent_deact_edges_)
                 extendable.emplace(e->dest->timecode.ticks(), e->dest->timecode);
 
@@ -195,7 +232,7 @@ void ScoreGraph::build() {
                 extend_deacts(extendable_list, timestamp.timecode);
 
             std::map<int64_t, SpExtension> ext_map;
-            std::unordered_map<int64_t, Timecode> new_pending;
+            new_pending_.clear();
             for (const DeactExtension& de : ext) {
                 // A pending end is never behind the head, so only a recently
                 // handled SP end (a squeeze-in's) can move to here or before.
@@ -208,15 +245,15 @@ void ScoreGraph::build() {
                 if (sqin_end_by_phrase(de.to.ticks(), timestamp.timecode.ticks())) continue;
                 ext_map[de.from.ticks()] = SpExtension{de.to.ticks(), de.clamped,
                                                        sqout_ticks.count(de.from.ticks()) == 1};
-                new_pending[de.to.ticks()] = de.to;
+                put_tick(new_pending_, de.to);
             }
             for (const Timecode& t : sqout_deacts)
-                new_pending[t.ticks()] = t;
+                put_tick(new_pending_, t);
 
-            pending_deacts_ = std::move(new_pending);
+            pending_deacts_.swap(new_pending_);
             deact_heap_.clear();
-            for (const auto& kv : pending_deacts_)
-                deact_heap_.push_back(kv.second);
+            for (const Timecode& pending : pending_deacts_)
+                deact_heap_.push_back(pending);
             std::make_heap(deact_heap_.begin(), deact_heap_.end(), cmp);
 
             proto_base_edge_->sp_times.push_back({timestamp.timecode, {}});
@@ -230,17 +267,15 @@ void ScoreGraph::build() {
 
             for (const auto& kv : act_edge->activation_initial_end_times) {
                 const Timecode& end_time = kv.second;
-                if (pending_deacts_.find(end_time.ticks()) ==
-                    pending_deacts_.end()) {
-                    pending_deacts_[end_time.ticks()] = end_time;
+                if (!holds_tick(pending_deacts_, end_time.ticks())) {
+                    put_tick(pending_deacts_, end_time);
                     deact_heap_.push_back(end_time);
                     std::push_heap(deact_heap_.begin(), deact_heap_.end(), cmp);
                 }
             }
         }
 
-        if (pending_deacts_.find(timestamp.timecode.ticks()) !=
-            pending_deacts_.end())
+        if (holds_tick(pending_deacts_, timestamp.timecode.ticks()))
             handle_deact(timestamp.timecode, timestamp.chord);
     }
 
@@ -286,17 +321,17 @@ void ScoreGraph::store_multsqueeze(const MultSqueeze& msq) {
 
 void ScoreGraph::store_new_backend(const SongTimestamp& ts, int sp_points,
                                    int sqout_sp_points) {
-    BackendSqueeze backend;
-    backend.timecode = ts.timecode;
-    backend.chord = ts.chord;
-    backend.sp_points = sp_points;
-    backend.sqout_sp_points = sqout_sp_points;
-
+    // The row is filled where it sits in the list, so it is never built
+    // elsewhere and copied in.
     // Every deactivation edge still inside its window takes this row by its
     // range staying open (set_head_time closes it); nothing is copied. Which
     // phrase chord an edge squeezes out is decided once, in add_deact_edge
     // (core/sqout_chord.h), not here.
-    all_backends_.push_back(backend);
+    BackendSqueeze& backend = all_backends_.emplace_back();
+    backend.timecode = ts.timecode;
+    backend.chord = ts.chord;
+    backend.sp_points = sp_points;
+    backend.sqout_sp_points = sqout_sp_points;
 }
 
 std::vector<BackendSqueeze> ScoreGraph::edge_backends(const ScoreGraphEdge& e) const {
@@ -372,11 +407,11 @@ void ScoreGraph::set_head_time(const Timecode& tc) {
 
 void ScoreGraph::handle_deact(const Timecode& deact_tc,
                               const std::optional<Chord>& chord) {
-    if (pending_deacts_.find(deact_tc.ticks()) == pending_deacts_.end())
+    if (!holds_tick(pending_deacts_, deact_tc.ticks()))
         return;
     advance_tracks(deact_tc, chord);
     add_deact_edge();
-    pending_deacts_.erase(deact_tc.ticks());
+    erase_tick(pending_deacts_, deact_tc.ticks());
 }
 
 void ScoreGraph::advance_tracks(const Timecode& tc,
@@ -415,16 +450,10 @@ ScoreGraphEdge* ScoreGraph::add_act_edge(int frontend_sp_points, int64_t fill_le
 
     // A banked phrase some later SP end could still hold in its window
     // (core/sqout_chord.h). Almost always none: 500 ms has to span an SP bar.
-    if (const SongTimestamp* banked = core::banked_phrase_in_reach(
-            song_, act_edge->dest->timecode.ticks(),
-            plusmeasure(act_edge->dest->timecode, sp_bars_to_measures(1)))) {
-        int ordinal = 0;
-        for (const SongTimestamp& ts : song_.sequence) {
-            if (ts.flag_sp) ++ordinal;
-            if (&ts == banked) break;
-        }
-        act_edge->banked_phrase_ordinal = ordinal;
-    }
+    act_edge->banked_phrase_ordinal =
+        core::banked_phrase_in_reach(song_, previous_phrases_, act_edge->dest->timecode.ticks(),
+                                     plusmeasure(act_edge->dest->timecode, sp_bars_to_measures(1)))
+            .ordinal;
 
     base_track_head_->branch_edge = act_edge;
     return act_edge;
@@ -462,8 +491,8 @@ void ScoreGraph::add_deact_edge() {
         // chord in the window can be the one offered.
         const bool by_phrase = sqin_end_by_phrase(moved.to.ticks(), c->timecode.ticks());
         sqin_end_by_phrase_seen_ = sqin_end_by_phrase_seen_ || by_phrase;
-        if (by_phrase && pending_deacts_.find(moved.to.ticks()) == pending_deacts_.end()) {
-            pending_deacts_[moved.to.ticks()] = moved.to;
+        if (by_phrase && !holds_tick(pending_deacts_, moved.to.ticks())) {
+            put_tick(pending_deacts_, moved.to);
             deact_heap_.push_back(moved.to);
             std::push_heap(deact_heap_.begin(), deact_heap_.end(), TickGreater{});
         }

@@ -16,11 +16,13 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "app/analysis.h"  // discover_charts, hash_chart_file
@@ -500,6 +502,34 @@ TEST_CASE("reidentify_chart moves the library row to the new md5 and deletes the
     std::remove(path.c_str());
 }
 
+TEST_CASE("reidentify_chart empties the row's drum keys and song.ini path") {
+    // The keys and path were read from the files before they changed; with
+    // the new fingerprint stored, keeping them would let a batch trust them.
+    const std::vector<ChartLibraryEntry> rows = analyzable_corpus_rows(2);
+    ChartLibraryEntry a = rows[0];
+    a.drum_keys = hydra::ChartDrumKeys{true, false};
+    a.ini_path = a.notespath + ".song.ini";
+    const ChartLibraryEntry& c = rows[1];
+    const std::string path = testtemp::temp_path("reidentify_clears_keys", ".db");
+    {
+        RecordStore store(path);
+        store.rebuild_chart_library({a});
+        const ChartLibraryCache before = store.chart_library_cache();
+        REQUIRE(before.count(a.notespath) == 1);
+        REQUIRE(before.at(a.notespath).drum_keys);
+        REQUIRE(before.at(a.notespath).ini_path == a.ini_path);
+
+        store.reidentify_chart(a.notespath, c.md5, c.sig);
+        const ChartLibraryCache after = store.chart_library_cache();
+        REQUIRE(after.count(a.notespath) == 1);
+        CHECK(after.at(a.notespath).md5 == c.md5);
+        CHECK(after.at(a.notespath).sig == c.sig);
+        CHECK_FALSE(after.at(a.notespath).drum_keys);
+        CHECK(after.at(a.notespath).ini_path.empty());
+    }
+    std::remove(path.c_str());
+}
+
 TEST_CASE("reidentify_chart keeps the old md5's rows while another library row has it") {
     const std::vector<ChartLibraryEntry> copies = two_copies("reidentify_keeps_charts");
     const std::string id = copies[0].md5;
@@ -609,6 +639,13 @@ std::vector<std::string> md5_set_of(const std::vector<ChartLibraryEntry>& rows) 
     return out;
 }
 
+// A library entry's drum keys as (five_lane_drums, pro_drums), or none when
+// the entry holds no keys.
+std::optional<std::pair<bool, bool>> keys_of(const ChartLibraryEntry& e) {
+    if (!e.drum_keys) return std::nullopt;
+    return std::make_pair(e.drum_keys->five_lane_drums, e.drum_keys->pro_drums);
+}
+
 // Checks two reads of one row gave the same row, field for field.
 void check_same_entry(const ChartLibraryEntry& n, const ChartLibraryEntry& e) {
     CHECK(n.title == e.title);
@@ -619,6 +656,8 @@ void check_same_entry(const ChartLibraryEntry& n, const ChartLibraryEntry& e) {
     CHECK(n.rootfolder == e.rootfolder);
     CHECK(n.sig == e.sig);
     CHECK(n.timing == e.timing);
+    CHECK(keys_of(n) == keys_of(e));
+    CHECK(n.ini_path == e.ini_path);
 }
 
 }  // namespace
@@ -1147,6 +1186,107 @@ TEST_CASE("the reader lists the library by name as the writer does") {
         check_same_list(store.reader().list_chart_library_copies(timed_library().twice),
                         store.list_chart_library_copies(timed_library().twice));
     }
+}
+
+namespace {
+
+// Three corpus charts from three different folders, as a scan saves them,
+// each given song.ini facts of its own: drum keys (true, false) and its
+// folder's song.ini path, keys (false, true) and its own folder's path, and
+// no keys and no path. The values are uneven so a swapped slot, a missing
+// value read as false, or a path on the wrong row each shows.
+std::vector<ChartLibraryEntry> rows_with_song_ini_facts() {
+    std::vector<ChartLibraryEntry> rows;
+    std::set<std::string> folders;
+    for (const ChartLibraryEntry& e : scanned_corpus()) {
+        if (!folders.insert(folder_of(e.notespath)).second) continue;
+        rows.push_back(e);
+        if (rows.size() == 3) break;
+    }
+    REQUIRE(rows.size() == 3);
+    rows[0].drum_keys = ChartDrumKeys{true, false};
+    rows[0].ini_path = folder_of(rows[0].notespath) + "\\song.ini";
+    rows[1].drum_keys = ChartDrumKeys{false, true};
+    rows[1].ini_path = folder_of(rows[1].notespath) + "\\song.ini";
+    rows[2].drum_keys.reset();
+    rows[2].ini_path.clear();
+    return rows;
+}
+
+// The entry in `got` at `notespath`. Fails the test when there is none.
+const ChartLibraryEntry& entry_at(const std::vector<ChartLibraryEntry>& got,
+                                  const std::string& notespath) {
+    const auto it = std::find_if(got.begin(), got.end(), [&](const ChartLibraryEntry& e) {
+        return e.notespath == notespath;
+    });
+    REQUIRE(it != got.end());
+    return *it;
+}
+
+// The rescan cache's entries, in no order.
+std::vector<ChartLibraryEntry> cache_entries(RecordStore& store) {
+    std::vector<ChartLibraryEntry> out;
+    for (const auto& kv : store.chart_library_cache()) out.push_back(kv.second);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("the library keeps each chart's drum keys and song.ini path") {
+    const std::vector<ChartLibraryEntry> rows = rows_with_song_ini_facts();
+    StoreFile file("song_ini_round_trip");
+    {
+        RecordStore store(file.path);
+        store.rebuild_chart_library(rows);
+    }
+    // Read back from the file by a new open: the writer's list, the
+    // reader's list and the rescan cache each give every row its own values.
+    RecordStore store(file.path);
+    const std::vector<std::vector<ChartLibraryEntry>> reads = {
+        store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
+        cache_entries(store)};
+    for (const std::vector<ChartLibraryEntry>& got : reads) {
+        REQUIRE(got.size() == rows.size());
+        for (const ChartLibraryEntry& want : rows) {
+            CAPTURE(want.notespath);
+            const ChartLibraryEntry& e = entry_at(got, want.notespath);
+            CHECK(e.drum_keys.has_value() == want.drum_keys.has_value());
+            CHECK(keys_of(e) == keys_of(want));
+            CHECK(e.ini_path == want.ini_path);
+        }
+    }
+}
+
+TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini path") {
+    // Two rows with all three song.ini columns set, then a scan stamp this
+    // build does not accept, as a file from an older build holds it.
+    std::vector<ChartLibraryEntry> rows = rows_with_song_ini_facts();
+    rows.pop_back();
+    StoreFile file("song_ini_stale_stamp");
+    {
+        RecordStore store(file.path);
+        store.rebuild_chart_library(rows);
+    }
+    // The values are in the file, so what follows is the stamp's doing. The
+    // condition is every kSongIniColumnList column IS NOT NULL.
+    std::string all_set;
+    for (const std::string& name : song_ini_column_names())
+        all_set += (all_set.empty() ? "" : " AND ") + name + " IS NOT NULL";
+    REQUIRE(scalar_on_file(file.path, "SELECT COUNT(*) FROM charts WHERE " + all_set) ==
+            static_cast<int64_t>(rows.size()));
+    make_chart_meta_stamp_stale(file.path);
+    RecordStore store(file.path);
+    const std::vector<std::vector<ChartLibraryEntry>> reads = {
+        store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1)};
+    for (const std::vector<ChartLibraryEntry>& got : reads) {
+        REQUIRE(got.size() == rows.size());
+        for (const ChartLibraryEntry& e : got) {
+            CAPTURE(e.notespath);
+            CHECK_FALSE(e.drum_keys.has_value());
+            CHECK(e.ini_path.empty());
+        }
+    }
+    CHECK(store.chart_library_cache().empty());
 }
 
 TEST_CASE("a reader's chart list does not wait while a save group is open") {

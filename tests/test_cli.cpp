@@ -364,6 +364,85 @@ TEST_CASE("hydra_batch and hydra_fillcompare print the one unknown-option line")
     }
 }
 
+namespace {
+
+// The analyzed and failed counts on a hydra_batch run's closing line: the
+// split whose app::batch_counts_text the output holds, each count at most
+// `most`. Nothing when no split matches.
+std::optional<std::pair<int, int>> closing_counts(const std::string& output, int most) {
+    for (int analyzed = 0; analyzed <= most; ++analyzed)
+        for (int failed = 0; failed <= most; ++failed)
+            for (int skipped = 0; skipped <= most; ++skipped)
+                if (contains(output, "\n" + hydra::app::batch_counts_text(analyzed, failed, skipped) +
+                                         " in "))
+                    return std::make_pair(analyzed, failed);
+    return std::nullopt;
+}
+
+}  // namespace
+
+// --workers sets how many threads analyze the charts. A value that is not a
+// whole number of at least 1 (run_work_pool's floor, app/work_pool.h), or no
+// value at all, stops the run with a line naming the flag before the
+// database opens. A valid count analyzes the same charts as the app's own
+// count. That the count reaches the pool is not visible from outside the tool.
+TEST_CASE("hydra_batch --workers refuses a count that is not 1 or more, and runs with one") {
+    CliSandbox box("workers");
+    const std::string untouched = box.db("untouched.db");
+    const std::vector<std::vector<std::string>> refused = {
+        {"--workers", "0"}, {"--workers", "-2"}, {"--workers", "abc"}, {"--workers"}};
+    for (const std::vector<std::string>& flag : refused) {
+        std::vector<std::string> args = {"--db", untouched, box.folder()};
+        args.insert(args.end(), flag.begin(), flag.end());
+        const RunResult r = run_exe(box.batch, args);
+        INFO(flag.back() << " printed: " << r.output);
+        CHECK(r.exit_code == 2);
+        CHECK(contains(r.output, "--workers"));
+        if (flag.size() == 2) CHECK(contains(r.output, "\"" + flag[1] + "\""));
+        // The flag is known, so even with no value it is not the unknown-option line.
+        CHECK_FALSE(contains(r.output, hydra::unknown_option_line("--workers")));
+        CHECK_FALSE(fs::exists(fs::u8path(untouched)));
+    }
+
+    // More chart folders than one worker takes: the smallest corpus .chart
+    // files beside the sandbox's fixture, each in its own folder.
+    std::vector<std::string> extra;
+    for (const std::string& p : corpus::chart_paths())
+        if (hydra::chart_format_of(p) == hydra::ChartFormat::Chart && p != small_chart())
+            extra.push_back(p);
+    std::sort(extra.begin(), extra.end(), [](const std::string& a, const std::string& b) {
+        return fs::file_size(fs::u8path(a)) < fs::file_size(fs::u8path(b));
+    });
+    constexpr size_t kExtraCharts = 4;  // with the fixture, more charts than --workers 3 below
+    REQUIRE(extra.size() >= kExtraCharts);
+    extra.resize(kExtraCharts);
+    for (size_t k = 0; k < extra.size(); ++k) {
+        const fs::path folder = box.songs / ("extra" + std::to_string(k));
+        fs::create_directories(folder);
+        fs::copy_file(fs::u8path(extra[k]), folder / "notes.chart");
+    }
+    const int charts = static_cast<int>(kExtraCharts) + 1;
+
+    // Each run gets its own database, so neither skips what the other stored.
+    const RunResult plain = run_exe(box.batch, {"--db", box.db("plain.db"), box.folder()});
+    INFO("no --workers printed: " << plain.output);
+    REQUIRE(plain.exit_code == 0);
+    const RunResult three =
+        run_exe(box.batch, {"--db", box.db("three.db"), "--workers", "3", box.folder()});
+    INFO("--workers 3 printed: " << three.output);
+    REQUIRE(three.exit_code == 0);
+
+    const std::optional<std::pair<int, int>> plain_counts = closing_counts(plain.output, charts);
+    const std::optional<std::pair<int, int>> three_counts = closing_counts(three.output, charts);
+    REQUIRE(plain_counts.has_value());
+    REQUIRE(three_counts.has_value());
+    // A run that analyzed nothing fails here: the fixture is a real chart with
+    // Star Power phrases (small_chart), so a working run analyzes it.
+    CHECK(plain_counts->first >= 1);
+    CHECK(three_counts->first == plain_counts->first);
+    CHECK(three_counts->second == plain_counts->second);
+}
+
 // A whole-library run is asked for by name (hydra::cli::batch_scope). The
 // sandbox's settings list no folders, so a run that wrongly went ahead would
 // find nothing to read and would not exit 2.

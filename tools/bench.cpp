@@ -1487,10 +1487,11 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
             }
         }
         // The slots read_library_entries reads (kLibraryColumnList's order),
-        // with sig and the two timing columns, which set_charts never reads,
-        // left as constants.
+        // with sig, the two timing columns and the three song.ini columns,
+        // which set_charts never reads, left as constants.
         const std::string slim_select =
-            "SELECT md5, name, artist, charter, album, path, folder, '', NULL, NULL FROM charts";
+            "SELECT md5, name, artist, charter, album, path, folder, '', NULL, NULL, NULL, NULL, "
+            "NULL FROM charts";
         auto own_read = [&](const std::string& label, const std::string& sql, bool timing,
                             const std::vector<int64_t>& binds, bool ordered, bool all_columns) {
             at(h3 + ": " + label);

@@ -51,13 +51,25 @@ bool name_meta(int meta_type, MType* type) {
     }
 }
 
-// How many data bytes follow each channel status, by high nibble.
+// How many data bytes follow each channel status, indexed by the status
+// byte's high four bits; -1 marks a status that is not a channel status.
+// A table rather than a switch, so this once-per-event read has no indirect
+// jump for the CPU to mispredict.
+constexpr int8_t kChannelDataLen[16] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,  // 0x00-0x70: data bytes, not statuses
+    2,                               // 0x80 note-off
+    2,                               // 0x90 note-on
+    2,                               // 0xA0 aftertouch
+    2,                               // 0xB0 control change
+    1,                               // 0xC0 program change
+    1,                               // 0xD0 channel pressure
+    2,                               // 0xE0 pitch bend
+    -1,                              // 0xF0 system messages
+};
+
+// `high` is the status byte with its low four bits cleared.
 int channel_data_len(int high) {
-    switch (high) {
-        case 0x80: case 0x90: case 0xA0: case 0xB0: case 0xE0: return 2;
-        case 0xC0: case 0xD0: return 1;
-        default: return -1;
-    }
+    return kChannelDataLen[(high >> 4) & 0x0F];
 }
 
 uint32_t be32(const uint8_t* d, size_t at) {

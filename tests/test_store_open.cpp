@@ -232,12 +232,35 @@ TEST_CASE("classify_library_file names each generation of library file") {
     SUBCASE("LacksAlbumColumn: a charts table without the album column") {
         file_of("CREATE TABLE charts (md5 TEXT, name TEXT, artist TEXT, charter TEXT)");
         CHECK(classify_library_file(path) == LibraryFileKind::LacksAlbumColumn);
+        // With the album but not the song.ini columns, it is the generation
+        // after, which still lacks those (the next subcase).
         file_of("CREATE TABLE charts (md5 TEXT, name TEXT, album TEXT)");
-        CHECK(classify_library_file(path) == LibraryFileKind::Current);
+        CHECK(classify_library_file(path) == LibraryFileKind::LacksSongIniColumns);
         // The older generations are named first: they gain the album too.
         file_of("CREATE TABLE charts (md5 TEXT);"
                 "CREATE TABLE records (song_id TEXT, profile_id INTEGER, pathcount INTEGER)");
         CHECK(classify_library_file(path) == LibraryFileKind::LacksFailureColumns);
+    }
+    SUBCASE("LacksSongIniColumns: a charts table without every song.ini column") {
+        file_of("CREATE TABLE charts (md5 TEXT, album TEXT)");
+        CHECK(classify_library_file(path) == LibraryFileKind::LacksSongIniColumns);
+        file_of((std::string("CREATE TABLE charts (md5 TEXT, album TEXT, ") + kSongIniColumnList +
+                 ")")
+                    .c_str());
+        CHECK(classify_library_file(path) == LibraryFileKind::Current);
+        // One column missing is enough.
+        const std::vector<std::string> names = song_ini_column_names();
+        REQUIRE_FALSE(names.empty());
+        std::string all_but_last = "CREATE TABLE charts (md5 TEXT, album TEXT";
+        for (size_t i = 0; i + 1 < names.size(); ++i) all_but_last += ", " + names[i];
+        file_of((all_but_last + ")").c_str());
+        CHECK(classify_library_file(path) == LibraryFileKind::LacksSongIniColumns);
+        // The older generations are named first: they gain the columns too.
+        file_of("CREATE TABLE charts (md5 TEXT)");
+        CHECK(classify_library_file(path) == LibraryFileKind::LacksAlbumColumn);
+        file_of("CREATE TABLE charts (md5 TEXT, album TEXT);"
+                "CREATE TABLE profiles (id INTEGER PRIMARY KEY, chartmode TEXT)");
+        CHECK(classify_library_file(path) == LibraryFileKind::LacksEarlyFillColumn);
     }
     SUBCASE("LacksEarlyFillColumn: a profiles table without the early-fill window column") {
         file_of("CREATE TABLE profiles (id INTEGER PRIMARY KEY, chartmode TEXT, legacy_fills "
@@ -462,6 +485,108 @@ TEST_CASE("an open that cannot add the album column fails as DatabaseUpgrade and
     sqlite3_close(holder);
     CHECK_FALSE(charts_have_album(path));
     CHECK(classify_library_file(path) == LibraryFileKind::LacksAlbumColumn);
+    remove_db(path);
+}
+
+// ---- a file from before the scan's song.ini columns gains them ---------------
+
+namespace {
+
+// How many of the kSongIniColumnList columns the charts table in the file at
+// `path` has.
+size_t song_ini_columns_in(const std::string& path) {
+    size_t found = 0;
+    for (const std::string& name : song_ini_column_names())
+        found += static_cast<size_t>(scalar_on_file(
+            path, "SELECT COUNT(*) FROM pragma_table_info('charts') WHERE name = '" + name + "'"));
+    return found;
+}
+
+// `text` as an SQL string literal.
+std::string sql_text(const std::string& text) {
+    std::string out = "'";
+    for (const char c : text) {
+        if (c == '\'') out += '\'';
+        out += c;
+    }
+    return out + "'";
+}
+
+// One library row, the scanned chart's (scanned_chart), written by SQL into
+// the file at `path` through the ten columns the 3.6.4 code's charts table
+// has, with that code's scan stamp: the stamp just below this build's, which
+// this build does not accept. The file is never opened by this build's store
+// first, so its tables stay as the 3.6.4 code left them. Returns the chart's
+// song id.
+std::string seed_v364_chart_row(const std::string& path) {
+    const ChartLibraryEntry& row = scanned_chart().row;
+    REQUIRE(row.timing.has_value());
+    const auto real = [](const std::optional<double>& v) {
+        return v ? std::to_string(*v) : std::string("NULL");
+    };
+    const int older_stamp = kChartMetaStamp.written - 1;
+    REQUIRE_FALSE(kChartMetaStamp.is_current(older_stamp));
+    exec_on_file(path, ("INSERT INTO charts (md5, name, artist, charter, album, path, folder, sig,"
+                        " stated_length_ms, delay_ms) VALUES (" +
+                        sql_text(row.md5) + ", " + sql_text(row.title) + ", " +
+                        sql_text(row.artist) + ", " + sql_text(row.charter) + ", " +
+                        sql_text(row.album) + ", " + sql_text(row.notespath) + ", " +
+                        sql_text(row.rootfolder) + ", " + sql_text(row.sig) + ", " +
+                        real(row.timing->length_ms) + ", " + real(row.timing->delay_ms) +
+                        ");"
+                        "INSERT INTO meta (key, value) VALUES ('chart_meta_version', '" +
+                        std::to_string(older_stamp) + "');")
+                           .c_str());
+    return row.md5;
+}
+
+}  // namespace
+
+// The file the 3.6.4 code's batch wrote, with one library row seeded in. This
+// is the upgrade a 3.6.4 user's first open of this build makes.
+TEST_CASE("a library file the 3.6.4 code wrote opens and gains the song.ini columns in place") {
+    const std::string path = copy_of_old_database("v3.6.4_library.db", "v364_library");
+    const std::string id = seed_v364_chart_row(path);
+    const size_t columns = song_ini_column_names().size();
+    REQUIRE(columns > 0);
+    REQUIRE(song_ini_columns_in(path) == 0);
+    CHECK(classify_library_file(path) == LibraryFileKind::LacksSongIniColumns);
+    {
+        // The app's own open (ui::StoreOpenJob::run).
+        RecordStore store(path, OldFilePolicy::SetAside, core::default_stamp());
+        CHECK_FALSE(store.set_aside_path().has_value());
+        const std::vector<ChartLibraryEntry> rows = store.list_chart_library(0, -1);
+        REQUIRE(rows.size() == 1);
+        CHECK(rows[0].md5 == id);
+        CHECK(rows[0].notespath == scanned_chart().row.notespath);
+        CHECK_FALSE(rows[0].drum_keys.has_value());
+        CHECK(rows[0].ini_path.empty());
+    }
+    CHECK(song_ini_columns_in(path) == columns);
+    // The seeded row holds no value in any of them.
+    std::string all_null;
+    for (const std::string& name : song_ini_column_names())
+        all_null += (all_null.empty() ? "" : " AND ") + name + " IS NULL";
+    CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM charts WHERE " + all_null) == 1);
+    CHECK(classify_library_file(path) == LibraryFileKind::Current);
+    // A second open finds a Current file and keeps the row.
+    {
+        RecordStore reopened(path, OldFilePolicy::SetAside, core::default_stamp());
+        CHECK(reopened.chart_library_count() == 1);
+    }
+    CHECK(classify_library_file(path) == LibraryFileKind::Current);
+    remove_db(path);
+}
+
+// Every kind older than LacksSongIniColumns gains the columns too: the
+// v2.12.1 file is one of them (LacksAlbumColumn).
+TEST_CASE("a library file v2.12.1 wrote gains the song.ini columns on open") {
+    const std::string path = copy_of_old_database("v2.12.1_library.db", "v2121_song_ini");
+    REQUIRE(classify_library_file(path) == LibraryFileKind::LacksAlbumColumn);
+    REQUIRE(song_ini_columns_in(path) == 0);
+    { RecordStore store(path, OldFilePolicy::SetAside, core::default_stamp()); }
+    CHECK(song_ini_columns_in(path) == song_ini_column_names().size());
+    CHECK(classify_library_file(path) == LibraryFileKind::Current);
     remove_db(path);
 }
 

@@ -21,6 +21,7 @@
 #include "core/rules.h"
 #include "core/scoring.h"      // ChordScoreRow
 #include "core/song.h"
+#include "core/sqout_chord.h"  // PreviousPhrase
 #include "core/timing.h"
 
 namespace hydra {
@@ -159,10 +160,17 @@ struct ScoreGraphNode {
     ScoreGraphEdge* branch_edge = nullptr;
     bool is_sp = false;
     std::optional<Chord> chord;
+    // Where this node sits in its graph's node pool, below
+    // ScoreGraph::node_pool_size; ScoreGraph::new_node sets it. The engine
+    // looks a node up by it instead of hashing its address.
+    int32_t pool_index = -1;
 };
 
 struct ScoreGraphEdge {
     ScoreGraphNode* dest = nullptr;
+    // Where this edge sits in its graph's edge pool, below
+    // ScoreGraph::edge_pool_size; ScoreGraph::new_edge sets it.
+    int32_t pool_index = -1;
 
     int64_t notes_points = 0;
     int64_t comboscore = 0;
@@ -229,6 +237,10 @@ public:
                double early_fill_window_ms = kDefaultEarlyFillWindowMs);
 
     ScoreGraphNode* start() const { return start_; }
+    // How many nodes and edges the graph made: every pool_index is below
+    // these.
+    size_t node_pool_size() const { return node_pool_.size(); }
+    size_t edge_pool_size() const { return edge_pool_.size(); }
     std::optional<int> sp_meter_cap() const { return sp_meter_cap_; }
     const core::Rules& rules() const { return rules_; }
     // The early-fill window, in ms, every search on this graph runs under.
@@ -330,8 +342,16 @@ private:
     // The Song's sp_phrase_count(), kept here for max_sp_bars() -- not tallied
     // by this graph itself.
     int sp_phrase_count_ = 0;
-    std::unordered_map<int64_t, Timecode> pending_deacts_;  // ticks -> Timecode
-    std::vector<Timecode> deact_heap_;                      // min-heap on ticks
+    // The song's previous-phrase table (core::previous_phrases), made once
+    // for every activation edge's banked phrase (add_act_edge).
+    std::vector<core::PreviousPhrase> previous_phrases_;
+    // The pending SP ends, one per tick, kept sorted by tick in one block
+    // (graph.cpp's tick-list helpers). No reader depends on their order.
+    std::vector<Timecode> pending_deacts_;
+    // Where build gathers the next pending list when a phrase moves the
+    // ends; swapped with pending_deacts_ so neither block is freed.
+    std::vector<Timecode> new_pending_;
+    std::vector<Timecode> deact_heap_;  // min-heap on ticks
     std::vector<ScoreGraphEdge*> recent_deact_edges_;
     // The rows still near the head are all_backends_[recent_lo_, end): the
     // head only moves forward, so rows leave the window oldest first.
@@ -342,7 +362,14 @@ private:
     ScoreGraphEdge* proto_base_edge_ = nullptr;
     ScoreGraphEdge* proto_sp_edge_ = nullptr;
 
-    std::map<std::pair<int64_t, int64_t>, Timecode> plusmeasure_cache_;
+    // plusmeasure's answers, sorted by (start tick, measures added) in one
+    // block. Read only by key.
+    struct MeasureStep {
+        int64_t ticks;
+        int64_t measures;
+        Timecode result;
+    };
+    std::vector<MeasureStep> plusmeasure_cache_;
 
     // Set by add_deact_edge when a late choice's moved end lands at or
     // before its chord; build then fills same_pad_inputs_.

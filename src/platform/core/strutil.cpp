@@ -33,11 +33,16 @@ bool equals_ci(std::string_view a, std::string_view b) {
     return true;
 }
 
+// Plain loops, one from each end: most lines start and end on a non-space,
+// so each loop usually stops after one character.
 std::string_view trim_view(std::string_view s) {
-    const size_t a = s.find_first_not_of(kSpace);
-    if (a == std::string_view::npos) return {};
-    const size_t b = s.find_last_not_of(kSpace);
-    return s.substr(a, b - a + 1);
+    size_t a = 0;
+    while (a < s.size() && is_ascii_space(s[a])) ++a;
+    if (a == s.size()) return {};
+    // s[a] is not a space, so this loop stops at a + 1 at the latest.
+    size_t b = s.size();
+    while (is_ascii_space(s[b - 1])) --b;
+    return s.substr(a, b - a);
 }
 
 std::string trim(std::string_view s) {

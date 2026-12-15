@@ -66,6 +66,15 @@ bool lacks_album(TableProbe& probe, const std::set<std::string>& tables) {
     return tables.count("charts") && !probe.has_column("charts", "album");
 }
 
+// Whether the charts table is there without every kSongIniColumnList column.
+// Reads false when SQLite fails; the caller asks probe.failed().
+bool lacks_song_ini(TableProbe& probe, const std::set<std::string>& tables) {
+    if (!tables.count("charts")) return false;
+    for (const std::string& name : song_ini_column_names())
+        if (!probe.has_column("charts", name.c_str())) return true;
+    return false;
+}
+
 // Whether the profiles table is there without its early-fill window column.
 // Reads false when SQLite fails; the caller asks probe.failed().
 bool lacks_early_fill(TableProbe& probe, const std::set<std::string>& tables) {
@@ -134,6 +143,11 @@ LibraryFileKind kind_of(TableProbe& probe) {
     const bool lacks_safe_paths_column = lacks_safe_paths(probe, tables);
     if (probe.failed()) return LibraryFileKind::Unreadable;
     if (lacks_safe_paths_column) return LibraryFileKind::LacksSafePathsColumn;
+    // The scan's song.ini drum keys and path came after Safe paths; a file a
+    // build before them wrote holds a charts table without those columns.
+    const bool lacks_song_ini_columns = lacks_song_ini(probe, tables);
+    if (probe.failed()) return LibraryFileKind::Unreadable;
+    if (lacks_song_ini_columns) return LibraryFileKind::LacksSongIniColumns;
     return LibraryFileKind::Current;
 }
 
@@ -144,6 +158,13 @@ bool charts_table_lacks_album(sqlite3* db) {
     const std::set<std::string> tables = probe.tables();
     if (probe.failed()) return true;
     return lacks_album(probe, tables) || probe.failed();
+}
+
+bool charts_table_lacks_song_ini(sqlite3* db) {
+    TableProbe probe(db);
+    const std::set<std::string> tables = probe.tables();
+    if (probe.failed()) return true;
+    return lacks_song_ini(probe, tables) || probe.failed();
 }
 
 bool profiles_table_lacks_early_fill(sqlite3* db) {

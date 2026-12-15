@@ -17,6 +17,7 @@ hydra_batch <folder> [...]     ...or specific folders instead (the two don't mix
 hydra_batch --redo             Re-analyze charts already stored
 hydra_batch --db <path>        Target a specific database
 hydra_batch --rules <path>     Take the rule choices from this file, not hydra_rules.ini
+hydra_batch --workers <n>      Analyze on n threads (1 or more), not the app's count
 hydra_batch --legacy-fills     Follow Clone Hero 1.0's fill and disco-marker rules
 
 hydra_fillcompare              Compare Clone Hero 1.0 and 1.1 fill results, chart by chart

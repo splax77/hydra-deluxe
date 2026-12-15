@@ -361,7 +361,8 @@ std::atomic<int> g_gate_started{0};
 BatchGate::BatchGate(int workers)
     : seam_(hydra::ui::set_app_batch_analyzer_for_test,
             [](const std::string& path, const hydra::app::AnalysisSettings& settings,
-               const std::function<void(float)>& on_progress) {
+               const std::function<void(float)>& on_progress,
+               const std::optional<hydra::ChartDrumKeys>&) {
                 const int n = ++g_gate_started;
                 testwait::wait_until(
                     [&] {
@@ -394,7 +395,8 @@ std::atomic<int> g_view_gate_started{0};
 ViewGate::ViewGate()
     : seam_(hydra::ui::set_view_analyzer_for_test,
             [](const std::string& path, const hydra::app::AnalysisSettings& settings,
-               const std::function<void(float)>& on_progress) {
+               const std::function<void(float)>& on_progress,
+               const std::optional<hydra::ChartDrumKeys>&) {
                 ++g_view_gate_started;
                 testwait::wait_until(
                     [&] {

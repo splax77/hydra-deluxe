@@ -201,12 +201,12 @@ TEST_CASE("rescan cache reproduces the scan without reading chart files") {
 namespace {
 
 // A batch over `items` the way hydra_batch runs one: one plan from one store
-// read (D79), then that plan.
+// read (D79), then that plan, over items from the same run's scan.
 void run_planned(const std::vector<ScanItem>& items, const BatchRun& run,
                  hydra::store::RecordStore& store, bool redo, int workers,
                  const hydra::app::BatchCallbacks& callbacks = {}) {
     hydra::app::run_batch(plan_batch(items, charts_with_result(store, run, redo)), run, store,
-                          workers, callbacks);
+                          workers, hydra::app::BatchItems::ThisRunsScan, callbacks);
 }
 
 }  // namespace
@@ -546,7 +546,8 @@ TEST_CASE("run_batch: cancel stops the real searches it interrupts, and no chart
         // The real analysis. Each search waits at its first progress tick
         // for the cancel; a wait past its cap throws, which fails the chart.
         callbacks.analyze = [s](const std::string& path, const AnalysisSettings& settings,
-                                const std::function<void(float)>& on_progress) {
+                                const std::function<void(float)>& on_progress,
+                                const std::optional<hydra::ChartDrumKeys>&) {
             ++s->started;
             std::atomic<bool> held{false};
             return analyze_chart_file(path, settings, [&](float f) {
@@ -597,7 +598,8 @@ TEST_CASE("run_batch: a cancelled real search is neither a result nor a failure"
     // tick. The throw has to unwind the engine, the pather and the all-0 pass
     // without any of them catching it.
     callbacks.analyze = [&cancel](const std::string& path, const AnalysisSettings& s,
-                                  const std::function<void(float)>& on_progress) {
+                                  const std::function<void(float)>& on_progress,
+                                const std::optional<hydra::ChartDrumKeys>&) {
         return analyze_chart_file(path, s, [&](float f) {
             cancel = true;
             on_progress(f);
@@ -717,7 +719,8 @@ TEST_CASE("run_batch reports analyzed, skipped and failed itself") {
     std::atomic<int> runs{0};
     BatchCallbacks callbacks;
     callbacks.analyze = [&runs, &real](const std::string& path, const AnalysisSettings&,
-                                       const std::function<void(float)>&) -> AnalysisResult {
+                                       const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         ++runs;
         if (path == "fake_1.chart") throw std::runtime_error("fake analyzer");
         return real;
@@ -752,7 +755,8 @@ TEST_CASE("run_batch reports a failed chart once per copy, under its first copy'
     BatchCallbacks callbacks;
     std::atomic<int> runs{0};
     callbacks.analyze = [&runs](const std::string&, const AnalysisSettings&,
-                                const std::function<void(float)>&) -> AnalysisResult {
+                                const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         ++runs;
         throw std::runtime_error("fake analyzer");
     };
@@ -781,7 +785,8 @@ namespace {
 BatchCallbacks real_result_callbacks(const AnalysisResult& real) {
     BatchCallbacks callbacks;
     callbacks.analyze = [&real](const std::string&, const AnalysisSettings&,
-                                const std::function<void(float)>&) { return real; };
+                                const std::function<void(float)>&,
+                                const std::optional<hydra::ChartDrumKeys>&) { return real; };
     return callbacks;
 }
 
@@ -869,7 +874,8 @@ TEST_CASE("run_batch counts a failed save as a failed chart and goes on") {
 TEST_CASE("run_batch hands on_error the sentence its exception's kind names") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::ChartUnreadable, "x");
     };
     std::vector<std::string> sentences;
@@ -893,7 +899,8 @@ TEST_CASE("run_batch hands on_error the sentence its exception's kind names") {
 TEST_CASE("run_batch hands on_error no details line for a chart with no notes") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };
     std::vector<std::string> lines;
@@ -951,7 +958,7 @@ TEST_CASE("run_batch stores a chart with no notes, and the next batch skips it")
     CHECK(plan.skipped == 1);
     CHECK(plan.cant_analyze == 1);
     lines.clear();
-    run_batch(plan, run, store, 1, callbacks);
+    run_batch(plan, run, store, 1, BatchItems::ThisRunsScan, callbacks);
     CHECK(last.skipped == 1);
     CHECK(last.failed == 0);
     CHECK(lines.empty());
@@ -966,7 +973,8 @@ TEST_CASE("run_batch stores a chart with no notes, and the next batch skips it")
 TEST_CASE("run_batch stores nothing for a song file it can't open") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::SongFileMissing, "cannot open file: x");
     };
     BatchProgress last;
@@ -1034,7 +1042,8 @@ TEST_CASE("run_batch hands on_failure_saved the chart whose failure it stored") 
 TEST_CASE("run_batch hands on_failure_saved nothing for a failure the store does not keep") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::SongFileMissing, "cannot open file: x");
     };
     std::vector<std::string> calls;
@@ -1054,7 +1063,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing for a failure the store does
 TEST_CASE("run_batch hands on_failure_saved nothing when the failure record's save fails") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };
     std::vector<std::string> calls;
@@ -1095,7 +1105,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing after a run fails as a whole
     BatchCallbacks& callbacks = batch.callbacks;
     // fake1 saves a real result; fake0 and fake2 are stored failures.
     callbacks.analyze = [&batch](const std::string& path, const AnalysisSettings&,
-                                 const std::function<void(float)>&) -> AnalysisResult {
+                                 const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         if (path == "fake_1.chart") return batch.real;
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };
@@ -1715,4 +1726,287 @@ TEST_CASE("Md5Hash gives RFC 1321's digests, fed whole or in pieces") {
     CHECK(hex_of({"message ", "digest"}) == "f96b697d7cb7938d525a2f31aaf161d0");
     CHECK(hex_of({"12345678901234567890123456789012345678901234567890123456789012345678901234567890"}) ==
           "57edf4a22be3c955ac49da2e2107b67a");
+}
+
+// ---- song.ini drum keys from the scan to the batch ---------------------------
+//
+// The scan keeps each folder chart's drum keys and song.ini path
+// (discover_charts), and a batch hands each chart the keys batch_known_keys
+// allows. What a key does to the chart is the loader's, tested in
+// test_five_lane.cpp ("five-lane known keys").
+
+namespace {
+
+using testtemp::empty_dir;
+
+// A folder chart `name` under `root`: a notes.mid holding `notes` and a
+// song.ini holding `ini_lines` under [song]. The scan reads only the notes
+// file's bytes for its hash, so they need not be a real chart.
+std::string keyed_chart(const std::string& root, const std::string& name,
+                        const std::string& ini_lines, const std::string& notes = "notes") {
+    const std::string dir = root + "\\" + name;
+    std::filesystem::create_directories(hydra::os_path(dir));
+    testtemp::write_bytes(dir + "\\notes.mid", testtemp::bytes_of(notes));
+    testtemp::write_bytes(dir + "\\song.ini",
+                          testtemp::bytes_of("[song]\nname = " + name + "\n" + ini_lines));
+    return dir + "\\notes.mid";
+}
+
+// The scanned item whose notes path holds `part`.
+const ScanItem& item_with(const std::vector<ScanItem>& items, const std::string& part) {
+    for (const ScanItem& item : items)
+        if (item.notespath.find(part) != std::string::npos) return item;
+    FAIL("no scanned chart's path holds " << part);
+    throw std::logic_error("unreachable");
+}
+
+bool keys_are(const std::optional<hydra::ChartDrumKeys>& keys, bool five_lane, bool pro) {
+    return keys && keys->five_lane_drums == five_lane && keys->pro_drums == pro;
+}
+
+}  // namespace
+
+TEST_CASE("the scan keeps each folder chart's drum keys and song.ini path, a cached chart its stored ones") {
+    const std::string root = empty_dir("scan_drum_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    keyed_chart(root, "prodrums", "pro_drums = True\n");
+    keyed_chart(root, "nokeys", "");
+    testtemp::write_bytes(root + "\\archive.sng",
+                          testsng::make_sng({{"five_lane_drums", "True"}},
+                                            {{"notes.mid", testtemp::bytes_of("sng notes")}}));
+
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 4);
+    CHECK(keys_are(item_with(items, "fivelane").drum_keys, true, false));
+    CHECK(keys_are(item_with(items, "prodrums").drum_keys, false, true));
+    CHECK(keys_are(item_with(items, "nokeys").drum_keys, false, false));
+    // A .sng's keys are in its own metadata, which the loader reads; the scan
+    // keeps none for it, and it has no song.ini.
+    CHECK_FALSE(item_with(items, "archive.sng").drum_keys);
+    CHECK(item_with(items, "archive.sng").ini_path.empty());
+    for (const char* name : {"fivelane", "prodrums", "nokeys"}) {
+        const ScanItem& item = item_with(items, name);
+        CHECK(item.ini_path.find(name) != std::string::npos);
+        CHECK(file_exists_utf8(item.ini_path));
+    }
+
+    // A rescan whose cache holds each chart with its fingerprint unchanged and
+    // its keys the opposite of its song.ini's: the cached keys come back, so
+    // the scan did not read the song.ini again.
+    hydra::store::ChartLibraryCache cache;
+    for (const ScanItem& item : items) {
+        ScanItem stored = item;
+        if (stored.drum_keys)
+            stored.drum_keys =
+                hydra::ChartDrumKeys{!stored.drum_keys->five_lane_drums, !stored.drum_keys->pro_drums};
+        cache[stored.notespath] = stored;
+    }
+    auto [again, errors_again] = discover_charts({root}, ScanCallbacks{}, cache);
+    CHECK(errors_again.empty());
+    REQUIRE(again.size() == 4);
+    CHECK(keys_are(item_with(again, "fivelane").drum_keys, false, true));
+    CHECK(keys_are(item_with(again, "prodrums").drum_keys, true, false));
+    CHECK(keys_are(item_with(again, "nokeys").drum_keys, true, true));
+    CHECK(item_with(again, "fivelane").ini_path == item_with(items, "fivelane").ini_path);
+}
+
+TEST_CASE("batch_known_keys: a stored row's keys hold only while its files give the stored fingerprint") {
+    const std::string root = empty_dir("batch_known_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 1);
+    REQUIRE(keys_are(items[0].drum_keys, true, false));
+    // The row as the library reads it back, with keys opposite to the
+    // song.ini's, so a key given back shows it came from the row.
+    ScanItem row = items[0];
+    row.drum_keys = hydra::ChartDrumKeys{false, true};
+
+    // The files as the scan saw them: the row's keys, from either source.
+    CHECK(keys_are(batch_known_keys(row, BatchItems::StoredLibrary), false, true));
+    CHECK(keys_are(batch_known_keys(row, BatchItems::ThisRunsScan), false, true));
+    // A row with no keys: none, so the loader reads the song.ini.
+    ScanItem no_keys = row;
+    no_keys.drum_keys.reset();
+    CHECK_FALSE(batch_known_keys(no_keys, BatchItems::StoredLibrary));
+    CHECK_FALSE(batch_known_keys(no_keys, BatchItems::ThisRunsScan));
+    // A stored row with keys and no song.ini path: none.
+    ScanItem no_path = row;
+    no_path.ini_path.clear();
+    CHECK_FALSE(batch_known_keys(no_path, BatchItems::StoredLibrary));
+
+    // Each change below is one the folder listing's fingerprint
+    // (chart_files_sig) would also call a change.
+    SUBCASE("the song.ini rewritten to another size") {
+        testtemp::write_bytes(row.ini_path,
+                              testtemp::bytes_of("[song]\nfive_lane_drums = True\n; edited after the scan\n"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the song.ini deleted") {
+        std::filesystem::remove(hydra::os_path(row.ini_path));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the song.ini renamed") {
+        std::filesystem::rename(hydra::os_path(row.ini_path), hydra::os_path(row.ini_path + ".old"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+    SUBCASE("the notes file rewritten to another size") {
+        testtemp::write_bytes(row.notespath, testtemp::bytes_of("other notes, longer than before"));
+        CHECK_FALSE(batch_known_keys(row, BatchItems::StoredLibrary));
+    }
+}
+
+TEST_CASE("run_batch hands each chart batch_known_keys' answer for where its items came from") {
+    const std::string root = empty_dir("batch_hands_keys");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 1);
+    // The song.ini is gone before the batch, so only keys the scan kept can
+    // say five-lane.
+    std::filesystem::remove(hydra::os_path(items[0].ini_path));
+
+    const BatchRun run = Settings{}.batch_run();
+    hydra::store::RecordStore store(testtemp::temp_path("batch_hands_keys", ".db"));
+    std::vector<std::optional<hydra::ChartDrumKeys>> handed;
+    BatchCallbacks callbacks;
+    callbacks.analyze = [&handed](const std::string&, const AnalysisSettings&,
+                                  const std::function<void(float)>&,
+                                  const std::optional<hydra::ChartDrumKeys>& known_keys) -> AnalysisResult {
+        handed.push_back(known_keys);
+        throw std::runtime_error("this analyzer only records the keys it is given");
+    };
+    // One worker, so the analyzer runs one chart at a time.
+    run_batch(plan_batch(items, {}), run, store, 1, BatchItems::ThisRunsScan, callbacks);
+    run_batch(plan_batch(items, {}), run, store, 1, BatchItems::StoredLibrary, callbacks);
+    REQUIRE(handed.size() == 2);
+    // This run's scan: the scan's keys, though the song.ini is gone.
+    CHECK(keys_are(handed[0], true, false));
+    // The stored library: the song.ini is gone, so no keys are trusted.
+    CHECK_FALSE(handed[1]);
+}
+
+TEST_CASE("chart_files_sig_at gives chart_files_sig's fingerprint without listing the folder") {
+    const std::string root = empty_dir("sig_at");
+    keyed_chart(root, "fivelane", "five_lane_drums = True\n");
+    keyed_chart(root, "nokeys", "", "longer notes bytes");
+    auto [items, errors] = discover_charts({root});
+    CHECK(errors.empty());
+    REQUIRE(items.size() == 2);
+    // A file the scan never saw, beside one chart.
+    testtemp::write_bytes(root + "\\nokeys\\album.png", testtemp::bytes_of("png"));
+    for (const ScanItem& item : items) {
+        const std::string listed = chart_files_sig(item.notespath);
+        REQUIRE_FALSE(listed.empty());
+        CHECK(chart_files_sig_at(item.notespath, item.ini_path) == listed);
+        CHECK(listed == item.sig);
+    }
+    // A gone song.ini gives the empty fingerprint, as chart_files_sig does.
+    std::filesystem::remove(hydra::os_path(items[0].ini_path));
+    CHECK(chart_files_sig_at(items[0].notespath, items[0].ini_path).empty());
+    CHECK(chart_files_sig(items[0].notespath).empty());
+}
+
+// ---- the saved result follows the keys the batch trusts ---------------------
+//
+// These run a real five-lane chart (testdata/five_lane/probe_c) through
+// run_batch and compare the result the library stores, so they fail when the
+// keys the batch uses are not the ones the answer says, whatever the analyzer.
+
+namespace {
+
+const char* const kFiveLaneIni = "[song]\nname = probe\nfive_lane_drums = True\n";
+const char* const kNoKeysIni = "[song]\nname = probe\n";
+
+// A scan of a new folder under `root` holding the probe chart's notes and a
+// song.ini with `ini_text`; the one item it finds.
+ScanItem probe_item(const std::string& root, const std::string& ini_text) {
+    const std::string dir = root + "\\probe";
+    std::filesystem::create_directories(hydra::os_path(dir));
+    std::filesystem::copy_file(
+        hydra::os_path(corpus::testdata_root() + "/five_lane/probe_c/notes.chart"),
+        hydra::os_path(dir + "\\notes.chart"), std::filesystem::copy_options::overwrite_existing);
+    testtemp::write_bytes(dir + "\\song.ini", testtemp::bytes_of(ini_text));
+    auto [items, errors] = discover_charts({root});
+    REQUIRE(errors.empty());
+    REQUIRE(items.size() == 1);
+    return items[0];
+}
+
+// The path rows the library stores for `item` after a batch over it, from a
+// fresh store so no other run's result is there.
+std::vector<std::pair<std::string, int64_t>> stored_paths(const ScanItem& item,
+                                                           BatchItems from) {
+    const BatchRun run = Settings{}.batch_run();
+    hydra::store::RecordStore store(":memory:");
+    run_batch(plan_batch({item}, {}), run, store, 1, from);
+    const hydra::store::RecordLookup found = store.lookup_one(item.md5, run.profile);
+    REQUIRE(found.status == hydra::store::RecordStatus::Ready);
+    std::vector<std::pair<std::string, int64_t>> out;
+    for (const hydra::store::PathRow& p : found.record.paths) out.emplace_back(p.path, p.score);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("run_batch as this run's scan saves the result the song.ini gave, with the song.ini gone") {
+    const ScanItem five = probe_item(empty_dir("real_scan_five"), kFiveLaneIni);
+    const ScanItem plain = probe_item(empty_dir("real_scan_plain"), kNoKeysIni);
+    const auto five_result = stored_paths(five, BatchItems::ThisRunsScan);
+    // The chart is one where the keys matter, or the check below proves nothing.
+    REQUIRE(five_result != stored_paths(plain, BatchItems::ThisRunsScan));
+
+    std::filesystem::remove(hydra::os_path(five.ini_path));
+    CHECK(stored_paths(five, BatchItems::ThisRunsScan) == five_result);
+}
+
+TEST_CASE("run_batch as the stored library saves the result the row or the file gives") {
+    const ScanItem five = probe_item(empty_dir("real_lib_five"), kFiveLaneIni);
+    const ScanItem plain = probe_item(empty_dir("real_lib_plain"), kNoKeysIni);
+    const auto five_result = stored_paths(five, BatchItems::ThisRunsScan);
+    const auto plain_result = stored_paths(plain, BatchItems::ThisRunsScan);
+    REQUIRE(five_result != plain_result);
+
+    // The row as the library reads it back, its keys the opposite of the
+    // file's, its fingerprint still the files'.
+    ScanItem row = five;
+    row.drum_keys = hydra::ChartDrumKeys{false, false};
+
+    SUBCASE("a row whose fingerprint holds: the result follows the row") {
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == plain_result);
+    }
+    SUBCASE("the song.ini rewritten to another size: the result follows the file") {
+        testtemp::write_bytes(row.ini_path,
+                              testtemp::bytes_of(std::string(kFiveLaneIni) + "; edited after the scan\n"));
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == five_result);
+    }
+    SUBCASE("a row with no keys: the result follows the file") {
+        row.drum_keys.reset();
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == five_result);
+    }
+    SUBCASE("the song.ini deleted: the result is a chart with no keys'") {
+        std::filesystem::remove(hydra::os_path(row.ini_path));
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == plain_result);
+    }
+    SUBCASE("the song.ini renamed: the result is a chart with no keys'") {
+        std::filesystem::rename(hydra::os_path(row.ini_path), hydra::os_path(row.ini_path + ".old"));
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == plain_result);
+    }
+    SUBCASE("the notes file rewritten to another size: the row's keys are not used") {
+        std::ifstream in(hydra::os_path(row.notespath), std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        // One more space before the first note line's '=': the reader trims the
+        // tick there, so the chart reads the same from a file one byte longer.
+        const size_t first_note = text.find(" = N ");
+        REQUIRE(first_note != std::string::npos);
+        text.insert(first_note, 1, ' ');
+        testtemp::write_bytes(row.notespath, testtemp::bytes_of(text));
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == five_result);
+    }
+    SUBCASE("a row with keys and no song.ini path: the result follows the file") {
+        row.ini_path.clear();
+        CHECK(stored_paths(row, BatchItems::StoredLibrary) == five_result);
+    }
 }

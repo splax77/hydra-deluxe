@@ -6,6 +6,7 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -368,6 +369,7 @@ TEST_CASE("banked_phrase_in_reach banks exactly what activation_can_squeeze refu
     const Song song = load_songpath(
         corpus::root() + "/test_folded_sqin/folded_sqin.chart", ChartReading{});
     const std::vector<SongTimestamp>& seq = song.sequence;
+    const std::vector<core::PreviousPhrase> previous = core::previous_phrases(song);
     int on_activation_chord = 0;
     for (const SongTimestamp& act : seq) {
         const int64_t act_tick = act.timecode.ticks();
@@ -376,13 +378,61 @@ TEST_CASE("banked_phrase_in_reach banks exactly what activation_can_squeeze refu
         const SongTimestamp* want = nullptr;
         for (const SongTimestamp* c : core::squeeze_window_phrases(song, act.timecode))
             if (!core::activation_can_squeeze(act_tick, c->timecode.ticks())) want = c;
-        CHECK(core::banked_phrase_in_reach(song, act_tick, act.timecode) == want);
+        CHECK(core::banked_phrase_in_reach(song, previous, act_tick, act.timecode).chord == want);
         if (want && want->timecode.ticks() == act_tick) ++on_activation_chord;
     }
     // A floor, so the walk reaches the boundary's own case, a phrase on the
     // activation chord: every phrase chord, taken as the activation, is the
     // phrase it banked last, and folded_sqin has phrase chords.
     CHECK(on_activation_chord > 0);
+}
+
+// The table banked_phrase_in_reach reads (core::previous_phrases), on every
+// corpus chart, checked against the chart's own phrase flags: the chord an
+// entry names carries the flag, comes before the place asked about, and no
+// chord between the two carries it; an entry naming none has no flagged
+// chord before its place; and its number is how many flagged chords the chart
+// has up to and including the one it names. The last entry is for a place
+// past the last chord. A table one off at a phrase chord names that chord
+// itself or skips back past the phrase before it; one off at the song's first
+// chords names a chord that is not before them.
+TEST_CASE("previous_phrases names the last phrase chord before each chord, with its number") {
+    const auto is_phrase = [](const SongTimestamp& ts) { return ts.flag_sp; };
+    int named_at_phrase_chord = 0;
+    for (const std::string& path : corpus::chart_paths()) {
+        CAPTURE(path);
+        const Song& song = corpus::song(path, ChartReading{});
+        const std::vector<SongTimestamp>& seq = song.sequence;
+        const std::vector<core::PreviousPhrase> table = core::previous_phrases(song);
+        REQUIRE(table.size() == seq.size() + 1);
+        // How many flagged chords the chart has up to and including index k.
+        std::vector<int> flagged_through(seq.size(), 0);
+        int flagged = 0;
+        for (std::size_t k = 0; k < seq.size(); ++k) {
+            if (is_phrase(seq[k])) ++flagged;
+            flagged_through[k] = flagged;
+        }
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            CAPTURE(i);
+            const core::PreviousPhrase& p = table[i];
+            const auto asked = seq.begin() + static_cast<std::ptrdiff_t>(i);
+            if (!p.chord) {
+                CHECK(std::none_of(seq.begin(), asked, is_phrase));
+                CHECK(p.ordinal == 0);
+                continue;
+            }
+            const std::ptrdiff_t j = p.chord - seq.data();
+            REQUIRE(j >= 0);
+            REQUIRE(static_cast<std::size_t>(j) < i);
+            CHECK(p.chord->flag_sp);
+            CHECK(std::none_of(seq.begin() + j + 1, asked, is_phrase));
+            CHECK(p.ordinal == flagged_through[static_cast<std::size_t>(j)]);
+            if (i < seq.size() && seq[i].flag_sp) ++named_at_phrase_chord;
+        }
+    }
+    // A floor, so the corpus reaches the phrase-chord case: a phrase chord
+    // with an earlier phrase chord, whose entry must name that earlier one.
+    CHECK(named_at_phrase_chord > 0);
 }
 
 // The hand-made chart the two twin-end cases below read (resolution 480,

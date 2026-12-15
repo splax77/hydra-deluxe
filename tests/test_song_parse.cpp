@@ -326,6 +326,57 @@ TEST_CASE(".mid: each difficulty reads only the kick at its own pitch") {
     }
 }
 
+// Each reader starts every tick from fresh raw pads (push_timestamp). In both
+// charts below the first tick holds a red ghost, a yellow cymbal and a blue
+// accent tom, and the second tick holds one plain green tom. The second chord
+// must hold that one note and nothing the first tick left behind: no other
+// lane, no ghost or accent, no cymbal. Chord::code spells a chord one
+// character per lane, in KRYBG order: "." an empty lane, n/g/a a normal,
+// ghost or accent note, upper case a cymbal.
+TEST_CASE(".mid and .chart: a tick's chord holds none of the tick before's notes or marks") {
+    SUBCASE(".mid") {
+        using namespace testmidi;
+        // Expert: 97 red, 98 yellow, 99 blue, 100 the fourth pad; 111 and 112
+        // the blue and green tom markers. Velocity 1 is a ghost and 127 an
+        // accent once the dynamics tag is read.
+        const std::vector<uint8_t> data = smf_drums(concat({
+            track_name("PART DRUMS"),
+            text_event("[ENABLE_CHART_DYNAMICS]"),
+            note_on(111, 100),                  // tick 0: blue is a tom
+            note_on(97, 1),                     // red ghost
+            note_on(98, 100),                   // yellow, a cymbal (no tom marker)
+            note_on(99, 127),                   // blue accent
+            after(480, note_off(111)),          // tick 480
+            note_on(112, 100),                  // green is a tom
+            note_on(100, 100),                  // plain green
+            end_of_track(),
+        }));
+        const Song song = load_songbytes_mid(data, ChartReading{});
+        REQUIRE(song.sequence.size() == 2);
+        // The first tick really carried all three marks, so the second
+        // chord's check below has something to leave behind.
+        CHECK(song.sequence[0].chord.code() == ".gNa.");
+        CHECK(song.sequence[1].timecode.ticks() == 480);
+        CHECK(song.sequence[1].chord.count() == 1);
+        CHECK(song.sequence[1].chord.code() == "....n");
+    }
+    SUBCASE(".chart") {
+        // N 1 to 4 are red, yellow, blue and the fourth pad; N 40 a red
+        // ghost, N 36 a blue accent, N 66 the yellow cymbal marker.
+        const std::vector<uint8_t> data = testchart::chart_bytes(testchart::section(
+            "ExpertDrums", testchart::line(0, "N 1 0") + testchart::line(0, "N 40 0") +
+                               testchart::line(0, "N 2 0") + testchart::line(0, "N 66 0") +
+                               testchart::line(0, "N 3 0") + testchart::line(0, "N 36 0") +
+                               testchart::line(192, "N 4 0")));
+        const Song song = load_songbytes_chart(data, ChartReading{});
+        REQUIRE(song.sequence.size() == 2);
+        CHECK(song.sequence[0].chord.code() == ".gNa.");
+        CHECK(song.sequence[1].timecode.ticks() == 192);
+        CHECK(song.sequence[1].chord.count() == 1);
+        CHECK(song.sequence[1].chord.code() == "....n");
+    }
+}
+
 TEST_CASE(".chart: [Events] section markers become practice sections") {
     const std::vector<uint8_t> data = testchart::chart_bytes(
         testchart::section("Events",

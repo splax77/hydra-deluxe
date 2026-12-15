@@ -7,6 +7,8 @@
 #define HYDRA_STORE_LIBRARY_FILE_H
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 struct sqlite3;
 
@@ -20,6 +22,10 @@ inline constexpr const char* kOldestConvertibleVersion = "2.2.0";
 enum class LibraryFileKind {
     Fresh,        // no file, an empty file, or SQLite's in-memory name
     Current,      // this build's layout (profiles, records, record_paths)
+    // the layout before the scan stored what it read from a folder chart's
+    // song.ini: its charts table lacks kSongIniColumnList, which the open adds
+    // in place
+    LacksSongIniColumns,
     // the layout before results were saved per Safe paths setting: its
     // profiles table lacks kSafePathsColumn, which the open rebuilds the
     // table to hold
@@ -55,6 +61,33 @@ LibraryFileKind classify_library_file(const std::string& dbpath);
 // cannot read the table's columns it answers true, so the add runs and
 // SQLite's own failure reaches the open.
 bool charts_table_lacks_album(sqlite3* db);
+
+// The charts table's columns that hold what the scan read from a folder
+// chart's song.ini (ChartLibraryEntry::drum_keys and ini_path, in
+// record_store.h), as the store's library column list ends with them
+// (record_store.cpp checks the two agree).
+inline constexpr const char* kSongIniColumnList = "five_lane_drums, pro_drums, ini_path";
+
+// Each kSongIniColumnList name on its own, in the list's order.
+inline std::vector<std::string> song_ini_column_names() {
+    std::vector<std::string> out;
+    std::string_view rest = kSongIniColumnList;
+    while (!rest.empty()) {
+        const size_t comma = rest.find(',');
+        std::string_view name = rest.substr(0, comma);
+        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+        out.emplace_back(name);
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+    }
+    return out;
+}
+
+// Whether the open file's charts table exists without every kSongIniColumnList
+// column, the one test classify_library_file names LacksSongIniColumns by. The
+// store's set-up asks it on its own handle for every kind older than Current,
+// as it asks charts_table_lacks_album, and it answers a file with no charts
+// table, or one SQLite cannot read, the way that test does.
+bool charts_table_lacks_song_ini(sqlite3* db);
 
 // The profiles table's early-fill window column (store::Lens::efill_window_ms),
 // by the name the store's lens column list gives it (record_store.cpp checks
