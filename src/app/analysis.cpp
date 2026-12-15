@@ -591,7 +591,11 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
                 ReadNote note;
                 try {
                     auto it = cache.find(pc.notes_path);
-                    if (it != cache.end() && sig_unchanged(it->second.sig, pc.sig)) {
+                    // A folder chart's stored entry without keys (a click's
+                    // reidentify_chart empties them) is read again, so this
+                    // scan fills them.
+                    if (it != cache.end() && sig_unchanged(it->second.sig, pc.sig) &&
+                        (pc.kind != ChartKind::Folder || it->second.drum_keys)) {
                         // The stored entry, with where the walk found it now.
                         ScanItem item = it->second;
                         item.notespath = pc.notes_path;
