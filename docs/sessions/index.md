@@ -694,10 +694,11 @@
 - 2026-12-14 2b49ce48 Hydra safe paths default (2026-12-14) | analysis-settings, path-builder, settings-files, release, tests | Safe paths is now on by default, and release 3.6.0 was published on GitHub; the session ended with a question to the user that was not answered.
 - 2026-12-14 acc30e4f Judgement mode in Stage Tour (2026-12-14) | timing-step, score-categories, lane, chart | The session answered the three questions from the Stage Tour reference page and the game's code, and the user's last message led to a plain restatement of the rule.
 - 2026-12-14 457a6dcf Stage Tour charts for Clone Hero (2026-12-14) | clone-hero, chart, drum-track, docs | The session ended with 95 converted Stage Tour songs in the Clone Hero songs folder, and the vocals layout merged into the Stage Tour docs as commit c12c9de99, which is not pushed. [write-back]
-- 2026-12-14 78783919 Stage tour code documentation (2026-12-14) | docs, agents, drum-track, lane | The session ended after both reading waves, with a handoff written for the next session and no page of the docs changed yet.
-- 2026-12-14 5b9b078b Stage tour docs merge handoff (2026-12-14) | docs, review, agents | The seven Stage Tour docs pages were written, reviewed and merged into main, and main was pushed to origin; the session ended with the Hydra worktrees removed.
-- 2026-12-14 ce88d7a4 Random text above activation list (2026-12-14) | path, measure, release, tests | Release 3.6.1 was published on GitHub, with the Paths tab's end label back under the timeline's right end.
-- 2026-12-14 2a1bdb5f Marigold by periphery disco flip (2026-12-14) | disco-flip, clone-hero, fill-rule, release, installer, review | The session ended with Hydra 3.6.2 published on GitHub, with disco markers read by the Clone Hero 1.1 rule by default and by the 1.0 rule under the 1.0 rules setting.
+- 2026-12-14 78783919 Stage tour code documentation (2026-12-14) | docs, agents, drum-track, lane | The session ended after both reading waves, with a handoff written for the next session and no page of the docs changed yet. [stale]
+- 2026-12-14 5b9b078b Stage tour docs merge handoff (2026-12-14) | docs, review, agents | The seven Stage Tour docs pages were written, reviewed and merged into main, and main was pushed to origin; the session ended with the Hydra worktrees removed. [stale]
+- 2026-12-14 ce88d7a4 Random text above activation list (2026-12-14) | path, measure, release, tests | Release 3.6.1 was published on GitHub, with the Paths tab's end label back under the timeline's right end. [stale]
+- 2026-12-14 2a1bdb5f Marigold by periphery disco flip (2026-12-14) | disco-flip, clone-hero, fill-rule, release, installer, review | The session ended with Hydra 3.6.2 published on GitHub, with disco markers read by the Clone Hero 1.1 rule by default and by the 1.0 rule under the 1.0 rules setting. [stale]
+- 2026-12-14 093e008e Preview flickering on setting changes (2026-12-14) | preview, result-status, release, planning, agents | Ended with release 3.6.4 published, after the Preview fix and the Stage Tour stamp fix were merged to main. The 95 saved Stage Tour results read Stale once.
 
 ## Proposed tags
 
