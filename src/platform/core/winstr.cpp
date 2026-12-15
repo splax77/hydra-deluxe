@@ -204,6 +204,24 @@ bool is_directory_utf8(const std::string& utf8_path) {
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
+namespace {
+
+// One entry from one find record. list_dir and file_entry both build their
+// entries here, so a file read on its own and the same file in its folder's
+// listing come out alike.
+DirEntry entry_from_find(const WIN32_FIND_DATAW& fd) {
+    DirEntry e;
+    e.name = wide_to_utf8(fd.cFileName);
+    e.is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    // The find record's own size, not open_handle_size_bytes: decision D39.
+    e.size = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+    e.mtime = (static_cast<uint64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32) |
+              fd.ftLastWriteTime.dwLowDateTime;
+    return e;
+}
+
+}  // namespace
+
 std::vector<DirEntry> list_dir(const std::string& dir_utf8) {
     std::vector<DirEntry> out;
     // The pattern is built before win32_path so the prefix rule sees its full
@@ -213,19 +231,27 @@ std::vector<DirEntry> list_dir(const std::string& dir_utf8) {
     HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return out;
     do {
-        const std::wstring name = fd.cFileName;
+        const std::wstring_view name = fd.cFileName;
         if (name == L"." || name == L"..") continue;
-        DirEntry e;
-        e.name = wide_to_utf8(name);
-        e.is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        // The listing's own size, not open_handle_size_bytes: decision D39.
-        e.size = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
-        e.mtime = (static_cast<uint64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32) |
-                  fd.ftLastWriteTime.dwLowDateTime;
-        out.push_back(std::move(e));
+        out.push_back(entry_from_find(fd));
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     return out;
+}
+
+std::optional<DirEntry> file_entry(const std::string& path_utf8) {
+    // The path itself, with no wildcard, so the search matches only that one
+    // name and hands back its record, the one a listing of its folder holds.
+    // No file name holds * or ?, so such a path names no one file. A \\?\ or
+    // \\.\ prefix (both four characters) is not a wildcard.
+    const std::wstring path = win32_path(path_utf8);
+    const size_t from = has_namespace_prefix(path) ? kLongPrefix.size() : 0;
+    if (path.find_first_of(L"*?", from) != std::wstring::npos) return std::nullopt;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(path.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return std::nullopt;
+    FindClose(h);
+    return entry_from_find(fd);
 }
 
 std::string exe_path_utf8() {

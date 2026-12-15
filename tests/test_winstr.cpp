@@ -22,6 +22,7 @@
 #include "core/winstr.h"
 #include "source_tree.h"
 #include "temp_util.h"
+#include "testdata_dirs.h"
 
 namespace {
 
@@ -159,6 +160,66 @@ TEST_CASE("file_size_bytes matches a small file's bytes and throws for a missing
     TempFile missing("file_size_missing_does_not_exist", ".bin");
     CHECK_THROWS_AS(hydra::file_size_bytes(missing.path), std::runtime_error);
     CHECK_THROWS_AS(hydra::read_file_bytes(missing.path), std::runtime_error);
+}
+
+// A file read on its own must give the record its folder's listing gives, so a
+// check that reads one file sees the same size and time a full scan stored.
+TEST_CASE("file_entry gives every test-chart file the entry its folder's listing gives") {
+    std::vector<std::string> folders{corpus::root()};
+    size_t files = 0;
+    while (!folders.empty()) {
+        const std::string folder = folders.back();
+        folders.pop_back();
+        for (const hydra::DirEntry& listed : hydra::list_dir(folder)) {
+            const std::string path = hydra::join_folder(folder, listed.name);
+            if (listed.is_dir) {
+                folders.push_back(path);
+                continue;
+            }
+            ++files;
+            INFO(path);
+            const std::optional<hydra::DirEntry> alone = hydra::file_entry(path);
+            if (!alone) {
+                FAIL_CHECK("file_entry found nothing for a listed file");
+                continue;
+            }
+            CHECK(alone->name == listed.name);
+            CHECK_FALSE(alone->is_dir);
+            CHECK(alone->size == listed.size);
+            CHECK(alone->mtime == listed.mtime);
+        }
+    }
+    REQUIRE(files > 0);  // the walk reached the corpus at all
+}
+
+// Nothing is found for a missing file or a missing folder. A file that grows
+// reads its new size, the one file_size_bytes (the size owner) gives, so the
+// answer is read fresh each call. A wildcard that would match the file still
+// finds nothing, since no one file has that name.
+TEST_CASE("file_entry: nothing for a missing file or folder, the new size after a file grows") {
+    TempFile missing("file_entry_missing", ".bin");
+    CHECK_FALSE(hydra::file_entry(missing.path).has_value());
+    CHECK_FALSE(
+        hydra::file_entry(testtemp::temp_path("file_entry_no_folder", "") + "\\notes.mid").has_value());
+
+    TempFile grows("file_entry_grows", ".bin");
+    testtemp::write_bytes(grows.path, testtemp::bytes_of("12345"));
+    const std::optional<hydra::DirEntry> before = hydra::file_entry(grows.path);
+    REQUIRE(before.has_value());
+    CHECK(before->size == hydra::file_size_bytes(grows.path));
+
+    std::FILE* f = hydra::fopen_utf8(grows.path, L"ab");
+    REQUIRE(f != nullptr);
+    std::fwrite("678", 1, 3, f);
+    std::fclose(f);
+    const std::optional<hydra::DirEntry> after = hydra::file_entry(grows.path);
+    REQUIRE(after.has_value());
+    CHECK(after->size != before->size);
+    CHECK(after->size == hydra::file_size_bytes(grows.path));
+
+    const std::string wildcard =
+        hydra::join_folder(hydra::parent_folder(grows.path), "hydra_test_file_entry_grows_*");
+    CHECK_FALSE(hydra::file_entry(wildcard).has_value());
 }
 
 TEST_CASE("trim_trailing_separators: drops every slash or backslash at the end, and only there") {
