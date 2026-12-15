@@ -67,7 +67,8 @@ const char* const kTiedFile = "fixture:tied";
 // analyzes it, and kTiedFile as test::tied_variant_record(), filed under the
 // settings it is asked for.
 AnalysisResult fixture_analyzer(const std::string& path, const AnalysisSettings& settings,
-                                const std::function<void(float)>& on_progress) {
+                                const std::function<void(float)>& on_progress,
+                                const std::optional<hydra::ChartDrumKeys>&) {
     if (path != kTiedFile) return analyze_chart_file(path, settings, on_progress);
     HydraRecord record = test::tied_variant_record();
     record.sp_cap = settings.sp_cap;
@@ -277,7 +278,8 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
         ++errors;
     };
     callbacks.analyze = fixture_analyzer;
-    run_batch(plan_batch(library, {}), run, store, batch_worker_count(), callbacks);
+    run_batch(plan_batch(library, {}), run, store, batch_worker_count(), BatchItems::StoredLibrary,
+              callbacks);
     REQUIRE(errors == 0);
 
     report::ReportOptions options = fixture_options(4);

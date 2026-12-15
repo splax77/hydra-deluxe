@@ -169,7 +169,8 @@ struct ViewLatch {
         hydra::ui::set_view_analyzer_for_test,
         [open = open, entered = entered](const std::string& path,
                                          const hydra::app::AnalysisSettings& settings,
-                                         const std::function<void(float)>& on_progress) {
+                                         const std::function<void(float)>& on_progress,
+                                         const std::optional<hydra::ChartDrumKeys>&) {
             ++*entered;
             testwait::wait_until([&open] { return open->load(); },
                                  "the test to open the latch");
@@ -235,7 +236,8 @@ inline void run_redo_batch_over(hydra::ui::AppState& app, const std::string& sea
     const hydra::HydraRecord empty_analysis = hydra::test::empty_analysis_under(profile);
     start_redo_batch(app, [empty, empty_analysis](const std::string& path,
                                                   const hydra::app::AnalysisSettings& settings,
-                                                  const std::function<void(float)>& on_progress) {
+                                                  const std::function<void(float)>& on_progress,
+                                         const std::optional<hydra::ChartDrumKeys>&) {
         if (!empty) return hydra::app::analyze_chart_file(path, settings, on_progress);
         return hydra::app::AnalysisResult{empty_analysis, hydra::Song(192)};
     });

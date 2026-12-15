@@ -867,7 +867,8 @@ public:
     void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
 
     // One chart's files changed since the scan (D87 item 3): the library row
-    // at `notespath` takes the hash and fingerprint the files now give, and
+    // at `notespath` takes the hash and fingerprint the files now give, its
+    // drum keys and song.ini path (read from the old files) are emptied, and
     // whatever the old hash leaves unlisted is deleted, by
     // purge_charts_not_in_library, in the same transaction. A path the
     // library doesn't list changes nothing. The hash can be the row's own,

@@ -80,7 +80,8 @@ std::string stream_md5(const Md5Provider& md5, const std::string& path) {
 
 // ---- song.ini metadata -----------------------------------------------------
 //
-// The name, artist, charter, album, song_length and delay keys, read through
+// The name, artist, charter, album, song_length and delay keys, and the drum
+// keys chart_drum_keys reads, read through
 // read_song_ini_keys (the one song.ini reader, shared with the Preview's
 // delay). Its declaration in analysis.h says which lines count.
 
@@ -97,6 +98,8 @@ ChartMeta read_metadata_ini(const std::string& path) {
     if (auto it = ini.find("song_length"); it != ini.end())
         out.timing.length_ms = stated_length_ms_of_text(it->second);
     out.timing.delay_ms = ini_delay_ms(ini);
+    // The drum keys from the same map, so a batch need not open the file again.
+    out.drum_keys = chart_drum_keys(ini);
     return out;
 }
 
@@ -301,6 +304,28 @@ std::string chart_files_sig(const std::string& notespath) {
             return now ? now->sig : std::string();
         }
     return {};
+}
+
+std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path) {
+    // Each file's own entry, the same find data a listing gives it, handed to
+    // the one fingerprint rule. A folder found at either path is no file.
+    const std::optional<DirEntry> notes = file_entry(notespath);
+    const std::optional<DirEntry> ini = file_entry(ini_path);
+    if (!notes || notes->is_dir || !ini || ini->is_dir) return {};
+    return sig_of(*notes, &*ini);
+}
+
+std::optional<ChartDrumKeys> batch_known_keys(const ScanItem& item, BatchItems from) {
+    if (!item.drum_keys) return std::nullopt;
+    switch (from) {
+        case BatchItems::ThisRunsScan: return item.drum_keys;
+        case BatchItems::StoredLibrary:
+            if (item.ini_path.empty()) return std::nullopt;
+            if (!sig_unchanged(item.sig, chart_files_sig_at(item.notespath, item.ini_path)))
+                return std::nullopt;
+            return item.drum_keys;
+    }
+    return std::nullopt;
 }
 
 std::optional<ChartNow> chart_changed_since(const std::string& notespath,
@@ -588,6 +613,8 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
                         item.charter = std::move(meta.charter);
                         item.album = std::move(meta.album);
                         item.timing = meta.timing;
+                        item.drum_keys = meta.drum_keys;
+                        item.ini_path = pc.ini_path;
                         item.notespath = pc.notes_path;
                         item.rootfolder = pc.rootfolder;
                         item.sig = pc.sig;
@@ -651,8 +678,9 @@ AnalysisResult analyze_chart_file(const std::string& filepath,
 
 ChartAnalyzer chart_file_analyzer() {
     return [](const std::string& path, const AnalysisSettings& settings,
-              const std::function<void(float)>& on_progress) {
-        return analyze_chart_file(path, settings, on_progress);
+              const std::function<void(float)>& on_progress,
+              const std::optional<ChartDrumKeys>& known_keys) {
+        return analyze_chart_file(path, settings, on_progress, known_keys);
     };
 }
 
@@ -782,7 +810,7 @@ store::SongLength analysis_song_length(const std::optional<store::ChartTimingMet
 }
 
 void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
-               int worker_count, const BatchCallbacks& callbacks) {
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks) {
     const AnalysisSettings& settings = run.settings;
     const std::atomic<bool>* cancel = callbacks.cancel;
     const store::Profile& profile = run.profile;
@@ -859,9 +887,11 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
                 wr.item = item;
                 wr.rows = plan.rows[i];
                 try {
-                    AnalysisResult ar = callbacks.analyze_item
-                                            ? callbacks.analyze_item(item, settings, check_cancel)
-                                            : analyze(item.notespath, settings, check_cancel);
+                    AnalysisResult ar =
+                        callbacks.analyze_item
+                            ? callbacks.analyze_item(item, settings, check_cancel)
+                            : analyze(item.notespath, settings, check_cancel,
+                                      batch_known_keys(item, from));
                     wr.row = store::prepare_record(item.md5, profile, ar.record);
                 } catch (const AnalysisCancelled&) {
                     wr.cancelled = true;

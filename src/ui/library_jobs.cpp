@@ -641,10 +641,11 @@ void BatchJob::run() {
         analyze_ ? analyze_ : app::chart_file_analyzer();
     callbacks.analyze = [this, inner](const std::string& path,
                                       const app::AnalysisSettings& settings,
-                                      const std::function<void(float)>& on_progress) {
+                                      const std::function<void(float)>& on_progress,
+                                      const std::optional<ChartDrumKeys>& known_keys) {
         wait_while_paused();
         note_started(path);
-        return inner(path, settings, on_progress);
+        return inner(path, settings, on_progress, known_keys);
     };
     // A Stage Tour run reads each song from its install, through the batch
     // owner's analyzer, behind the same pause gate and "now analyzing" line.
@@ -672,7 +673,8 @@ void BatchJob::run() {
     // Charts whose lookup failed are asked about once more before the run
     // ends, so a finished snapshot means the tray holds the last answers.
     try {
-        app::run_batch(plan_, run_, store_, workers_, callbacks);
+        // The plan's items are library rows read back from the database.
+        app::run_batch(plan_, run_, store_, workers_, app::BatchItems::StoredLibrary, callbacks);
     } catch (const std::exception& e) {
         answer_waiting();
         finish_failed(e, app::plain_error_detail(e));
@@ -790,7 +792,8 @@ void ViewJob::run() {
                             stage_tour_->folder, stage_tour_->decrypt, stage_tour_->build_id))(song_, settings_,
                                                                                                on_progress);
                     } else {
-                        out_.analysis = analyze_(path, settings_, on_progress);
+                        // No known drum keys: a click reads the song.ini fresh.
+                        out_.analysis = analyze_(path, settings_, on_progress, std::nullopt);
                     }
                     // The owner knows Stage Tour's rule; the scan's stated
                     // length is its input, so no file is read for one.

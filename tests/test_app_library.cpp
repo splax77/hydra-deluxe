@@ -192,7 +192,8 @@ TEST_CASE("a batch result for the open chart refreshes its row, not the panel") 
     // The batch files that result; with the file gone, its analyzer hands
     // back the result the engine made from the file.
     start_redo_batch(*app, [result](const std::string&, const hydra::app::AnalysisSettings&,
-                                    const std::function<void(float)>&) { return result; });
+                                    const std::function<void(float)>&,
+                                    const std::optional<hydra::ChartDrumKeys>&) { return result; });
     wait_batch_finished(*app);
     REQUIRE(app->batch_job->snapshot().failed == 0);
 
@@ -227,7 +228,8 @@ TEST_CASE("a batch result for an open Ready chart changes its row and keeps the 
     records.changed(app->record_generation);
 
     start_redo_batch(*app, [edited](const std::string&, const hydra::app::AnalysisSettings&,
-                                    const std::function<void(float)>&) { return edited; });
+                                    const std::function<void(float)>&,
+                                    const std::optional<hydra::ChartDrumKeys>&) { return edited; });
     wait_batch_finished(*app);
     REQUIRE(app->batch_job->snapshot().failed == 0);
 
@@ -325,7 +327,8 @@ void let_through(AppState& app, ChartGate& gate, int charts) {
 // as ChartGate says. The batch stores what the engine makes of the chart.
 hydra::app::ChartAnalyzer gated_engine(std::shared_ptr<ChartGate> gate) {
     return [gate](const std::string& path, const hydra::app::AnalysisSettings& settings,
-                  const std::function<void(float)>& on_progress) {
+                  const std::function<void(float)>& on_progress,
+                  const std::optional<hydra::ChartDrumKeys>&) {
         const int turn = ++gate->started;
         wait_until(
             [&] {
@@ -854,7 +857,8 @@ namespace {
 // check (its progress callback throws once Stop is pressed).
 void start_batch_until_stopped(AppState& app) {
     start_redo_batch(app, [](const std::string&, const hydra::app::AnalysisSettings&,
-                             const std::function<void(float)>& on_progress)
+                             const std::function<void(float)>& on_progress,
+                  const std::optional<hydra::ChartDrumKeys>&)
                               -> hydra::app::AnalysisResult {
         testwait::tick_until_thrown([&] { on_progress(0.0f); }, "the test to press Stop");
     });

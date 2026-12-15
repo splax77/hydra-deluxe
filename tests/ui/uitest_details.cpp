@@ -1152,7 +1152,8 @@ struct FailingAnalyzer {
     explicit FailingAnalyzer(std::string what)
         : seam(hydra::ui::set_view_analyzer_for_test,
                [what](const std::string&, const hydra::app::AnalysisSettings&,
-                      const std::function<void(float)>&) -> hydra::app::AnalysisResult {
+                      const std::function<void(float)>&,
+                      const std::optional<hydra::ChartDrumKeys>&) -> hydra::app::AnalysisResult {
                    throw std::runtime_error(what);
                }) {}
     ScopedHook seam;

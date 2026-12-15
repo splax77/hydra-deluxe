@@ -188,7 +188,8 @@ ChartLibraryEntry midi_row_with_ini(const std::string& dir, const std::string& i
 // The real analyzer (app::analyze_chart_file), with nothing in front of it.
 hydra::app::ChartAnalyzer real_analyzer() {
     return [](const std::string& path, const AnalysisSettings& settings,
-              const std::function<void(float)>& on_progress) -> AnalysisResult {
+              const std::function<void(float)>& on_progress,
+                 const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         return hydra::app::analyze_chart_file(path, settings, on_progress);
     };
 }
@@ -199,7 +200,8 @@ hydra::app::ChartAnalyzer real_analyzer() {
 hydra::app::ChartAnalyzer real_analysis_in_turn(std::atomic<int>& started,
                                                 std::atomic<int>& released) {
     return [&started, &released](const std::string& path, const AnalysisSettings& settings,
-                                 const std::function<void(float)>& on_progress) -> AnalysisResult {
+                                 const std::function<void(float)>& on_progress,
+                 const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         const int me = started++;
         wait_until([&released, me] { return released.load() > me; }, "the test to release it");
         return hydra::app::analyze_chart_file(path, settings, on_progress);
@@ -466,7 +468,8 @@ TEST_CASE("jobs: a running batch's time left neither collapses after a group nor
     BatchJob job(plan_of(fake_charts(kCharts)), test_run(), store);
     job.set_analyzer_for_test(
         [&](const std::string&, const AnalysisSettings&,
-            const std::function<void(float)>&) -> AnalysisResult {
+            const std::function<void(float)>&,
+                   const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
             if (begun++ > 0) wait_until([&go] { return go.load(); }, "the first chart's group to land");
             AnalysisResult r = real;
             ++produced;
@@ -754,7 +757,8 @@ using SavedRows = BatchJob::SavedRows;
 // A chart that returns `real` at once.
 hydra::app::ChartAnalyzer always(const AnalysisResult& real) {
     return [&real](const std::string&, const AnalysisSettings&,
-                   const std::function<void(float)>&) -> AnalysisResult { return real; };
+                   const std::function<void(float)>&,
+                   const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult { return real; };
 }
 
 using lookuptest::same_answer;
@@ -1097,7 +1101,8 @@ constexpr size_t kChartBytes = 128 * 1024 * 1024;
 // it is committed.
 hydra::app::ChartAnalyzer analyzer_carrying_chart_bytes(const AnalysisResult& real) {
     return [&real](const std::string&, const AnalysisSettings&,
-                   const std::function<void(float)>&) -> AnalysisResult {
+                   const std::function<void(float)>&,
+                   const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         AnalysisResult r = real;
         r.song.features.assign(kChartBytes / kBlock, std::string(kBlock, 'x'));
         return r;

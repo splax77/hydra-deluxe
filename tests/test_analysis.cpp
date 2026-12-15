@@ -201,12 +201,12 @@ TEST_CASE("rescan cache reproduces the scan without reading chart files") {
 namespace {
 
 // A batch over `items` the way hydra_batch runs one: one plan from one store
-// read (D79), then that plan.
+// read (D79), then that plan, over items from the same run's scan.
 void run_planned(const std::vector<ScanItem>& items, const BatchRun& run,
                  hydra::store::RecordStore& store, bool redo, int workers,
                  const hydra::app::BatchCallbacks& callbacks = {}) {
     hydra::app::run_batch(plan_batch(items, charts_with_result(store, run, redo)), run, store,
-                          workers, callbacks);
+                          workers, hydra::app::BatchItems::ThisRunsScan, callbacks);
 }
 
 }  // namespace
@@ -546,7 +546,8 @@ TEST_CASE("run_batch: cancel stops the real searches it interrupts, and no chart
         // The real analysis. Each search waits at its first progress tick
         // for the cancel; a wait past its cap throws, which fails the chart.
         callbacks.analyze = [s](const std::string& path, const AnalysisSettings& settings,
-                                const std::function<void(float)>& on_progress) {
+                                const std::function<void(float)>& on_progress,
+                                const std::optional<hydra::ChartDrumKeys>&) {
             ++s->started;
             std::atomic<bool> held{false};
             return analyze_chart_file(path, settings, [&](float f) {
@@ -597,7 +598,8 @@ TEST_CASE("run_batch: a cancelled real search is neither a result nor a failure"
     // tick. The throw has to unwind the engine, the pather and the all-0 pass
     // without any of them catching it.
     callbacks.analyze = [&cancel](const std::string& path, const AnalysisSettings& s,
-                                  const std::function<void(float)>& on_progress) {
+                                  const std::function<void(float)>& on_progress,
+                                const std::optional<hydra::ChartDrumKeys>&) {
         return analyze_chart_file(path, s, [&](float f) {
             cancel = true;
             on_progress(f);
@@ -717,7 +719,8 @@ TEST_CASE("run_batch reports analyzed, skipped and failed itself") {
     std::atomic<int> runs{0};
     BatchCallbacks callbacks;
     callbacks.analyze = [&runs, &real](const std::string& path, const AnalysisSettings&,
-                                       const std::function<void(float)>&) -> AnalysisResult {
+                                       const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         ++runs;
         if (path == "fake_1.chart") throw std::runtime_error("fake analyzer");
         return real;
@@ -752,7 +755,8 @@ TEST_CASE("run_batch reports a failed chart once per copy, under its first copy'
     BatchCallbacks callbacks;
     std::atomic<int> runs{0};
     callbacks.analyze = [&runs](const std::string&, const AnalysisSettings&,
-                                const std::function<void(float)>&) -> AnalysisResult {
+                                const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         ++runs;
         throw std::runtime_error("fake analyzer");
     };
@@ -781,7 +785,8 @@ namespace {
 BatchCallbacks real_result_callbacks(const AnalysisResult& real) {
     BatchCallbacks callbacks;
     callbacks.analyze = [&real](const std::string&, const AnalysisSettings&,
-                                const std::function<void(float)>&) { return real; };
+                                const std::function<void(float)>&,
+                                const std::optional<hydra::ChartDrumKeys>&) { return real; };
     return callbacks;
 }
 
@@ -869,7 +874,8 @@ TEST_CASE("run_batch counts a failed save as a failed chart and goes on") {
 TEST_CASE("run_batch hands on_error the sentence its exception's kind names") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::ChartUnreadable, "x");
     };
     std::vector<std::string> sentences;
@@ -893,7 +899,8 @@ TEST_CASE("run_batch hands on_error the sentence its exception's kind names") {
 TEST_CASE("run_batch hands on_error no details line for a chart with no notes") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };
     std::vector<std::string> lines;
@@ -951,7 +958,7 @@ TEST_CASE("run_batch stores a chart with no notes, and the next batch skips it")
     CHECK(plan.skipped == 1);
     CHECK(plan.cant_analyze == 1);
     lines.clear();
-    run_batch(plan, run, store, 1, callbacks);
+    run_batch(plan, run, store, 1, BatchItems::ThisRunsScan, callbacks);
     CHECK(last.skipped == 1);
     CHECK(last.failed == 0);
     CHECK(lines.empty());
@@ -966,7 +973,8 @@ TEST_CASE("run_batch stores a chart with no notes, and the next batch skips it")
 TEST_CASE("run_batch stores nothing for a song file it can't open") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::SongFileMissing, "cannot open file: x");
     };
     BatchProgress last;
@@ -1034,7 +1042,8 @@ TEST_CASE("run_batch hands on_failure_saved the chart whose failure it stored") 
 TEST_CASE("run_batch hands on_failure_saved nothing for a failure the store does not keep") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::KindedError(hydra::ErrorKind::SongFileMissing, "cannot open file: x");
     };
     std::vector<std::string> calls;
@@ -1054,7 +1063,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing for a failure the store does
 TEST_CASE("run_batch hands on_failure_saved nothing when the failure record's save fails") {
     BatchCallbacks callbacks;
     callbacks.analyze = [](const std::string&, const AnalysisSettings&,
-                           const std::function<void(float)>&) -> AnalysisResult {
+                           const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };
     std::vector<std::string> calls;
@@ -1095,7 +1105,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing after a run fails as a whole
     BatchCallbacks& callbacks = batch.callbacks;
     // fake1 saves a real result; fake0 and fake2 are stored failures.
     callbacks.analyze = [&batch](const std::string& path, const AnalysisSettings&,
-                                 const std::function<void(float)>&) -> AnalysisResult {
+                                 const std::function<void(float)>&,
+                           const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
         if (path == "fake_1.chart") return batch.real;
         throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
     };

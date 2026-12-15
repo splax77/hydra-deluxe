@@ -79,7 +79,8 @@ std::string clip_utf8(const std::string& s, size_t max_chars) {
 }
 
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze);
+                   hydra::store::RecordStore& store, hydra::app::BatchItems from,
+                   const hydra::app::ItemAnalyzer& analyze);
 
 // The run's database and settings, in the app's names and words for each
 // setting (D114 items 9 and 23). The cap's name is the game's (app::cap_name).
@@ -158,7 +159,10 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
 
     const hydra::app::BatchPlan plan =
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
-    return run_and_report(plan, run, store, hydra::app::stage_tour_item_analyzer(std::move(songs)));
+    // The entry analyzer never reads drum keys; the items are the stored
+    // library's in any case.
+    return run_and_report(plan, run, store, hydra::app::BatchItems::StoredLibrary,
+                          hydra::app::stage_tour_item_analyzer(std::move(songs)));
 }
 
 int batch_main() {
@@ -300,13 +304,16 @@ int batch_main() {
         return hydra::app::plan_batch(scanitems, hydra::app::charts_with_result(store, run, redo));
     }();
 
-    return run_and_report(plan, run, store, {});
+    // The plan was made from this run's own scan just above.
+    return run_and_report(plan, run, store, hydra::app::BatchItems::ThisRunsScan, {});
 }
 
-// Runs `plan` and prints one line per chart and the closing counts. `analyze`
-// is run_batch's entry analyzer: empty for Clone Hero's chart files.
+// Runs `plan` and prints one line per chart and the closing counts. `from` is
+// where the plan's items came from (run_batch's argument). `analyze` is
+// run_batch's entry analyzer: empty for Clone Hero's chart files.
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze) {
+                   hydra::store::RecordStore& store, hydra::app::BatchItems from,
+                   const hydra::app::ItemAnalyzer& analyze) {
     auto started = std::chrono::steady_clock::now();
 
     // Every number printed is run_batch's: the progress for a row arrives
@@ -341,7 +348,7 @@ int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun
         std::fflush(stdout);
     };
     callbacks.analyze_item = analyze;
-    hydra::app::run_batch(plan, run, store, hydra::app::batch_worker_count(), callbacks);
+    hydra::app::run_batch(plan, run, store, hydra::app::batch_worker_count(), from, callbacks);
 
     double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
