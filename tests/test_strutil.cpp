@@ -68,7 +68,7 @@ TEST_CASE("strutil: trim_view strips exactly the bytes is_ascii_space names") {
             CHECK(v.empty());
         } else {
             REQUIRE(v.size() == 1);
-            CHECK(static_cast<const void*>(v.data()) == static_cast<const void*>(one.data()));
+            CHECK(offset(v, one) == 0);
         }
         // The same byte inside a word is never touched, and on both sides of
         // one it is stripped exactly when it is a space.
