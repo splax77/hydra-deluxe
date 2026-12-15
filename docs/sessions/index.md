@@ -697,6 +697,7 @@
 - 2026-12-14 78783919 Stage tour code documentation (2026-12-14) | docs, agents, drum-track, lane | The session ended after both reading waves, with a handoff written for the next session and no page of the docs changed yet.
 - 2026-12-14 5b9b078b Stage tour docs merge handoff (2026-12-14) | docs, review, agents | The seven Stage Tour docs pages were written, reviewed and merged into main, and main was pushed to origin; the session ended with the Hydra worktrees removed.
 - 2026-12-14 ce88d7a4 Random text above activation list (2026-12-14) | path, measure, release, tests | Release 3.6.1 was published on GitHub, with the Paths tab's end label back under the timeline's right end.
+- 2026-12-14 2a1bdb5f Marigold by periphery disco flip (2026-12-14) | disco-flip, clone-hero, fill-rule, release, installer, review | The session ended with Hydra 3.6.2 published on GitHub, with disco markers read by the Clone Hero 1.1 rule by default and by the 1.0 rule under the 1.0 rules setting.
 
 ## Proposed tags
 
