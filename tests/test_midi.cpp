@@ -320,6 +320,48 @@ TEST_CASE("midi: sysex and skipped metas do not lose time") {
     CHECK(event_view(mid) == expected);
 }
 
+TEST_CASE("midi: each channel status takes its own number of data bytes") {
+    // Every delta is 0 and every second data byte is not 0. A status that
+    // took one data byte too few would read its second data byte as the next
+    // delta, and one that took one too many would eat the next delta and
+    // read the next status byte as a delta; either way the closing note_on
+    // moves off tick 0 or is lost. The reader keeps only note_on and
+    // note_off, so those two show their own data bytes, and the closing
+    // note_on shows the other five statuses took theirs.
+    const std::vector<uint8_t> channel_events = {
+        0x00, 0x80, 0x3C, 0x40,   // note_off note 60 vel 64
+        0x00, 0x90, 0x3D, 0x41,   // note_on note 61 vel 65
+        0x00, 0xA0, 0x3E, 0x42,   // aftertouch: two data bytes
+        0x00, 0xB0, 0x07, 0x43,   // control change: two data bytes
+        0x00, 0xE0, 0x01, 0x44,   // pitch bend: two data bytes
+        0x00, 0xC0, 0x05,         // program change: one data byte
+        0x00, 0xD0, 0x30,         // channel pressure: one data byte
+        0x00, 0x90, 0x60, 0x64,   // closing note_on note 96 vel 100
+        0x00, 0xFF, 0x2F, 0x00,   // end of track
+    };
+    // A system-common status (0xF1, a time-code quarter frame) is not a
+    // channel status, so the reader has no length to resync on and stops:
+    // the note_on after it is not read.
+    const std::vector<uint8_t> system_common = {
+        0x00, 0x90, 0x60, 0x64,   // note_on note 96 vel 100
+        0x00, 0xF1, 0x10,         // system common
+        0x00, 0x90, 0x61, 0x5A,   // note_on note 97 vel 90, past the stop
+        0x00, 0xFF, 0x2F, 0x00,   // end of track
+    };
+    hydra::MidiFile mid(testmidi::smf_tracks({channel_events, system_common}));
+    json expected = json::array({
+        json::array({
+            json::array({0, "note_off", 60, 64}),
+            json::array({0, "note_on", 61, 65}),
+            json::array({0, "note_on", 96, 100}),
+        }),
+        json::array({
+            json::array({0, "note_on", 96, 100}),
+        }),
+    });
+    CHECK(event_view(mid) == expected);
+}
+
 TEST_CASE("midi: each text event is decoded on its own, UTF-8 first, else Windows-1252") {
     using namespace testmidi;
     // A Windows-1252 track name ("Szamár", á = 0xE1), a UTF-8 text event
