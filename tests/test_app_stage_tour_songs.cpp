@@ -316,7 +316,7 @@ TEST_CASE("app stage tour: the Path Builder hands its Preview the install it ope
     const hydra::app::Settings settings = scratch_settings();
     {
         const std::unique_ptr<hydra::store::RecordStore> library =
-            hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules), "1");
+            hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules));
         const auto scanned =
             hydra::app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "1")->scan().entries;
         REQUIRE_FALSE(hydra::app::save_scan_as_library(*library, scanned).has_value());
