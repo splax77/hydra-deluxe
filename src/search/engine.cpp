@@ -708,7 +708,14 @@ private:
     }
     int32_t push_end(int32_t prev, int64_t tick, int64_t end, SpEndKind kind,
                      int64_t sqout_at = NO_TIME) {
-        ends_.push_back(EndNode{prev, tick, end, kind, sqout_at});
+        // Written field by field in the list's own slot: a step built in a
+        // temporary and then copied in makes the CPU wait on that copy.
+        EndNode& s = ends_.emplace_back();
+        s.prev = prev;
+        s.tick = tick;
+        s.end = end;
+        s.kind = kind;
+        s.sqout_at = sqout_at;
         return (int32_t)ends_.size() - 1;
     }
     // Where the path's newest step can still be squeezed out (EndNode::
@@ -1385,7 +1392,10 @@ bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
         return false;
     }
 
-    SearchPath c = p;
+    // The child is built in the caller's slot (Engine::run hands one in its
+    // next_ list), never in a local copied in afterwards.
+    SearchPath& c = *child;
+    c = p;
     c.node = e.dest;
     c.currentskips = 0;
     c.sp_bars = 0;
@@ -1415,7 +1425,6 @@ bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
 
     if (!has_value(p.skipped_e_offset)) p.skipped_e_offset = e_offset;
 
-    *child = c;
     return true;
 }
 
@@ -1465,7 +1474,9 @@ void Engine::create_deactivated_path(const SearchPath& p, SearchPath* child,
     const EdgeView e = edge(deact_edge);
     const ScoreGraphEdge* eo = eobj(deact_edge);
 
-    SearchPath c = p;
+    // Built in the caller's slot, as branch_activate builds its child.
+    SearchPath& c = *child;
+    c = p;
     c.node = e.dest;
     c.sp_bars = sq ? 1 : 0;
     c.sp_end_time = NO_TIME;
@@ -1535,8 +1546,6 @@ void Engine::create_deactivated_path(const SearchPath& p, SearchPath* child,
                                "window's deactivation edge");
 
     add_sp_points(c, sp_delta);
-
-    *child = c;
 }
 
 // --- branch_deactivate ---------------------------------------------------
@@ -2308,16 +2317,26 @@ bool Engine::run() {
         next_.reserve(cur_.size() * 2);
 
         for (size_t i = 0; i < cur_.size(); ++i) {
-            SearchPath p = cur_[i];
+            // The path is advanced in its own slot of next_, and its child is
+            // built in the slot after it, so neither is built in a local and
+            // copied in afterwards (the CPU waits on such a copy). Both slots
+            // are taken before either is referenced, so neither moves while
+            // the other is written; the end of this loop body gives back the
+            // slots of whatever did not survive.
+            const size_t at = next_.size();
+            next_.push_back(cur_[i]);
+            next_.emplace_back();
+            SearchPath& p = next_[at];
+            SearchPath& child = next_[at + 1];
             advance(p);
             if (p.node == NODE_BROKEN) return false;
 
             if (p.node < 0) {
-                next_.push_back(p);
+                next_.pop_back();
                 continue;
             }
 
-            SearchPath child;
+            bool keep_parent = false;
             bool has_child = false;
             if (node(p.node).is_sp) {
                 // Read the end this node offers before branching, as the
@@ -2343,7 +2362,7 @@ bool Engine::run() {
                         }
                     }
                 }
-                if (can_extend) next_.push_back(p);
+                keep_parent = can_extend;
             } else {
                 // Read the fill's tick before branching: a refused activation
                 // can leave p.node as NODE_BROKEN.
@@ -2361,7 +2380,7 @@ bool Engine::run() {
                     // bookkeeping, since skips count fills passed while
                     // activation was possible.
                     if (!is_pinned_fill(fill_tick)) {
-                        next_.push_back(p);
+                        keep_parent = true;
                         has_child = false;
                     }
                 } else if (!(no_skips_ && has_child &&
@@ -2377,10 +2396,16 @@ bool Engine::run() {
                     // opportunity (no branch edge, SP under kSpActivationBars, blown fill
                     // deadline) leaves currentskips alone, so the surviving path is
                     // still free to activate later and still read as 0 skips.
-                    next_.push_back(p);
+                    keep_parent = true;
                 }
             }
-            if (has_child) next_.push_back(child);
+            // next_ keeps a surviving parent before its child. A child whose
+            // parent did not survive moves into the parent's slot.
+            if (!has_child) next_.pop_back();
+            if (!keep_parent) {
+                if (has_child) next_[at] = next_[at + 1];
+                next_.pop_back();
+            }
         }
 
         cur_.swap(next_);
