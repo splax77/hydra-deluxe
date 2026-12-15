@@ -128,11 +128,7 @@ std::vector<ChartLibraryEntry> corpus_rows(size_t n) {
                                           four.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
-// An empty scratch folder for this run (testtemp::temp_dir, cleared).
-std::string empty_dir(const std::string& tag) {
-    testtemp::remove_dir(testtemp::temp_dir(tag));
-    return testtemp::temp_dir(tag);
-}
+using testtemp::empty_dir;
 
 // The scan's row for a copy of the chart `row` names, put in the empty folder
 // `dir`: its chart file and, when its folder has one, its song.ini, read back

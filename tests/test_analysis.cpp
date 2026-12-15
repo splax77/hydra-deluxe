@@ -1737,13 +1737,7 @@ TEST_CASE("Md5Hash gives RFC 1321's digests, fed whole or in pieces") {
 
 namespace {
 
-// A fresh, empty scratch folder for `tag`.
-std::string empty_dir(const std::string& tag) {
-    const std::string dir = testtemp::temp_dir(tag);
-    testtemp::remove_dir(dir);
-    std::filesystem::create_directories(hydra::os_path(dir));
-    return dir;
-}
+using testtemp::empty_dir;
 
 // A folder chart `name` under `root`: a notes.mid holding `notes` and a
 // song.ini holding `ini_lines` under [song]. The scan reads only the notes
