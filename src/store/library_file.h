@@ -7,6 +7,8 @@
 #define HYDRA_STORE_LIBRARY_FILE_H
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 struct sqlite3;
 
@@ -65,6 +67,20 @@ bool charts_table_lacks_album(sqlite3* db);
 // record_store.h), as the store's library column list ends with them
 // (record_store.cpp checks the two agree).
 inline constexpr const char* kSongIniColumnList = "five_lane_drums, pro_drums, ini_path";
+
+// Each kSongIniColumnList name on its own, in the list's order.
+inline std::vector<std::string> song_ini_column_names() {
+    std::vector<std::string> out;
+    std::string_view rest = kSongIniColumnList;
+    while (!rest.empty()) {
+        const size_t comma = rest.find(',');
+        std::string_view name = rest.substr(0, comma);
+        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+        out.emplace_back(name);
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+    }
+    return out;
+}
 
 // Whether the open file's charts table exists without every kSongIniColumnList
 // column, the one test classify_library_file names LacksSongIniColumns by. The

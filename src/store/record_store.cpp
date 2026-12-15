@@ -295,20 +295,6 @@ static_assert(count_list_names(kSongIniColumnList) ==
                   static_cast<int>(sizeof(kSongIniColumnTypes) / sizeof(kSongIniColumnTypes[0])),
               "every kSongIniColumnList column has its type in kSongIniColumnTypes");
 
-// Each kSongIniColumnList name on its own, in the list's order.
-std::vector<std::string> song_ini_column_names() {
-    std::vector<std::string> out;
-    std::string_view rest = kSongIniColumnList;
-    while (!rest.empty()) {
-        const size_t comma = rest.find(',');
-        std::string_view name = rest.substr(0, comma);
-        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        out.emplace_back(name);
-        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
-    }
-    return out;
-}
-
 // Each kSongIniColumnList column with its type, as set_up_schema declares it
 // on a new charts table and add_song_ini_columns adds it to an older file's.
 std::vector<std::string> song_ini_columns_sql() {

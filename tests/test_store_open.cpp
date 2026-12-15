@@ -164,20 +164,6 @@ const ScannedChart& scanned_chart() {
     return found;
 }
 
-// The names kSongIniColumnList lists, one each.
-std::vector<std::string> song_ini_column_names() {
-    std::vector<std::string> out;
-    std::string_view rest = kSongIniColumnList;
-    while (!rest.empty()) {
-        const size_t comma = rest.find(',');
-        std::string_view name = rest.substr(0, comma);
-        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        out.emplace_back(name);
-        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
-    }
-    return out;
-}
-
 // The scanned chart's record, filed under its own song id and `profile`.
 PreparedRecord scanned_record(const Profile& profile) {
     return prepare_record(scanned_chart().row.md5, profile, scanned_chart().record);

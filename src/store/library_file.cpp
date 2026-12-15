@@ -3,7 +3,6 @@
 #include <sqlite3.h>
 
 #include <set>
-#include <string_view>
 
 #include "core/winstr.h"
 #include "store/record_store.h"
@@ -71,14 +70,8 @@ bool lacks_album(TableProbe& probe, const std::set<std::string>& tables) {
 // Reads false when SQLite fails; the caller asks probe.failed().
 bool lacks_song_ini(TableProbe& probe, const std::set<std::string>& tables) {
     if (!tables.count("charts")) return false;
-    std::string_view rest = kSongIniColumnList;
-    while (!rest.empty()) {
-        const size_t comma = rest.find(',');
-        std::string_view name = rest.substr(0, comma);
-        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
-        if (!probe.has_column("charts", std::string(name).c_str())) return true;
-        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
-    }
+    for (const std::string& name : song_ini_column_names())
+        if (!probe.has_column("charts", name.c_str())) return true;
     return false;
 }
 

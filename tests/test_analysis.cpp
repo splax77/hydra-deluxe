@@ -1995,11 +1995,14 @@ TEST_CASE("run_batch as the stored library saves the result the row or the file 
     }
     SUBCASE("the notes file rewritten to another size: the row's keys are not used") {
         std::ifstream in(hydra::os_path(row.notespath), std::ios::binary);
-        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                   std::istreambuf_iterator<char>());
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         in.close();
-        bytes.push_back('\n');
-        testtemp::write_bytes(row.notespath, bytes);
+        // One more space before the first note line's '=': the reader trims the
+        // tick there, so the chart reads the same from a file one byte longer.
+        const size_t first_note = text.find(" = N ");
+        REQUIRE(first_note != std::string::npos);
+        text.insert(first_note, 1, ' ');
+        testtemp::write_bytes(row.notespath, testtemp::bytes_of(text));
         CHECK(stored_paths(row, BatchItems::StoredLibrary) == five_result);
     }
     SUBCASE("a row with keys and no song.ini path: the result follows the file") {
