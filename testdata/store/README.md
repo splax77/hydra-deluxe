@@ -182,3 +182,19 @@ It holds 3 records and 7 `record_paths` rows:
 | Limbo | `bef0759746740f9c1045f64e9a5a2938` | 1 | 6 | 1,375 | `(No activations.)` | 315,350 | 0 |
 
 The `charts` table and the `meta` table are empty. `hydra_batch` given folder arguments leaves the library alone, so it never writes a `charts` row. The file still has the `charts` table, without an `album` column, which is what makes `classify_library_file` read it as `LacksAlbumColumn`.
+
+## v3.6.4_library.db
+
+This file is what the 3.6.4 code's `hydra_batch` wrote. Its `charts` table has that release's ten columns and none of the scan's `song.ini` columns (`five_lane_drums`, `pro_drums`, `ini_path`). So opening it in a build that has them is the upgrade a 3.6.4 user's first launch makes. Test A4 of the speed-fix plan seeds one `charts` row into a copy of it by SQL and checks that the open adds the three columns and keeps the row.
+
+| File | Code | Commit | Bytes |
+|---|---|---|---|
+| `v3.6.4_library.db` | main after the 3.6.4 release | `4ab11d9aa` | 77,824 |
+
+It was made on 2026-12-14 from the 98 charts in `testdata\input`. `hydra_batch` was built from `4ab11d9aa` in its own detached checkout. It was copied, with its two `mimalloc` files, into an empty folder that held no `hydra_settings.ini`, no `hydra_rules.ini` and no `hydra.db`, so the run used the default settings and rules. The command ran from that folder:
+
+```
+hydra_batch.exe --db <worktree>\testdata\store\v3.6.4_library.db <repo>\testdata\input
+```
+
+It printed `98 analyzed · 0 failed · 0 skipped`. The `charts` and `meta` tables are empty, because `hydra_batch` given folder arguments leaves the library alone. The file holds one `profiles` row, 98 `records` rows and 374 `record_paths` rows.
