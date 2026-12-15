@@ -96,6 +96,13 @@ inline void remove_dir(const std::string& utf8_dir) {
     std::filesystem::remove_all(hydra::os_path(utf8_dir), ec);
 }
 
+// An empty scratch folder for this run: temp_dir, cleared of whatever an
+// earlier run left in it.
+inline std::string empty_dir(const std::string& tag) {
+    remove_dir(temp_dir(tag));
+    return temp_dir(tag);
+}
+
 // Writes `data` to `path` byte for byte, replacing the file. The one writer
 // for a test's binary fixture files; a text file goes through
 // audiochart::write_text_file.

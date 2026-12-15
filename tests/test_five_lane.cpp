@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -383,6 +384,65 @@ TEST_CASE("five-lane all-toms: pro_drums = True or 1 keeps the reader's cymbals"
     CHECK(chord_codes(load_songpath(path, kPro)) == kNoProCymbals);
     song_folder("all_toms_pro_key", "notes.mid", no_pro_mid(), "pro_drums = 1\n");
     CHECK(chord_codes(load_songpath(path, kPro)) == kNoProCymbals);
+}
+
+// ---- keys the caller already knows ------------------------------------------
+//
+// A caller that has read a chart's song.ini keys already passes them to the
+// loader, which then reads them and not the file (load_songpath_reading).
+
+namespace {
+
+const ChartDrumKeys kFiveLaneKey{true, false};
+const ChartDrumKeys kNeitherKey{};
+
+Song load_known(const std::string& path, const std::optional<ChartDrumKeys>& known) {
+    return load_songpath(path, kPro, core::default_rules(), kTestFillRule, known);
+}
+
+}  // namespace
+
+TEST_CASE("five-lane known keys: a .mid follows the keys passed in, not its song.ini") {
+    // The song.ini says no, the caller's keys say yes: the five-lane branch.
+    const std::string path = song_folder("known_mid", "notes.mid", no_pro_mid(),
+                                         "five_lane_drums = False\n");
+    CHECK(chord_codes(load_known(path, kFiveLaneKey)) == kNoProFiveLane);
+    // With no keys passed the loader reads the song.ini, which says no.
+    CHECK(chord_codes(load_known(path, std::nullopt)) == kNoProToms);
+
+    // The other way round: the song.ini says yes, the caller's keys say
+    // neither, so the passed keys win again.
+    song_folder("known_mid", "notes.mid", no_pro_mid(), "five_lane_drums = True\n");
+    CHECK(chord_codes(load_known(path, kNeitherKey)) == kNoProToms);
+    CHECK(chord_codes(load_known(path, std::nullopt)) == kNoProFiveLane);
+}
+
+TEST_CASE("five-lane known keys: a .chart follows the keys passed in, not its song.ini") {
+    // Probe E's shape, as in "five_lane_drums alone makes a four-pad chart's
+    // yellow and N 4 cymbals" above, with the song.ini saying no.
+    const std::string path = song_folder("known_chart", "notes.chart",
+                                         expert_drums_chart("  0 = N 2 0\n  480 = N 3 0\n  960 = N 4 0\n"),
+                                         "five_lane_drums = False\n");
+    CHECK(chord_codes(load_known(path, kFiveLaneKey)) ==
+          std::vector<std::string>{"..N..", "...n.", "....N"});
+}
+
+TEST_CASE("five-lane known keys: a .sng or .srb ignores the keys passed in") {
+    const std::string dir = testtemp::temp_dir("five_lane_known_container");
+    // A .sng whose metadata sets neither key, given keys that say five-lane:
+    // the container's own keys win.
+    const std::string bare = dir + "\\bare.sng";
+    testtemp::write_bytes(bare, testsng::make_sng({}, {{"notes.mid", no_pro_mid()}}));
+    CHECK(chord_codes(load_known(bare, kFiveLaneKey)) == kNoProToms);
+    // A .sng whose metadata says five-lane, given keys that say neither.
+    const std::string keyed = dir + "\\keyed.sng";
+    testtemp::write_bytes(keyed, testsng::make_sng({{"five_lane_drums", "True"}},
+                                                   {{"notes.mid", no_pro_mid()}}));
+    CHECK(chord_codes(load_known(keyed, kNeitherKey)) == kNoProFiveLane);
+    // An .srb carries no keys, and the ones passed in do not add any.
+    const std::string srb = dir + "\\notes.srb";
+    testtemp::write_bytes(srb, testsrb::make_srb(testsrb::make_metadata("notes.mid"), no_pro_mid()));
+    CHECK(chord_codes(load_known(srb, kFiveLaneKey)) == kNoProToms);
 }
 
 TEST_CASE("five-lane all-toms: the two keys read yes or no by the game's bool getter") {

@@ -40,7 +40,8 @@ inline constexpr std::string_view kWantWholeNumber = "a whole number";
 
 // The whole number `text` spells, or nothing. A number is what
 // parse_finite_number reads; it must have no fractional part and fit an int.
-// Both files' whole-number keys and hydra_replay's --cap read through here.
+// Both files' whole-number keys, hydra_replay's --cap and hydra_batch's
+// --workers read through here.
 inline std::optional<int> parse_whole_number(std::string_view text) {
     const std::optional<double> d = parse_finite_number(text);
     // The parentheses keep windows.h's min and max macros off these calls.

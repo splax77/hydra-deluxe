@@ -237,7 +237,8 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
             failure = sentence;
         };
         callbacks.analyze_item = app::stage_tour_item_analyzer(std::move(songs));
-        app::run_batch(app::plan_batch({*listed}, {}), run, db, 1, callbacks);
+        app::run_batch(app::plan_batch({*listed}, {}), run, db, 1, app::BatchItems::StoredLibrary,
+                       callbacks);
         stored = db.lookup_one("song_a", run.profile);
     }
     INFO(failure);

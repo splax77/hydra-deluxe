@@ -6,6 +6,7 @@
 //     hydra_batch --db <path>        # target a specific database
 //     hydra_batch --legacy-fills     # follow Clone Hero 1.0's fill and disco-marker rules
 //     hydra_batch --rules <path>     # rule choices from this file, not the exe's hydra_rules.ini
+//     hydra_batch --workers <n>      # analyze on n threads, not app::batch_worker_count()'s
 //     hydra_batch --game stagetour --whole-library   # every song the Stage Tour install lists
 //     hydra_batch --game stagetour --song <id> [...] # just these Stage Tour songs
 //
@@ -48,6 +49,7 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/game_flag.h"  // the --game and --song flags hydra_replay shares
+#include "app/ini_errors.h"  // parse_whole_number
 #include "app/rules_file.h"
 #include "app/stagetour_library.h"
 #include "app/stagetour_song.h"
@@ -79,7 +81,21 @@ std::string clip_utf8(const std::string& s, size_t max_chars) {
 }
 
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze);
+                   hydra::store::RecordStore& store, hydra::app::BatchItems from,
+                   const hydra::app::ItemAnalyzer& analyze, int worker_count);
+
+// The flag that sets how many threads analyze the charts. It reaches
+// run_batch's pool only; the scan's own pools keep app::batch_worker_count().
+constexpr const char* kWorkersFlag = "--workers";
+
+// The line a --workers value is refused with. `typed` is the text after the
+// flag, or nothing when the flag came last. The floor of 1 is
+// run_work_pool's (app/work_pool.h).
+std::string workers_refusal(const std::optional<std::string>& typed) {
+    std::string line = std::string(kWorkersFlag) + " takes a whole number, 1 or more";
+    if (typed) line += ", not \"" + *typed + "\"";
+    return line;
+}
 
 // The run's database and settings, in the app's names and words for each
 // setting (D114 items 9 and 23). The cap's name is the game's (app::cap_name).
@@ -109,10 +125,12 @@ void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
 // app::stage_tour_item_analyzer, into Stage Tour's own database
 // (cli::run_database). A whole-library run saves the scan as Stage Tour's
 // library, as Scan library does; a run over --song ids leaves it alone.
-// `game` is the run's game, whose songs come from its install.
+// `game` is the run's game, whose songs come from its install. `worker_count`
+// is run_and_report's.
 int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode game,
                      hydra::cli::BatchScope scope, const std::vector<std::string>& song_ids,
-                     const std::optional<std::string>& dbpath, bool redo, bool legacy_fills) {
+                     const std::optional<std::string>& dbpath, bool redo, bool legacy_fills,
+                     int worker_count) {
     namespace st = hydra::stagetour;
     const st::InstallSearch install = hydra::app::find_stage_tour_install();
     if (!install.found()) {
@@ -158,7 +176,10 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
 
     const hydra::app::BatchPlan plan =
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
-    return run_and_report(plan, run, store, hydra::app::stage_tour_item_analyzer(std::move(songs)));
+    // The entry analyzer never reads drum keys; the items are the stored
+    // library's in any case.
+    return run_and_report(plan, run, store, hydra::app::BatchItems::StoredLibrary,
+                          hydra::app::stage_tour_item_analyzer(std::move(songs)), worker_count);
 }
 
 int batch_main() {
@@ -174,6 +195,7 @@ int batch_main() {
     std::vector<std::string> folder_args;
     hydra::app::GameMode game = hydra::app::GameMode::CloneHero;
     std::vector<std::string> song_args;  // Stage Tour song ids
+    std::optional<int> workers;          // --workers; nothing means the app's count
 
     for (int i = 1; i < argc; ++i) {
         const std::string& arg = args[i];
@@ -190,7 +212,18 @@ int batch_main() {
         else if (arg == kWholeLibraryFlag) whole_library = true;
         else if (arg == "--db" && i + 1 < argc) dbpath = args[++i];
         else if (arg == "--rules" && i + 1 < argc) rulespath = args[++i];
-        else if (arg.rfind("--", 0) == 0) {
+        else if (arg == kWorkersFlag) {
+            // A missing value gets this flag's line, not the unknown-option one.
+            const std::optional<std::string> typed =
+                i + 1 < argc ? std::optional<std::string>(args[++i]) : std::nullopt;
+            const std::optional<int> n =
+                typed ? hydra::app::parse_whole_number(*typed) : std::nullopt;
+            if (!n || *n < 1) {
+                std::fprintf(stderr, "%s\n", workers_refusal(typed).c_str());
+                return 2;
+            }
+            workers = *n;
+        } else if (arg.rfind("--", 0) == 0) {
             std::fprintf(stderr, "%s\n", hydra::unknown_option_line(arg).c_str());
             return 2;
         } else {
@@ -231,8 +264,10 @@ int batch_main() {
     hydra::app::Settings settings;
     if (const int code = hydra::app::load_tool_settings(settings, legacy_fills)) return code;
     if (const int code = hydra::app::load_tool_rules(rulespath, settings.rules)) return code;
+    const int worker_count = workers ? *workers : hydra::app::batch_worker_count();
     if (from_install)
-        return stage_tour_batch(settings, game, scope, song_args, dbpath, redo, legacy_fills);
+        return stage_tour_batch(settings, game, scope, song_args, dbpath, redo, legacy_fills,
+                                worker_count);
     // A whole-library run saves its scan as the library, so a chart folder it
     // cannot read stops it before the store opens, as Scan library stops
     // (D268). A run over folder arguments leaves the library alone and goes on.
@@ -300,13 +335,19 @@ int batch_main() {
         return hydra::app::plan_batch(scanitems, hydra::app::charts_with_result(store, run, redo));
     }();
 
-    return run_and_report(plan, run, store, {});
+    // The plan was made from this run's own scan just above.
+    return run_and_report(plan, run, store, hydra::app::BatchItems::ThisRunsScan, {},
+                          worker_count);
 }
 
-// Runs `plan` and prints one line per chart and the closing counts. `analyze`
-// is run_batch's entry analyzer: empty for Clone Hero's chart files.
+// Runs `plan` and prints one line per chart and the closing counts. `from` is
+// where the plan's items came from (run_batch's argument). `analyze` is
+// run_batch's entry analyzer: empty for Clone Hero's chart files.
+// `worker_count` is run_batch's: --workers when given, else
+// app::batch_worker_count().
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze) {
+                   hydra::store::RecordStore& store, hydra::app::BatchItems from,
+                   const hydra::app::ItemAnalyzer& analyze, int worker_count) {
     auto started = std::chrono::steady_clock::now();
 
     // Every number printed is run_batch's: the progress for a row arrives
@@ -341,7 +382,7 @@ int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun
         std::fflush(stdout);
     };
     callbacks.analyze_item = analyze;
-    hydra::app::run_batch(plan, run, store, hydra::app::batch_worker_count(), callbacks);
+    hydra::app::run_batch(plan, run, store, worker_count, from, callbacks);
 
     double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();

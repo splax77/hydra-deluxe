@@ -44,6 +44,9 @@ struct ChartMeta {
     std::string charter;
     std::string album;
     store::ChartTimingMeta timing;
+    // A folder chart's song.ini drum keys (chart_drum_keys); empty for a .sng
+    // or .srb, whose keys the loader reads from its own metadata.
+    std::optional<ChartDrumKeys> drum_keys;
 };
 
 // One chart's names and timing, read from its files through the same three
@@ -109,6 +112,13 @@ std::string hash_chart_file(const std::string& path);
 // click that finds an edited chart stores it with the new hash
 // (RecordStore::reidentify_chart).
 std::string chart_files_sig(const std::string& notespath);
+
+// The same fingerprint for a folder chart whose song.ini path is already
+// known (a library row's ini_path), read from the two files' own entries
+// (file_entry) instead of a folder listing. Empty when either file is gone.
+// batch_known_keys asks it; chart_files_sig stays the answer when the
+// song.ini is not known.
+std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path);
 
 // What a chart's files are now, when they are not what a library row stored.
 struct ChartNow {
@@ -188,10 +198,13 @@ struct AnalysisResult {
 };
 // on_progress, if set, is called from the calling thread with a monotonic 0..1
 // fraction as the search sweeps the chart — for a single-chart progress bar.
-// It may throw AnalysisCancelled to stop the search.
+// It may throw AnalysisCancelled to stop the search. known_keys, if set, are
+// the chart's song.ini drum keys the caller already holds; the loader
+// (load_songpath_reading) says when it uses them.
 AnalysisResult analyze_chart_file(const std::string& filepath,
                                   const AnalysisSettings& settings,
-                                  const std::function<void(float)>& on_progress = {});
+                                  const std::function<void(float)>& on_progress = {},
+                                  const std::optional<ChartDrumKeys>& known_keys = std::nullopt);
 
 // Thrown out of a search's progress callback to stop a cancelled analysis.
 // It does not derive from std::exception, so no catch (const std::exception&)
@@ -207,10 +220,39 @@ struct AnalysisCancelled {};
 std::function<void(float)> stop_on_cancel(const std::atomic<bool>* cancel);
 
 // Analyzes one chart file. analyze_chart_file is the real one; run_batch
-// takes another from a test.
+// takes another from a test. known_keys are the chart's song.ini drum keys
+// when the caller already holds them (run_batch passes batch_known_keys'
+// answer; a click passes none, so it reads fresh). An analyzer that wraps
+// another hands them on.
 using ChartAnalyzer = std::function<AnalysisResult(
     const std::string& path, const AnalysisSettings& settings,
-    const std::function<void(float)>& on_progress)>;
+    const std::function<void(float)>& on_progress,
+    const std::optional<ChartDrumKeys>& known_keys)>;
+
+// analyze_chart_file as a ChartAnalyzer, with the known keys it is given.
+// A function with a defaulted parameter does not convert to a ChartAnalyzer
+// by name, so every place that wants the real analyzer asks here.
+ChartAnalyzer chart_file_analyzer();
+
+// Where a batch's items came from, which decides how far their stored drum
+// keys are trusted (batch_known_keys). Every run_batch caller names one.
+enum class BatchItems {
+    // discover_charts' items from this same run: their keys were read from
+    // the files, or copied from a stored entry whose fingerprint still
+    // matched, moments ago.
+    ThisRunsScan,
+    // Library rows read back from the database: the files may have changed
+    // since the scan that wrote them.
+    StoredLibrary,
+};
+
+// The one answer to "which song.ini drum keys does analysis read this item
+// with". Nothing means the loader reads the song.ini beside the chart itself.
+// An item with no keys gets nothing. A ThisRunsScan item gets its keys. A
+// StoredLibrary item gets its keys only when it has a song.ini path and its
+// stored fingerprint still holds against chart_files_sig_at (sig_unchanged);
+// otherwise nothing.
+std::optional<ChartDrumKeys> batch_known_keys(const ScanItem& item, BatchItems from);
 
 // Analyzes one library entry, for a chart that is not a file on disk: a Stage
 // Tour song lives inside the game's package, and its entry's md5 is the id the
@@ -364,8 +406,10 @@ struct BatchCallbacks {
 // all in one callback. A chart whose failure the store remembers
 // (prepare_failed_chart) has that failure saved like a result, in the same
 // save group, and is still counted and reported as failed in this run.
+// `from` says where the plan's items came from; each chart file is analyzed
+// with batch_known_keys' answer for it. An analyze_item run ignores it.
 void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
-               int worker_count, const BatchCallbacks& callbacks = {});
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks = {});
 
 }  // namespace hydra::app
 

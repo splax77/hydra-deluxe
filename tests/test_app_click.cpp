@@ -808,7 +808,8 @@ template <class Error>
 ScopedHook failing_view_analyzer(Error error) {
     return ScopedHook(hydra::ui::set_view_analyzer_for_test,
                       [error](const std::string&, const hydra::app::AnalysisSettings&,
-                              const std::function<void(float)>&) -> hydra::app::AnalysisResult {
+                              const std::function<void(float)>&,
+                              const std::optional<hydra::ChartDrumKeys>&) -> hydra::app::AnalysisResult {
                           throw error;
                       });
 }

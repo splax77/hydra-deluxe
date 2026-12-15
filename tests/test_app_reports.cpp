@@ -446,7 +446,8 @@ namespace {
 // the chart, so the test reads the batch's snapshot while it is held.
 hydra::app::ChartAnalyzer held_analyzer(std::atomic<bool>& release) {
     return [&release](const std::string& path, const hydra::app::AnalysisSettings& settings,
-                      const std::function<void(float)>& on_progress)
+                      const std::function<void(float)>& on_progress,
+                      const std::optional<hydra::ChartDrumKeys>&)
                -> hydra::app::AnalysisResult {
         wait_until([&release] { return release.load(); }, "the test to release the batch");
         return hydra::app::analyze_chart_file(path, settings, on_progress);
