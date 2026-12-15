@@ -4,4 +4,4 @@ Hydra Deluxe 3.6.4 stops a Steam update of Stage Tour from marking your saved St
 
 **A game update no longer marks Stage Tour results Stale.** Until now, every time Steam updated Stage Tour, every song with a saved result read `Stale` in `Stage Tour` mode, although nothing in Hydra Deluxe's analysis had changed. Now a Stage Tour result reads `Stale` only when a new Hydra Deluxe release changes how Stage Tour songs are analyzed, the same way Clone Hero results work.
 
-**Analyze your Stage Tour songs once after installing.** Stage Tour results saved by 3.6.3 or earlier read `Stale` once, because they were saved in the old form. In `Stage Tour` mode, click `Analyze shown` with the search empty, or open a song to analyze it. After that, a Steam update leaves them as they are.
+**Analyze your Stage Tour songs once after installing.** Stage Tour results saved by 3.6.3 or earlier read `Stale` once, because they were saved in the old form. In `Stage Tour` mode, click `Analyze library...` with the search empty and the `All` chip on, then `Start analyzing`, or open a song to analyze it. After that, a Steam update leaves them as they are.
