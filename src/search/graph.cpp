@@ -40,6 +40,7 @@ bool sqin_end_by_phrase(int64_t end_tick, int64_t phrase_tick) {
 ScoreGraphNode* ScoreGraph::new_node(const Timecode& tc, bool is_sp) {
     node_pool_.emplace_back();
     ScoreGraphNode* n = &node_pool_.back();
+    n->pool_index = static_cast<int32_t>(node_pool_.size() - 1);
     n->timecode = tc;
     n->is_sp = is_sp;
     return n;
@@ -47,7 +48,9 @@ ScoreGraphNode* ScoreGraph::new_node(const Timecode& tc, bool is_sp) {
 
 ScoreGraphEdge* ScoreGraph::new_edge() {
     edge_pool_.emplace_back();
-    return &edge_pool_.back();
+    ScoreGraphEdge* e = &edge_pool_.back();
+    e->pool_index = static_cast<int32_t>(edge_pool_.size() - 1);
+    return e;
 }
 
 Timecode ScoreGraph::plusmeasure(const Timecode& tc, int64_t add_measures) {

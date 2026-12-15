@@ -159,10 +159,17 @@ struct ScoreGraphNode {
     ScoreGraphEdge* branch_edge = nullptr;
     bool is_sp = false;
     std::optional<Chord> chord;
+    // Where this node sits in its graph's node pool, below
+    // ScoreGraph::node_pool_size; ScoreGraph::new_node sets it. The engine
+    // looks a node up by it instead of hashing its address.
+    int32_t pool_index = -1;
 };
 
 struct ScoreGraphEdge {
     ScoreGraphNode* dest = nullptr;
+    // Where this edge sits in its graph's edge pool, below
+    // ScoreGraph::edge_pool_size; ScoreGraph::new_edge sets it.
+    int32_t pool_index = -1;
 
     int64_t notes_points = 0;
     int64_t comboscore = 0;
@@ -229,6 +236,10 @@ public:
                double early_fill_window_ms = kDefaultEarlyFillWindowMs);
 
     ScoreGraphNode* start() const { return start_; }
+    // How many nodes and edges the graph made: every pool_index is below
+    // these.
+    size_t node_pool_size() const { return node_pool_.size(); }
+    size_t edge_pool_size() const { return edge_pool_.size(); }
     std::optional<int> sp_meter_cap() const { return sp_meter_cap_; }
     const core::Rules& rules() const { return rules_; }
     // The early-fill window, in ms, every search on this graph runs under.

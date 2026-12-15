@@ -10,7 +10,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -108,32 +107,32 @@ struct Enum {
 Enum enumerate(const ScoreGraph& graph) {
     Enum en;
     en.all_backends = &graph.all_backends();
-    std::unordered_map<const ScoreGraphNode*, int32_t> node_idx;
-    std::unordered_map<const ScoreGraphEdge*, int32_t> edge_idx;
+    // Each node's and edge's index here, by its place in the graph's pool
+    // (pool_index), or -1 until it is reached.
+    std::vector<int32_t> node_idx(graph.node_pool_size(), -1);
+    std::vector<int32_t> edge_idx(graph.edge_pool_size(), -1);
     std::vector<const ScoreGraphNode*> pend_nodes;
     std::vector<const ScoreGraphEdge*> pend_edges;
 
     std::function<int32_t(const ScoreGraphNode*)> nid =
         [&](const ScoreGraphNode* n) -> int32_t {
         if (n == nullptr) return -1;
-        auto it = node_idx.find(n);
-        if (it != node_idx.end()) return it->second;
-        int32_t idx = static_cast<int32_t>(en.nodes.size());
-        node_idx[n] = idx;
+        int32_t& slot = node_idx.at(static_cast<size_t>(n->pool_index));
+        if (slot >= 0) return slot;
+        slot = static_cast<int32_t>(en.nodes.size());
         en.nodes.push_back(n);
         pend_nodes.push_back(n);
-        return idx;
+        return slot;
     };
     std::function<int32_t(const ScoreGraphEdge*)> eid =
         [&](const ScoreGraphEdge* e) -> int32_t {
         if (e == nullptr) return -1;
-        auto it = edge_idx.find(e);
-        if (it != edge_idx.end()) return it->second;
-        int32_t idx = static_cast<int32_t>(en.edges.size());
-        edge_idx[e] = idx;
+        int32_t& slot = edge_idx.at(static_cast<size_t>(e->pool_index));
+        if (slot >= 0) return slot;
+        slot = static_cast<int32_t>(en.edges.size());
         en.edges.push_back(e);
         pend_edges.push_back(e);
-        return idx;
+        return slot;
     };
 
     en.start = nid(graph.start());
@@ -151,12 +150,18 @@ Enum enumerate(const ScoreGraph& graph) {
         }
     }
 
-    // Every reachable pointer is indexed now, so each view resolves fully.
+    // Every reachable pointer is indexed now, so each view resolves fully;
+    // one that does not is a broken graph and fails here.
+    auto indexed = [](const std::vector<int32_t>& idx, int32_t pool_index) -> int32_t {
+        const int32_t i = idx.at(static_cast<size_t>(pool_index));
+        if (i < 0) throw std::logic_error("enumerate: a graph pointer was never reached");
+        return i;
+    };
     auto node_of = [&](const ScoreGraphNode* n) -> int32_t {
-        return n == nullptr ? -1 : node_idx.at(n);
+        return n == nullptr ? -1 : indexed(node_idx, n->pool_index);
     };
     auto edge_of = [&](const ScoreGraphEdge* e) -> int32_t {
-        return e == nullptr ? -1 : edge_idx.at(e);
+        return e == nullptr ? -1 : indexed(edge_idx, e->pool_index);
     };
 
     en.node_views.reserve(en.nodes.size());
