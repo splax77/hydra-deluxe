@@ -300,7 +300,7 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
     for (const store::ChartLibraryEntry& e : library) {
         const store::RecordRow record =
             store::prepare_record(e.md5, run.profile,
-                                  fixture_analyzer(e.notespath, run.settings, {}).record)
+                                  fixture_analyzer(e.notespath, run.settings, {}, {}).record)
                 .record;
         for (const store::PathRow& p : record.paths) {
             if (p.rank > options.max_paths) break;
