@@ -197,14 +197,15 @@ void AppState::take_opened_store(StoreOpenJob& job) {
     store = job.take_store();
     library = job.take_library();
     library.set_query(search);
-    // The library read failed after the store opened: the same problem line
-    // a failed reload shows, over an empty library.
-    if (!job.library_problem().empty()) set_problem(job.library_problem());
     startup_notice_ = job.startup_notice();
     // Every open asks for a scan, a mode switch's included. A set-aside file
     // asks for its scan when its box closes (startup_notice_closed), so it
     // never asks here too.
     if (startup_notice_.empty()) request_rescan_on_open(job.rescan_needed());
+    // The library read failed after the store opened: the same problem line
+    // a failed reload shows, over an empty library. Set after the scan's ask,
+    // so a missing chart folder's line does not replace it.
+    if (!job.library_problem().empty()) set_problem(job.library_problem());
 }
 
 void AppState::request_rescan_on_open(bool older_version) {
@@ -384,7 +385,9 @@ void AppState::collect_scan() {
     last_scan = std::move(done);
     scan_job.reset();
     clear_open_scan_marks();
-    if (!last_scan->cancelled) {
+    // Written once: every open scans now, and a second write would only
+    // repeat the file's warning when it cannot be written.
+    if (!last_scan->cancelled && !settings.is_rescan) {
         settings.is_rescan = true;
         commit_settings();
     }
@@ -896,7 +899,10 @@ std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
 }
 
 bool AppState::can_analyze() const {
-    return !analysis_blocked() && !batch_running() && !scan_running() && !pending_mode_ &&
+    // No scan job at all, not only none running: a scan that ended this frame
+    // has not had its rows read yet (collect_scan), and a plan made before it
+    // must not start.
+    return !analysis_blocked() && !batch_running() && !scan_job && !pending_mode_ &&
            !stage_tour_without_install();
 }
 

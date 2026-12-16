@@ -666,8 +666,9 @@ public:
     // start_scan enforces it; the toolbar button reads it.
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
-    // blocked (analysis_blocked), no batch and no scan is running
-    // (batch_running, scan_running), no mode switch waits to finish
+    // blocked (analysis_blocked), no batch is running (batch_running), no scan
+    // job is left (scan_job: one that ended is let go once collect_scan has
+    // read its rows), no mode switch waits to finish
     // (mode_switch_pending) and the mode holds a store
     // (stage_tour_without_install). start_batch enforces it; the toolbar's
     // Analyze button, the confirm's Start and the path report window's
