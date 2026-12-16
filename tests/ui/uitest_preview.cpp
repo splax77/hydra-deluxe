@@ -1052,6 +1052,57 @@ void test_preview_path_picker(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(pc.next_act_box().notation.c_str(), first.notation.c_str());
 }
 
+// The open "Showing" list shows every path at once, the last row included,
+// when the window has the room. A list too long for the window stays inside
+// it, under its box, and scrolls.
+void test_preview_path_list_height(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    if (!open_burnout_preview(ctx)) return;
+    for (const bool fits : {true, false}) {
+        // Burnout lists 11 paths at 10 scores and over 60 at 60 scores.
+        h.app->settings.depth_value = fits ? 10 : 60;
+        ctx->Yield(2);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
+        if (ctx->IsError()) return;
+        IM_CHECK(h.app->viewed.ready());
+        if (!h.app->viewed.ready()) return;
+        const hydra::app::PathButtonsView list = hydra::app::build_path_buttons(
+            *h.app->viewed.record, h.app->settings.depth_mode, h.app->settings.depth_value);
+        // More rows than the 8 a Dear ImGui combo shows by default.
+        IM_CHECK(list.buttons.size() > 8);
+        if (list.buttons.size() <= 8) return;
+
+        const ImGuiID combo_id = preview_path_combo(ctx);
+        const ImRect box = ctx->ItemInfo(combo_id).RectFull;
+        ctx->ItemClick(combo_id);
+        ctx->Yield(3);
+        auto row_rect = [&](size_t i) {
+            return ctx->ItemInfo(("//$FOCUSED/" + hydra::app::path_item_id(
+                                      hydra::app::preview_path_label(list.buttons[i]), i))
+                                     .c_str());
+        };
+        const ImGuiTestItemInfo first = row_rect(0);
+        ImGuiWindow* popup = first.Window;
+        IM_CHECK(popup != nullptr);
+        if (popup == nullptr) return;
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        IM_CHECK_GE_NO_RET(popup->Rect().Min.y, box.Max.y);
+        IM_CHECK_LE_NO_RET(popup->Rect().Max.y, viewport->Pos.y + viewport->Size.y);
+        if (fits) {
+            const ImGuiTestItemInfo last = row_rect(list.buttons.size() - 1);
+            IM_CHECK_EQ_NO_RET(popup->ScrollMax.y, 0.0f);
+            IM_CHECK_GE_NO_RET(first.RectFull.Min.y, popup->Rect().Min.y);
+            IM_CHECK_LE_NO_RET(last.RectFull.Max.y, popup->Rect().Max.y);
+        } else {
+            IM_CHECK_GT_NO_RET(popup->ScrollMax.y, 0.0f);
+        }
+        // Close the list on the optimal path, the first row.
+        if (ctx->IsError()) return;
+        ctx->ItemClick(first.ID);
+        ctx->Yield(2);
+    }
+}
+
 // "Preview failed: …" wraps inside the panel. On one line, a long error would
 // run past the panel's edge, cut off with no way to read it.
 void test_preview_error_wraps(ImGuiTestContext* ctx) {
@@ -2107,6 +2158,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"scrub-hold", test_scrub_hold},
         {"layout-drift", test_layout_drift},
         {"preview-path-picker", test_preview_path_picker},
+        {"preview-path-list-height", test_preview_path_list_height},
         {"preview-activation-jumps", test_preview_activation_jumps},
         {"preview-error-wraps", test_preview_error_wraps},
         {"preview-overlay-steady", test_preview_overlay_steady},
