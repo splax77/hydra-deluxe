@@ -1061,6 +1061,8 @@ void test_preview_path_list_height(ImGuiTestContext* ctx) {
     for (const bool fits : {true, false}) {
         // Burnout lists 11 paths at 10 scores and over 60 at 60 scores.
         h.app->settings.depth_value = fits ? 10 : 60;
+        // The open song is analyzed again at the new score range.
+        h.app->commit_settings();
         ctx->Yield(2);
         IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->view_settled(); }, 300));
         if (ctx->IsError()) return;
