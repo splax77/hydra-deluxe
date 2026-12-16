@@ -274,7 +274,15 @@ void StoreOpenJob::run() {
 // ---- ScanJob --------------------------------------------------------------
 
 namespace {
+
 std::function<void()> g_scan_hold;
+
+// The steady clock's reading in seconds: the scan's and the batch's time.
+double steady_seconds() {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
 }  // namespace
 
 void set_scan_hold_for_test(std::function<void()> hold) { g_scan_hold = std::move(hold); }
@@ -285,11 +293,20 @@ ScanJob::ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store
 ScanJob::ScanJob(StageTourPlace songs, store::RecordStore& store)
     : stage_tour_(std::move(songs)), store_(store), hold_(g_scan_hold) {}
 
-void ScanJob::start() { spawn([this] { run(); }); }
+void ScanJob::start() {
+    started_s_ = steady_seconds();
+    spawn([this] { run(); });
+}
 
 ScanProgress ScanJob::snapshot() const {
     std::lock_guard<std::mutex> lock(mu_);
-    return progress_;
+    ScanProgress p = progress_;
+    if (!started_s_) return p;
+    p.elapsed_s = steady_seconds() - *started_s_;
+    // Only Reading counts work out of a known total.
+    if (p.phase == ScanProgress::Phase::Reading)
+        p.time_left_s = time_left_.update(p.elapsed_s, p.charts_done, p.charts_total);
+    return p;
 }
 
 void ScanJob::run() {
@@ -375,15 +392,6 @@ void ScanJob::save(const std::vector<app::ScanItem>& items) {
 }
 
 // ---- BatchJob ---------------------------------------------------------
-
-namespace {
-
-double steady_seconds() {
-    using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
-}
-
-}  // namespace
 
 void BatchClock::start(double now) {
     started_ = now;

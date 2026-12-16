@@ -353,9 +353,9 @@ public:
     // between frames and then calls startup_notice_closed; a test reads it
     // here.
     const std::string& startup_notice() const { return startup_notice_; }
-    // The box has closed: forgets the sentence and asks for the scan the
-    // fresh library needs, the way the open asks for an out-of-date library's
-    // (request_rescan_on_open), so the scan starts after the box.
+    // The box has closed: forgets the sentence and asks for the open's scan
+    // (request_rescan_on_open), marked as an out-of-date library's is
+    // (scan_for_older_version), so the scan starts after the box.
     // Does nothing when no sentence is waiting.
     void startup_notice_closed();
     // Where the startup open is, for the startup screen. A default progress
@@ -403,8 +403,9 @@ public:
     // through the new mode's open, until the swap in tick() puts it in place.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
     // Whether the mode may change now: the same lock as the analysis
-    // settings (settings_lock), plus a store that is open or a mode that
-    // holds none (stage_tour_without_install).
+    // settings (settings_lock), plus no scan running (scan_running) and a
+    // store that is open or a mode that holds none
+    // (stage_tour_without_install).
     bool can_switch_mode() const;
     // The one entry point of the mode switch, the toolbar's. It closes the
     // open song and stops every job that reads this mode's store, and
@@ -416,7 +417,8 @@ public:
     // only when its install is found (stage_tour_install). With no
     // install the switch still goes through and the mode holds no store
     // (stage_tour_without_install). Refused while can_switch_mode says no,
-    // with kBatchRunningStatus during a batch.
+    // with kBatchRunningStatus during a batch and kScanRunningStatus during
+    // a scan, which runs on.
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
@@ -455,8 +457,8 @@ public:
     // row keeps its place until the next re-sort
     // (LibraryModel::sort_if_out_of_date). True when its row changed.
     bool refresh_library_row(const std::string& md5);
-    // Once per frame, from the library pane: reloads after a scan finishes,
-    // and while a batch runs puts the answers the batch left in its tray
+    // Once per frame, from the library pane: reloads after a scan finishes
+    // and lets its job go (collect_scan), and while a batch runs puts the answers the batch left in its tray
     // (BatchJob::take_saved_rows) on their rows -- at most once per
     // kBatchRefreshSeconds, and every frame once the batch has ended. It
     // reads no summary from the store for that; only a batch that failed as
@@ -630,7 +632,13 @@ public:
     std::unique_ptr<PreviewController> preview;
 
     // Background jobs (at most one of each kind runs at a time).
+    // start_scan makes the scan's; tick_library lets it go once it has
+    // finished and its rows are read (collect_scan). No drawing code does.
     std::unique_ptr<ScanJob> scan_job;
+    // How the last collected scan ended: its final ScanProgress, for the
+    // screen. Empty before any scan ends, from the start of the next one, and
+    // after a mode switch.
+    std::optional<ScanProgress> last_scan;
     std::unique_ptr<BatchJob> batch_job;
     std::unique_ptr<ReportJob> report_job;
 
@@ -647,13 +655,19 @@ public:
     // line's, and the greyed Scan and Analyze buttons' tooltip (D51 call 24,
     // D114 item 12).
     static constexpr const char* kBatchRunningStatus = "A batch is running.";
+    // True while a library scan is running: scan_job exists and has not
+    // finished.
+    bool scan_running() const;
+    // The one sentence for a request a running scan turns away
+    // (start_scan, set_game_mode).
+    static constexpr const char* kScanRunningStatus = "A scan is running.";
     // Whether a library scan may start now (the conditions are in its body;
     // settings_error is one, because a scan rewrites the saved library).
     // start_scan enforces it; the toolbar button reads it.
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
-    // blocked (analysis_blocked), no batch is running, no mode switch
-    // waits to finish (mode_switch_pending) and the mode holds a store
+    // blocked (analysis_blocked), no batch and no scan is running
+    // (batch_running, scan_running), no mode switch waits to finish (mode_switch_pending) and the mode holds a store
     // (stage_tour_without_install). start_batch
     // enforces it; the toolbar's Analyze button and the confirm's Start read
     // it. Each screen asks its own
@@ -771,8 +785,9 @@ public:
     std::unique_ptr<DmReportJob> dm_report_job;
 
     // Starts scan_job, or refuses and starts nothing: when can_scan says no,
-    // or when scan_blocked_by_missing_folder does. Callers open the scan
-    // modal only when scan_job is set.
+    // with kBatchRunningStatus or kScanRunningStatus on the status line when
+    // one of those is why, or when scan_blocked_by_missing_folder does. The
+    // scan runs on its own thread until tick_library collects it.
     void start_scan();
     void start_batch(bool redo);
     void start_dm_fetch();  // loads the dmleaderboards user list
@@ -875,15 +890,21 @@ public:
     void cancel_dm_report();
 
     // Set by the song panel's "Rescan library" remedy, the Song folders'
-    // "Scan now", startup_notice_closed and the startup open of a library
-    // whose scan is out of date: the main window calls start_scan on its next
-    // frame (the scan modal belongs to it), which may refuse (start_scan).
+    // "Scan now" and the app's own scan at open (request_rescan_on_open): the
+    // main window calls start_scan on its next frame, which may refuse
+    // (start_scan).
     bool request_scan = false;
     // True while the scan the app asked for on open (request_rescan_on_open)
-    // is pending or its dialog is up: the Scanning charts dialog then opens
-    // with app::library_rescan_notice, and a refusal of that scan is worded
-    // for app::ScanAsker::Open. The dialog clears it when it closes.
+    // is pending or running. Cleared when the scan is collected
+    // (collect_scan) or refused (start_scan).
     bool scan_started_by_open = false;
+    // True with scan_started_by_open when an older version of Hydra is why
+    // the library needs that scan: its scan is out of date
+    // (StoreOpenJob::rescan_needed), or the file was set aside
+    // (startup_notice_closed). app::library_rescan_notice is true of that
+    // scan only, and its refusal is worded for app::ScanAsker::Open. Cleared
+    // with scan_started_by_open.
+    bool scan_for_older_version = false;
 
     // The status line under the toolbar. set_status is news ("Path report
     // saved"): neutral text that fades (kStatusFadeSeconds). set_problem is
@@ -1070,12 +1091,15 @@ private:
     std::optional<StartupSettings> pending_start_;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
-    // The scan the app starts on its own at open: for a library whose scan is
-    // out of date (StoreOpenJob::rescan_needed), and for the fresh library
-    // after the set-aside box (startup_notice_closed). Asks for a scan
-    // (request_scan, scan_started_by_open), or asks for nothing when
-    // scan_blocked_by_missing_folder says no.
-    void request_rescan_on_open();
+    // The scan the app starts on its own at every open, a mode switch's
+    // included (take_opened_store), or after the set-aside box when there is
+    // one (startup_notice_closed). Asks for a scan (request_scan,
+    // scan_started_by_open, and scan_for_older_version as `older_version`
+    // says), or asks for nothing when can_scan or
+    // scan_blocked_by_missing_folder turns it away.
+    void request_rescan_on_open(bool older_version);
+    // Clears scan_started_by_open and scan_for_older_version.
+    void clear_open_scan_marks();
     // Asks app::first_missing_chart_folder before every scan starts
     // (request_rescan_on_open, start_scan). When it names a folder, this sets
     // the status line's problem to app::library_scan_blocked_notice for the
@@ -1193,6 +1217,11 @@ private:
     // every frame; a click, previous / next and the batch confirm run it
     // first, so none of them reads rows older than the store.
     bool reload_after_scan();
+    // tick_library's second step for a finished scan, once its rows are read:
+    // keeps its last progress (last_scan), lets the job go, and saves
+    // Settings::is_rescan unless the scan was cancelled. A path report
+    // question planned before the scan is asked again over the new rows.
+    void collect_scan();
     // Re-reads every row's summary and leaves the rows in place. A failed
     // read is the status line's problem.
     void read_summaries_in_place();
