@@ -477,3 +477,9 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x1CF270 | srb song info | [code/6142/srb_song_info_1CF270.asm](6142/srb_song_info_1CF270.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x214B9C0 | chord walk get | [code/6142/chord_walk_get_214B9C0.asm](6142/chord_walk_get_214B9C0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x2141DF0 | chord walk next | [code/6142/chord_walk_next_2141DF0.asm](6142/chord_walk_next_2141DF0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
+| 0x20D4440 | break list build | [code/6142/break_list_build_20D4440.asm](6142/break_list_build_20D4440.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20F32E0 | break trigger | [code/6142/break_trigger_20F32E0.asm](6142/break_trigger_20F32E0.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x196610 | countdown update | [code/6142/countdown_update_196610.asm](6142/countdown_update_196610.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x195100 | countdown show | [code/6142/countdown_show_195100.asm](6142/countdown_show_195100.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DA350 | measure lines up to a time | [code/6142/measure_lines_up_to_20DA350.asm](6142/measure_lines_up_to_20DA350.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DC060 | measure lines passed | [code/6142/measure_lines_passed_20DC060.asm](6142/measure_lines_passed_20DC060.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |

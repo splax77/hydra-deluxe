@@ -2,7 +2,7 @@
 
 This page covers the game's classes and fields that the tools read, the per-note hooks, the bot, the game's MIDI kit, and how the two builds name things.
 It describes build 1.1 (v1.1.0.6142), and says where 1.0 (v1.0.0.4045) differs.
-Last write-back: 2026-11-27.
+Last write-back: 2026-12-16.
 
 Most rows here are about the game's own layout, which no Hydra rule reads. Their Ruling line says so. The rules these fields feed (timing, Star Power, scoring) live on pages 03, 05 and 06. Paths that start `RUNS` mean `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\`; `GD` means Ghidra's full decompile `ghidra_decompile_all.txt`, which `code/README.md` describes (it is not in the repo); `dump.cs` is `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs`; `overlay-spike` means `tools/ch_probe/experiments/results/overlay-spike/`, whose result files are in the repo.
 
@@ -224,7 +224,7 @@ Found: 2026-11-26, session 052a4239.
 
 Rule: The 1.1 note renderer holds a list of ending windows, and the note builder hands the window list to one more method that returns a list of another class, but no code that draws either was read. So what the game shows during a big rock ending in 1.1 is not known.
 Label: Unknown
-Evidence: looked in `dump.cs`: line 7245 is a field of the generic `BaseNoteRenderer` (class at line 7203) typed `List` of #8323, the window class (line 532864). Line 528384 gives `0x20D4440`, a static method that takes the chart, the note list, a `List` of #8323 and one more object, and returns a `List` of #8666; the note builder calls it (`code/6142/note_builder_20D2EA0.asm`, the call at 0x20D3512). Neither the renderer's use of the field nor `0x20D4440` was decoded. On 2026-11-26 the dump was read again. The window class #8323 also holds a constant ushort of 32768 (0x8000, `dump.cs` line 532866). That is the same value the drum miss handler tests on a note's +0x7C (`docs/audit/drum-lanes/f20dcad0.asm` line 28), but no code that ties the two was read. What the items of #8666 hold, and which renderer code reads them or the window list, were not read either. A live run or a screen capture of an ending in 1.1 would settle it; none exists.
+Evidence: looked in `dump.cs`: line 7245 is a field of the generic `BaseNoteRenderer` (class at line 7203) typed `List` of #8323, the window class (line 532864). Line 528384 gives `0x20D4440`, a static method that takes the chart, the note list, a `List` of #8323 and one more object, and returns a `List` of #8666; the note builder calls it (`code/6142/note_builder_20D2EA0.asm`, the call at 0x20D3512). The renderer's use of the field was not decoded; `0x20D4440` since was, and it builds the countdown's breaks (IN-123). On 2026-11-26 the dump was read again. The window class #8323 also holds a constant ushort of 32768 (0x8000, `dump.cs` line 532866). That is the same value the drum miss handler tests on a note's +0x7C (`docs/audit/drum-lanes/f20dcad0.asm` line 28), but no code that ties the two was read. What the items of #8666 hold, and which renderer code reads them or the window list, were not read either. A live run or a screen capture of an ending in 1.1 would settle it; none exists.
 Game code (6142): not found: looked at the renderer field and RVA `0x20D4440`, not decoded
 Hydra: no owner: Hydra's Preview draws no ending marker.
 Ruling: none needed: no game rule known
@@ -1255,6 +1255,48 @@ Game code (6142): `PauseMenu.Update`, RVA `0x23E550` (`dump.cs` line 53538); `Pa
 Hydra: no owner in Hydra.
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
+
+## The break countdown
+
+### IN-123 A break is a gap of more than 10 seconds between one note and the next
+
+Rule: The game makes one break for each gap longer than 10 seconds in the note list. The gap runs from the latest note end so far to the next note's start. The first gap runs from time 0 to the first note. Exactly 10 seconds makes no break, and nothing after the last note does. When a big rock ending (an ending window, IN-88) starts inside a gap, the gap is cut in two: one part up to the window's start and one from the window's end, and each part must pass the 10 seconds by itself. Ordinary Star Power fills do not cut a gap.
+Label: Proven in the game's code
+Evidence: `code/6142/break_list_build_20D4440.asm` lines 70 to 72 (the constants), 79 to 104 (the gap), 160 to 219 (the window) and 237 to 259 (the test and the stored break), explained in `code/6142/break_list_build_20D4440.md`. The two constants were read from the DLL file. Not watched in a running game.
+Game code (6142): RVA `0x20D4440` (`dump.cs` line 528385), called by the note builder at 0x20D3512; the break class #8666
+Hydra: no owner: searched `src/` and `docs/` for "countdown" on 2026-12-16, and found none.
+Ruling: none needed: Hydra has no countdown yet.
+Found: 2026-12-16, session 7da1a307
+
+### IN-124 The countdown shows from the break's start and is taken down just before the next note's window
+
+Rule: The engine shows a break once the song clock is at or past both 0 and the break's start. It takes it down once the clock reaches the break's end less the back half of the hit window. By then the countdown has already faded out (IN-125).
+Label: Proven in the game's code
+Evidence: `code/6142/break_trigger_20F32E0.asm` lines 15 to 37 (the start tests) and 40 to 78 (the hide time and the two branches), explained in `code/6142/break_trigger_20F32E0.md`. Not watched in a running game.
+Game code (6142): RVA `0x20F32E0` of class #8288; `#8288+0x154`, `#8288+0x158`, `#8288+0x178`, `#8288+0x210`; `BasePlayer.countdown`
+Hydra: no owner: searched `src/` and `docs/` for "countdown" on 2026-12-16, and found none.
+Ruling: none needed: Hydra has no countdown yet.
+Found: 2026-12-16, session 7da1a307
+
+### IN-125 The countdown shows measures or whole seconds, an emptying ring, and fades between 3 and 2 seconds left
+
+Rule: The settings.ini key `measure_countdown` picks the number; `settings_schema.json` gives it a default of 1. At 1 the number is how many measure lines are still to cross, one on the next note included. At 0 it is the seconds left, rounded to the nearest whole second. The ring's fill is the share of the break still to go. The ring's backing is tinted from white towards a light grey over each beat and snaps back on the next. At 3 seconds left or less the opacity is the seconds left minus 2, never below 0, so it is solid at 3 and gone at 2.
+Label: Proven in the game's code
+Evidence: `code/6142/countdown_update_196610.asm` lines 25 to 58 (the number), 72 to 80 (the ring), 81 to 137 (the pulse) and 138 to 173 (the fade), explained in `code/6142/countdown_update_196610.md`. The key is `code/6142/settings_load_374D50.asm` line 2113. Not watched in a running game.
+Game code (6142): `Countdown.Update`, RVA `0x196610`; `Countdown.Start`, RVA `0x1936B0`; the show method, RVA `0x195100`; `Countdown.fill`, `Countdown.fillbackGround`, `Countdown.background`, `Countdown.timerText`, `Countdown.pulseOnBeat`, `Countdown.pulseColor`
+Hydra: no owner: searched `src/` and `docs/` for "countdown" on 2026-12-16, and found none.
+Ruling: none needed: Hydra has no countdown yet.
+Found: 2026-12-16, session 7da1a307
+
+### IN-126 The countdown is a ring in the centre of the player's view, 262.5 units wide where the view is 1080 high
+
+Rule: The drums player's countdown is centred on its canvas, which scales with the screen's height from 1920 by 1080. The ring's images are 350 units square at a scale of 0.75, so 262.5 units. The art has a clear margin, so the ring you see is 0.726 of that. It is a black disc with a grey rim, and a white ring over the rim. The white ring is a radial 360 fill from the top that empties clockwise. The number is white, sized to fit, at most 100 units at the same 0.75 scale. `pulseOnBeat` is on and `pulseColor` is 0.784 grey.
+Label: Proven in the game's code
+Evidence: the game's own file `resources.assets` of build 6142, read 2026-12-16 with UnityPy (a Unity asset reader): the drums player's `Countdown` is object 24464, its fill image 22096, backing 23664, background 22128 and text 22728. The fill image's raw type is 3 (filled), its method 4 (radial 360), its origin 2 (top) and its clockwise flag 0. The canvas scaler matches height (1.0). The 0.726 was measured on the sprite `coundown-bg` at 380 pixels: the rim spans 276.
+Game code (6142): `Countdown.fill`, `Countdown.fillbackGround`, `Countdown.background`, `Countdown.timerText`
+Hydra: no owner: searched `src/` and `docs/` for "countdown" on 2026-12-16, and found none.
+Ruling: none needed: Hydra has no countdown yet.
+Found: 2026-12-16, session 7da1a307
 
 ## Rows waiting on a live run
 
