@@ -26,6 +26,8 @@ This is Clone Hero 1.1's countdown (IN-123 to IN-126) with one simplification: t
 
 One task, one branch.
 
+### T1: Find the breaks, work out the countdown and draw it
+
 1. One function in `src/core` takes the song's chords and returns the breaks, each a start and an end in played milliseconds.
 2. `PreviewScene` carries the list. One function beside `build_time_box` in `src/app/preview_view.cpp` gives the number, the ring's share, the opacity and the beat share for the moment `shown_ms` gives. The beat lines come from `MeasureIndex::walk`.
 3. `src/ui/preview_panel.cpp` draws it by IN-126: centred on the highway picture, sized by its height, under the text boxes. The number uses Lato Heavy, shipped unmodified with its licence text in `resource/`. The size sum is a pure function in `src/render`.
