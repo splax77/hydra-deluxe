@@ -13,6 +13,6 @@ Plain version: each frame it writes a number, sets how much of the ring is fille
 
 **The ring.** Lines 72 to 80 set the fill image to 1 minus the share of the break that has passed.
 
-**The pulse.** When `pulseOnBeat` (+0x60) is set, lines 81 to 137 tint the fill's backing image between its starting colour and `pulseColor` (+0x64) by how far the clock is through the current beat (`0x20DC130`).
+**The pulse.** When `pulseOnBeat` (+0x60) is set, lines 81 to 137 tint the fill's backing image between its starting colour and `pulseColor` (+0x64) by how far the clock is through the current beat (`0x20DC130`, `beat_share_20DC130.asm`). Line 95 passes kind 1, so only measure lines (0) and strong beats (1) bound a beat; weak beats (2) are skipped by `line_at_or_before_20DA860.asm` and `line_from_20DB6F0.asm`.
 
 **The fade.** Lines 138 to 141 skip the fade while more than 3.0 seconds are left (`0x30649F8`, a double). At 3.0 or less, lines 159 to 173 take the larger of 0 and the time left minus 2.0 (`0x3063F30`, a float; `0x1B51E20` is a plain maximum) as the opacity, and the rest of the method gives it to all four graphics. So it is solid at 3 seconds and gone at 2.

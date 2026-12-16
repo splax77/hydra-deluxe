@@ -2,7 +2,7 @@
 
 The Preview gets Clone Hero's break countdown. When more than 10 seconds pass between one note and the next, a ring with a number appears over the highway and counts the seconds down to the next note.
 
-The rules are Clone Hero's, read from build 1.1's code and asset files. They are blocks IN-123 to IN-126 of `docs/clone-hero/07-internals.md`, with NL-36 of `docs/clone-hero/02-note-list.md` for where a note ends. This plan copies no rule out of those blocks. Each task names the block it builds from, and the executor reads the block.
+The rules are Clone Hero's, read from build 1.1's code and asset files, and from build 1.0's for Hydra's `1.0 rules` setting. They are blocks IN-123 to IN-127 of `docs/clone-hero/07-internals.md`, with NL-36 of `docs/clone-hero/02-note-list.md` for where a note ends. This plan copies no rule out of those blocks. Each task names the block it builds from, and the executor reads the block.
 
 Nothing here is built yet. This plan changes no code.
 
@@ -50,11 +50,15 @@ Then task T3 works out what the countdown shows at one moment: the number, how f
 
 One thing in IN-124 is not built, because no screen can show it. The game takes the countdown down a fraction of a second before the next note. By then the countdown has been fully faded for almost two seconds (premise P9). So this plan builds no take-down time, and row O8 of the owner map is not used.
 
+### Under the `1.0 rules` setting
+
+Build 1.0's countdown follows different rules (IN-127), and the 2026-12-14 ruling says the 1.0 setting models 1.0: "yes the 1.0 setting shoud accuartely model 1.0 behvaior. the default should match the behavior in the latest version of clone hero. i am overturning the previous ruling" (session 2a1bdb5f). So with `1.0 rules` on, the Preview follows IN-127 for when the countdown shows, what number it shows, how it fades, and the missing beat pulse. With it off, which is the default, it follows 1.1. What a user sees change on Lunaris: the countdown appears 0.2 seconds later, and the number is rounded down, so the first number is 15 instead of 16 and 2 stays up for the whole fade. How the ring looks under that setting is question 3.
+
 ## Rules this plan obeys and does not restate
 
 A screen decides nothing; every value it shows is the engine's. That is rule 15 and the paragraph under it, `docs/agents/agent-rules.md` line 23. So the break list lives in `src/core`, the countdown's values in `src/app`, and the drawing code only draws.
 
-A Clone Hero fact goes on its page in the same commit as the work that found it (`docs/clone-hero/README.md` line 80). T0 owns the two Clone Hero pages for its facts. T1 to T4 report the new Hydra owners, and the main session writes them into the blocks' "Hydra:" lines.
+A Clone Hero fact goes on its page in the same commit as the work that found it (`docs/clone-hero/README.md` line 80). T1 to T4 report the new Hydra owners, and the main session writes them into the "Hydra:" lines of IN-123 to IN-127.
 
 Which GUI check a screen change needs is the first section of `docs/agents/ui-testing.md` (line 5). The main session runs it on the reviewed join.
 
@@ -64,33 +68,15 @@ Agents do not build or run built tests (agent rule 14). Every test below is writ
 
 ## Tasks
 
-T0 and T1 can run at the same time. T2 follows T1. T3 follows T2 and T0. T4 follows T3. T6 exists only if question 1's answer asks for it.
-
-### T0: Read the five game facts that are still unread
-
-Uses premises P16 to P20. This task reads the game. It changes no Hydra code.
-
-Read each of these from build 6142's DLL, its `resources.assets`, or the 1.0 listing under `docs/clone-hero/code/4045`, the way the listings beside `docs/clone-hero/code/6142/countdown_update_196610.md` were made. Write each result into IN-125 or IN-126 with its evidence, labelled as `docs/clone-hero/README.md` says.
-
-1. What "the current beat" is for the pulse: what `0x20DC130` returns, and which lines of the game's beat timeline count as a beat (P16).
-2. The colour of the rim and of the disc, as numbers, from the sprites IN-126 names (P17).
-3. The name of the font the countdown's number uses (P18).
-4. Which way the number rounds when the time left is exactly half a second past a whole one (P19).
-5. Whether build 1.0 makes its breaks and draws its countdown the same way as 1.1 (P20).
-
-Acceptance criteria:
-
-- IN-125 and IN-126 each hold the new fact with a listing or asset citation, or say in plain words what was searched and not found.
-- The hand-back says, for fact 1, whether the game's beats are the same lines as Hydra's measure and beat lines in `PreviewScene::beats` (owner row O9). If they are not, the hand-back says so and stops; T3's pulse then waits for the main session.
-- The hand-back says, for fact 5, whether 1.0 differs. If it does, the hand-back says how and stops; T2 then waits for the main session.
-
-Cap: if a fact is not found within the task's budget, the block says "not read" and the hand-back names it. Nothing is guessed.
+T2 follows T1. T3 follows T2. T4 follows T3. T6 exists only if question 1's answer asks for it.
 
 ### T1: Keep each drum chord's end, and each big rock ending
 
 Uses owner rows O2, O3 and O4, and premises P3 to P8.
 
 For O2, both chart readers keep, for every drum chord, the latest end among its notes. A note's end is its start plus its written length, and the length counts only when it is above the cutoff. The cutoff comes from song.ini's `sustain_cutoff_threshold` through `read_song_ini_keys`, and from NL-36's two defaults when the key is absent. All of this is NL-36 and IN-123; the executor builds from those blocks and makes no rule of its own. The end is kept as a tick on the chord's record in `Song::sequence`.
+
+Under `FillDeadlineRule::Ch10` the end follows IN-127 instead: no song.ini cutoff, every `.chart` length counts, a `.mid` length counts only above a third of the resolution, and the chord's end is that of its note written first in the file. The readers already take the version setting for their fills, and the same value picks the case here.
 
 For O3 and O4, `place_authored_fills` keeps each fill it skips for the coda, as a start tick and an end tick, in a list on `Song` beside `coda_skipped_fill`. It adds no test of its own: the fills in the list are exactly the fills the existing skip test skips, under each Clone Hero version setting.
 
@@ -100,6 +86,7 @@ Acceptance criteria, each a test in `tests/` on a chart the test writes for the 
 - A `.mid` drum note shorter than NL-36's `.mid` default cutoff gives an end equal to its start, and a longer one keeps its length. The test reads the cutoff's two sides from the resolution the test wrote, not from a typed number. (Fails if the `.chart` default is used for `.mid`.)
 - With `sustain_cutoff_threshold` set in the test's song.ini, both readers use that value instead of their default. (Fails if the key is not read.)
 - A chord of several notes takes the latest of their ends.
+- Under `Ch10`, a chord whose first written note is short and whose second is long ends at the short one, and the same chart under `Ch11` ends at the long one. A song.ini cutoff changes nothing under `Ch10`. A `.mid` length exactly one tick above a third of the resolution counts under `Ch10` and does not under `Ch11`. (Fails if one rule is used for both.)
 - For a chart with a coda and fills before, on and after it, the kept list holds exactly the fills the reader did not place, under `FillDeadlineRule::Ch11` and under `FillDeadlineRule::Ch10`. The test compares the list with the fills missing from the placed ones; it does not restate the skip rule. (Fails if the list and the skip disagree for either rule.)
 - A chart with no coda keeps an empty list, and `coda_skipped_fill` still reads as it did.
 
@@ -108,6 +95,10 @@ Acceptance criteria, each a test in `tests/` on a chart the test writes for the 
 Uses owner rows O1 and O5, T1's two results, and premises P1, P2, P10 and P11.
 
 A new file in `src/core` holds the one owner of "where are this song's breaks". It takes the song and returns the breaks in order, each a start and an end in milliseconds of played time. It follows IN-123 and `docs/clone-hero/code/6142/break_list_build_20D4440.md` and adds nothing to them. Times come from each chord's `Timecode` (O1), so they are already at the song's speed (P10).
+
+Under `1.0 rules` the list follows IN-127 instead. The gap runs from the last chord's own end, an ending splits nothing, and a gap counts only when the next note is at least 10 seconds after the moment 0.2 seconds past that end. The game tests this once a frame, so the exact edge moves with the frame; Hydra uses the first possible moment. Each break carries when it starts showing beside its start and end: under 1.1 that is its start, and under 1.0 it is 0.2 seconds later. The list takes the version setting as a `FillDeadlineRule`, the way `build_preview_scene` already does (P23).
+
+The list is built from the chords the Preview draws, so it follows the chosen difficulty, 2x kick and Note Shuffle as they do.
 
 Which songs get a break list is question 1. Until its answer changes this, the list is built for songs under Clone Hero's rules.
 
@@ -120,34 +111,38 @@ Acceptance criteria, each a test in `tests/test_break_list.cpp` on a chart the t
 - A big rock ending inside a gap makes two parts. Each part is a break only when it alone is longer than 10 seconds; the test has one chart where both parts pass, one where only one passes, and one where neither does. An ordinary Star Power fill inside a gap changes nothing.
 - At half speed, a gap that is too short at full speed becomes a break, and the break's times are played seconds. (Fails if the gap is measured in the file's seconds.)
 - Lunaris (`testdata/input`, P13) has one break between tick 40704 and tick 45024, and its start and end equal those two chords' own times.
+- Under `1.0 rules`: a gap a tick over 10 seconds and under 10.2 makes no break, though it makes one under 1.1. A gap well over 10.2 makes one that starts showing 0.2 seconds after it starts. A long note followed by a short one starts the break at the short note's end. An ending inside a gap splits nothing.
+- A chart with no drum notes, and one with no song length, gives an empty list or the same list as with a length, and nothing crashes.
 - Per question 1: a Stage Tour chart has no break list (or, if the answer says to show it, T6's tests replace this one).
 
 ### T3: Work out what the countdown shows at one moment
 
-Uses owner rows O6, O9, O10, O11 and O12, T2's list, T0's facts 1 and 4, and premises P9, P12, P16 and P19.
+Uses owner rows O6, O9, O10, O11 and O12, T2's list, and premises P9, P12, P15b, P16, P19, P20 and P23.
 
-`PreviewScene` gets the song's breaks, filled where the scene is built from the song. A new function beside `build_time_box` in `src/app/preview_view.cpp` answers "what does the countdown show now". It reads the moment from `shown_ms` (O6), like the other boxes, and returns nothing outside a break. Inside one it returns four values, each by IN-125: the whole seconds left, the share of the break still to go, the opacity, and how far the moment is through the current beat. The beat comes from `PreviewScene::beats` (O9), using the lines T0's fact 1 names.
+`PreviewScene` gets the song's breaks, filled where the scene is built from the song. A new function beside `build_time_box` in `src/app/preview_view.cpp` answers "what does the countdown show now". It reads the moment from `shown_ms` (O6), like the other boxes, and returns nothing outside a break. Inside one it returns four values, each by IN-125: the whole seconds left, the share of the break still to go, the opacity, and how far the moment is through the current beat. A beat runs between measure lines and strong beats, with weak beats skipped (IN-125). Those lines come from `MeasureIndex::walk`, which tells the three kinds apart (P16). `PreviewScene::beats` (O9) is not used, because it draws a weak beat as a beat. Under `1.0 rules` the number is rounded down and there is no beat value (IN-127).
 
 Acceptance criteria, tests in `tests/test_preview_boxes.cpp` on Lunaris and on charts the test writes:
 
-- Before the break's start and from the break's end on, there is no countdown. At the break's start there is one.
-- The number is the seconds left rounded to the nearest whole second: checked just above and just below a half second, and at the half second itself in the direction T0's fact 4 found.
-- The ring's share is 1 at the break's start, falls evenly, and at any moment equals the time left over the break's length as the break list gives them.
+- Before the break starts showing and from the break's end on, there is no countdown. At the moment it starts showing there is one. The start comes from T2's list under both version settings.
+- The number is the seconds left rounded to the nearest whole second: checked just above and just below a half second (P19 says why the exact half is not tested). Under `1.0 rules` the same two moments both give the lower number.
+- The ring's share falls evenly from 1 at the break's start, and at any moment equals the time left over the break's length as the break list gives them.
 - The opacity is 1 while more than 3 seconds are left, equals the seconds left minus 2 between 3 and 2, and is 0 from 2 seconds left to the break's end. (Three moments in the middle band, so a constant does not pass.)
-- The beat share is 0 on a beat line of the scene, rises through the beat, and is back to 0 on the next line.
+- The beat share is 0 on a measure line and on a strong beat, rises through the beat, and is back to 0 on the next such line. On a meter that has weak beats, a weak beat does not reset it. Under `1.0 rules` there is none.
 - The countdown and the time box describe the same moment: for a playhead before 0 and past the song's length, the countdown is the one for the moment the time box shows.
 
 ### T4: Draw the ring and the number
 
-Uses owner rows O13 and O14, T3's values, T0's facts 2 and 3, question 2, and premises P14, P15, P17 and P18.
+Uses owner rows O13 and O14, T3's values, questions 2 and 3, and premises P14, P15, P17 and P18.
 
-The sizes live in one pure function in `src/render`, beside the overlay layout: given the highway picture's width and height, it returns the ring's centre, its outer size, its visible size and the number's largest height. The picture is the image the Preview draws the highway into (P14). It stands in for the game's player view, so the ring is centred on it and sized as IN-126's share of its height. The drawing in `src/ui/preview_panel.cpp` follows IN-126 and IN-125: the black disc, the grey rim, the white ring that empties clockwise from the top by T3's share, the rim's tint by T3's beat share, T3's opacity on everything, and the white number. The font is question 2's answer.
+The sizes live in one pure function in `src/render`, beside the overlay layout: given the highway picture's width and height, it returns the ring's centre, its outer size, its visible size and the number's largest height. The picture is the image the Preview draws the highway into (P14). It stands in for the game's player view, so the ring is centred on it and sized as IN-126's share of its height. The drawing in `src/ui/preview_panel.cpp` follows IN-126 and IN-125: the black disc, the grey rim, the white ring that empties clockwise from the top by T3's share, the rim's tint by T3's beat share, T3's opacity on everything, and the white number. The colours are IN-126's numbers. The font is question 2's answer, and the ring's look under `1.0 rules` is question 3's.
+
+The ring is drawn over the highway and under the time, score and drain boxes, so it never hides their text. The countdown gets a label the UI test can read, like the boxes' own.
 
 Acceptance criteria:
 
 - A test of the layout function in `tests/`: at a 1080-high picture the outer size equals IN-126's named constant, at half that height it is half, the visible size keeps IN-126's ratio, and the centre is the picture's centre at two different shapes of picture.
 - A test in `tests/ui/uitest_preview.cpp`, reading through the Preview's controller as the other tests in that file do: with Lunaris open and the playhead inside its break, the Preview reports a countdown whose number equals T3's value for that moment; with the playhead before the break, and in the last 2 seconds of it, nothing is drawn.
-- The main session's window check on the join, by `docs/agents/ui-testing.md`, compares the ring at the break's start, at 5 seconds left and mid-fade with IN-126 and IN-125, and lists every visible difference from the mockup for the user.
+- The main session's window check on the join, by `docs/agents/ui-testing.md`, compares the ring at the break's start, at 5 seconds left and mid-fade with IN-126 and IN-125, checks a narrow window for overlap with the boxes, and lists every visible difference from the mockup for the user.
 
 ### T6: The countdown on Stage Tour charts (only if question 1 says to show it)
 
@@ -178,9 +173,13 @@ How the plan reads the rows with no owner. The map was written before the game's
 
 ## Questions
 
-1. **Stage Tour charts.** The Preview also opens Stage Tour charts. Clone Hero's countdown rule was read from Clone Hero, and nothing on file says whether Stage Tour's game shows one. Should a Stage Tour chart's Preview show the same countdown, or none? What you would see: with "show it", the same ring over a Stage Tour chart's long gaps; with "none", no ring on Stage Tour charts and the ring on Clone Hero charts only. The words "the clone hero side already does this perfectly, you just need to match what it does" (session b1bd4715) were typed about a settings paragraph on fills (P22), so this plan does not read them as an answer here. "Show it" also needs one more fact first: where a Stage Tour drum note ends (task T6).
+1. **Where it shows.** There are two places to decide. First, the Path Builder has the same Preview panel, so unless it is told not to, the countdown appears there too. This plan draws it in both places; say so if you want it in the song's Preview tab only.
 
-2. **The number's font.** Clone Hero's countdown number uses its own font, which is not identified yet (task T0 reads its name). The mockup used Hydra's font. Should the number use Hydra's overlay font, as the mockup did, or Clone Hero's font if Hydra can ship it? What you would see: the same ring either way, with the digits in one typeface or the other.
+   Second, Stage Tour. The Preview also opens Stage Tour charts. Clone Hero's countdown rule was read from Clone Hero, and nothing on file says whether Stage Tour's game shows one. Should a Stage Tour chart's Preview show the same countdown, or none? What you would see: with "show it", the same ring over a Stage Tour chart's long gaps; with "none", no ring on Stage Tour charts and the ring on Clone Hero charts only. The words "the clone hero side already does this perfectly, you just need to match what it does" (session b1bd4715) were typed about a settings paragraph on fills (P22), so this plan does not read them as an answer here. "Show it" also needs one more fact first: where a Stage Tour drum note ends (task T6).
+
+2. **The number's font.** Clone Hero's countdown number uses Lato Heavy (IN-126). Lato is under the Open Font License, which lets a program ship it with its licence text (P18). The mockup used Hydra's own overlay font. Should the number use Clone Hero's Lato Heavy, or Hydra's overlay font? What you would see: the same ring either way, with the digits in one typeface or the other. Lato adds one font file to the download. Recommended: Lato Heavy, because the request is to replicate Clone Hero.
+
+3. **The ring's look under `1.0 rules`.** Build 1.0's countdown looks plainer: a smaller black disc with a thin white edge, below the centre, with no grey rim and no visible emptying (IN-127). Its timing and number follow 1.0 either way. Should the look also be 1.0's, or should it stay the ring from the mockup? What you would see: with `1.0 rules` on, a plain disc with a number, or the same emptying ring as the default. 1.0's look needs one more fact first: how 1.0 scales that canvas with the window, which IN-127 says is unread. Recommended: the same ring, because a ring that visibly empties says more.
 
 ## Out of scope
 
@@ -192,17 +191,19 @@ How the plan reads the rows with no owner. The map was written before the game's
 
 | Promise | Plan line | Chosen by | Task | The check that proves it |
 |---|---|---|---|---|
+| With `1.0 rules` on, the countdown follows build 1.0: when it starts, which gaps count, a number rounded down, and no beat pulse | "Under the `1.0 rules` setting" | "yes the 1.0 setting shoud accuartely model 1.0 behvaior. the default should match the behavior in the latest version of clone hero. i am overturning the previous ruling" (session 2a1bdb5f) | T1, T2, T3 | The `Ch10` cases of `test_note_ends`, `tests/test_break_list.cpp` and `tests/test_preview_boxes.cpp` |
+| The ring's look under `1.0 rules` is the one the user picks | T4, the font and look paragraph | question 3 | T4 | The main session's window check with `1.0 rules` on |
 | A break is every gap longer than 10 played seconds from the latest note end so far (or from 0) to the next note; exactly 10 makes none, and nothing after the last note does | T2, "Build the list of breaks" | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T2 | `tests/test_break_list.cpp`: the exactly-10 and one-tick-longer cases, the intro case, the after-last-note case, the latest-end case and the half-speed case |
 | A drum note's end is its start plus its written length, kept only above the cutoff, with the cutoff from song.ini or the reader's default | T1, the O2 paragraph | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T1 | `test_note_ends`: the `.chart` length cases, the `.mid` cases on both sides of its default, and the song.ini key case |
 | A big rock ending cuts a gap in two and each part must pass 10 seconds alone; an ordinary fill cuts nothing | T2, fifth criterion | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T2 | `tests/test_break_list.cpp`: the three ending charts (both parts, one part, neither) and the ordinary-fill chart |
 | The kept endings are exactly the fills the reader skips, under each Clone Hero version setting, with no second skip rule | T1, the O3 and O4 paragraph | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T1 | T1's coda test under `Ch11` and `Ch10`, comparing the list with the fills not placed |
-| The number is the whole seconds left, rounded to the nearest | T3, second criterion | "make it seconds instead of measures" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T3 | `tests/test_preview_boxes.cpp`: the cases either side of a half second and on it |
+| The number is the whole seconds left, rounded to the nearest | T3, second criterion | "make it seconds instead of measures" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T3 | `tests/test_preview_boxes.cpp`: the cases either side of a half second |
 | The ring's fill is the share of the break still to go | T3, third criterion | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T3 | `tests/test_preview_boxes.cpp`: the share at the start and against the break list's own times |
 | The countdown is solid above 3 seconds left, fades as seconds left minus 2, and is gone from 2 seconds left | T3, fourth criterion | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T3 | `tests/test_preview_boxes.cpp`: the three bands, with three moments in the middle one |
 | The rim's tint follows each beat and snaps back on the next | T3, fifth criterion | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T3 | `tests/test_preview_boxes.cpp`: the beat share on a line, between lines and on the next line |
 | The ring is centred on the highway picture and sized as Clone Hero's share of its height | T4, first paragraph | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T4 | The layout test at two heights and two shapes, and the main session's window check |
 | The Preview draws the countdown inside a break and nothing before it or in its last 2 seconds | T4, second criterion | "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate" (session 7da1a307-34f6-40cf-b34b-3270a1a4e8ff) | T4 | `tests/ui/uitest_preview.cpp`: Lunaris inside the break, before it and in its last 2 seconds |
-| Stage Tour charts show the countdown or do not, as the user answers | T2, last criterion, and T6 | question 1 | T2 or T6 | T2's Stage Tour test, or T6's repeated tests |
+| The Path Builder's Preview and Stage Tour charts show the countdown or do not, as the user answers | T2, last criterion, and T6 | question 1 | T2, T4 or T6 | T2's Stage Tour test, or T6's repeated tests; the main session's window check opens the Path Builder |
 | The number's font is the one the user picks | T4, first paragraph | question 2 | T4 | The main session's window check, which names the font drawn |
 
 ## Premise map
@@ -227,10 +228,39 @@ How the plan reads the rows with no owner. The map was written before the game's
 | P14: The Preview draws the highway as one image, and the overlay boxes are drawn over it from that image's corner. | code | `src/ui/preview_panel.cpp:470` `ImGui::Image((ImTextureID)(intptr_t)srv,` | checked 2026-12-16 |
 | P15: Clone Hero's ring is 262.5 units wide on a view 1080 high, centred, and its white ring empties clockwise from the top. | data | `IN-126` `so 262.5 units` and `IN-126` `The white ring is a radial 360 fill from the top that empties clockwise.` | checked 2026-12-16 |
 | P15b: The number is whole seconds rounded to the nearest, and the countdown is solid at 3 seconds left and gone at 2. | data | `IN-125` `At 0 it is the seconds left, rounded to the nearest whole second.` and `IN-125` `so it is solid at 3 and gone at 2` | checked 2026-12-16 |
-| P16: The game's "current beat" for the pulse falls on the same lines as Hydra's measure and beat lines. The page names the function and does not describe it. | unchecked | `docs/clone-hero/code/6142/countdown_update_196610.md` | T0 |
-| P17: The rim's grey and the disc's black, as numbers. IN-126 gives them as words only. | unchecked | `IN-126` | T0 |
-| P18: Which font Clone Hero's countdown number uses. | unchecked | `IN-126` | T0 |
-| P19: Which way the game rounds a time left exactly on a half second. IN-125 names the format, not the tie. | unchecked | `IN-125` | T0 |
-| P20: Build 1.0 makes breaks and draws the countdown as 1.1 does. IN-123 to IN-126 are from build 6142; a search of `docs/clone-hero/code/4045` for "countdown" found nothing. | unchecked | `IN-123` | T0 |
+| P16: The game's beat for the pulse runs between measure lines and strong beats and skips weak ones. Hydra's `MeasureIndex::walk` reports the same three kinds. | data | `IN-125` `A beat here runs from one line to the next, counting measure lines and strong beats; weak beats are skipped.` and `src/core/timing.h:179` `enum class Line { Measure, Beat, WeakBeat };` | checked 2026-12-16 |
+| P17: The rim's grey, the white ring's shading and the disc's black, as numbers. | data | `IN-126` `The rim's grey goes from 85 of 255 at its inner edge to 54 at its outer edge` | checked 2026-12-16 |
+| P18: Clone Hero's countdown number uses Lato Heavy, and Lato's licence lets Hydra ship it unmodified with the licence text. | data | `IN-126` `The number's font is Lato Heavy.` and the licence copy at https://www.fontsquirrel.com/license/lato | checked 2026-12-16; the licence from a web search's summary of it, and T4 reads the licence file it ships |
+| P19: Which way the game rounds a time left exactly on a half second. It lasts one instant, so no test asks for it and no screen shows it. | unchecked | `IN-125` | not needed |
+| P20: Build 1.0's countdown starts 0.2 seconds later, rounds down, splits nothing at an ending and does not pulse. | data | `IN-127` `Build 1.0 makes no list of breaks.` and `IN-127` `In seconds mode the number is the seconds left rounded down.` | checked 2026-12-16 |
 | P21: Where a Stage Tour drum note ends. The Stage Tour reader places fills through the same `place_authored_fills`, but the owner map has no row for its note end. | unchecked | `src/parse/stagetour_chart.h` | question 1 |
 | P22: The user's Stage Tour words were typed about the fills paragraph of a settings dropdown. | ruling | `docs/sessions/2026-12-13-b1bd4715.md:30` `the clone hero side already does this perfectly, you just need to match what it does` | checked 2026-12-16 |
+| P23: The Preview's builders already take the version setting as a `FillDeadlineRule`, and the setting the user sees is `1.0 rules`. | code | `src/app/preview_view.cpp:340` `FillDeadlineRule fill_rule` and `src/app/config.h:537` `kLegacyFillsName = "1.0 rules";` | checked 2026-12-16 |
+| P24: The Path Builder draws the same Preview panel. | code | `src/pathbuilder/pb_window.cpp:754` `ui::draw_preview_panel(*preview_, panel, {});` | checked 2026-12-16 |
+| P25: In build 1.0 a chord's end is that of its note written first in the file. | data | `IN-127` `that chord's end is the end of its note written first in the file` | checked 2026-12-16 |
+
+## Blind list
+
+**The problem.** In long stretches of a song with no notes, Clone Hero shows the player a countdown ring so they know when playing resumes. Hydra's Preview shows nothing there. The user wants the Preview to show the same countdown: "i want to add a break countdown to the preview. how does clone hero do it? thats what we should replicate". The user asked for a mock design first ("create a mock design before planning anything"). They chose seconds over measures ("make it seconds instead of measures"). The work therefore has four parts:
+- Find where the game says a break starts and ends.
+- Work that out once in the engine and carry it to the screen.
+- Draw the ring and number on the Preview.
+- Check it against a real chart that has a break.
+
+| id | What any plan must stand on | Where I read it |
+|---|---|---|
+| B1 | The Preview is drawn by shared code (`ui::draw_preview_panel`) in two programs: the Hydra song panel's Preview tab and the Path Builder. A countdown in the Preview shows in both unless the plan says otherwise, and the plan must say which. | CONTEXT.md, "Path Builder" (line 1021 on); `src/ui/preview_panel.cpp` |
+| B2 | What "replicate Clone Hero" means is written down by the CH reference rows IN-123 to IN-126: a ring that empties, a number, a fade between 3 s and 2 s left, and a ring centred in the view. The user's one change is seconds, not measures. The game's own default is measures (`measure_countdown` defaults to 1, and 0 gives seconds). So the plan departs from the game on purpose here, on the user's words, and must say so. Every other departure from the rows needs the user, not the planner. | `docs/clone-hero/07-internals.md` IN-125 (line 1281); the user's words |
+| B3 | A break is a gap of more than 10 seconds. The gap runs from the latest note end so far to the next note's start, not from one note's start to the next. Exactly 10 s is no break. The first gap runs from time 0 to the first note. Nothing after the last note counts. The game's own test is "more than 10 s", and Hydra has no rule of its own for it. | IN-123 (line 1261) |
+| B4 | Note ends. The Preview's note record holds only a start (`PreviewNote`: tick, ms, lane and flags). Hydra's drum chart keeps no note length ("Hydra: no owner: Hydra's drum chart keeps no note length this feeds"). The only note-end value the engine keeps is the single latest end, `Song::last_note_end_tick`. The game takes a note's end as its start plus its written length. It keeps that length only when it is above the sustain cutoff (NL-36), and that cutoff differs between .chart and .mid. No existing owner answers "where does each note end", and it has to be settled before a break can be found. Whether the chart parsers read the length at all (`src/parse/song.cpp` near line 2121 mentions the sustain) is not yet checked. | `src/app/preview_view.h:48`; `src/core/song.h:184`; `docs/clone-hero/02-note-list.md` NL-36 (line 427) |
+| B5 | Which notes feed the gap. The game builds it from the note list of the track and difficulty being played. The Preview shows a chosen difficulty and Pro Drums setting, and has the 2x-kick and Note Shuffle options. The break list must be built from the same notes the Preview draws, or the countdown disagrees with the notes on screen. Whether the game drops notes (for example 2x kick with the setting off) before the break list is built is not in the rows. Unchecked. | IN-123; `src/app/preview_view.h:283` (`PreviewScene::notes`); CONTEXT.md "2x kick" |
+| B6 | Big rock ending (BRE) windows cut a gap in two, and each part must pass 10 s on its own. Hydra has no ending-window model that I found. I searched `src` for "big rock", "coda" and "ending_window". I found only a section-name table, and the coda tick that skips fills. So B3's cut has no owner in Hydra, and it is unknown whether any chart the user cares about has one. | IN-123, IN-88 (`07-internals.md`); `src/parse/section_names_table.cpp:157`; `src/parse/song.cpp:55` |
+| B7 | Time. The Preview's clock (`PreviewTransport`) is the one master clock. It is shifted by the audio offset, stretched by the song speed (the 10 s is played time, and the game's note times are already stretched), and it can be seeked, paused and scrubbed. The countdown must be a pure function of that clock, so it is right after a seek into the middle of a break. The first break starts at 0, and the game shows it once the clock is at or past both 0 and the break's start. | IN-123, IN-124; CONTEXT.md "Transport" and "Song length"; `src/ui/preview_transport.h:46` to 91 |
+| B8 | What shows, and when. The number is the whole seconds left, rounded to the nearest. The ring is the share of the break still to go. Opacity is 1 until 3 s left, then falls to 0 at 2 s left. The game takes the countdown down at the next note's start less the back half of the hit window, but by then it has faded out. The planner must not use any other numbers. The mockup's `countdown` function follows these rules. | IN-124, IN-125; `docs/mockups/break-countdown/preview-countdown.html` |
+| B9 | The ring's look and place: centred on the view, 0.75 of a 350-unit image on a 1080-high canvas (262.5 units), a black disc with a grey rim and a white ring that empties clockwise from the top, white number, rim tint pulsing with each beat. It must be drawn without colliding with the four text boxes, which `overlay_tops` stacks, or with the SP gauge. Those boxes scale to the room beside the highway on a narrow window. How the ring scales in Hydra's image, which is not the game's 1080 canvas, is a design fact the plan has to state. The user's mockup is not a spec to match exactly (memory rule "a mockup approval is not a spec"). Each visible difference from it is a question. | IN-126; `src/render/overlay_layout.h`; `src/ui/preview_panel.cpp:168` to 238 |
+| B10 | Owner. The searches I ran found no existing countdown or break answer. I searched `src` for "countdown", "break", "gap", "rest" and the ring terms, and `docs` for "countdown". The CH rows IN-123 to IN-126 say "no owner in Hydra". A display decides nothing (agent rule 15). So the list of breaks, each with its start and end in ms, must be an engine value carried out, and the screen only reads it. The planner must name the one place that works it out. The existing candidates are `app::preview_view` (`PreviewScene` and its build) and the Preview's other derived data (`PreviewBeat`, `PreviewSection`). The Preview's other derived rows are built in `src/app/preview_view.cpp`. | `docs/agents/agent-rules.md` rule 15 (as in the project CLAUDE.md); IN-123 to IN-126; `src/app/preview_view.h:173`, `:282` |
+| B11 | The rules are code readings only. IN-123 to IN-125 are each marked "Not watched in a running game". IN-126's sizes come from asset files. The first break from time 0, the end-window cut and the clock-at-or-past-0 start have never been seen in the game. The plan cannot claim a live match, and any live check belongs on the CH pages, not in memory. | Evidence lines of IN-123 to IN-126 |
+| B12 | Which songs and games. The 10 s rule is Clone Hero's. The Preview also draws Stage Tour charts, whose drum lane ends differ from Clone Hero's (`DrumLane::end_tick`). A chart with no notes, or one whose length is unknown, must not show a countdown or crash. The plan must say what the countdown does for Stage Tour and for a chart that has a break and no song length. | `src/core/song.h:87`; `src/app/preview_view.h:57`; CONTEXT.md "Song length" |
+| B13 | A real chart that has a break must exist in `testdata/input`. The mockup used Lunaris (Summer Blast _25 Setlist, Tier 2), whose break runs from 2:31.429 to 2:47.500. The Preview's GUI test already drives the Preview tab (`open_preview`, `Showing`, the text boxes by label). The test must call the engine's break list and state what it must be (test rubric). It must not recompute the list, or pin a number copied from one run. The new widget needs a label that `hydra_uitest` can read, the way `##time_box` etc. are named. | `docs/agents/ui-testing.md` (Preview tab row, line 127; helpers near 340); `docs/agents/test-rubric.md`; `docs/mockups/break-countdown/README.md` |
+| B14 | Visible side effects. Anything the user's words did not ask for (an on/off setting, a new box, a sound, hiding the countdown while paused, a different look in the Path Builder, a change to the Preview layout) is its own question before merge (agent rules 11 and 12). The words ask only for a countdown that follows Clone Hero, in seconds. Rule 11 also needs every screen that reads the changed value listed with its text before and after. Which screens count here is a fact to read, not guess. | the user's words; project CLAUDE.md agent rules 11 and 12; `docs/agents/ui-testing.md` |
+| B15 | Docs that must move with it. The four "Hydra: no owner ... Hydra has no countdown yet" lines on IN-123 to IN-126 stop being true once the owner exists. CONTEXT.md has no term for a break or its countdown. A new term needs the user's definition, and only the user changes what a CONTEXT.md term means. CH facts belong on the CH page, not in memory. | IN-123 to IN-126 `Hydra:` and `Ruling:` lines; CONTEXT.md; project CLAUDE.md "Clone Hero reference" |
