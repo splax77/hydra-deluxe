@@ -100,7 +100,7 @@ Under Clone Hero's rules a gap is measured from the latest end so far to the nex
 
 Under `1.0 rules` the list follows IN-127 instead. The gap runs from the last chord's own end, an ending splits nothing, and a gap counts only when the next note is at least 10 seconds after the moment 0.2 seconds past that end. The game tests this once a frame, so the exact edge moves with the frame; Hydra uses the first possible moment. Each break carries when it starts showing beside its start and end: under 1.1 that is its start, and under 1.0 it is 0.2 seconds later. The list takes the version setting as a `FillDeadlineRule`, the way `build_preview_scene` already does (P23).
 
-The list is built from the chords the Preview draws, so it follows the chosen difficulty, 2x kick and Note Shuffle as they do.
+The list is built from the chords the Preview draws, so it follows the chosen difficulty, 2x kick and Note Shuffle as they do. That matches the game only if its break builder runs after those changes (premise P28, unchecked). The executor's first step in this task reads the order in `docs/clone-hero/code/6142/note_builder_20D2EA0.asm` (the break builder's call at 0x20D3512 against the drum path's transforms) and stops and reports if the break builder runs before them.
 
 Which songs get a break list is question 1. Until its answer changes this, the list is built for songs under Clone Hero's rules.
 
@@ -246,6 +246,7 @@ There is no question about the ring's look under `1.0 rules`: the user's ruling 
 | P23: The Preview's builders already take the version setting as a `FillDeadlineRule`, and the setting the user sees is `1.0 rules`. | code | `src/app/preview_view.cpp:340` `FillDeadlineRule fill_rule` and `src/app/config.h:537` `kLegacyFillsName = "1.0 rules";` | checked 2026-12-16 |
 | P24: The Path Builder draws the same Preview panel. | code | `src/pathbuilder/pb_window.cpp:754` `ui::draw_preview_panel(*preview_, panel, {});` | checked 2026-12-16 |
 | P26: Inside a chord, the game's note list keeps the file's order, so the last note before a gap is the chord's last-written note. | unchecked | `docs/clone-hero/code/6142/note_build_20D4BE0.asm`, where I read that the note builder adds every note in the order it takes them, and did not read the chart reader's own order | T1 |
+| P28: The note list the game hands its break builder already has the 2x kick drop and Note Shuffle applied, so a break list built from the chords the Preview draws matches it. | unchecked | `docs/clone-hero/code/6142/note_builder_20D2EA0.md`, where I read that the drum path's transforms are listed beside the break builder's call and did not read their order | T2 |
 | P25: In build 1.0 a chord's end is that of its note written first in the file. | data | `IN-127` `that chord's end is the end of its note written first in the file` | checked 2026-12-16 |
 
 ## Blind list
