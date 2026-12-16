@@ -14,6 +14,7 @@ decompiled 2026-12-16, session 7da1a307. Build 4045 has no addresses; the names 
 | 122 to 124 and 126 to 129 | the clock's class, 94 to 96 and 106 to 109 |
 | 131 to 132 | `GameManager.cs` 447 to 448, the clock's setup |
 | 134 to 145 | the track's class, 349 to 360: adding a note |
+| 147 | `BasePlayer.cs` 222, the placeholder last note the player starts with |
 
 ## Plain version
 
@@ -38,3 +39,5 @@ Lines 134 to 145 add each note at the end of the track's list, so a chord's firs
 
 No class but `BeatPulse` itself names `BeatPulse` in the decompile, and the routine sets only the opacity, so nothing pulses.
 The text `cutoff` appears nowhere in it.
+
+Line 147: the player starts with a placeholder last note built from 0f, 0f, 0, so before any chord is played the last note ends at 0.
