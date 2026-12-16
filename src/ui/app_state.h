@@ -667,10 +667,11 @@ public:
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
     // blocked (analysis_blocked), no batch and no scan is running
-    // (batch_running, scan_running), no mode switch waits to finish (mode_switch_pending) and the mode holds a store
-    // (stage_tour_without_install). start_batch
-    // enforces it; the toolbar's Analyze button and the confirm's Start read
-    // it. Each screen asks its own
+    // (batch_running, scan_running), no mode switch waits to finish
+    // (mode_switch_pending) and the mode holds a store
+    // (stage_tour_without_install). start_batch enforces it; the toolbar's
+    // Analyze button, the confirm's Start and the path report window's
+    // Analyze read it. Each screen asks its own
     // "is there anything to analyze?" on top, because they count different
     // things (matched rows, rows still to do).
     bool can_analyze() const;
