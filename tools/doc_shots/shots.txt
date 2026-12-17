@@ -8,6 +8,8 @@
 # saving a wrong picture. A rect line directly before a full-frame screenshot
 # also tells doc_shots.ps1 to keep only the frame below that rectangle.
 timeout 120
+# The scan every open asks for greys the scan button until it ends.
+wait-idle
 
 # The runner's scratch settings are not all defaults, so put every panel
 # setting back first. The button then reads its defaults wording, and the
@@ -22,8 +24,8 @@ expect-text Analysis settings: defaults
 # Scan and analyze the corpus once, then put the done strip away.
 click Scan library
 wait-idle
-click //Scanning charts/Continue
-wait-idle
+# Its news under the toolbar fades after six seconds, and no picture shows it.
+wait 6.5
 click Analyze library...
 click //Analyze library/Start analyzing
 wait-idle

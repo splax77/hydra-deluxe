@@ -37,7 +37,7 @@
 #include "ui/app_state.h"
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
-#include "ui/library_parts.h"  // detail::scan_modal_id
+#include "ui/library_parts.h"  // detail::library_table_id
 #include "ui/preview_controller.h"
 
 namespace fs = std::filesystem;
@@ -348,7 +348,11 @@ DrawnStart reset_app_drawing(ImGuiTestContext* ctx, Harness& h, double seconds) 
     return wait_store_drawing(ctx, h, seconds);
 }
 
-bool jobs_busy(Harness& h) { return h.app->any_job_running(); }
+// A scan also counts before the main window has picked its request up, and
+// until it is collected: Scan library is greyed until then.
+bool jobs_busy(Harness& h) {
+    return h.app->request_scan || h.app->scan_job != nullptr || h.app->any_job_running();
+}
 
 namespace {
 // Statics, not gate members: a batch job keeps its copy of the analyzer and
@@ -582,28 +586,31 @@ float drawn_font_size() {
 void scan_library(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     ctx->SetRef("//Hydra");
-    ctx->ItemClick("Scan library");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; }, 60));
-    // The scan window's title is the open mode's (detail::scan_modal_id).
-    ctx->SetRef((std::string("//") + hydra::ui::detail::scan_modal_id(h.app->game_mode())).c_str());
-    // State, not the modal's wording.
-    IM_CHECK_NO_RET(h.app->scan_job->snapshot().charts_found > 0);
-    // The scan's own problem list, read while its job is still there, so a
-    // library left empty below says what Hydra said went wrong.
-    const std::vector<std::string> scan_errors = h.app->scan_job->snapshot().errors;
-    if (ctx->IsError()) return;
-    ctx->ItemClick("Continue");
+    // The open's own scan first: the button is greyed while it is pending or
+    // running.
+    const auto no_scan = [&] { return !h.app->request_scan && h.app->scan_job == nullptr; };
+    IM_CHECK(wait_until(ctx, no_scan, 60));
+    h.app->last_scan.reset();  // so the wait below sees only the clicked scan's end
     ctx->Yield(2);
-    ctx->SetRef("//Hydra");
-    IM_CHECK(h.app->scan_job == nullptr);
+    ctx->ItemClick("Scan library");
+    IM_CHECK(wait_until(ctx, [&] { return no_scan() && h.app->last_scan.has_value(); }, 60));
+    // State, not the strip's wording.
+    IM_CHECK_NO_RET(h.app->last_scan->charts_found > 0);
     if (h.app->library.rows().empty()) {
         std::string problems;
-        for (const std::string& e : scan_errors) problems += "\n  " + e;
+        for (const std::string& e : h.app->last_scan->errors) problems += "\n  " + e;
         if (problems.empty()) problems = " none";
         IM_ERRORF("the library is empty after the scan; status line: \"%s\"; scan problems:%s",
                   h.app->status_message.c_str(), problems.c_str());
         return;
     }
+    if (ctx->IsError()) return;
+    // What the scan leaves under the toolbar goes now: the status line's news
+    // would fade on its own clock and move the library under a later click.
+    ctx->Yield(2);
+    if (ctx->ItemExists("**/X##dismissscan")) ctx->ItemClick("**/X##dismissscan");
+    if (!h.app->status_is_problem) h.app->dismiss_status();
+    ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->library_shown_count() > 0);
 }
 

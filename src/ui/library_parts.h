@@ -9,8 +9,8 @@
 // settings_bar.cpp     the "Analysis settings" button on the actions row and
 //                      its panel
 // library_table.cpp    the search box and the library table
-// library_dialogs.cpp  the Song folders, Scanning charts, Analyze library and
-//                      Compare dmleaderboards user modals, and the batch strips
+// library_dialogs.cpp  the Song folders, Analyze library and Compare
+//                      dmleaderboards user modals, and the scan and batch strips
 
 #ifndef HYDRA_UI_LIBRARY_PARTS_H
 #define HYDRA_UI_LIBRARY_PARTS_H
@@ -98,13 +98,29 @@ void render_folder_manager(AppState& app);
 // picker could not be opened." on the problem line. The Song folders window's
 // "Add folder..." calls it.
 std::optional<std::string> pick_folder(AppState& app);
-void render_scan_modal(AppState& app);
 void render_dm_picker_modal(AppState& app);
 
-// The scan modal's two running counts: folders found so far, and charts the
+// The running scan's strip, and the finished scan's (AppState::last_scan),
+// which shows for a cancelled scan or one with problems and stays until its X
+// is clicked.
+void render_scan_strip(AppState& app);
+void render_scan_done(AppState& app);
+// Puts scan_done_text on the status line for a collected scan that leaves no
+// strip. The main window calls it once, on the frame the scan is collected.
+void announce_finished_scan(AppState& app);
+
+// The scan strip's two running counts: folders found so far, and charts the
 // rescan cache reused.
 std::string scan_folders_found_text(int64_t folders_seen);
 std::string scan_reused_text(int64_t charts_cached);
+// The scan strip's line for the phase `p` is in: what it is doing and how far.
+// Empty when there is nothing to count yet.
+std::string scan_strip_line(const ScanProgress& p, const GameRules& game);
+// How a scan that was not cancelled ended: what it found, and the heading over
+// its problems.
+std::string scan_done_text(int64_t charts_found, const GameRules& game);
+std::string scan_problems_text(int64_t problems);
+inline constexpr const char* kScanCancelledText = "Scan cancelled. The library was left unchanged.";
 
 // The running batch strip's lead word and "N of M" count, the start of its
 // first line: the strip and the GUI tests.
@@ -138,23 +154,11 @@ std::string settings_button_label(const app::Settings& s, bool locked);
 // True when the summary above names no setting: nothing for "Reset to
 // defaults" to undo, so the button greys out.
 bool settings_at_defaults(const app::Settings& s);
-// The ids of the two modals opened from outside their owner's function: the
-// opener's OpenPopup and the owner's BeginPopupModal must name the same id,
-// or the modal never opens. The uitests drive them by these labels. Each id
-// is also its window's title.
-inline constexpr const char* kScanModalId = "Scanning charts";
+// The id of the modal opened from outside its owner's function: the opener's
+// OpenPopup and the owner's BeginPopupModal must name the same id, or the
+// modal never opens. The uitests drive it by this label. The id is also its
+// window's title.
 inline constexpr const char* kFoldersModalId = "Song folders";
-// The scan modal's id when the songs come from the game's install
-// (GameRules::song_source), not from chart folders.
-inline constexpr const char* kStageTourScanModalId = "Scanning songs";
-// The scan modal's id in `game`, which the opener and the owner both ask.
-// They agree because the mode cannot change while the modal is open: the
-// modal blocks the mode switch, and nothing else switches the mode while a
-// scan holds the store.
-inline const char* scan_modal_id(app::GameMode game) {
-    return app::game_rules(game).song_source == LibraryKind::GameInstall ? kStageTourScanModalId
-                                                                          : kScanModalId;
-}
 
 // The Search tips popup's rows for `game`: app::search_tips(game), less the
 // folder key where the songs come from the game's install

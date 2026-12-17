@@ -369,6 +369,32 @@
       "note": "A progress bar's \"42%\" overlay typed beside the widget that draws it."
     },
     {
+      "question": "Which bar does a strip under the toolbar draw?",
+      "owner": "strip_progress_bar in src/ui/widgets.h",
+      "owner_file": "src/ui/widgets.h",
+      "owner_symbol": "strip_progress_bar",
+      "date": "2026-12-16",
+      "decision": "docs/superpowers/plans/2026-12-16-background-scan.md, task T2: the scan draws the analysis strip's bar",
+      "added_by": "T2",
+      "pattern": "ImGui::ProgressBar\\([^;]*px\\([^;]*\"\"\\s*\\)",
+      "anchor": "ImGui::ProgressBar(",
+      "must_match": [
+        "ImGui::ProgressBar(app::progress_fraction(s.completed, s.total), ImVec2(-1.0f, px(6.0f)), \"\");"
+      ],
+      "must_not_match": [
+        "strip_progress_bar(app::progress_fraction(s.completed, s.total));",
+        "ImGui::ProgressBar(app::progress_fraction(done, total), ImVec2(-1.0f, 0.0f), \"\");"
+      ],
+      "owner_lines": [
+        {
+          "file": "src/ui/widgets.h",
+          "line_text": "ImGui::ProgressBar(fraction, ImVec2(-1.0f, px(6.0f)), \"\");",
+          "why": "strip_progress_bar, the owner"
+        }
+      ],
+      "note": "A thin wordless bar drawn by hand: the batch strip and the scan strip call strip_progress_bar, so the two bars look the same. The report window's full-height bar is another bar."
+    },
+    {
       "question": "What size do the UI fonts load at?",
       "owner": "kFontSize in src/ui/imgui_setup.cpp",
       "owner_file": "src/ui/imgui_setup.cpp",
@@ -904,7 +930,7 @@
       "must_not_match": [
         "const bool scan_off = !app.can_scan();",
         "if (app.library_ui.folders_changed && !app.settings.chartfolders.empty()) {",
-        "if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));"
+        "const bool had_scan = app.scan_job != nullptr;"
       ],
       "owner_lines": [
         {

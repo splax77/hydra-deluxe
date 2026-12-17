@@ -9,7 +9,6 @@
 #include "search/graph.h"  // fill_rule_name
 #include "store/record_store.h"
 #include "ui/fonts.h"
-#include "ui/library_view.h"  // kProgressBoxWidth
 #include "ui/text_role.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
@@ -48,10 +47,10 @@ namespace {
 // The strips' colours. The done and problem backgrounds are the theme's
 // (kDoneStripBg, kProblemStripBg). Each text colour was measured on its
 // strip: (250,250,250) is 11.97:1 on the running strip; the secondary lines are 9.47:1, 9.27:1 and 9.38:1 on the running,
-// done and problem strips; the teal bar on its track is 6.4:1.
+// done and problem strips; the teal bar on its track (strip_progress_bar) is
+// 6.4:1.
 const ImVec4 kStripBg{22 / 255.0f, 57 / 255.0f, 58 / 255.0f, 1.0f};
 const ImVec4 kStripText2{200 / 255.0f, 230 / 255.0f, 230 / 255.0f, 1.0f};
-const ImVec4 kStripTrack{11 / 255.0f, 35 / 255.0f, 36 / 255.0f, 1.0f};
 const ImVec4 kDoneText2{196 / 255.0f, 220 / 255.0f, 199 / 255.0f, 1.0f};
 const ImVec4 kProblemText2{230 / 255.0f, 205 / 255.0f, 180 / 255.0f, 1.0f};
 
@@ -64,6 +63,19 @@ bool enter_pressed() {
 // The strip's counts, worded by app::batch_counts_text.
 std::string batch_counts(const BatchJob::Snapshot& s) {
     return app::batch_counts_text(s.analyzed, s.failed, s.skipped);
+}
+
+// How far a running strip has got: "  D of T", the end of its first line.
+std::string strip_count_tail(int64_t done, int64_t total) {
+    return "  " + group_thousands(done) + " of " + group_thousands(total);
+}
+
+// A running strip's time: how long it has run, then what is left once that
+// is known.
+std::string strip_time_text(double elapsed_s, const std::optional<double>& left_s) {
+    std::string time = app::format_duration(elapsed_s) + " elapsed";
+    if (left_s) time += app::kFactSeparator + app::time_left_text(*left_s);
+    return time;
 }
 
 // The setting values both summaries print, worded by app::describe_settings:
@@ -198,9 +210,33 @@ std::string scan_reused_text(int64_t charts_cached) {
 }
 
 std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, int64_t total) {
-    std::string line = stopping ? "Stopping..." : paused ? "Paused" : "Analyzing...";
-    line += "  " + group_thousands(completed) + " of " + group_thousands(total);
-    return line;
+    const std::string lead = stopping ? "Stopping..." : paused ? "Paused" : "Analyzing...";
+    return lead + strip_count_tail(completed, total);
+}
+
+std::string scan_strip_line(const ScanProgress& p, const GameRules& game) {
+    switch (p.phase) {
+    case ScanProgress::Phase::Enumerating:
+        // Songs from the game's install sit in no folders, so the scan counts none.
+        return game.song_source == LibraryKind::UserFolders ? scan_folders_found_text(p.folders_seen)
+                                                            : std::string();
+    case ScanProgress::Phase::Reading:
+        return std::string("Reading ") + game.songs_word + "..." +
+               strip_count_tail(p.charts_done, p.charts_total);
+    case ScanProgress::Phase::Writing: return "Writing library...";
+    case ScanProgress::Phase::Done: break;  // the finished strip's to say
+    }
+    return {};
+}
+
+std::string scan_done_text(int64_t charts_found, const GameRules& game) {
+    return "Done: " + counted(charts_found, game.song_word, game.songs_word) + " found.";
+}
+
+std::string scan_problems_text(int64_t problems) {
+    // "problems", not "skipped items": the list can also carry a failed
+    // library write, which is not a skipped chart.
+    return counted(problems, "problem", "problems") + " during the scan:";
 }
 
 const char* empty_library_message(const app::Settings& s) {
@@ -321,65 +357,98 @@ void render_folder_manager(AppState& app) {
     ImGui::EndPopup();
 }
 
-void render_scan_modal(AppState& app) {
-    pin_next_modal_width(px(kProgressBoxWidth));
-    if (!ImGui::BeginPopupModal(scan_modal_id(app.game_mode()), nullptr,
-                                ImGuiWindowFlags_AlwaysAutoResize)) {
+// The running scan, in a strip under the toolbar: why Hydra started it when an
+// older version is why, what it's doing, how far, how long, and Cancel.
+void render_scan_strip(AppState& app) {
+    if (!app.scan_job) return;
+    const ScanProgress p = app.scan_job->snapshot();
+    if (p.finished) return;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, kStripBg);
+    ImGui::BeginChild("##scanstrip", ImVec2(0.0f, 0.0f),
+                      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float cancel_w = button_slot_width("Cancel");
+    const float button_x = ImGui::GetContentRegionMax().x - cancel_w;
+    const float text_w = button_x - ImGui::GetCursorPosX() - style.ItemSpacing.x;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
+    ImGui::PopStyleColor();
+    if (app.scan_for_older_version) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
+    const std::string line = scan_strip_line(p, app::game_rules(app.game_mode()));
+    if (!line.empty()) text_ellipsized(line.c_str());
+    strip_progress_bar(app::progress_fraction(p.charts_done, p.charts_total));
+    ImGui::PushStyleColor(ImGuiCol_Text, kStripText2);
+    if (p.charts_cached > 0) {
+        ImGui::TextUnformatted(scan_reused_text(p.charts_cached).c_str());
+        ImGui::SameLine();
+    }
+    ImGui::TextUnformatted(strip_time_text(p.elapsed_s, p.time_left_s).c_str());
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(button_x);
+    if (button_in_slot("Cancel", cancel_w)) app.scan_job->cancel();
+    ImGui::EndChild();
+}
+
+namespace {
+
+// Whether a finished scan leaves its strip: it was cancelled, or it met
+// problems. Any other finished scan is the status line's news
+// (announce_finished_scan).
+bool scan_leaves_strip(const ScanProgress& done) { return done.cancelled || !done.errors.empty(); }
+
+}  // namespace
+
+void render_scan_done(AppState& app) {
+    if (!app.last_scan || !scan_leaves_strip(*app.last_scan)) return;
+    const ScanProgress& done = *app.last_scan;
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, done.cancelled ? kDoneStripBg : kProblemStripBg);
+    ImGui::BeginChild("##scandone", ImVec2(0.0f, 0.0f),
+                      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+
+    // The X at the right, placed first so the text can take the rest.
+    const float close_w = ImGui::GetFrameHeight();
+    const float left_x = ImGui::GetCursorPosX();
+    const float top_y = ImGui::GetCursorPosY();
+    const float text_w =
+        ImGui::GetContentRegionAvail().x - close_w - ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorPosX(left_x + text_w + ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::Button("X##dismissscan", ImVec2(close_w, close_w))) {
+        app.last_scan.reset();  // `done` is gone with it
+        ImGui::EndChild();
         return;
     }
+    hint("Dismiss");
 
-    ScanProgress p = app.scan_job->snapshot();
-    const GameRules& game = app::game_rules(app.game_mode());
-    // Longer than the pinned box is wide, so it wraps inside it.
-    if (app.scan_started_by_open) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
-    // Songs from the game's install sit in no folders, so the scan counts none.
-    if (game.song_source == LibraryKind::UserFolders)
-        ImGui::TextUnformatted(scan_folders_found_text(p.folders_seen).c_str());
-    if (p.phase != ScanProgress::Phase::Enumerating) {
-        ImGui::Text("Reading %s...", game.songs_word);
-        progress_bar_counted(p.charts_done, p.charts_total);
-        if (p.charts_cached > 0) ImGui::TextUnformatted(scan_reused_text(p.charts_cached).c_str());
-    }
-
-    if (p.phase == ScanProgress::Phase::Writing)
-        ImGui::TextUnformatted("Writing library...");
-
-    if (p.phase == ScanProgress::Phase::Done) {
-        if (p.cancelled) {
-            ImGui::TextUnformatted("Scan cancelled. The library was left unchanged.");
-            if (ImGui::Button("Continue") || enter_pressed() ||
-                ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-                app.scan_job.reset();
-                app.scan_started_by_open = false;
-                ImGui::CloseCurrentPopup();
-            }
-        } else {
-            ImGui::Text("Done: %s found.", counted(p.charts_found, game.song_word, game.songs_word).c_str());
-            if (!p.errors.empty()) {
-                // "problems", not "skipped items": the list can also carry
-                // a failed library write, which is not a skipped chart.
-                ImGui::TextColored(kWarningColor, "%s during the scan:",
-                                   counted((int64_t)p.errors.size(), "problem", "problems")
-                                       .c_str());
-                ImGui::BeginChild("scanerrors", ImVec2(-1, px(100)), ImGuiChildFlags_Borders);
-                for (const std::string& e : p.errors) ImGui::TextUnformatted(e.c_str());
-                ImGui::EndChild();
-            }
-            if (ImGui::Button("Continue") || enter_pressed() ||
-                ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-                app.settings.is_rescan = true;
-                app.commit_settings();
-                app.scan_job.reset();
-                app.scan_started_by_open = false;
-                ImGui::CloseCurrentPopup();
-            }
-        }
+    ImGui::SetCursorPos(ImVec2(left_x, top_y));
+    if (done.cancelled) {
+        ImGui::TextUnformatted(kScanCancelledText);
     } else {
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            app.scan_job->cancel();
+        ImGui::TextUnformatted(
+            scan_done_text(done.charts_found, app::game_rules(app.game_mode())).c_str());
+        ImGui::TextColored(kWarningColor, "%s",
+                           scan_problems_text(static_cast<int64_t>(done.errors.size())).c_str());
+        ImGui::BeginChild("scanerrors", ImVec2(text_w, px(100)), ImGuiChildFlags_Borders);
+        for (const std::string& e : done.errors) ImGui::TextUnformatted(e.c_str());
+        ImGui::EndChild();
     }
+    ImGui::EndChild();
+}
 
-    ImGui::EndPopup();
+void announce_finished_scan(AppState& app) {
+    if (!app.last_scan || scan_leaves_strip(*app.last_scan)) return;
+    // A problem on the status line stays until its X is clicked, so a scan
+    // nobody asked for never wipes it.
+    if (app.status_is_problem) return;
+    app.set_status(scan_done_text(app.last_scan->charts_found, app::game_rules(app.game_mode())));
 }
 
 // The one question before a batch: how many charts, every setting it will
@@ -510,13 +579,9 @@ void render_batch_strip(AppState& app) {
         }
         text_ellipsized(line.c_str());
 
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, kStripTrack);
-        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, kAccentColor);
-        ImGui::ProgressBar(app::progress_fraction(s.completed, s.total), ImVec2(-1.0f, px(6.0f)), "");
-        ImGui::PopStyleColor(2);
+        strip_progress_bar(app::progress_fraction(s.completed, s.total));
 
-        std::string time = app::format_duration(s.elapsed_s) + " elapsed";
-        if (s.eta_s) time += app::kFactSeparator + app::time_left_text(*s.eta_s);
+        const std::string time = strip_time_text(s.elapsed_s, s.eta_s);
         ImGui::PushStyleColor(ImGuiCol_Text, kStripText2);
         ImGui::TextUnformatted(batch_counts(s).c_str());
         // The time starts right after the counts: text at the left, as
