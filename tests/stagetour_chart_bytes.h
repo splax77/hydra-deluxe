@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "bytes_util.h"
@@ -45,6 +46,12 @@ struct TimeSig {
     uint8_t denominator_power = 2;
 };
 
+// A practice section: its start in microseconds and its name.
+struct Section {
+    int64_t us = 0;
+    std::string name;
+};
+
 // The lanes byte's bits and the flag bits, as the chart writes them.
 constexpr uint8_t kKick = 1, kSnare = 2, kYellowPad = 4, kBluePad = 8, kGreenPad = 16;
 constexpr uint8_t kYellowCymbal = 32, kBlueCymbal = 64, kGreenCymbal = 128;
@@ -66,6 +73,10 @@ struct Chart {
     int64_t end_us = 0;
     std::vector<Tempo> tempos{{0, kUsPerQuarter}};
     std::vector<TimeSig> sigs{{0, 4, 2}};
+    // With none, the sections track is empty (a length of 0).
+    std::vector<Section> sections;
+    // Bytes added at the end of the sections track, after its last section.
+    std::vector<uint8_t> sections_trailer;
     std::vector<Span> sp, solos, single_rolls, double_rolls, fills, flips;
     std::array<std::vector<Note>, 4> notes;  // Easy, Medium, Hard, Expert
     std::vector<Flag> expert_flags;
@@ -117,6 +128,21 @@ inline std::vector<uint8_t> sync_track(const Chart& c) {
     return out;
 }
 
+inline std::vector<uint8_t> sections_track(const Chart& c) {
+    std::vector<uint8_t> out;
+    if (c.sections.empty()) return out;
+    testbytes::put_u32(out, c.sections.size());
+    int64_t us = 0;
+    for (const Section& s : c.sections) {
+        put_v7(out, static_cast<uint64_t>(s.us - us));
+        us = s.us;
+        put_v7(out, s.name.size());
+        out.insert(out.end(), s.name.begin(), s.name.end());
+    }
+    out.insert(out.end(), c.sections_trailer.begin(), c.sections_trailer.end());
+    return out;
+}
+
 inline std::vector<uint8_t> drum_track(const Chart& c) {
     std::vector<uint8_t> out;
     put_spans(out, c.sp);
@@ -160,6 +186,8 @@ inline std::vector<uint8_t> song_file(const Chart& c) {
     for (int t = 0; t < 10; ++t) {
         if (t == 0)
             put_track(chart, sync_track(c));
+        else if (t == 2)
+            put_track(chart, sections_track(c));
         else if (t == 6)
             put_track(chart, drum_track(c));
         else

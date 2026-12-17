@@ -178,6 +178,8 @@ Note and phrase times are microseconds, stored as differences from the previous 
 
 Every instrument track stores four difficulties in the order Easy, Medium, Hard, Expert. Beginner plays the Easy notes and Expert+ plays the Expert notes; Expert+ differs only in which kicks are kept (`InstrumentTrack.get_Item`, 0x24B8940).
 
+**Sections** (`Chart.LoadSectionsTrack_Compiled`, 0x4C393C0) are an int32 count, then for each section a start (measured from the previous section's start) and a name. A name is its length in bytes, in the same 7-bits-per-byte form, then that many bytes of UTF-8 (`CompiledReader.ReadString`). Every chart has them: 1,611 sections in the 128 charts, with names like `Intro`, `Verse 1A` and `Chorus 2B` (a count on 2026-12-16 from the decrypted charts, with no bytes left over in that track). Hydra reads them into the same list as Clone Hero's practice sections, which the Preview shows.
+
 **Guitar and bass** (`FiveFretTrack.LoadFromDat`, 0x4C3B130) start with four phrase lists: Stage Power phrases, solos, and two face-off lists. Each list is an int32 count, then for each phrase a start (measured from the previous phrase's end) and a length. Two small event lists follow: the fret-position list (a time gap and a byte per entry, 0 to 11 in the real charts) and the active-instrument list (a time gap and a `SongStem` per entry). Then come the four difficulties. Both face-off lists are empty in every chart.
 
 Each note event is a time difference, one flags byte, and a sustain length. The flags byte packs two fields:
