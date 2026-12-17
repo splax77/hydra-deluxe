@@ -536,8 +536,8 @@ std::string placeholders(size_t n) {
     return out;
 }
 
-// "This build can read the row at all", spelled in SQL for file_record's first
-// purge, which deletes in the database the rows that fail it: this results
+// "This build can read the row at all", spelled in SQL for
+// unreadable_profiles_sql, which names the rows that fail it: this results
 // version. It leaves out the rules, so a row made under other rules is kept
 // (D51 call 8). Negate with "NOT ", never by spelling the opposite, so the
 // rule has one SQL spelling. hyversion is NOT NULL, so NOT never meets a NULL.
@@ -638,6 +638,10 @@ KindedError group_lost_error() {
 }
 
 }  // namespace
+
+std::string unreadable_profiles_sql(const StoreResults& results) {
+    return "SELECT id FROM profiles WHERE NOT " + row_readable_sql(results);
+}
 
 template <class F>
 void RecordStore::in_transaction(F work) {
@@ -845,6 +849,15 @@ int64_t count_of(sqlite3* db, const std::string& sql) {
     Stmt s = prepare_read(db, sql.c_str());
     if (!step_row(s)) return 0;
     return sqlite3_column_int64(s, 0);
+}
+
+// How many bytes of the file's pages `db` may keep in memory. SQLite gives
+// the limit in one of two forms: a page count, or a count of KiB written as a
+// negative number. Compiled on every call, because SQLite fixes this pragma's
+// answer when it compiles the statement.
+int64_t cache_limit_bytes(sqlite3* db) {
+    const int64_t limit = count_of(db, "PRAGMA cache_size");
+    return limit < 0 ? -limit * 1024 : limit * count_of(db, "PRAGMA page_size");
 }
 
 // A connection open_beside opened, closed when it goes.
@@ -1386,10 +1399,24 @@ void RecordStore::ctl(const char* sql) {
     step_done(s, "sqlite exec");
 }
 
+void RecordStore::begin_save() {
+    if (!batch_) {
+        ctl("BEGIN");
+        return;
+    }
+    // A save that skips the unreadable purge reads before it writes. SQLite
+    // waits out another connection's write lock (kBusyTimeoutMs) only for a
+    // transaction that has read nothing yet (btreeBeginTrans in sqlite3.c), so
+    // a batch's transaction takes the write lock as it begins. SQLite counts
+    // this form of BEGIN as a write.
+    CachedStmt s = use_write(writer_.db, writer_.stmt_cache, "BEGIN IMMEDIATE");
+    step_done(s, "sqlite exec");
+}
+
 void RecordStore::begin_save_group() {
     writer_.mutex.lock();
     try {
-        ctl("BEGIN");
+        begin_save();
     } catch (...) {
         writer_.mutex.unlock();
         throw;
@@ -1415,23 +1442,55 @@ void RecordStore::commit_save_group() {
         writer_.mutex.unlock();
         throw;
     }
+    raise_batch_cache_limit();
     writer_.mutex.unlock();
+}
+
+void RecordStore::raise_batch_cache_limit() noexcept {
+    if (!batch_ || batch_->restore_cache_limit.empty()) return;
+    try {
+        const int64_t pages = count_of(writer_.db, "PRAGMA page_count");
+        if (pages * count_of(writer_.db, "PRAGMA page_size") <= cache_limit_bytes(writer_.db))
+            return;
+        // A positive limit is a page count. A KiB limit of the file's size
+        // would hold fewer pages than the file, because SQLite counts its own
+        // bookkeeping per page against it (numberOfCachePages in sqlite3.c).
+        exec(("PRAGMA cache_size=" + std::to_string(pages)).c_str());
+    } catch (const std::exception&) {
+        // The group is already on disk, and the old limit still works: the
+        // saver only reads more pages again.
+    }
 }
 
 RecordStore::BatchWrites::BatchWrites(RecordStore& store) : store_(store) {
     std::lock_guard<std::recursive_mutex> lock(store_.writer_.mutex);
-    // A ":memory:" store has no log to fold and no file to open twice.
-    if (store_.shared_file_.empty()) return;
-    store_.batch_checkpoints_ =
-        std::make_unique<BatchCheckpoints>(store_.shared_file_, store_.batch_checkpoint_pages_);
-    // SQLite keeps one such callback per connection, so this one switches the
-    // connection's own automatic checkpoint off.
-    sqlite3_wal_hook(store_.writer_.db, &BatchCheckpoints::on_commit,
-                     store_.batch_checkpoints_.get());
     // The checkpoint connection's reads of the log's shared header can hold
     // the write lock for a moment, which would fail a save that begins then.
     // The wait ends in ~BatchWrites, before its checkpoint.
     sqlite3_busy_timeout(store_.writer_.db, kBusyTimeoutMs);
+    try {
+        BatchState state;
+        state.unreadable_profiles = store_.holds_unreadable_profile();
+        // A ":memory:" store has no log to fold, no file to open twice and no
+        // page to read from a file again.
+        if (!store_.shared_file_.empty()) {
+            state.restore_cache_limit =
+                "PRAGMA cache_size=" +
+                std::to_string(count_of(store_.writer_.db, "PRAGMA cache_size"));
+            store_.batch_checkpoints_ = std::make_unique<BatchCheckpoints>(
+                store_.shared_file_, store_.batch_checkpoint_pages_);
+            // SQLite keeps one such callback per connection, so this one
+            // switches the connection's own automatic checkpoint off.
+            sqlite3_wal_hook(store_.writer_.db, &BatchCheckpoints::on_commit,
+                             store_.batch_checkpoints_.get());
+        }
+        store_.batch_ = std::move(state);
+    } catch (...) {
+        // A constructor that throws never runs the destructor, and the wait is
+        // all that was set by then.
+        sqlite3_busy_timeout(store_.writer_.db, 0);
+        throw;
+    }
 }
 
 RecordStore::BatchWrites::~BatchWrites() {
@@ -1444,7 +1503,14 @@ RecordStore::BatchWrites::~BatchWrites() {
         // No wait again, so the checkpoint below never waits on a reader it
         // passes by today.
         sqlite3_busy_timeout(store_.writer_.db, 0);
+        // SQLite drops the pages over the old limit at once. If this fails,
+        // the connection only keeps more memory, so the failure is ignored.
+        if (store_.batch_ && !store_.batch_->restore_cache_limit.empty())
+            sqlite3_exec(store_.writer_.db, store_.batch_->restore_cache_limit.c_str(), nullptr,
+                         nullptr, nullptr);
     }
+    // From here a save deletes the chart's unreadable records unasked again.
+    store_.batch_.reset();
     // Ends the checkpoint thread and closes its connection first, so the
     // checkpoint below never finds another one holding SQLite's checkpoint
     // lock.
@@ -1482,6 +1548,20 @@ int64_t RecordStore::journal_size_limit_for_test() {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     Stmt s = prepare_read(writer_.db, "PRAGMA journal_size_limit");
     return step_row(s) ? sqlite3_column_int64(s, 0) : -1;
+}
+
+int64_t RecordStore::page_reads_for_test() {
+    std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
+    int reads = 0;
+    int highest = 0;  // SQLite always answers 0 here for this counter
+    const int rc =
+        sqlite3_db_status(writer_.db, SQLITE_DBSTATUS_CACHE_MISS, &reads, &highest, /*reset=*/0);
+    return rc == SQLITE_OK ? reads : -1;
+}
+
+int64_t RecordStore::cache_limit_bytes_for_test() {
+    std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
+    return cache_limit_bytes(writer_.db);
 }
 
 namespace {
@@ -1522,7 +1602,7 @@ void RecordStore::in_save_frame(F work) {
         if (group_lost_) throw group_lost_error();
         ctl("SAVEPOINT chart");
     } else {
-        ctl("BEGIN");
+        begin_save();
     }
     try {
         after_save_step();
@@ -1612,7 +1692,19 @@ int64_t RecordStore::profile_id_for(const Profile& profile, const std::string& h
             placeholders(2 + count_list_names(kLensColumnList) + 2) + ")");
     bind_profile(insert);
     step_done(insert, "filing a record's profile");
-    return sqlite3_last_insert_rowid(writer_.db);
+    const int64_t id = sqlite3_last_insert_rowid(writer_.db);
+    // The new row may be one this build cannot read. If its transaction is
+    // undone the answer is still safe: the row is gone, and at worst a save
+    // runs a delete that finds nothing.
+    if (batch_) batch_->unreadable_profiles = holds_unreadable_profile();
+    return id;
+}
+
+bool RecordStore::holds_unreadable_profile() {
+    CachedStmt s = use_read(writer_.db, writer_.stmt_cache,
+                            "SELECT EXISTS (" + unreadable_profiles_sql(results_) + ")");
+    bind_readable_params(s, 1, results_);
+    return step_row(s) && sqlite3_column_int(s, 0) != 0;
 }
 
 void RecordStore::write_record(int64_t profile_id, const RecordRow& record) {
@@ -1699,14 +1791,17 @@ void RecordStore::file_record(const Profile& profile, const std::string& hyversi
     //     record: a test writing a deliberately old-stamped record must not
     //     take the real ones with it, and this runs before the write so the
     //     new record is untouched.
-    delete_records_where(
-        "song_id=? AND profile_id IN (SELECT id FROM profiles WHERE NOT " +
-            row_readable_sql(results_) + ")",
-        [&](sqlite3_stmt* s) {
-            bind_text(s, 1, record.song_id);
-            bind_readable_params(s, 2, results_);
-        },
-        "unreadable purge");
+    //     A batch that knows no such profile exists skips it: the delete's own
+    //     inner query names no profile, so it could remove nothing.
+    if (!batch_ || batch_->unreadable_profiles) {
+        delete_records_where(
+            "song_id=? AND profile_id IN (" + unreadable_profiles_sql(results_) + ")",
+            [&](sqlite3_stmt* s) {
+                bind_text(s, 1, record.song_id);
+                bind_readable_params(s, 2, results_);
+            },
+            "unreadable purge");
+    }
     after_save_step();
 
     // (2) The record, replacing the chart's record under the same profile.

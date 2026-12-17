@@ -197,6 +197,12 @@ std::string current_record_version(const StoreResults& results = {});
 // --as-ready, which stamps a scratch copy with it.
 std::vector<uint8_t> ready_rules_fp(const core::RulesStamp& stamp);
 
+// The SQL that lists the profiles whose records this build can never read. A
+// save's purge deletes by it, and a batch asks with it whether there is
+// anything to delete (RecordStore::BatchWrites), so the two cannot disagree.
+// For the store and its tests.
+std::string unreadable_profiles_sql(const StoreResults& results = {});
+
 // What a stored-row lookup found. The store is the only place that decides
 // whether a row is usable: NotAnalyzed (no row at all), Stale (a row another
 // Hydra version wrote, or one made under other rules -- its numbers are not
@@ -724,7 +730,8 @@ public:
     // the record under its profile, this build's stamp and its rules,
     // replacing the chart's record there. A profile left with no records
     // stays until the store next opens (drop_empty_profiles). A record made
-    // under other rules stays (D51 call 8).
+    // under other rules stays (D51 call 8). While a batch runs, the delete is
+    // skipped when the batch knows no such profile exists (BatchWrites).
     //
     // A failure record (failure_record) is saved the same way, under the rules
     // this store runs, so it replaces a real record and its paths, and a real
@@ -770,20 +777,36 @@ public:
     // after rolling the group back.
     void fail_next_group_commit_for_test() { fail_next_group_commit_ = true; }
 
-    // A batch's checkpoints, held for as long as the guard lives (D86 item
-    // 3). While it lives the saving connection folds nothing in itself: a
+    // What the saving connection does differently while a batch runs, held for
+    // as long as the guard lives.
+    //
+    // The checkpoints (D86 item 3). While it lives the saving connection folds nothing in itself: a
     // thread with a connection of its own does, each time the WAL log has
     // grown by kBatchWalAutocheckpointPages (BatchCheckpoints in
     // record_store.cpp), so a save never waits for a checkpoint. The saving
     // connection also waits out a lock another connection holds for a moment
     // (kBusyTimeoutMs in record_store.cpp). When it ends, that thread ends,
     // the wait ends, one checkpoint writes every result into the
-    // file and empties the log, and SQLite's own threshold comes back. A
-    // store with no file has no log, so the guard does nothing for it.
+    // file and empties the log, and SQLite's own threshold comes back.
+    //
+    // The page cache. After each save group commits, the saving connection's
+    // cache limit is raised to the file's own size when the file has outgrown
+    // it (raise_batch_cache_limit), so a save does not read a page again that
+    // an earlier group already read. The limit the guard found comes back when
+    // it ends.
+    //
+    // The unreadable records. The guard asks once whether the store holds any
+    // profile this build cannot read, and again each time a save adds a
+    // profile. While the answer is no, a save skips the delete of such
+    // records. A record another program files under such a profile meanwhile
+    // stays until a later save of its chart, and no lookup shows it.
+    //
+    // A store with no file has no log and no page to read again, so there only
+    // the last of the three applies.
     class BatchWrites {
     public:
-        // Throws KindedError when the second connection cannot open or read
-        // the file.
+        // Throws KindedError when the store cannot be read, or when the second
+        // connection cannot open or read the file.
         explicit BatchWrites(RecordStore& store);
         ~BatchWrites();
         BatchWrites(const BatchWrites&) = delete;
@@ -807,6 +830,13 @@ public:
     int64_t wait_for_batch_checkpoints_for_test();
     // The connection's journal_size_limit in bytes, for the tests.
     int64_t journal_size_limit_for_test();
+    // For the tests: how many pages the saving connection has read from the
+    // file or its log because its cache did not hold them, since the store
+    // opened; -1 when SQLite cannot say.
+    int64_t page_reads_for_test();
+    // For the tests: how many bytes of pages the saving connection's cache may
+    // hold now.
+    int64_t cache_limit_bytes_for_test();
 
     // ---- reading ------------------------------------------------------
 
@@ -960,6 +990,24 @@ private:
     // The threshold a BatchWrites guard starts with. Only
     // set_wal_autocheckpoint_for_test changes it.
     int batch_checkpoint_pages_ = kBatchWalAutocheckpointPages;
+    // What the open BatchWrites guard knows and will put back; empty with no
+    // guard open. Read and written under the writer's lock.
+    struct BatchState {
+        // holds_unreadable_profile's answer, asked when the guard opened and
+        // after each profile row a save has added since.
+        bool unreadable_profiles = false;
+        // The statement that puts the cache limit back as the guard found it.
+        // Empty for a store with no file, whose limit the guard leaves alone.
+        std::string restore_cache_limit;
+    };
+    std::optional<BatchState> batch_;
+    // Whether any profile row in the store is one unreadable_profiles_sql
+    // lists. The caller holds the lock.
+    bool holds_unreadable_profile();
+    // Raises the saving connection's cache limit to the file's size in pages
+    // when a guard is open and the file is bigger than the limit; never lowers
+    // it. A failure leaves the limit as it was. The caller holds the lock.
+    void raise_batch_cache_limit() noexcept;
     // What fail_next_reader_open_for_test set; the open it fails clears it.
     std::atomic<bool> fail_next_reader_open_for_test_{false};
     // What set_between_lookup_reads_for_test set.
@@ -1000,6 +1048,9 @@ private:
     // Runs a transaction-control statement (BEGIN, COMMIT, SAVEPOINT ...)
     // through the statement cache. The caller holds the lock.
     void ctl(const char* sql);
+    // Begins the transaction of a save group or of a save on its own; while a
+    // batch runs it takes the write lock at once. The caller holds the lock.
+    void begin_save();
 
     // The constructor's work after the file opens: the journal settings, the
     // tables, and, by the file's kind (classify_library_file), the conversion
