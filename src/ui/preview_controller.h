@@ -201,6 +201,12 @@ public:
         std::string detail;     // time left ("about 0:40 left"), or ""
     };
     LoadProgress load_progress() const;
+    // Every label the last full load to finish reported, oldest first, as
+    // load_progress words them. Empty until one finishes, and after close().
+    // Tests read it to check a load they need not catch running.
+    const std::vector<LoadProgress>& finished_load_progress() const {
+        return finished_load_progress_;
+    }
     // From now until close(), load_progress gives what it gives now, though
     // the load runs on: a mode switch's click calls it, so a loading
     // Preview's bar stays as it was drawn until the swap closes it
@@ -526,6 +532,7 @@ private:
     // What load_progress gives while hold_load_progress holds it. Cleared by
     // close().
     std::optional<LoadProgress> held_progress_;
+    std::vector<LoadProgress> finished_load_progress_;
     std::string job_path_key_;  // key the in-flight load or notes job was started with
     std::string scene_path_key_;  // key scene_'s overlay was built from
 

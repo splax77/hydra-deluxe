@@ -764,48 +764,45 @@ void test_panel_follows_rescan(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(on_screen(h, "Renamed By Rescan"));
 }
 
-// The Preview's loading bar while a real load runs: every frame's label
-// starts with one of the load's step names, and the bar never moves
-// backwards. The step names are PreviewLoadJob::Progress::label()'s own, one
-// per Step with no bytes counted (the name alone). The bar's arithmetic is
-// pinned in tests/test_preview_load_progress.cpp. A run that sees no frame
-// of the load fails: it checked nothing.
+// The Preview's loading bar over a real load: every label it was given starts
+// with one of the load's step names, from the first step to the last, and the
+// bar never moves backwards. The load keeps what it reported, so the test
+// reads it once the load is done and does not have to catch it running. The
+// step names are PreviewLoadJob::Progress::label()'s own, one per Step with no
+// bytes counted (the name alone). The bar's arithmetic is pinned in
+// tests/test_preview_load_progress.cpp.
 void test_preview_load_bar(ImGuiTestContext* ctx) {
     using Job = hydra::ui::PreviewLoadJob;
     Harness& h = harness(ctx);
     start_preview(ctx);
     if (ctx->IsError()) return;
-    std::vector<std::string> steps;
-    for (Job::Step s : {Job::Step::Reading, Job::Step::Opening, Job::Step::Building,
-                        Job::Step::Highway}) {
-        Job::Progress p;
-        p.step = s;
-        steps.push_back(p.label());
-    }
-    int polls = 0;
-    int bad_labels = 0;
-    int backwards = 0;
-    float prev = 0.0f;
-    std::string first_bad;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        if (!h.app->preview->loading()) return true;
-        const hydra::ui::PreviewController::LoadProgress lp = h.app->preview->load_progress();
-        ++polls;
-        bool named = false;
-        for (const std::string& s : steps) named = named || lp.label.rfind(s, 0) == 0;
-        if (!named) {
-            ++bad_labels;
-            if (first_bad.empty()) first_bad = lp.label;
-        }
-        if (lp.fraction < prev) ++backwards;
-        prev = lp.fraction;
-        return false;
-    }, 120));
-    ctx->LogInfo("load bar polled %d times; first bad label '%s'", polls, first_bad.c_str());
-    IM_CHECK_NO_RET(polls > 0);
-    IM_CHECK_EQ_NO_RET(bad_labels, 0);
-    IM_CHECK_EQ_NO_RET(backwards, 0);
+    IM_CHECK(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
     IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
+
+    auto name_of = [](Job::Step step) {
+        Job::Progress p;
+        p.step = step;
+        return p.label();
+    };
+    auto starts_with = [](const std::string& label, const std::string& name) {
+        return label.rfind(name, 0) == 0;
+    };
+    const auto& reported = h.app->preview->finished_load_progress();
+    IM_CHECK(!reported.empty());
+    if (reported.empty()) return;
+    IM_CHECK_NO_RET(starts_with(reported.front().label, name_of(Job::Step::Reading)));
+    IM_CHECK_NO_RET(starts_with(reported.back().label, name_of(Job::Step::Highway)));
+    float prev = 0.0f;
+    for (const auto& lp : reported) {
+        ctx->LogInfo("load bar: %.3f %s", lp.fraction, lp.label.c_str());
+        bool named = false;
+        for (Job::Step s : {Job::Step::Reading, Job::Step::Opening, Job::Step::Building,
+                            Job::Step::Highway})
+            named = named || starts_with(lp.label, name_of(s));
+        IM_CHECK_NO_RET(named);
+        IM_CHECK_NO_RET(lp.fraction >= prev);
+        prev = lp.fraction;
+    }
 }
 
 // The panel docks beside the library: opening it narrows the library, and

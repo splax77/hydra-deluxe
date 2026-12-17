@@ -147,6 +147,7 @@ PreviewLoadJob::PreviewLoadJob(store::ChartLibraryEntry entry, const ChartReadin
 
 void PreviewLoadJob::start() {
     started_ = std::chrono::steady_clock::now();
+    report();
     spawn([this] { run(); });
 }
 
@@ -167,18 +168,21 @@ audio::OpenedStems PreviewLoadJob::open_audio(app::SharedBytes container, const 
 audio::OpenedStems PreviewLoadJob::open_stems(std::vector<audio::MappedStem> stems,
                                               const app::KeepGoing& keep_going) {
     bytes_total_.store(audio::stems_total_bytes(stems));
+    report();
 
     // The song's own opener, with the bar's byte counter as its progress.
     audio::OpenedStems opened;
     try {
         opened = audio::open_labelled_stems(std::move(stems), [this, &keep_going](uint64_t done, uint64_t) {
             bytes_done_.store(done);
+            report();
             return keep_going();
         });
     } catch (const audio::OpenCancelled&) {
         throw JobCancelled{};
     }
     audio_done_.store(true);
+    report();
     return opened;
 }
 
@@ -209,6 +213,7 @@ void PreviewLoadJob::run_stage_tour() {
     PreviewNotes notes = read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5), in_.reading,
                                                       in_.fills, in_.rules);
     reading_done_.store(true);
+    report();
     throw_if_cancelled();
     // A sound bank that cannot be read leaves no tracks and its reason; the
     // chart still previews, and the Preview names the failure.
@@ -260,6 +265,7 @@ void PreviewLoadJob::run_chart_file() {
     PreviewNotes notes = read_preview_notes(in_.entry, container, in_.reading, in_.fills, in_.rules);
     container.reset();
     reading_done_.store(true);
+    report();
     throw_if_cancelled();
 
     // Both branches done. get() rethrows the audio branch's cancel.
@@ -285,6 +291,7 @@ void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool ch
         ps.song, drawn_path(in_.path, chart_changed), in_.sp_cap, in_.rules, notes.song_length_ms,
         in_.reading.prodrums, drawn_path(in_.ghost, chart_changed), in_.fills, ps.flam_chords, [this] {
             scene_done_.store(true);
+            report();
             throw_if_cancelled();
         });
     highway_done_.store(true);
@@ -300,7 +307,7 @@ void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool ch
 
 PreviewLoadJob::Result PreviewLoadJob::take_result() { return std::move(*result_); }
 
-PreviewLoadJob::Progress PreviewLoadJob::progress() const {
+PreviewLoadJob::Progress PreviewLoadJob::progress_now() const {
     Progress p;
     if (!reading_done_.load())
         p.step = Step::Reading;
@@ -314,6 +321,22 @@ PreviewLoadJob::Progress PreviewLoadJob::progress() const {
     p.bytes_done = std::min(bytes_done_.load(), p.bytes_total);
     p.elapsed_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
+    return p;
+}
+
+void PreviewLoadJob::report() {
+    std::lock_guard<std::mutex> lock(reported_mutex_);
+    Progress p = progress_now();
+    if (reported_.empty() || reported_.back().label() != p.label()) reported_.push_back(p);
+}
+
+std::vector<PreviewLoadJob::Progress> PreviewLoadJob::reported() const {
+    std::lock_guard<std::mutex> lock(reported_mutex_);
+    return reported_;
+}
+
+PreviewLoadJob::Progress PreviewLoadJob::progress() const {
+    Progress p = progress_now();
     if (p.step == Step::Opening) {
         std::lock_guard<std::mutex> lock(clock_mutex_);
         p.time_left_s = clock_.update(p.elapsed_s, p.bytes_done, p.bytes_total);
