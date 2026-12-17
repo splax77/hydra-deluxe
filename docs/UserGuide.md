@@ -76,7 +76,17 @@ Removing a folder takes its songs out of the list at the next scan, and that sca
 
 Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng` archives, and the `.srb` bundles that Clone Hero's built-in setlist ships with. Adding the game's own `Clone Hero_Data\StreamingAssets\songs` folder brings in the default songs too.
 
-`Scan library` reads your folders and updates the song list. A song needs a valid ini file to show up. A song that fails is skipped, and the scan window lists the problems when it finishes. Re-scans are fast, because a chart whose file size and timestamp haven't changed is not read again. You can cancel a scan part-way, and the old library stays as it was. When Hydra Deluxe opens a library that an older version scanned, it starts this scan by itself, and the `Scanning charts` window says `An older version of Hydra scanned this library. Scanning again to read what this version adds.` If you click `Cancel`, the scan starts again the next time you open Hydra Deluxe, and if a song folder can't be read, it waits and a line under the toolbar names the folder. A scan you start yourself stops the same way: while a song folder can't be read, clicking `Scan library` scans nothing, your songs and results stay as they were, and the line under the toolbar says `<folder> cannot be read, so nothing was scanned. Click Scan library when it is back.` Songs stay in the list as they were until the next scan, even if you changed their files, so scan again after you add, remove or edit songs.
+`Scan library` reads your folders and updates the song list. A song needs a valid ini file to show up. A song that fails is skipped. Re-scans are fast, because a chart whose file size and timestamp haven't changed is not read again.
+
+Hydra Deluxe also starts this scan by itself every time you open it, so songs you added, removed or edited while it was closed are picked up. Songs stay in the list as they were until the next scan, even if you changed their files. If you add, remove or edit songs while Hydra Deluxe is open, click `Scan library`.
+
+A scan runs in the background, and you can keep browsing and open songs while it does. A strip under the toolbar shows its progress with a bar, the time so far and an estimate of the time left. The list changes once, when the scan ends. To stop a scan part-way, click `Cancel` in the strip. The old library stays as it was, and the next scan starts when you click `Scan library` or open Hydra Deluxe again. When an older version scanned your library, the strip's first line says `An older version of Hydra scanned this library. Scanning again to read what this version adds.`
+
+When a scan ends with no problems, the strip goes away, and the line under the toolbar says `Done: N songs found.` for a moment. When there were problems, a strip stays with that sentence and a list headed `N problems during the scan:`. After you cancel, the strip says `Scan cancelled. The library was left unchanged.` Click its `X` to close either one.
+
+A scan deletes the saved results of songs it no longer finds, and that includes the scan at every open. If a scan runs while some songs are moved out of your folders, they read `Not analyzed` when you put them back and scan again.
+
+If one of your song folders can't be read, nothing is scanned, and your songs and results stay as they were. The line under the toolbar says `<folder> cannot be read, so nothing was scanned. Click Scan library when it is back.` When you open a library that an older version scanned, it says `Your library needs a scan, but <folder> cannot be read. Click Scan library when it is back.` A song folder that is still there but empty can be read, so its songs leave the list and their saved results are deleted.
 
 `Analyze library...` analyzes many songs at once, in the background. While a search or a chip other than `All` narrows the list, the button reads `Analyze shown (N)...` and analyzes only the N songs the table shows. A filter Hydra Deluxe can't read narrows nothing, so with only `stars:9` typed and the `All` chip on, the button still reads `Analyze library...`. See [Analyzing the whole library](#analyzing-the-whole-library).
 
@@ -86,7 +96,7 @@ Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng
 
 `Open path report` opens the path report in its own window. When the report has to be built, Hydra Deluxe first analyzes every song that has no current result. The button appears whenever your library has songs and neither `hydra_settings.ini` nor `hydra_rules.ini` has an error, and it stays while a report is open or building. While a report builds, it reads `Building path report...`. You can still click it, and the window shows that the report is building. See [Reports](#reports).
 
-While a batch runs, `Scan library` and `Analyze library...` are greyed out, and hovering them says `A batch is running.` `Scan library` is also greyed out while a scan runs, when you have no folders, and while `hydra_settings.ini` has an error. `Analyze library...` is also greyed out when there is nothing to analyze, and while `hydra_settings.ini` or `hydra_rules.ini` has an error.
+While a batch runs, `Scan library` and `Analyze library...` are greyed out, and hovering them says `A batch is running.` While a scan runs, both are greyed out too, and hovering them says `A scan is running.` The `Start analyzing` button in the `Analyze library` window and the `Analyze` button in the path report window are also greyed out until the scan ends. `Scan library` is also greyed out when you have no folders, and while `hydra_settings.ini` has an error. `Analyze library...` is also greyed out when there is nothing to analyze, and while `hydra_settings.ini` or `hydra_rules.ini` has an error.
 
 #### When a new version is out
 
@@ -245,7 +255,7 @@ When the analysis finishes, the song's result is saved to the library if it was 
 
 If the analysis fails, the panel says why in orange, with the error itself dimmed under it, and a `Continue` button. `Continue` clears the panel. A song the analysis kept no path for shows `No paths found.`
 
-If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
+If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay until the next scan, which deletes them if the song is still gone. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
 
 ## Paths tab
 
