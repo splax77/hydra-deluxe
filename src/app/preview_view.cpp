@@ -428,7 +428,7 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
         }
     }
     scene.breaks = find_breaks(song.sequence);
-    {
+    if (!song.sequence.empty()) {
         // The next measure line after a tick is at most one measure of the
         // meter in force there away: a meter change only brings one sooner.
         const MeasureIndex& mi = timing.measure_index();

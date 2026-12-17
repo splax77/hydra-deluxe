@@ -61,6 +61,14 @@ TEST_CASE("find_breaks: nothing after the last note is a break") {
     CHECK(scene.breaks.empty());
 }
 
+TEST_CASE("find_breaks: a song with no notes has no break, and its scene builds") {
+    const Song song = notes_at({});
+    CHECK(find_breaks(song.sequence).empty());
+    const app::PreviewScene scene = app::build_preview_scene(song, nullptr);
+    CHECK(scene.breaks.empty());
+    CHECK(scene.strong_beat_ms.empty());
+}
+
 TEST_CASE("find_breaks: two long gaps make two breaks, in time order") {
     const std::vector<SongBreak> breaks = find_breaks(
         notes_at({0, 11 * kTicksPerSecond, 12 * kTicksPerSecond, 24 * kTicksPerSecond}).sequence);
