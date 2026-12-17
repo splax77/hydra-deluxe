@@ -30,6 +30,7 @@
 #include "store/record_store.h"
 #include "ui/column_widths.h"
 #include "ui/dm_jobs.h"
+#include "ui/frame_pacing.h"
 #include "ui/generation.h"
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
@@ -662,13 +663,22 @@ public:
     bool can_analyze() const;
     // Whether any job in background_jobs is still working, parked ones left
     // out: they were cancelled, and nothing on screen waits on them. A
-    // finished job waiting to be collected counts as done. The GUI tests'
-    // wait-idle waits on this.
+    // finished job waiting to be collected counts as done, except the
+    // Preview's (BackgroundJob::uncollected). The GUI tests' wait-idle waits
+    // on this.
     bool any_job_running() const;
     // Whether any job in background_jobs still holds a reference to `store`,
     // parked ones included. Finished ones that wait to be collected count as
     // done.
     bool store_in_use() const;
+
+    // When each timed thing drawn this frame next changes by itself. Whatever
+    // draws one adds its time beside the test that ends it; tick() clears the
+    // list first.
+    FrameDeadlines deadlines;
+    // What this app tells its frame loop (ui/frame_pacing.h). The loop fills
+    // in what only it knows.
+    FrameSignals frame_signals() const;
 
     // Once per frame, before any view draws (run_frame). Collects the
     // startup open once it finishes. Owns the panel's
@@ -1069,9 +1079,13 @@ private:
         bool working;  // not finished; a finished one waiting to be collected is not working
         Store store;
         Place place;
+        // The job counts for any_job_running until it is collected, not only
+        // while it works. Only the Preview's do: a drawn Preview tab is what
+        // collects them (PreviewController::busy).
+        bool uncollected = false;
     };
     // Every background job the app can hold, one entry per kind: the one list
-    // that any_job_running and store_in_use both read. A new kind of job is
+    // that any_job_running, store_in_use and frame_signals all read. A new kind of job is
     // added here.
     std::vector<BackgroundJob> background_jobs() const;
     // True, after saying why in the status line, when the open mode has no

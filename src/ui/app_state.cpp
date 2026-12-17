@@ -688,8 +688,10 @@ bool AppState::selected_file_ok(double now) {
     if (!selected) return false;
     // A Stage Tour song has no chart file to go missing.
     if (stage_tour_mode()) return true;
-    return cached_file_check(details_ui.file_checked_at, details_ui.file_ok, now,
-                             [this] { return file_exists_utf8(selected->notespath); });
+    const bool ok = cached_file_check(details_ui.file_checked_at, details_ui.file_ok, now,
+                                      [this] { return file_exists_utf8(selected->notespath); });
+    deadlines.add(details_ui.file_checked_at + kFileCheckSeconds);
+    return ok;
 }
 
 bool AppState::batch_running() const { return batch_job && !batch_job->snapshot().finished; }
@@ -794,7 +796,8 @@ std::vector<AppState::BackgroundJob> AppState::background_jobs() const {
         {report_job && !report_job->finished(), Store::Held, Place::Current},
         {dm_fetch_job && !dm_fetch_job->finished(), Store::Unused, Place::Current},
         {dm_report_job && !dm_report_job->finished(), Store::Held, Place::Current},
-        {preview && preview->busy(), Store::Unused, Place::Current},
+        {preview && preview->threads_running(), Store::Unused, Place::Current,
+         preview && preview->busy()},
         {update_check_job && !update_check_job->finished(), Store::Unused, Place::Current},
         {update_download_job && !update_download_job->finished(), Store::Unused, Place::Current},
         {any_unfinished(parked_reports), Store::Held, Place::Parked},
@@ -813,7 +816,7 @@ bool AppState::store_in_use() const {
 bool AppState::any_job_running() const {
     const std::vector<BackgroundJob> jobs = background_jobs();
     return std::any_of(jobs.begin(), jobs.end(), [](const BackgroundJob& j) {
-        return j.working && j.place == BackgroundJob::Place::Current;
+        return (j.working || j.uncollected) && j.place == BackgroundJob::Place::Current;
     });
 }
 
@@ -891,8 +894,27 @@ bool AppState::can_analyze() const {
            !stage_tour_without_install();
 }
 
+FrameSignals AppState::frame_signals() const {
+    FrameSignals s;
+    // `uncollected` does not count here: a frame that does not draw the
+    // Preview tab brings its job no nearer to being collected, and the first
+    // frame that does draw the tab collects it.
+    const std::vector<BackgroundJob> jobs = background_jobs();
+    s.working = std::any_of(jobs.begin(), jobs.end(), [](const BackgroundJob& j) {
+        return j.working && j.place == BackgroundJob::Place::Current;
+    });
+    s.playing = preview && preview->playing();
+    // Parked jobs are left out above, and a switch waits for them.
+    s.switching = mode_switch_pending();
+    s.installing = static_cast<bool>(installer_ended_);  // tick_updates asks it every frame
+    s.jobs_started = jobs_started();
+    s.deadline = deadlines.nearest();
+    return s;
+}
+
 void AppState::tick(double now) {
     frame_clock_ = now;
+    deadlines.clear();  // the views add theirs again as they draw
     collect_store_open();
     if (!show_details && details_ui.prev_open) close_details();
     details_ui.prev_open = show_details;

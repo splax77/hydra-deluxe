@@ -638,6 +638,7 @@ target_include_directories(hydra_dm PRIVATE third_party/json)
 add_library(hydra_uibase STATIC
     src/ui/imgui_setup.cpp
     src/ui/column_widths.cpp
+    src/ui/frame_pacing.cpp
     src/ui/icons.cpp
     src/ui/imgui_files.cpp  # ImGui's file functions (imconfig.h)
     src/ui/list_scroll.cpp
@@ -744,6 +745,7 @@ add_library(hydra_uitest_harness STATIC
     tests/ui/uitest_details.cpp
     tests/ui/uitest_preview.cpp
     tests/ui/uitest_batch_reports.cpp
+    tests/ui/uitest_pacing.cpp
     tests/ui/uitest_paths.cpp
     tests/ui/uitest_report_windows.cpp
     tests/ui/uitest_stagetour.cpp

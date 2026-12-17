@@ -106,6 +106,9 @@ Harness::Harness() {
         }
         recording->push_back(std::move(f));
     };
+    hooks.frame_signals = [this] {
+        return app ? app->frame_signals() : hydra::ui::FrameSignals{};
+    };
     hooks.jobs_busy = [this] { return uitest::jobs_busy(*this); };
     hooks.state_text = [this] { return uitest::state_text(*this); };
     hooks.reset = [this] { reset_app(*this); };

@@ -24,6 +24,7 @@
 
 #include "imgui_te_context.h"
 #include "imgui_te_engine.h"
+#include "ui/frame_pacing.h"
 #include "ui/imgui_setup.h"
 
 namespace uitest {
@@ -87,6 +88,14 @@ struct EngineHooks {
     // A status line visible_text adds after the drawn text, or nullopt for
     // none. Empty: none.
     std::function<std::optional<std::string>()> status_line;
+    // What the program tells its frame loop (ui/frame_pacing.h), for the
+    // decision frame() works out after each frame. Empty: nothing.
+    std::function<hydra::ui::FrameSignals()> frame_signals;
+    // Called with each frame's draw-or-wait decision, right after it is made
+    // and before anything else runs, so the program still stands as the
+    // decision saw it. A test that must see every decision sets it. Empty:
+    // nothing is called.
+    std::function<void(const hydra::ui::FrameDecision&)> frame_paced;
 };
 
 struct Engine {
@@ -113,6 +122,16 @@ struct Engine {
     // Every string ImGui drew last frame (ui/imgui_setup.h).
     hydra::ui::FrameText frame_text;
     EngineHooks hooks;
+    // The program's draw-or-wait decision after the last frame. The runner
+    // draws whatever it says: headless frames are never held back, and the
+    // attached loop waits only once no test runs. Attached, the program's own
+    // loop hands each decision to note_decision.
+    hydra::ui::FrameDecision decision;
+    void note_decision(const hydra::ui::FrameDecision& d) {
+        decision = d;
+        if (hooks.frame_paced) hooks.frame_paced(d);
+    }
+    hydra::ui::FramePacer pacer;  // headless only
     // The window a session starts on and the open verb returns to.
     std::string home_ref = "//Hydra";
 

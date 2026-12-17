@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -29,6 +30,12 @@ struct JobCancelled : Cancelled {
     JobCancelled() = default;
 };
 
+// How many jobs this process has started. A frame loop compares two readings,
+// so it sees a job that started and finished between them
+// (ui/frame_pacing.h). JobBase::spawn counts.
+inline std::atomic<uint64_t> g_jobs_started{0};
+inline uint64_t jobs_started() { return g_jobs_started.load(); }
+
 // Common lifecycle for every job: an owning worker thread and a cancel flag
 // the worker polls. Derived destructors call shutdown() so the join happens
 // while the derived members the worker touches are still alive. It has no
@@ -46,7 +53,12 @@ protected:
     JobBase() = default;
     ~JobBase() = default;  // jobs are held and destroyed by concrete type
 
-    void spawn(std::function<void()> fn) { thread_ = std::thread(std::move(fn)); }
+    void spawn(std::function<void()> fn) {
+        // First, so a job whose thread cannot start, which its start() marks
+        // finished at once, counts too.
+        g_jobs_started.fetch_add(1);
+        thread_ = std::thread(std::move(fn));
+    }
     void shutdown() {
         cancel_.store(true);
         if (thread_.joinable()) thread_.join();
