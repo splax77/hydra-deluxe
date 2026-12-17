@@ -556,13 +556,16 @@ TEST_CASE("the log keeps growing while a hold is open") {
             reader->reads().record_count();  // the hold's moment, when there is one
             const RecordStore::BatchWrites batch(store);
             // One page, the least there is, so every group's commit crosses
-            // it and SQLite folds the log after each group.
+            // it and the checkpoint thread folds the log after each group.
             store.set_wal_autocheckpoint_for_test(1);
             for (int group = 0; group < 4; ++group) {
                 store.begin_save_group();
                 for (const char* id : {"a", "b", "c", "d"})
                     store.save(prepare_record(id, at4(), fixture().record));
                 store.commit_save_group();
+                // The fold is done before the next group starts, so the sizes
+                // do not depend on which thread runs first.
+                store.wait_for_batch_checkpoints_for_test();
                 sizes.push_back(wal_size(file));
             }
         };

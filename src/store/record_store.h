@@ -423,8 +423,9 @@ inline bool sig_can_show_unchanged(const std::string& sig) { return !sig.empty()
 // The most charts one save group holds (D86 item 2). When a group closes
 // sooner: see run_batch's flush_group (app/analysis.cpp).
 inline constexpr int kSaveGroupSize = 16;
-// The WAL checkpoint threshold, in pages, while a batch runs (D86 item 3).
-// RecordStore::BatchWrites sets it and puts SQLite's own back at the end.
+// How many pages the WAL log grows between checkpoints while a batch runs
+// (D86 item 3). RecordStore::BatchWrites' checkpoint thread folds the log in
+// each time.
 inline constexpr int kBatchWalAutocheckpointPages = 10000;
 // SQLite's own default for that threshold (SQLITE_DEFAULT_WAL_AUTOCHECKPOINT
 // in sqlite3.c), which BatchWrites puts back when the batch ends.
@@ -766,13 +767,18 @@ public:
     // after rolling the group back.
     void fail_next_group_commit_for_test() { fail_next_group_commit_ = true; }
 
-    // A batch's checkpoint setting, held for as long as the guard lives
-    // (D86 item 3). While it lives the WAL log may grow to
-    // kBatchWalAutocheckpointPages before SQLite folds it into the file. When
-    // it ends, one checkpoint writes every result into the file and empties
-    // the log, and SQLite's own threshold comes back.
+    // A batch's checkpoints, held for as long as the guard lives (D86 item
+    // 3). While it lives the saving connection folds nothing in itself: a
+    // thread with a connection of its own does, each time the WAL log has
+    // grown by kBatchWalAutocheckpointPages (BatchCheckpoints in
+    // record_store.cpp), so a save never waits for a checkpoint. When it
+    // ends, that thread ends, one checkpoint writes every result into the
+    // file and empties the log, and SQLite's own threshold comes back. A
+    // store with no file has no log, so the guard does nothing for it.
     class BatchWrites {
     public:
+        // Throws KindedError when the second connection cannot open or read
+        // the file.
         explicit BatchWrites(RecordStore& store);
         ~BatchWrites();
         BatchWrites(const BatchWrites&) = delete;
@@ -781,11 +787,19 @@ public:
     private:
         RecordStore& store_;
     };
-    // The connection's checkpoint threshold in pages, for the tests.
+    // For the tests: the saving connection's own automatic checkpoint
+    // threshold in pages, 0 while it is switched off.
     int wal_autocheckpoint_for_test();
-    // Test seam: sets the writer's checkpoint threshold to `pages`, so a test
-    // under a BatchWrites guard can make a few saves cross it.
+    // For the tests: the threshold the open BatchWrites guard's checkpoint
+    // thread uses, in pages; -1 with no guard open.
+    int batch_checkpoint_pages_for_test();
+    // Test seam: sets the threshold of the open BatchWrites guard, and of
+    // every later one on this store, to `pages`, so a few saves cross it.
     void set_wal_autocheckpoint_for_test(int pages);
+    // Test seam: waits until the open BatchWrites guard has no checkpoint
+    // running or waiting to run, then returns how many have copied pages into
+    // the file since the guard opened; -1 with no guard open.
+    int64_t wait_for_batch_checkpoints_for_test();
     // The connection's journal_size_limit in bytes, for the tests.
     int64_t journal_size_limit_for_test();
 
@@ -933,6 +947,14 @@ private:
     // What reader() hands out for a store with a file; null for one with none.
     // Made when the store opens; close() closes it before the writer.
     std::unique_ptr<StoreReader> reader_;
+    // The open BatchWrites guard's checkpoint thread and its connection; null
+    // with no guard open. Read and written under the writer's lock. Defined
+    // in record_store.cpp.
+    class BatchCheckpoints;
+    std::unique_ptr<BatchCheckpoints> batch_checkpoints_;
+    // The threshold a BatchWrites guard starts with. Only
+    // set_wal_autocheckpoint_for_test changes it.
+    int batch_checkpoint_pages_ = kBatchWalAutocheckpointPages;
     // What fail_next_reader_open_for_test set; the open it fails clears it.
     std::atomic<bool> fail_next_reader_open_for_test_{false};
     // What set_between_lookup_reads_for_test set.

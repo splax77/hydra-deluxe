@@ -5,12 +5,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <cstdio>
+#include <condition_variable>
 #include <cstdlib>
 #include <exception>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -846,7 +847,155 @@ int64_t count_of(sqlite3* db, const std::string& sql) {
     return sqlite3_column_int64(s, 0);
 }
 
+// A connection open_beside opened, closed when it goes.
+struct CloseDb {
+    void operator()(sqlite3* db) const { sqlite3_close(db); }
+};
+using OwnedDb = std::unique_ptr<sqlite3, CloseDb>;
+
+// How long a connection open_beside opened waits for a lock on the file
+// before its call fails. A new connection's first read can meet a lock
+// another connection holds for a moment (several readers opening at once, or
+// a checkpoint), which normally clears within milliseconds; without a wait
+// SQLite fails that read at once with "database is locked". Two seconds is
+// far past such a lock, and short enough that a lock that never clears
+// still fails the read soon, and says so, as any failed read does. The
+// store's own read-write connection sets no wait: its writes rely on failing
+// fast when another connection holds the write lock (drop_empty_profiles).
+constexpr int kBesideBusyTimeoutMs = 2000;
+
+// Opens `path`, the store's file (shared_file_path), on a connection beside
+// the writer's, waiting up to kBesideBusyTimeoutMs for a lock. A failed open
+// throws KindedError(failure), worded with `what` and SQLite's own message.
+OwnedDb open_beside(const std::string& path, int flags, ErrorKind failure, const char* what) {
+    sqlite3* db = nullptr;
+    const int rc = open_sqlite(path, &db, flags);
+    OwnedDb owned(db);  // open_sqlite sets *db even on failure
+    if (rc != SQLITE_OK)
+        throw KindedError(failure, std::string("opening ") + what + " failed: " +
+                                       (db ? sqlite3_errmsg(db) : "unknown error"));
+    sqlite3_busy_timeout(db, kBesideBusyTimeoutMs);
+    return owned;
+}
+
 }  // namespace
+
+// ---- a batch's checkpoints ---------------------------------------------
+
+// Folds the WAL log into the file while a batch runs, on a thread and a
+// connection of its own, so the thread that saves never waits for the fold
+// (BatchWrites). SQLite calls on_commit after each of the saving connection's
+// commits; a commit that leaves the log `threshold` pages longer than it was
+// when the last checkpoint began wakes the thread. One checkpoint runs at a
+// time.
+//
+// The checkpoints are SQLite's passive kind, which waits for no reader and no
+// writer. SQLite starts the log over only after a checkpoint has copied every
+// page in it, so while saves keep arriving the log can grow well past the
+// threshold. BatchWrites' last checkpoint empties it.
+class RecordStore::BatchCheckpoints {
+public:
+    // `path`: the store's file, as shared_file_path gives it. Throws
+    // KindedError when the connection cannot open or read the file.
+    BatchCheckpoints(const std::string& path, int threshold)
+        : db_(open_beside(path, SQLITE_OPEN_READWRITE, ErrorKind::DatabaseWrite,
+                          "the batch's checkpoint connection")),
+          threshold_(threshold) {
+        // A checkpoint on a connection that has read nothing yet does
+        // nothing: SQLite opens the log at the first read.
+        count_of(db_.get(), "SELECT COUNT(*) FROM sqlite_schema");
+        thread_ = std::thread([this] { run(); });
+    }
+    // Lets a running checkpoint finish, drops one that is only waiting, ends
+    // the thread, then closes the connection.
+    ~BatchCheckpoints() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stop_ = true;
+        }
+        wake_.notify_all();
+        thread_.join();
+    }
+    BatchCheckpoints(const BatchCheckpoints&) = delete;
+    BatchCheckpoints& operator=(const BatchCheckpoints&) = delete;
+
+    // The sqlite3_wal_hook callback; `self` is the BatchCheckpoints and
+    // `log_pages` the pages the log holds now. Called on the saving thread,
+    // after SQLite released the write lock.
+    static int on_commit(void* self, sqlite3*, const char*, int log_pages) {
+        static_cast<BatchCheckpoints*>(self)->log_grew_to(log_pages);
+        return SQLITE_OK;
+    }
+
+    int threshold() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return threshold_;
+    }
+    void set_threshold(int pages) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        threshold_ = pages;
+    }
+    // Waits until no checkpoint is running or waiting to run, then returns
+    // how many have copied pages into the file.
+    int64_t wait_until_idle() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        idle_.wait(lock, [this] { return !wanted_ && !running_; });
+        return folds_;
+    }
+
+private:
+    void log_grew_to(int log_pages) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            // Every commit adds at least one page to the log it continues, so
+            // a count that did not rise means SQLite started the log over.
+            if (log_pages <= log_pages_) begun_at_ = 0;
+            log_pages_ = log_pages;
+            if (log_pages_ - begun_at_ < threshold_) return;
+            wanted_ = true;
+        }
+        wake_.notify_one();
+    }
+
+    void run() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        for (;;) {
+            wake_.wait(lock, [this] { return wanted_ || stop_; });
+            if (stop_) return;
+            wanted_ = false;
+            running_ = true;
+            begun_at_ = log_pages_;
+            lock.unlock();
+            // Every result is already committed, so a checkpoint that fails
+            // loses nothing: a later one, or the batch's last, folds the same
+            // pages in. SQLite's automatic checkpoint ignores a failure too.
+            int copied = -1;
+            const int rc = sqlite3_wal_checkpoint_v2(db_.get(), "main", SQLITE_CHECKPOINT_PASSIVE,
+                                                     nullptr, &copied);
+            lock.lock();
+            running_ = false;
+            if (rc == SQLITE_OK && copied > 0) ++folds_;
+            idle_.notify_all();
+        }
+    }
+
+    // Used by the constructor until the thread starts, then by the thread
+    // alone.
+    OwnedDb db_;
+    // Covers everything below but the thread, and is never held during a
+    // checkpoint, so on_commit never waits for one.
+    std::mutex mutex_;
+    std::condition_variable wake_;  // wanted_ or stop_ was set
+    std::condition_variable idle_;  // a checkpoint ended
+    int threshold_;
+    int log_pages_ = 0;  // the log's pages at the last commit
+    int begun_at_ = 0;   // log_pages_ when the last checkpoint began; 0 in a log started over since
+    bool wanted_ = false;
+    bool running_ = false;
+    bool stop_ = false;
+    int64_t folds_ = 0;
+    std::thread thread_;
+};
 
 // ---- RecordStore ------------------------------------------------------
 
@@ -1267,22 +1416,32 @@ void RecordStore::commit_save_group() {
 
 RecordStore::BatchWrites::BatchWrites(RecordStore& store) : store_(store) {
     std::lock_guard<std::recursive_mutex> lock(store_.writer_.mutex);
-    store_.exec(("PRAGMA wal_autocheckpoint=" + std::to_string(kBatchWalAutocheckpointPages))
-                    .c_str());
+    // A ":memory:" store has no log to fold and no file to open twice.
+    if (store_.shared_file_.empty()) return;
+    store_.batch_checkpoints_ =
+        std::make_unique<BatchCheckpoints>(store_.shared_file_, store_.batch_checkpoint_pages_);
+    // SQLite keeps one such callback per connection, so this one switches the
+    // connection's own automatic checkpoint off.
+    sqlite3_wal_hook(store_.writer_.db, &BatchCheckpoints::on_commit,
+                     store_.batch_checkpoints_.get());
 }
 
 RecordStore::BatchWrites::~BatchWrites() {
+    std::lock_guard<std::recursive_mutex> lock(store_.writer_.mutex);
+    // SQLite's own default threshold (D86 item 3). It replaces the callback,
+    // so nothing calls the checkpoints object once it is gone. A store closed
+    // under the guard has no connection left to set.
+    if (store_.writer_.db)
+        sqlite3_wal_autocheckpoint(store_.writer_.db, kSqliteWalAutocheckpointPages);
+    // Ends the checkpoint thread and closes its connection first, so the
+    // checkpoint below never finds another one holding SQLite's checkpoint
+    // lock.
+    store_.batch_checkpoints_.reset();
     // Every result is already committed, so a checkpoint that cannot finish
     // (another connection still reading) loses nothing: SQLite folds the rest
     // of the log in at a later checkpoint. Nothing here throws out of a
     // destructor.
-    std::lock_guard<std::recursive_mutex> lock(store_.writer_.mutex);
     sqlite3_exec(store_.writer_.db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
-    // SQLite's own default threshold (D86 item 3).
-    char restore[48];
-    std::snprintf(restore, sizeof(restore), "PRAGMA wal_autocheckpoint=%d",
-                  kSqliteWalAutocheckpointPages);
-    sqlite3_exec(store_.writer_.db, restore, nullptr, nullptr, nullptr);
 }
 
 int RecordStore::wal_autocheckpoint_for_test() {
@@ -1291,9 +1450,20 @@ int RecordStore::wal_autocheckpoint_for_test() {
     return step_row(s) ? sqlite3_column_int(s, 0) : -1;
 }
 
+int RecordStore::batch_checkpoint_pages_for_test() {
+    std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
+    return batch_checkpoints_ ? batch_checkpoints_->threshold() : -1;
+}
+
 void RecordStore::set_wal_autocheckpoint_for_test(int pages) {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
-    exec(("PRAGMA wal_autocheckpoint=" + std::to_string(pages)).c_str());
+    batch_checkpoint_pages_ = pages;
+    if (batch_checkpoints_) batch_checkpoints_->set_threshold(pages);
+}
+
+int64_t RecordStore::wait_for_batch_checkpoints_for_test() {
+    std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
+    return batch_checkpoints_ ? batch_checkpoints_->wait_until_idle() : -1;
 }
 
 int64_t RecordStore::journal_size_limit_for_test() {
@@ -2059,36 +2229,11 @@ bool RecordStore::chart_library_out_of_date() {
 
 namespace {
 
-// A read-only connection open_reader opened, closed when it goes.
-struct CloseDb {
-    void operator()(sqlite3* db) const { sqlite3_close(db); }
-};
-using ReaderDb = std::unique_ptr<sqlite3, CloseDb>;
-
-// How long a read-only connection open_reader opened waits for a lock on the
-// file before its read fails. A new connection's first read can meet a lock
-// another connection holds for a moment (several readers opening at once, or
-// a checkpoint), which normally clears within milliseconds; without a wait
-// SQLite fails that read at once with "database is locked". Two seconds is
-// far past such a lock, and short enough that a lock that never clears
-// still fails the read soon, and says so, as any failed read does. The
-// store's own read-write connection sets no wait: its writes rely on failing
-// fast when another connection holds the write lock (drop_empty_profiles).
-constexpr int kReaderBusyTimeoutMs = 2000;
-
-// Opens `path` read-only, for one share of the threaded chart list read or
-// for a StoreReader, waiting up to kReaderBusyTimeoutMs for a lock. A failed
-// open is a failed read (D73), worded with SQLite's own message.
-ReaderDb open_reader(const std::string& path) {
-    sqlite3* db = nullptr;
-    const int rc = open_sqlite(path, &db, SQLITE_OPEN_READONLY);
-    ReaderDb owned(db);  // open_sqlite sets *db even on failure
-    if (rc != SQLITE_OK)
-        throw KindedError(ErrorKind::DatabaseRead,
-                          std::string("opening a read-only connection failed: ") +
-                              (db ? sqlite3_errmsg(db) : "unknown error"));
-    sqlite3_busy_timeout(db, kReaderBusyTimeoutMs);
-    return owned;
+// Opens `path` read-only (open_beside), for one share of the threaded chart
+// list read or for a StoreReader. A failed open is a failed read (D73).
+OwnedDb open_reader(const std::string& path) {
+    return open_beside(path, SQLITE_OPEN_READONLY, ErrorKind::DatabaseRead,
+                       "a read-only connection");
 }
 
 // Opens a read transaction on a StoreReader's connection `db` when none is
@@ -2315,10 +2460,10 @@ std::vector<ChartLibraryEntry> RecordStore::read_chart_library_on_threads(
     // The store's own connection stays open all the while, so the new
     // connections find the WAL index built and never race to rebuild it. A
     // lock a new connection's first read still meets for a moment is waited
-    // out in open_reader (kReaderBusyTimeoutMs), not failed at once.
+    // out in open_reader (kBesideBusyTimeoutMs), not failed at once.
     const int fail_at = fail_chart_list_reader_open_for_test_;
     fail_chart_list_reader_open_for_test_ = 0;
-    std::vector<ReaderDb> readers;
+    std::vector<OwnedDb> readers;
     readers.reserve(shares);
     for (size_t k = 0; k < shares; ++k) {
         const bool forced = fail_at > 0 && static_cast<size_t>(fail_at) == k + 1;

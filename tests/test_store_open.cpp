@@ -1776,8 +1776,8 @@ TEST_CASE("the vendored SQLite is built without memory counters or shared cache"
 
 // ---- the batch writer (D86 item 3, task W1) --------------------------------
 
-TEST_CASE("the batch guard sets the checkpoint threshold and truncates the log at the end") {
-    // The threshold is per connection, so only the store's own getter can
+TEST_CASE("the batch guard moves the checkpoints to its own thread and truncates the log at the end") {
+    // The threshold is per connection, so only the store's own getters can
     // read the store's. D86 item 3: the batch's end puts back SQLite's own
     // threshold, which a second plain connection on the same file reads.
     const std::string path = testtemp::temp_path("batch_guard", ".db");
@@ -1790,9 +1790,14 @@ TEST_CASE("the batch guard sets the checkpoint threshold and truncates the log a
         CHECK(store.wal_autocheckpoint_for_test() == sqlite_default);
         {
             const RecordStore::BatchWrites batch(store);
-            CHECK(store.wal_autocheckpoint_for_test() == kBatchWalAutocheckpointPages);
+            CHECK(store.batch_checkpoint_pages_for_test() == kBatchWalAutocheckpointPages);
+            // The saving connection's own automatic checkpoint is off, so no
+            // save waits for one.
+            CHECK(store.wal_autocheckpoint_for_test() == 0);
             store.save(prepare_record("h", Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
             CHECK(std::filesystem::file_size(wal) > 0);
+            // One record is far below the threshold, so nothing is folded in.
+            CHECK(store.wait_for_batch_checkpoints_for_test() == 0);
         }
         CHECK(std::filesystem::file_size(wal) == 0);
         CHECK(store.wal_autocheckpoint_for_test() == sqlite_default);
