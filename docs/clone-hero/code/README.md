@@ -485,6 +485,7 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x20F32E0 | break trigger | [code/6142/break_trigger_20F32E0.asm](6142/break_trigger_20F32E0.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x196610 | countdown update | [code/6142/countdown_update_196610.asm](6142/countdown_update_196610.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x195100 | countdown show | [code/6142/countdown_show_195100.asm](6142/countdown_show_195100.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x196A90 | countdown constructor | [code/6142/countdown_ctor_196A90.asm](6142/countdown_ctor_196A90.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x20DA350 | measure lines up to a time | [code/6142/measure_lines_up_to_20DA350.asm](6142/measure_lines_up_to_20DA350.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x20DC060 | measure lines passed | [code/6142/measure_lines_passed_20DC060.asm](6142/measure_lines_passed_20DC060.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x214BF10 | note constructor | [code/6142/note_ctor_214BF10.asm](6142/note_ctor_214BF10.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
