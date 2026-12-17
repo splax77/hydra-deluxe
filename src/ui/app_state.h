@@ -234,9 +234,9 @@ struct ReportSlot {
     std::shared_ptr<const Result> result;
     std::chrono::system_clock::time_point built_at{};  // "Built HH:MM"
     ReportOutOfDate out_of_date = ReportOutOfDate::None;
-    // When the batch that last marked this report out of date finished, for
-    // the window's "(a batch finished at HH:MM)" (D103 item 21). Unset until
-    // a batch marks it.
+    // When the batch behind the last library change finished, for the window's
+    // "(a batch finished at HH:MM)" (D103 item 21). Unset when no batch made
+    // that change (AppState::mark_reports_out_of_date).
     std::optional<std::chrono::system_clock::time_point> batch_finished;
     bool window_open = false;
     // How the latest finished build ended: None (never built), Ready,
@@ -658,6 +658,12 @@ public:
     // True while a library scan is running: scan_job exists and has not
     // finished.
     bool scan_running() const;
+    // True from the moment a scan is asked for until its rows are read in: a
+    // request the next frame takes up (request_scan), a job not collected yet
+    // (collect_scan), or the startup box whose close asks for one
+    // (startup_notice_closed). The empty library reads it, so its sentence
+    // never asks for a scan that is already on its way.
+    bool scan_coming() const;
     // The one sentence for a request a running scan turns away
     // (start_scan, set_game_mode).
     static constexpr const char* kScanRunningStatus = "A scan is running.";
@@ -1196,10 +1202,14 @@ private:
     // An out-of-date event for the reports that read what changed: `path`
     // and `dm` say which. A slot with a result goes out of date; a running
     // build remembers it for its own result. A batch's event passes the time
-    // the batch finished, which the slot keeps for its window.
+    // the batch finished, which the slot keeps for its window until a library
+    // change with no batch behind it.
     void mark_reports_out_of_date(
         ReportOutOfDate reason, bool path, bool dm,
         std::optional<std::chrono::system_clock::time_point> batch_finished = std::nullopt);
+    // Whether mark_reports_out_of_date has anything to mark: either report
+    // has a result or a build under way.
+    bool any_report_to_mark() const;
     ID3D11Device* render_device_ = nullptr;
     ID3D11DeviceContext* render_context_ = nullptr;
 
@@ -1217,7 +1227,8 @@ private:
     // A finished scan replaced the chart table: reloads the rows once, so
     // they match the store again. True when it reloaded. tick_library runs it
     // every frame; a click, previous / next and the batch confirm run it
-    // first, so none of them reads rows older than the store.
+    // first, so none of them reads rows older than the store. Marks both
+    // reports out of date when the new rows change something they read.
     bool reload_after_scan();
     // tick_library's second step for a finished scan, once its rows are read:
     // keeps its last progress (last_scan), lets the job go, and saves

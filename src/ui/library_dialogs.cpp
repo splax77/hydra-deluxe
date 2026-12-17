@@ -239,15 +239,19 @@ std::string scan_problems_text(int64_t problems) {
     return counted(problems, "problem", "problems") + " during the scan:";
 }
 
-const char* empty_library_message(const app::Settings& s) {
+const char* empty_library_message(const app::Settings& s, bool scan_coming) {
     // Songs from the game's install have no song folders: "Scan library"
     // reads them.
-    if (app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall)
-        return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
-               "install.";
-    return s.chartfolders.empty()
-               ? "No song folders yet. Click \"Manage folders...\" to add the folder your "
-                 "charts are in, then \"Scan library\"."
+    const bool from_install =
+        app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall;
+    if (!from_install && s.chartfolders.empty())
+        return "No song folders yet. Click \"Manage folders...\" to add the folder your "
+               "charts are in, then \"Scan library\".";
+    // What is left asks for a scan, and one is already on its way.
+    if (scan_coming) return "";
+    return from_install
+               ? "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
+                 "install."
                : "No charts found yet. Click \"Scan library\" to read your song folders.";
 }
 

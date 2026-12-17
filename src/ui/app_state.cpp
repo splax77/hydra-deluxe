@@ -1,6 +1,7 @@
 #include "ui/app_state.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <string_view>
@@ -369,10 +370,39 @@ std::vector<store::ChartLibraryEntry> AppState::library_matches() const {
     return out;
 }
 
+namespace {
+
+// What the path report and the comparison take from one library row: the
+// chart's hash, which says it is listed and, over all rows, how many copies it
+// has, and its shown names (place_record in app/report.cpp, collect_dm_rows in
+// app/dm_report.cpp). Neither shows a chart's file, folder, album or length.
+using ReportedChart = std::array<std::string, 4>;
+
+// Every row's ReportedChart, sorted, so two libraries that differ only in
+// order compare equal.
+std::vector<ReportedChart> reported_charts(const LibraryModel& library) {
+    std::vector<ReportedChart> out;
+    out.reserve(library.rows().size());
+    for (const LibraryRow& r : library.rows())
+        out.push_back({r.entry.md5, r.title, r.artist, r.charter});
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+}  // namespace
+
 bool AppState::reload_after_scan() {
     if (!scan_job || scan_reloaded_ || !scan_job->snapshot().finished) return false;
     scan_reloaded_ = true;
+    // Every open scans, mostly with no report in memory, so the rows are
+    // compared only when there is one to mark.
+    const bool compare = any_report_to_mark();
+    std::vector<ReportedChart> before;
+    if (compare) before = reported_charts(library);
     reload_library();
+    if (compare && reported_charts(library) != before)
+        mark_reports_out_of_date(ReportOutOfDate::Library, /*path=*/true, /*dm=*/true,
+                                 std::nullopt);
     return true;
 }
 
@@ -733,6 +763,10 @@ bool AppState::selected_file_ok(double now) {
 bool AppState::batch_running() const { return batch_job && !batch_job->snapshot().finished; }
 
 bool AppState::scan_running() const { return scan_job && !scan_job->snapshot().finished; }
+
+bool AppState::scan_coming() const {
+    return request_scan || scan_job || !startup_notice_.empty();
+}
 
 AppState::SettingsLock AppState::settings_lock() const {
     return batch_running() ? SettingsLock::Batch : SettingsLock::None;
@@ -1429,13 +1463,22 @@ void AppState::collect_dm_report() {
     land_report(dm_report, *job);
 }
 
+bool AppState::any_report_to_mark() const {
+    return path_report.result || dm_report.result ||
+           path_report_build() == ReportBuild::Building ||
+           dm_report_build() == ReportBuild::Building;
+}
+
 void AppState::mark_reports_out_of_date(
     ReportOutOfDate reason, bool path, bool dm,
     std::optional<std::chrono::system_clock::time_point> batch_finished) {
     auto mark = [&](auto& slot, bool building) {
+        if (!slot.result && !building) return;
         if (slot.result) slot.out_of_date = reason;
         if (building) slot.out_of_date_during_build = reason;
-        if (batch_finished && (slot.result || building)) slot.batch_finished = batch_finished;
+        // A library change no batch made clears an earlier batch's time, or
+        // the window's sentence would blame that batch for it.
+        if (reason == ReportOutOfDate::Library) slot.batch_finished = batch_finished;
     };
     if (path) mark(path_report, path_report_build() == ReportBuild::Building);
     if (dm) mark(dm_report, dm_report_build() == ReportBuild::Building);

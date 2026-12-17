@@ -474,7 +474,7 @@ Click a column heading to sort by it, and click it again to flip the order. Shif
 
 When no row passes the filters, the window says `Nothing matches.` `Clear filters` then empties the search and sets the dropdown back to its first entry.
 
-The window never changes its rows behind your back. After a batch, a report built before it shows a strip: `Your library changed since this report was built (a batch finished at HH:MM).` Opening a song that saves a new result shows the same strip with no time: `Your library changed since this report was built.` Changing a setting the report depends on shows `The settings changed since this report was built.` Each report's section below lists the settings that count for it. The old rows stay readable under the strip. `Refresh` builds the report again and clears the strip.
+The window never changes its rows behind your back. After a batch, a report built before it shows a strip: `Your library changed since this report was built (a batch finished at HH:MM).` Opening a song that saves a new result shows the same strip with no time: `Your library changed since this report was built.` So does a scan that finds a song added, removed or renamed. A scan that finds the same songs shows no strip. Changing a setting the report depends on shows `The settings changed since this report was built.` Each report's section below lists the settings that count for it. The old rows stay readable under the strip. `Refresh` builds the report again and clears the strip.
 
 `Tab` moves through the controls and the table. The `Up` and `Down` arrows move the row selection, and each move selects the song, like a click. `Escape` or `Ctrl+W` closes the window, and so do its `X` and `Close`. While you're typing in the search box, `Escape` doesn't close the window: the first press empties the box, as in the Library's search. Closing the path report window only hides it, so opening it again shows the same report at once. The comparison fetches the player's scores again when you pick the player again.
 
@@ -606,7 +606,7 @@ The search box matches the song, artist and charter. The table starts sorted by 
 
 Clicking a row selects its song, as in the path report. A `Not in your library` row has no song to select, so clicking it does nothing, the `Up` and `Down` arrows pass over it, and hovering it says `Not in your library`.
 
-The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 rules`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
+The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a scan that changes your song list. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 rules`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
 
 ## Path Builder
 

@@ -22,6 +22,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1962,6 +1963,55 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(on_screen(h, settings_line));
 }
 
+// With the path report open, a scan that finds the same library leaves the
+// strip off, and a scan that finds one more chart shows the library sentence
+// with no batch time. The second scan is held first, so the strip is seen to
+// come with the scan's end. It fails if every scan marks the report, or none
+// does.
+void test_scan_out_of_date(ImGuiTestContext* ctx) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const fs::path chart = scan_scratch_overrated(ctx, "report_scan");
+    if (ctx->IsError()) return;
+    IM_CHECK_RETV(batch_search(ctx, quoted_title(h, 0)), );
+    dismiss_done(ctx);
+    if (ctx->IsError()) return;
+    h.app->show_path_report();
+    ctx->Yield(3);
+    IM_CHECK_RETV(path_window() != nullptr, );
+    IM_CHECK_RETV(h.app->path_report.result != nullptr, );
+    const std::string library_line =
+        hydra::ui::report_frame::out_of_date_text(ReportOutOfDate::Library, std::nullopt);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+
+    // Asked for as the song panel's "Rescan library" asks, so no click has to
+    // reach the main window behind the report's.
+    const auto ask_for_scan = [&] {
+        h.app->last_scan.reset();  // so the wait sees only this scan's end
+        h.app->request_scan = true;
+    };
+    const auto scan_collected = [&] {
+        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
+    };
+    ask_for_scan();
+    IM_CHECK_RETV(wait_until(ctx, scan_collected, 60), );
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+
+    fs::copy(chart, chart.parent_path() / "A second copy", fs::copy_options::recursive);
+    ScanHold hold;
+    ask_for_scan();
+    IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() > 0; }, 10), );
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+    hold.release();
+    IM_CHECK_RETV(wait_until(ctx, scan_collected, 60), );
+    ctx->Yield(2);
+    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
+    IM_CHECK_NO_RET(text_drawn(h, library_line));
+}
+
 }  // namespace
 
 // The end-to-end scripts, registered by uitest_tests.cpp with no GUI function:
@@ -1977,6 +2027,7 @@ const std::vector<TestEntry>& report_window_flow_tests() {
         {"report-window-hidden-lets-go", test_hidden_lets_go},
         {"report-window-reopen-keeps-filters", test_reopen_keeps_filters},
         {"report-window-out-of-date", test_out_of_date},
+        {"report-window-scan-out-of-date", test_scan_out_of_date},
         {"report-window-fresh-state", test_fresh_state},
     };
     return entries;

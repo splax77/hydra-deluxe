@@ -2452,6 +2452,58 @@ void test_scan_entries(ImGuiTestContext* ctx) {
     }
 }
 
+// An empty library never asks for a scan while one is on its way. From the
+// open's first frame until its held scan is let go, no frame draws the
+// sentence; it is there once the scan has found nothing, and again after a
+// scan that was cancelled. With no song folders the sentence about folders
+// shows even while a scan runs. It fails if any frame between the open and its
+// scan draws the sentence, or if it does not come back.
+void test_scan_empty_library(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const fs::path songs = fs::u8path(h.temp_dir) / "scan_empty_library";
+    std::error_code ec;
+    fs::remove_all(songs, ec);
+    IM_CHECK_RETV(fs::create_directories(songs, ec), );
+    // No frame has started the open's scan yet, so it reads this folder.
+    h.app->settings.chartfolders = {songs.u8string()};
+    const std::string sentence = hydra::ui::detail::empty_library_message(h.app->settings);
+    IM_CHECK_RETV(!sentence.empty(), );
+    {
+        ScanHold hold;
+        FrameRecorder recorder(h);
+        if (!wait_scan_held(ctx, h, hold)) return;
+        IM_CHECK_RETV(h.app->library.rows().empty(), );
+        IM_CHECK_NO_RET(!text_drawn(h, sentence));
+        IM_CHECK_NO_RET(!recorder.frames().empty());
+        for (const RecordedFrame& f : recorder.frames())
+            IM_CHECK_NO_RET(f.text.find(sentence) == std::string::npos);
+        hold.release();
+        if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
+    }
+    IM_CHECK_EQ_NO_RET(h.app->last_scan->charts_found, 0);
+    IM_CHECK_NO_RET(text_drawn(h, sentence));
+    if (ctx->IsError()) return;
+
+    ScanHold hold;
+    ctx->ItemClick("Scan library");
+    if (!wait_scan_held(ctx, h, hold)) return;
+    IM_CHECK_NO_RET(!text_drawn(h, sentence));
+    const std::vector<std::string> folders = h.app->settings.chartfolders;
+    h.app->settings.chartfolders.clear();
+    const std::string no_folders = hydra::ui::detail::empty_library_message(h.app->settings);
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(text_drawn(h, no_folders));
+    h.app->settings.chartfolders = folders;
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!text_drawn(h, no_folders));
+    click_in_strip(ctx, "##scanstrip", "Cancel");
+    hold.release();
+    if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
+    IM_CHECK_NO_RET(h.app->last_scan->cancelled);
+    IM_CHECK_NO_RET(text_drawn(h, sentence));
+}
+
 // Cancel in the strip, on the scan the app started, leaves the library's rows
 // as they were, and the library is still out of date, so the next open asks
 // again. The scan is held before it reads anything, so the click lands on a
@@ -3252,6 +3304,7 @@ const std::vector<TestEntry>& library_tests() {
         {"rescan-on-open-cancel", test_rescan_on_open_cancel},
         {"scan-strip", test_scan_strip},
         {"scan-entries", test_scan_entries},
+        {"scan-empty-library", test_scan_empty_library},
         {"scan-finished", test_scan_finished},
         {"scan-screens-printed", test_scan_screens_printed},
         {"scan-missing-folder", test_scan_missing_folder},

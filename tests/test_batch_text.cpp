@@ -13,6 +13,7 @@
 #include "cli/batch_scope.h"
 #include "core/model.h"  // counted, format_ms_whole, fill_refuses, is_e0
 #include "core/song.h"  // FillDeadlineRule
+#include "scoped_game_mode.h"
 #include "search/graph.h"  // fill_rule_name
 #include "ui/library_parts.h"
 
@@ -261,6 +262,23 @@ TEST_CASE("batch text: the empty library says what to do next") {
     s.chartfolders.push_back("C:\\songs");
     CHECK(std::string(empty_library_message(s)).find("Scan library") != std::string::npos);
     CHECK(std::string(empty_library_message(s)).find("Manage folders") == std::string::npos);
+}
+
+// With a scan on its way, neither game asks for one. With no folders there is
+// nothing to scan, so that message stays.
+TEST_CASE("batch text: the empty library asks for no scan while one is on its way") {
+    using hydra::app::GameMode;
+    Settings s;
+    s.chartfolders.push_back("C:\\songs");
+    for (const GameMode mode : {GameMode::CloneHero, GameMode::StageTour}) {
+        const ScopedGameMode game(mode);
+        CHECK_FALSE(std::string(empty_library_message(s, false)).empty());
+        CHECK(std::string(empty_library_message(s, true)).empty());
+    }
+    s.chartfolders.clear();
+    const ScopedGameMode game(GameMode::CloneHero);
+    CHECK(std::string(empty_library_message(s, true)).find("Manage folders...") !=
+          std::string::npos);
 }
 
 // The hooks-from-scratch plan, section 2 (the user's approval, 2026-10-25): a
