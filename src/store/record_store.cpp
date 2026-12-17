@@ -862,10 +862,10 @@ using OwnedDb = std::unique_ptr<sqlite3, CloseDb>;
 // still fails the read soon, and says so, as any failed read does. The
 // store's own read-write connection sets no wait: its writes rely on failing
 // fast when another connection holds the write lock (drop_empty_profiles).
-constexpr int kBesideBusyTimeoutMs = 2000;
+constexpr int kReaderBusyTimeoutMs = 2000;
 
 // Opens `path`, the store's file (shared_file_path), on a connection beside
-// the writer's, waiting up to kBesideBusyTimeoutMs for a lock. A failed open
+// the writer's, waiting up to kReaderBusyTimeoutMs for a lock. A failed open
 // throws KindedError(failure), worded with `what` and SQLite's own message.
 OwnedDb open_beside(const std::string& path, int flags, ErrorKind failure, const char* what) {
     sqlite3* db = nullptr;
@@ -874,7 +874,7 @@ OwnedDb open_beside(const std::string& path, int flags, ErrorKind failure, const
     if (rc != SQLITE_OK)
         throw KindedError(failure, std::string("opening ") + what + " failed: " +
                                        (db ? sqlite3_errmsg(db) : "unknown error"));
-    sqlite3_busy_timeout(db, kBesideBusyTimeoutMs);
+    sqlite3_busy_timeout(db, kReaderBusyTimeoutMs);
     return owned;
 }
 
@@ -902,8 +902,9 @@ public:
                           "the batch's checkpoint connection")),
           threshold_(threshold) {
         // A checkpoint on a connection that has read nothing yet does
-        // nothing: SQLite opens the log at the first read.
-        count_of(db_.get(), "SELECT COUNT(*) FROM sqlite_schema");
+        // nothing: SQLite opens the log at the first read. Any read does;
+        // meta is a small table every open store has.
+        count_of(db_.get(), "SELECT COUNT(*) FROM meta");
         thread_ = std::thread([this] { run(); });
     }
     // Lets a running checkpoint finish, drops one that is only waiting, ends
@@ -2460,7 +2461,7 @@ std::vector<ChartLibraryEntry> RecordStore::read_chart_library_on_threads(
     // The store's own connection stays open all the while, so the new
     // connections find the WAL index built and never race to rebuild it. A
     // lock a new connection's first read still meets for a moment is waited
-    // out in open_reader (kBesideBusyTimeoutMs), not failed at once.
+    // out in open_reader (kReaderBusyTimeoutMs), not failed at once.
     const int fail_at = fail_chart_list_reader_open_for_test_;
     fail_chart_list_reader_open_for_test_ = 0;
     std::vector<OwnedDb> readers;
