@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <set>
@@ -1505,6 +1507,69 @@ TEST_CASE("run_batch: a group commits before any of its charts is reported") {
     std::remove(path.c_str());
 }
 
+TEST_CASE("run_batch: a group closes at kSaveGroupSize charts, and not before while results wait") {
+    constexpr int kGroup = hydra::store::kSaveGroupSize;
+    // Two full groups, then one chart on its own.
+    constexpr int kCharts = 2 * kGroup + 1;
+    // One real chart's record for every item, without the parsed song, which
+    // run_batch does not read.
+    AnalysisResult real;
+    real.record = analyze_chart_file(corpus::first_chart_with_notes(), {}).record;
+    BatchCallbacks callbacks = real_result_callbacks(real);
+    BatchRun run;
+    run.profile.chartmode = "group-size-test";
+    const hydra::test::StoreFile file("batch_group_size");
+    hydra::store::RecordStore store(file.path);
+
+    std::mutex mu;
+    std::condition_variable moved;
+    int started = 0;  // analyses begun; guarded by mu
+    callbacks.analyze = [&, hand_back = callbacks.analyze](
+                            const std::string& path, const AnalysisSettings& settings,
+                            const std::function<void(float)>& on_progress,
+                            const std::optional<hydra::ChartDrumKeys>& known_keys) {
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            ++started;
+        }
+        moved.notify_one();
+        return hand_back(path, settings, on_progress, known_keys);
+    };
+    // Every save is held until the next chart's result is certain to be
+    // waiting, so the saver never finds the line empty. The one worker hands
+    // a chart over before it starts another, so with n charts saved, chart
+    // n + 1 is waiting once the analysis of chart n + 2 has begun. The last
+    // chart has none after it, and is the one after the second full group.
+    bool wait_ran_out = false;
+    store.set_after_save_step_for_test([&] {
+        if (wait_ran_out) return;  // one wait past its cap is enough to fail
+        const int64_t needed = (std::min)(store.record_count() + 2, int64_t{kCharts});
+        std::unique_lock<std::mutex> lock(mu);
+        wait_ran_out =
+            !moved.wait_for(lock, testwait::kWaitCap, [&] { return started >= needed; });
+    });
+    // How many charts were reported at each count of records on disk. The
+    // store's reader has a connection of its own, which sees only what the
+    // batch's connection committed.
+    std::map<int64_t, int> reports_at;
+    callbacks.on_result = [&](const ScanItem&, const hydra::store::PreparedRecord&) {
+        ++reports_at[store.reader().record_count()];
+    };
+    run_planned(fake_items(kCharts), run, store, /*redo=*/false, 1, callbacks);
+    store.set_after_save_step_for_test({});
+
+    CHECK_MESSAGE(!wait_ran_out, "gave up after " << testwait::cap_text(testwait::kWaitCap)
+                                                  << " waiting for the worker's next result");
+    // Each full group is on disk whole, and nothing past it, when its own
+    // charts are reported.
+    std::string seen;
+    for (const auto& [on_disk, reports] : reports_at)
+        seen += std::to_string(reports) + " reported at " + std::to_string(on_disk) + " on disk; ";
+    CAPTURE(seen);
+    const std::map<int64_t, int> whole_groups{{kGroup, kGroup}, {2 * kGroup, kGroup}, {kCharts, 1}};
+    CHECK(reports_at == whole_groups);
+}
+
 TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, and the log ends "
           "empty") {
     using hydra::store::RecordStatus;
@@ -1518,14 +1583,43 @@ TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, 
     store.set_wal_autocheckpoint_for_test(1);
 
     const BatchPlan plan = plan_batch(items, charts_with_result(store, run, /*redo=*/false));
-    // More than one group's worth, so a group commits after the first report.
-    REQUIRE(plan.todo.size() > static_cast<size_t>(hydra::store::kSaveGroupSize));
+    REQUIRE(plan.todo.size() > 1);
 
     BatchCallbacks callbacks;
+    // Every chart but the first waits for the first report before it is
+    // analyzed. So the first chart is saved with nothing else waiting, and
+    // its group must commit then; every other chart commits after the first
+    // report, however many a group may hold. A saver that waited to fill the
+    // group would never report, and the wait would run out.
+    std::atomic<bool> first_reported{false};
+    std::atomic<bool> wait_ran_out{false};
+    callbacks.analyze = [&, analyze = chart_file_analyzer()](
+                            const std::string& path, const AnalysisSettings& settings,
+                            const std::function<void(float)>& on_progress,
+                            const std::optional<hydra::ChartDrumKeys>& known_keys) {
+        if (path != plan.todo.front().notespath) {
+            try {
+                testwait::wait_until([&] { return first_reported.load() || wait_ran_out.load(); },
+                                     "the first chart's report");
+            } catch (const testwait::WaitTimeout&) {
+                wait_ran_out = true;  // lets every other chart go, and fails the test below
+            }
+        }
+        return analyze(path, settings, on_progress, known_keys);
+    };
+    SettledCharts on_disk_at_first;
     int64_t folds_at_first = 0, folds_at_last = 0;
-    callbacks.on_progress = [&](const BatchProgress& p) {
-        if (p.completed == 1) folds_at_first = store.wait_for_batch_checkpoints_for_test();
-        if (p.completed == p.total) folds_at_last = store.wait_for_batch_checkpoints_for_test();
+    int reports = 0;
+    // Each row is reported by one on_result or one on_error.
+    const auto count_report = [&] {
+        ++reports;
+        if (reports == 1) {
+            folds_at_first = store.wait_for_batch_checkpoints_for_test();
+            on_disk_at_first = charts_with_result(store.reader(), run, /*redo=*/false);
+            first_reported = true;
+        }
+        if (reports == plan.todo_rows())
+            folds_at_last = store.wait_for_batch_checkpoints_for_test();
     };
     // The store's reader has a connection of its own, which sees only what
     // the batch's connection committed.
@@ -1537,6 +1631,7 @@ TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, 
     int results = 0, failures_saved = 0;
     std::vector<std::string> failures;
     callbacks.on_result = [&](const ScanItem& item, const hydra::store::PreparedRecord&) {
+        count_report();
         ++results;
         must_read(item, RecordStatus::Ready);
     };
@@ -1546,10 +1641,16 @@ TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, 
     };
     callbacks.on_error = [&](const std::string& title, const std::string& sentence,
                              const std::string& detail) {
+        count_report();
         failures.push_back(title + ": " + sentence + " " + detail);
     };
     run_batch(plan, run, store, batch_worker_count(), BatchItems::ThisRunsScan, callbacks);
 
+    CHECK_MESSAGE(!wait_ran_out.load(), "gave up after " << testwait::cap_text(testwait::kWaitCap)
+                                                         << " waiting for the first chart's report");
+    // The first chart was on disk, and alone there, when it was reported.
+    CHECK(on_disk_at_first.size() == 1);
+    CHECK(on_disk_at_first.count(plan.todo.front().md5) == 1);
     CHECK(results > 0);
     const std::string first_not_on_disk = not_on_disk.empty() ? "" : not_on_disk.front();
     CAPTURE(first_not_on_disk);
@@ -1577,13 +1678,16 @@ TEST_CASE("run_batch: cancel during a group writes nothing more and leaves no tr
         if (++results == 5) cancel = true;
     };
 
+    // The group open when cancel is seen is still reported, so only charts
+    // past one full group can show that cancel stopped the rest.
+    constexpr int kCharts = 2 * hydra::store::kSaveGroupSize;
     BatchRun run;
     run.profile.chartmode = "group-cancel-test";
     hydra::store::RecordStore store(":memory:");
-    run_planned(fake_items(200), run, store, /*redo=*/false, 4, callbacks);
+    run_planned(fake_items(kCharts), run, store, /*redo=*/false, 4, callbacks);
 
     CHECK(results >= 5);
-    CHECK(results < 200);
+    CHECK(results < kCharts);
     // Every stored chart was reported, and nothing was stored unreported.
     CHECK(store.record_count() == results);
     // No group was left open: a plain save still runs its own transaction.

@@ -420,9 +420,11 @@ using ChartLibraryCache = std::unordered_map<std::string, ChartLibraryEntry>;
 // save (ui::ViewJob::run).
 inline bool sig_can_show_unchanged(const std::string& sig) { return !sig.empty(); }
 
-// The most charts one save group holds (D86 item 2). When a group closes
-// sooner: see run_batch's flush_group (app/analysis.cpp).
-inline constexpr int kSaveGroupSize = 16;
+// The most charts one save group holds: the user's choice (D86 addendum). A
+// bigger group commits less often, so it writes less to the log; a full one
+// holds the store's lock, and its charts' reports, for longer. When a group
+// closes sooner: see run_batch's flush_group (app/analysis.cpp).
+inline constexpr int kSaveGroupSize = 1024;
 // How many pages the WAL log grows between checkpoints while a batch runs
 // (D86 item 3). RecordStore::BatchWrites' checkpoint thread folds the log in
 // each time.
@@ -747,11 +749,12 @@ public:
     // a thread other than the one being checked.
     bool writer_lock_held_by_other_thread_for_test();
 
-    // A save group (D86 items 1 and 2): one transaction around several
-    // save calls, which the batch's writer opens so it commits once per group
-    // instead of once per chart. begin_save_group takes the store lock and
-    // keeps it until commit_save_group, so other users of the store wait at
-    // most one group. Inside a group each save is its own SAVEPOINT, so a
+    // A save group (D86 item 1, and its addendum for the size): one
+    // transaction around up to kSaveGroupSize save calls, which the batch's
+    // writer opens so it commits once per group instead of once per chart.
+    // begin_save_group takes the store lock and keeps it until
+    // commit_save_group, so whatever else needs the lock waits at most one
+    // group. Inside a group each save is its own SAVEPOINT, so a
     // save that fails still undoes only its own chart.
     // commit_save_group drops the lock whether or not it throws; when it
     // throws, the whole group was rolled back and none of it was kept.
