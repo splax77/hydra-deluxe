@@ -1018,27 +1018,16 @@
       "date": "2026-10-05",
       "decision": "audit finding 276; phase 6 task J3-3 (D53, D54)",
       "added_by": "J3-3",
-      "pattern": "\\b(104|200)\\.0f\\b",
+      "pattern": "\\b\\w*(Measure|measure|Bars|bars)\\w*[xX]\\b[^;]*\\b(104|200)\\.0f\\b",
       "anchor": ".0f",
-      "exempt": [
-        {
-          "file": "tests/test_overlay_layout.cpp",
-          "why": "the Preview overlay's own test widths, not an activation row"
-        },
-        {
-          "file": "tests/test_column_widths.cpp",
-          "why": "the column-width rule's fake-font column widths, not an activation row"
-        },
-        {
-          "file": "tests/test_preview_timeline.cpp",
-          "why": "the Path Builder timeline's pinned x positions, not an activation row"
-        }
-      ],
       "must_match": [
         "CHECK(l.measure_x == doctest::Approx(104.0f));"
       ],
       "must_not_match": [
-        "CHECK(l.measure_x == doctest::Approx(kRowMeasureX));"
+        "CHECK(l.measure_x == doctest::Approx(kRowMeasureX));",
+        "ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));",
+        "const float drag = 200.0f;",
+        "CHECK(l->fills[0].x == doctest::Approx(200.0f));"
       ],
       "owner_lines": [
         {
@@ -1050,11 +1039,6 @@
           "file": "src/ui/activation_row_layout.h",
           "line_text": "inline constexpr float kRowMinBarsX = 200.0f;   // the bars never start before this",
           "why": "kRowMinBarsX, the owner"
-        },
-        {
-          "file": "tests/test_list_scroll.cpp",
-          "line_text": "ImGui::BeginChild(\"##rows\", ImVec2(0.0f, 200.0f));",
-          "why": "the height of the test's own scrolling list of Selectables, not an activation row"
         }
       ],
       "scope": [
