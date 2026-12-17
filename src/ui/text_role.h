@@ -15,7 +15,7 @@
 #include "imgui_internal.h"  // ImGui::GetDefaultFont
 
 #include "ui/column_widths.h"  // WidthOf, measure_in_font
-#include "ui/fonts.h"          // g_mono_font
+#include "ui/fonts.h"          // g_mono_font, g_countdown_font
 
 namespace hydra::ui {
 
@@ -28,6 +28,7 @@ enum class TextRole {
     Title,           // a chart's title, artist, charter or folder
     Control,         // the text inside an input field, combo, slider or checkbox
     Overlay,         // the Preview highway's text boxes and SP gauge labels
+    Countdown,       // the break countdown's number over the Preview highway
     SongTitle,       // the song panel's title line
     HeadlineScore,   // the song panel's headline score
     HeadlinePath,    // the song panel's headline path
@@ -45,7 +46,7 @@ enum class TextRole {
 // change touch font_for and the test table in tests/test_text_role.cpp.
 inline constexpr std::size_t kTextRoleCount =
     static_cast<std::size_t>(TextRole::TimelineAxis) + 1;
-static_assert(kTextRoleCount == 15,
+static_assert(kTextRoleCount == 16,
               "a new TextRole needs its case in font_for and its row in tests/test_text_role.cpp");
 
 // A font and the base size to push it at. Size 0 keeps the current size.
@@ -55,7 +56,8 @@ struct FontPick {
 };
 
 // The one rule: which font and size a role draws in. A missing mono font falls
-// back to the current font here and nowhere else, so the font is never null.
+// back to the current font here and nowhere else, and a missing countdown font
+// to the default one, so the font is never null.
 // Default-font roles name the default font, so they switch back inside a mono
 // scope. Call it inside a frame. The switch has no default branch, so a role
 // without a case fails to compile.
@@ -74,6 +76,7 @@ inline FontPick font_for(TextRole role) {
         case TextRole::Title: return {deflt, 0.0f};
         case TextRole::Control: return {deflt, 0.0f};
         case TextRole::Overlay: return {mono, 0.0f};
+        case TextRole::Countdown: return {g_countdown_font ? g_countdown_font : deflt, 0.0f};
         case TextRole::SongTitle: return {deflt, 26.0f};
         case TextRole::HeadlineScore: return {deflt, 40.0f};
         case TextRole::HeadlinePath: return {mono, 24.0f};

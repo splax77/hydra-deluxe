@@ -163,6 +163,23 @@ inline constexpr float kOverlayMinScale = 0.6f;
 float overlay_scale(const PreviewConfig& cfg, int width, int height, const OverlayBoxes& boxes,
                     float min_scale = kOverlayMinScale);
 
+// The break countdown's ring on a width x height image, in image pixels: a
+// disc, a rim round it and a soft shadow outside the rim, all centred on the
+// image and sized by its height alone. The sizes are Clone Hero's (IN-126 on
+// docs/clone-hero/07-internals.md).
+struct CountdownRing {
+    ImagePoint center;
+    float rim_inner = 0.0f;     // the disc's edge, and the rim's inner one
+    float rim_outer = 0.0f;
+    float shadow_outer = 0.0f;  // where the shadow has faded out
+    float number_size = 0.0f;   // the number's largest font size (its line height)
+};
+CountdownRing countdown_ring(int width, int height);
+
+// The number's font size when it is `width_at_largest` wide at the ring's
+// number_size: that size, or the smaller one at which its box fits the disc.
+float countdown_number_size(const CountdownRing& ring, float width_at_largest);
+
 // The room at image row `row` for a box whose right edge is at x
 // `right_edge`, before it reaches the highway, less `gap`. The highway widens
 // downward, so a box's lowest row is the one that limits it.

@@ -698,6 +698,12 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
                         return x.tick == y.tick && x.ms == y.ms && x.kind == y.kind;
                     }))
         return "beats";
+    if (!std::equal(a.breaks.begin(), a.breaks.end(), b.breaks.begin(), b.breaks.end(),
+                    [](const SongBreak& x, const SongBreak& y) {
+                        return x.start_ms == y.start_ms && x.end_ms == y.end_ms;
+                    }))
+        return "breaks";
+    if (a.strong_beat_ms != b.strong_beat_ms) return "strong_beat_ms";
     if (!std::equal(a.tempos.begin(), a.tempos.end(), b.tempos.begin(), b.tempos.end(),
                     [](const PreviewTempo& x, const PreviewTempo& y) {
                         return x.tick == y.tick && x.ms == y.ms && x.bpm == y.bpm;
