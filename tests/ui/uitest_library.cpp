@@ -2769,10 +2769,6 @@ void restart_app(UpdateSeams& seams, const std::function<void(hydra::app::Settin
     IM_CHECK_NO_RET(!h.app->store_open_failed());
 }
 
-bool item_disabled(ImGuiTestContext* ctx, const char* ref) {
-    return (ctx->ItemInfo(ref).ItemFlags & ImGuiItemFlags_Disabled) != 0;
-}
-
 // The version bar across the top of the window, criteria B1 to B7 of
 // docs/superpowers/plans/2026-10-23-update-check-on-launch.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-23-update-check-on-launch.md).
 // Every check that needs a check to run starts the app again, as a user would.
