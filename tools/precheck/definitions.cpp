@@ -276,4 +276,195 @@ std::vector<Definition> definitions(const View& view, const std::string& file, b
     return definitions(view, Braces(view.code), file, names_only);
 }
 
+std::vector<std::string> head_tokens(const std::string& t) {
+    static const char* const kPairs[] = {"::", "->", "&&", "==", "!=", "<=", ">="};
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (i < t.size()) {
+        if (is_ascii_space(t[i])) {
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        if (word_char(t[i])) {
+            while (j < t.size() && word_char(t[j])) ++j;
+        } else {
+            for (const char* p : kPairs)
+                if (t.compare(i, 2, p) == 0) j = i + 2;
+        }
+        out.push_back(t.substr(i, j - i));
+        i = j;
+    }
+    return out;
+}
+
+bool is_ident(const std::string& tok) { return !tok.empty() && ident_start(tok[0]) && !is_cpp_keyword(tok); }
+
+namespace {
+
+using hydra::trim;
+
+// The text before a "{" or ";" with what never names it removed:
+// preprocessor lines, access labels, attributes and any leading
+// template<...> heads.
+std::string strip_head(const std::string& raw) {
+    std::string t;
+    size_t i = 0;
+    while (i <= raw.size()) {
+        size_t nl = raw.find('\n', i);
+        if (nl == std::string::npos) nl = raw.size();
+        const std::string line = raw.substr(i, nl - i);
+        if (trim(line).rfind('#', 0) != 0) t += line + ' ';
+        i = nl + 1;
+    }
+    static const std::regex labels(R"(\b(?:public|private|protected)\s*:(?!:))");
+    t = std::regex_replace(t, labels, " ");
+    for (size_t a = t.find("[["); a != std::string::npos; a = t.find("[[")) {
+        const size_t z = t.find("]]", a + 2);
+        if (z == std::string::npos) break;
+        t.erase(a, z + 2 - a);
+    }
+    t = trim(t);
+    while (t.rfind("template", 0) == 0 && (t.size() == 8 || !word_char(t[8]))) {
+        const size_t lt = t.find('<');
+        if (lt == std::string::npos) break;
+        int depth = 0;
+        size_t k = lt;
+        for (; k < t.size(); ++k) {
+            if (t[k] == '<') ++depth;
+            if (t[k] == '>' && --depth == 0) break;
+        }
+        if (k >= t.size()) break;
+        t = trim(t.substr(k + 1));
+    }
+    return t;
+}
+
+// The index of the ")" that closes the "(" at `open`, or npos.
+size_t close_paren(const std::vector<std::string>& toks, size_t open) {
+    int depth = 0;
+    for (size_t k = open; k < toks.size(); ++k) {
+        if (toks[k] == "(") ++depth;
+        if (toks[k] == ")" && --depth == 0) return k;
+    }
+    return std::string::npos;
+}
+
+// class/struct/union/enum, then the type's name: the last word before a
+// base list's ":" (or the end), skipping template arguments, alignas(...)
+// and "final". A "(" outside those means a function returning the type.
+bool read_type(const std::vector<std::string>& toks, Head& h) {
+    size_t k = 0;
+    while (k < toks.size() && (toks[k] == "typedef" || toks[k] == "friend")) ++k;
+    if (k >= toks.size()) return false;
+    const std::string& kw = toks[k];
+    if (kw != "class" && kw != "struct" && kw != "union" && kw != "enum") return false;
+    h.kind = kw == "enum" ? HeadKind::Enum : HeadKind::Type;
+    ++k;
+    if (h.kind == HeadKind::Enum && k < toks.size() && (toks[k] == "class" || toks[k] == "struct")) ++k;
+    std::string name;
+    for (; k < toks.size(); ++k) {
+        const std::string& t = toks[k];
+        if (t == ":") break;
+        if (t == "alignas" && k + 1 < toks.size() && toks[k + 1] == "(") {
+            k = close_paren(toks, k + 1);
+            if (k == std::string::npos) return false;
+            continue;
+        }
+        if (t == "<") {
+            int depth = 0;
+            for (; k < toks.size(); ++k) {
+                if (toks[k] == "<") ++depth;
+                if (toks[k] == ">" && --depth == 0) break;
+            }
+            continue;
+        }
+        if (t == "(") return false;
+        if (t != "final" && is_ident(t)) name = t;
+    }
+    h.name = name;
+    return true;
+}
+
+// A constant: const, constexpr or static before a name followed by "=" (a
+// declaration) or by the head's "{". Nothing before the name holds a "(".
+bool read_constant(const std::vector<std::string>& toks, bool head, Head& h) {
+    size_t end = toks.size();
+    int depth = 0;
+    for (size_t k = 0; k < toks.size(); ++k) {
+        if (toks[k] == "(" || toks[k] == "[") ++depth;
+        if (toks[k] == ")" || toks[k] == "]") --depth;
+        if (depth == 0 && toks[k] == "=") {
+            end = k;
+            break;
+        }
+    }
+    if (end == toks.size() && !head) return false;
+    if (end != toks.size() && head && end + 1 != toks.size()) return false;
+    bool marked = false;
+    for (size_t k = 0; k < end; ++k) {
+        if (toks[k] == "(") return false;
+        if (toks[k] == "const" || toks[k] == "constexpr" || toks[k] == "static") marked = true;
+    }
+    if (!marked) return false;
+    // A trailing array bound ("kTable[]", "kTable[3]") belongs to the name.
+    size_t last = end;
+    while (last > 0 && toks[last - 1] == "]") {
+        while (last > 0 && toks[last - 1] != "[") --last;
+        if (last > 0) --last;
+    }
+    if (last == 0 || !is_ident(toks[last - 1])) return false;
+    h.kind = HeadKind::Constant;
+    h.name = toks[last - 1];
+    return true;
+}
+
+// A function: a name, its "(...)", then only what may follow a signature
+// (cv and ref qualifiers, noexcept, override, final, a trailing return
+// type, a constructor's initialiser list, or a "= ..." specifier). The name
+// is the word before the first "(", so any Class:: before it is dropped;
+// a keyword there (if, for, while, switch, catch) is a statement's block.
+bool read_function(const std::vector<std::string>& toks, Head& h) {
+    size_t open = 0;
+    for (; open < toks.size(); ++open) {
+        const std::string& t = toks[open];
+        if (t == "(") break;
+        if (t == "=" || t == "." || t == "->") return false;
+    }
+    if (open == 0 || open >= toks.size() || !is_ident(toks[open - 1])) return false;
+    const size_t close = close_paren(toks, open);
+    if (close == std::string::npos) return false;
+    for (size_t k = close + 1; k < toks.size(); ++k) {
+        const std::string& t = toks[k];
+        // A trailing return type, an initialiser list, or a pure, defaulted
+        // or deleted function's "= ...": the rest is not read.
+        if (t == "->" || t == ":" || t == "=") break;
+        if (t == "noexcept" && k + 1 < toks.size() && toks[k + 1] == "(") {
+            k = close_paren(toks, k + 1);
+            if (k == std::string::npos) return false;
+            continue;
+        }
+        if (t != "const" && t != "volatile" && t != "noexcept" && t != "override" && t != "final" && t != "&" &&
+            t != "&&" && t != "mutable")
+            return false;
+    }
+    h.kind = HeadKind::Function;
+    h.name = toks[open - 1];
+    return true;
+}
+
+}  // namespace
+
+Head classify(const std::string& raw, bool head) {
+    const std::string t = strip_head(raw);
+    Head h;
+    if (is_namespace_head(t)) {
+        h.kind = HeadKind::Namespace;
+        return h;
+    }
+    const std::vector<std::string> toks = head_tokens(t);
+    if (read_type(toks, h) || read_constant(toks, head, h) || read_function(toks, h)) return h;
+    return Head{};
+}
+
 }  // namespace precheck

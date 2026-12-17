@@ -2,7 +2,8 @@
 // lambdas, each with its body normalised so two copies with renamed
 // variables compare equal. Check 1 compares helpers across test files with
 // it; check 5 takes the free-function names. The one function-definition
-// finder in tools/precheck/.
+// finder in tools/precheck/, and the home of its one brace-head reader
+// (classify below).
 #pragma once
 
 #include <string>
@@ -40,6 +41,27 @@ bool is_cpp_keyword(const std::string& word);
 // ident_start in check_3.cpp also spell "part of a C++ word".
 bool word_char(char c);
 bool ident_start(char c);
+
+// A head or declaration's tokens: words, numbers, the two-character
+// operators a declaration can hold, and any other one character.
+std::vector<std::string> head_tokens(const std::string& text);
+
+// Is this token a name: a word that starts like an identifier and is not a
+// keyword (is_cpp_keyword)?
+bool is_ident(const std::string& tok);
+
+// What a brace head or a declaration declares, and its name. The name is
+// empty for an anonymous type and for Namespace or Other.
+enum class HeadKind { Namespace, Type, Enum, Function, Constant, Other };
+struct Head {
+    HeadKind kind = HeadKind::Other;
+    std::string name;
+};
+
+// What the text before a "{" (head true) or a ";" (head false) declares.
+// The one reader of that question in tools/precheck/; changed_names builds
+// on it.
+Head classify(const std::string& text, bool head);
 
 // The doctest assertion macros (CHECK, REQUIRE or WARN, with or without
 // FAST_, with any of doctest.h's suffixes), as an ECMAScript pattern with no
