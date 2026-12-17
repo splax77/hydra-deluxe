@@ -69,6 +69,14 @@ public:
         return r;
     }
 
+    // The game's CompiledReader.ReadString: a 7-bit length in bytes, then
+    // that many bytes of UTF-8.
+    std::string str() {
+        const uint32_t length = v7();
+        const uint8_t* p = take(length);
+        return std::string(p, p + length);
+    }
+
     void require_done() const {
         if (pos_ != end_) throw damaged(name_ + " has " + std::to_string(end_ - pos_) + " bytes left over");
     }
@@ -259,6 +267,23 @@ void read_sync(Reader r, Song& song, ChartTiming& timing) {
     }
     r.require_done();
     if (timing.empty()) throw damaged("the sync track has no tempo");
+}
+
+// The sections track, as Chart.LoadSectionsTrack_Compiled (0x4C393C0) reads
+// it: a count, then each section's start measured from the previous one's and
+// its name (README section 2, "The chart"). No difference is negative, so the
+// list comes out in the tick order Song promises.
+std::vector<SongSection> read_sections(Reader r, const ChartTiming& timing) {
+    const int32_t n = r.count("section", 2);
+    std::vector<SongSection> out;
+    out.reserve(static_cast<size_t>(n));
+    int64_t us = 0;
+    for (int32_t i = 0; i < n; ++i) {
+        us += r.v7();
+        out.push_back({timing.tick_of(us), r.str()});
+    }
+    r.require_done();
+    return out;
 }
 
 struct DrumTrack {
@@ -501,6 +526,8 @@ StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const
         if (t == 0) {
             if (length == 0) throw damaged("the sync track is empty");
             read_sync(track, song, timing);
+        } else if (t == 2 && length > 0) {
+            song.practice_sections = read_sections(track, timing);
         } else if (t == 6 && length > 0) {
             drums = read_drums(track);
         }

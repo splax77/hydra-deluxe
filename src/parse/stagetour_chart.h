@@ -57,8 +57,8 @@ struct StageTourChart {
 // none), when the file is not a song file of the version the game reads
 // (naming both versions when a version differs), when a count in the file is
 // more than the bytes left could hold, and when a track the reader decodes
-// (the sync track and the drums) has bytes left over, or there are bytes after
-// the last track.
+// (the sync track, the sections and the drums) has bytes left over, or there
+// are bytes after the last track.
 StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const ChartReading& reading,
                                     const core::Rules& rules, FillDeadlineRule fills);
 

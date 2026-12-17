@@ -679,7 +679,7 @@ PreviewTimeBox build_time_box(const PreviewScene& scene, double now_ms,
                   sig.denominator);
     box.tempo = buf;
 
-    // Both parsers hand sections over in tick order (sort_practice_sections).
+    // Every reader hands sections over in tick order, the order Song promises.
     const std::vector<PreviewSection>& sections = scene.sections;
     const auto section = last_at_or_before(sections.begin(), sections.end(), now_tick,
                                            [](const PreviewSection& s) { return s.tick; });

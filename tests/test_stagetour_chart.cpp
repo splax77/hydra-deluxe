@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/preview_view.h"
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
@@ -204,6 +205,54 @@ TEST_CASE("Stage Tour chart: a drum track with bytes left over is refused") {
     c.notes[kExpert] = {{0, stchart::kSnare}};
     CHECK(read_refusal(c).empty());
     c.drum_trailer = {0};
+    CHECK(read_refusal(c).find("left over") != std::string::npos);
+}
+
+TEST_CASE("Stage Tour chart: the sections track names the practice sections, and the Preview shows them") {
+    stchart::Chart c;
+    constexpr int64_t kQuarter = stchart::kUsPerQuarter;
+    // Four quarter notes at the first tempo, then a tempo twice as fast, so
+    // the section after the change lands on a tick only the tempo map gives.
+    // Its name is longer than 127 bytes, so its length takes two bytes.
+    constexpr int64_t kChangeTick = 4 * int64_t{stchart::kResolution};
+    c.tempos = {{0, stchart::kUsPerQuarter}, {kChangeTick, stchart::kUsPerQuarter / 2}};
+    const std::string long_name(200, 'x');
+    c.sections = {{kQuarter, "Intro"}, {4 * kQuarter, "Verse 1A"}, {5 * kQuarter, long_name}};
+    for (int beat = 0; beat < 16; ++beat) c.notes[kExpert].push_back({beat * kQuarter, stchart::kSnare});
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.practice_sections.size() == 3);
+    CHECK(song.practice_sections[0].tick == stchart::kResolution);
+    CHECK(song.practice_sections[0].name == "Intro");
+    CHECK(song.practice_sections[1].tick == kChangeTick);
+    CHECK(song.practice_sections[1].name == "Verse 1A");
+    CHECK(song.practice_sections[2].tick == kChangeTick + 2 * stchart::kResolution);
+    CHECK(song.practice_sections[2].name == long_name);
+
+    // The Preview's time box reads them as it reads Clone Hero's: no line
+    // before the first section, then the one the playhead is in.
+    const app::PreviewScene scene = app::build_preview_scene(song, nullptr);
+    const auto line_at = [&](int64_t tick) {
+        return app::build_time_box(scene, song.timing().ms_index().at(tick), 1e6).section_line;
+    };
+    CHECK(line_at(0).empty());
+    CHECK(line_at(stchart::kResolution) == "Section Intro");
+    CHECK(line_at(kChangeTick - 1) == "Section Intro");
+    CHECK(line_at(kChangeTick) == "Section Verse 1A");
+}
+
+TEST_CASE("Stage Tour chart: a chart with an empty sections track has no practice sections") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}};
+    CHECK(read(c, Difficulty::Expert).song.practice_sections.empty());
+}
+
+TEST_CASE("Stage Tour chart: a sections track with bytes left over is refused") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}};
+    c.sections = {{0, "Intro"}};
+    CHECK(read_refusal(c).empty());
+    c.sections_trailer = {0};
     CHECK(read_refusal(c).find("left over") != std::string::npos);
 }
 
