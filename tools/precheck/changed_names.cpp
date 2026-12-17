@@ -21,7 +21,6 @@ const char* kind_word(NameKind kind) {
 namespace {
 
 using hydra::is_ascii_space;
-using hydra::trim;
 
 class Finder {
 public:
@@ -79,25 +78,10 @@ private:
         return std::string::npos;
     }
 
-    // The text between the last ";", "{" or "}" before `at` and `at`. A
-    // braced group the declaration itself holds (a "b_{2}" initialiser, a
-    // "= {}" default argument) is read through: a "}" followed by nothing,
-    // a "," or a ")" before `at` does not end the text.
+    // The head text before the "{" or ";" at `at`, from head_start.
     std::string text_before(size_t at) const {
-        size_t end = at;
-        for (;;) {
-            const size_t prev = end == 0 ? std::string::npos : code_.find_last_of(";{}", end - 1);
-            if (prev == std::string::npos) return code_.substr(0, at);
-            if (code_[prev] == '}') {
-                const std::string after = trim(code_.substr(prev + 1, end - prev - 1));
-                const size_t open = innermost(prev);
-                if (open != Braces::kTop && (after.empty() || after[0] == ',' || after[0] == ')')) {
-                    end = open;
-                    continue;
-                }
-            }
-            return code_.substr(prev + 1, at - prev - 1);
-        }
+        const size_t start = head_start(code_, braces_, at);
+        return code_.substr(start, at - start);
     }
 
     const Head& head_of(size_t open) {
