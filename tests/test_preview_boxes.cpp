@@ -493,6 +493,13 @@ TEST_CASE("build_countdown: solid above 3 seconds left, fading to nothing at 2")
     }
 }
 
+TEST_CASE("build_countdown: the pulse stops when the fade starts") {
+    const PreviewScene scene = intro_scene();
+    // Both moments are halfway between two strong beats.
+    CHECK(countdown_with_left(scene, 3.25).beat_share == doctest::Approx(0.5));
+    CHECK(countdown_with_left(scene, 2.75).beat_share == 0.0);
+}
+
 TEST_CASE("build_countdown: the beat share runs over strong beats and measure lines only") {
     const PreviewScene scene = intro_scene();
     auto share_at = [&](double ms) {

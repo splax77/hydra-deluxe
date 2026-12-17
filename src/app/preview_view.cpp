@@ -704,6 +704,8 @@ PreviewCountdown build_countdown(const PreviewScene& scene, double now_ms, doubl
     out.opacity =
         std::min(1.0, (left_s - kCountdownGoneS) / (kCountdownFadeFromS - kCountdownGoneS));
 
+    // The game stops the pulse once the fade starts (IN-125).
+    if (left_s <= kCountdownFadeFromS) return out;
     const std::vector<double>& lines = scene.strong_beat_ms;
     const auto line = last_at_or_before(lines.begin(), lines.end(), now, [](double ms) { return ms; });
     if (line != lines.end() && line + 1 != lines.end())
