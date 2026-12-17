@@ -25,6 +25,7 @@
 #include "app/dm_report.h"  // GeneratedDmReport
 #include "app/user_messages.h"  // plain_error
 #include "app_state_fixtures.h"
+#include "core/error_kind.h"  // Cancelled
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
 #include "library_fixtures.h"  // library_entry
@@ -1005,5 +1006,89 @@ TEST_CASE("a cancelled report closes its connection") {
     finish_path_report(*app);
     REQUIRE(app->path_report_build() == ReportBuild::Cancelled);
     check_log_empties(*app, paths);
+}
+
+// ---- the answers any_job_running and store_in_use give (AppState::background_jobs)
+
+namespace {
+
+// Both answers at one moment, with `when` shown if one is wrong.
+void check_job_answers(const AppState& app, bool any_job_running, bool store_in_use,
+                       const char* when) {
+    CAPTURE(when);
+    CHECK(app.any_job_running() == any_job_running);
+    CHECK(app.store_in_use() == store_in_use);
+}
+
+}  // namespace
+
+// A path report replaced while it builds waits parked. The app no longer waits
+// for it, but it still reads the store, so the store is in use and no job runs
+// on screen. The report is parked by hand, as launch_path_report parks it.
+TEST_CASE("a parked path report holds the store but is no running job") {
+    ScratchPaths paths("appstate_parkedreport");
+    std::atomic<bool> release{false};
+    std::unique_ptr<AppState> app = app_with_result(paths, "parkedreport");
+    {
+        const ScopedHook hold(hydra::ui::set_report_hold_for_test, held_report(release));
+        app->request_path_report();
+    }
+    REQUIRE(app->report_job != nullptr);
+    check_job_answers(*app, true, true, "While the report builds,");
+
+    app->report_job->cancel();
+    app->parked_reports.push_back(std::move(app->report_job));
+    check_job_answers(*app, false, true, "While the cancelled report waits parked,");
+
+    release = true;
+    wait_until([&] { return app->parked_reports.front()->finished(); },
+               "the parked report to end");
+    check_job_answers(*app, false, false, "After the parked report ends,");
+}
+
+// The leaderboard jobs: the user list runs on screen and never reads the
+// store; a comparison runs on screen and reads it, parked or not. Each job is
+// held in its fetch, and the one at work is moved aside to look at the parked
+// one alone.
+TEST_CASE("the leaderboard jobs count as running, and only the comparison holds the store") {
+    ScratchPaths paths("appstate_dmanswers");
+    std::atomic<bool> release{false};
+    const ScopedHook fetcher(
+        hydra::net::set_fetcher,
+        [&release](const std::string&, const std::atomic<bool>*) -> std::string {
+            wait_until([&release] { return release.load(); },
+                       "the test to release the leaderboard fetch");
+            throw hydra::Cancelled();
+        });
+    std::unique_ptr<AppState> app = app_with_result(paths, "dmanswers");
+    REQUIRE(app->dm_comparison_offered());
+    check_job_answers(*app, false, false, "Before any leaderboard job,");
+
+    app->start_dm_fetch();
+    REQUIRE(app->dm_fetch_job != nullptr);
+    check_job_answers(*app, true, false, "While the user list loads,");
+    release = true;
+    wait_until([&] { return app->dm_fetch_job->finished(); }, "the user list fetch to end");
+    check_job_answers(*app, false, false, "After the user list fetch ends,");
+    release = false;
+
+    app->start_dm_report("1", "first");
+    REQUIRE(app->dm_report_job != nullptr);
+    check_job_answers(*app, true, true, "While the comparison builds,");
+    app->start_dm_report("2", "second");  // replaces the first, which waits parked
+    REQUIRE(app->parked_dm_reports.size() == 1);
+    check_job_answers(*app, true, true, "While the second comparison builds,");
+
+    std::unique_ptr<hydra::ui::DmReportJob> current = std::move(app->dm_report_job);
+    check_job_answers(*app, false, true, "While only the parked comparison works,");
+    app->dm_report_job = std::move(current);
+
+    release = true;
+    wait_until(
+        [&] {
+            return app->dm_report_job->finished() && app->parked_dm_reports.front()->finished();
+        },
+        "both comparisons to end");
+    check_job_answers(*app, false, false, "After both comparisons end,");
 }
 

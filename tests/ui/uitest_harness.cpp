@@ -84,6 +84,11 @@ bool library_row_title(const Harness& h, const std::string& label) {
     return false;
 }
 
+// What a fetch in a GUI test fails with, held first or not (FetchHold).
+std::string no_network_text(const std::string& url) {
+    return "hydra_uitest has no network: the GUI tests never fetch " + url;
+}
+
 }  // namespace
 
 Harness::Harness() {
@@ -105,6 +110,9 @@ Harness::Harness() {
             f.scene_swaps = pc->scene_swap_count();
         }
         recording->push_back(std::move(f));
+    };
+    hooks.frame_signals = [this] {
+        return app ? app->frame_signals() : hydra::ui::FrameSignals{};
     };
     hooks.jobs_busy = [this] { return uitest::jobs_busy(*this); };
     hooks.state_text = [this] { return uitest::state_text(*this); };
@@ -231,8 +239,7 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     // address map answers (uitest_library.cpp, UpdateSeams).
     if (!h.attached) {
         hydra::net::set_fetcher([](const std::string& url, const std::atomic<bool>*) -> std::string {
-            throw std::runtime_error("hydra_uitest has no network: the GUI tests never fetch " +
-                                     url);
+            throw std::runtime_error(no_network_text(url));
         });
     }
     // No test downloads from the network. The update tests clear this
@@ -441,6 +448,30 @@ ReportHold::~ReportHold() { release(); }
 void ReportHold::release() {
     g_report_release = true;
     seam_.reset();
+}
+
+namespace {
+// A static, like the other gates', so the fetcher captures nothing.
+std::atomic<bool> g_fetch_release{true};
+}  // namespace
+
+FetchHold::FetchHold(Harness& h)
+    : h_(h),
+      seam_(hydra::net::set_fetcher,
+            [](const std::string& url, const std::atomic<bool>* cancel) -> std::string {
+                testwait::wait_until(
+                    [cancel] { return g_fetch_release.load() || (cancel && cancel->load()); },
+                    "the test to release the fetch");
+                throw std::runtime_error(no_network_text(url));
+            }) {
+    g_fetch_release = false;
+}
+
+// The app's jobs are joined here, so no thread is inside the fetcher when
+// seam_ removes it after.
+FetchHold::~FetchHold() {
+    g_fetch_release = true;
+    h_.app.reset();
 }
 
 namespace {

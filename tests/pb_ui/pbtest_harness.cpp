@@ -29,6 +29,9 @@ Harness::Harness() {
     hooks.draw_frame = [this] {
         if (app && !app_hidden) app->draw();
     };
+    hooks.frame_signals = [this] {
+        return app ? app->frame_signals() : hydra::ui::FrameSignals{};
+    };
     hooks.jobs_busy = [this] { return app && app->busy(); };
     hooks.state_text = [this] {
         std::string t;

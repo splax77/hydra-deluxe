@@ -236,6 +236,16 @@ void PbApp::open_by(const std::function<void()>& start) {
 
 bool PbApp::busy() const { return state.busy() || (preview_ && preview_->busy()); }
 
+ui::FrameSignals PbApp::frame_signals() const {
+    ui::FrameSignals s;
+    // Not busy(), which goes on counting a Preview job that has ended until a
+    // frame that draws the Preview takes it in.
+    s.working = state.busy() || (preview_ && preview_->threads_running());
+    s.playing = preview_ && preview_->playing();
+    s.jobs_started = ui::jobs_started();
+    return s;
+}
+
 void PbApp::close_preview() {
     if (preview_) preview_->close();
 }

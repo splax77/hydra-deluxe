@@ -3,6 +3,7 @@
 #include "../update_replay.h"  // GitHubReplay, ScopedTempFolder
 
 #include <algorithm>
+#include <climits>  // INT_MAX
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1980,8 +1981,12 @@ bool wait_scan_held(ImGuiTestContext* ctx, Harness& h, const ScanHold& hold) {
     return true;
 }
 
+}  // namespace
+
 // Waits until the scan is collected (AppState::last_scan), then a few frames
-// for what it leaves on screen.
+// for what it leaves on screen, and sets the ref on the main window. False,
+// with the test failed, when no scan is. Shared with uitest_pacing.cpp, which
+// declares it.
 bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
     IM_CHECK_RETV(wait_until(ctx, [&] {
         return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
@@ -1990,6 +1995,8 @@ bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
     ctx->SetRef("//Hydra");
     return true;
 }
+
+namespace {
 
 // The titles of the startup test's songs.
 constexpr const char* kStartupTitles[] = {"Startup Song One", "Startup Song Two"};
@@ -2670,6 +2677,145 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     h.app->close_path_report();
 }
 
+// Whether any_job_running and store_in_use both read `expected`. When one
+// does not, the test fails with a line naming `when` and what each read.
+bool both_answers_are(bool any_job_running, bool store_in_use, bool expected, const char* when) {
+    if (any_job_running == expected && store_in_use == expected) return true;
+    IM_ERRORF("%s both answers should be %s: any_job_running() is %s, store_in_use() is %s", when,
+              expected ? "true" : "false", any_job_running ? "true" : "false",
+              store_in_use ? "true" : "false");
+    return false;
+}
+
+// Whether a job that works on screen without reading the store (the update
+// check and download) reads true in any_job_running and false in store_in_use.
+bool answers_for_unused_store_job(const hydra::ui::AppState& app, const char* when) {
+    const bool any_job_running = app.any_job_running();
+    const bool store_in_use = app.store_in_use();
+    if (any_job_running && !store_in_use) return true;
+    IM_ERRORF("%s any_job_running() should be true and store_in_use() false: they are %s and %s",
+              when, any_job_running ? "true" : "false", store_in_use ? "true" : "false");
+    return false;
+}
+
+// Checks, frame by frame, that both answers read true while the job `at_work`
+// asks about works: for a few frames while the test holds it, then from
+// `let_go` until it ends. A job ends on its own thread, so a frame counts
+// only when the job still works after both answers were read. False when the
+// test must stop.
+bool answers_true_while_working(ImGuiTestContext* ctx, const char* job,
+                                const std::function<bool()>& at_work,
+                                const std::function<void()>& let_go) {
+    const hydra::ui::AppState& app = *harness(ctx).app;
+    const std::string when = std::string("While the ") + job + " works,";
+    const auto frame_agrees = [&] {
+        const bool any_job_running = app.any_job_running();
+        const bool store_in_use = app.store_in_use();
+        return !at_work() || both_answers_are(any_job_running, store_in_use, true, when.c_str());
+    };
+    for (int frame = 0; frame < 3; ++frame) {
+        IM_CHECK_RETV(at_work(), false);  // the test's hold keeps it working
+        if (!frame_agrees()) return false;
+        ctx->Yield();
+    }
+    let_go();
+    bool agreed = true;
+    const bool ended = wait_until(ctx, [&] {
+        agreed = frame_agrees();
+        return !agreed || !at_work();
+    }, 60);
+    if (!agreed) return false;
+    IM_CHECK_RETV(ended, false);
+    return true;
+}
+
+// Checks that both answers read false for a few frames with no job left.
+bool answers_false_when_idle(ImGuiTestContext* ctx, const char* when) {
+    const hydra::ui::AppState& app = *harness(ctx).app;
+    for (int frame = 0; frame < 3; ++frame) {
+        if (!both_answers_are(app.any_job_running(), app.store_in_use(), false, when)) return false;
+        ctx->Yield();
+    }
+    return true;
+}
+
+// any_job_running and store_in_use read one list of jobs
+// (AppState::background_jobs). A scan, a batch, the batch's path report and a
+// song click each run alone here, held by the test's gates, so a job missing
+// from either answer has no other job to hide behind. The scan the open asks
+// for ends before the first of them.
+void test_job_answers(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    // One small folder of the corpus, so the batch is short. No frame has
+    // started the open's scan yet, so it reads this folder.
+    h.app->settings.chartfolders = {
+        (fs::u8path(corpus::root()) / "common" / "IB24" / "T1").u8string()};
+    if (!wait_scan_collected(ctx, h)) return;
+    if (!answers_false_when_idle(ctx, "After the open's scan is collected,")) return;
+
+    {
+        // The click's own scan: the hold counts only scans made after it.
+        ScanHold hold;
+        ctx->ItemClick("Scan library");
+        IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() == 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "scan",
+                [&] { return h.app->scan_job && !h.app->scan_job->snapshot().finished; },
+                [&] { hold.release(); }))
+            return;
+    }
+    if (!wait_scan_collected(ctx, h)) return;
+    IM_CHECK_RETV(!h.app->library.rows().empty(), );
+    // The scan's news goes now: left to fade, it could move the library under
+    // the row click below.
+    h.app->dismiss_status();
+    if (!answers_false_when_idle(ctx, "After the clicked scan is collected,")) return;
+
+    {
+        // The finished batch starts its path report by itself. Holding the
+        // report keeps the two jobs apart.
+        ReportHold report_hold;
+        BatchGate gate;
+        start_library_batch(ctx);
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "batch",
+                [&] { return h.app->batch_job && !h.app->batch_job->snapshot().finished; },
+                [&] { gate.allow(INT_MAX); }))
+            return;
+        IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job != nullptr; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "path report",
+                [&] { return h.app->report_job && !h.app->report_job->finished(); },
+                [&] { report_hold.release(); }))
+            return;
+    }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job == nullptr; }, 30), );
+    dismiss_done(ctx);  // lets the batch go
+    if (ctx->IsError()) return;
+    if (!answers_false_when_idle(ctx, "After the batch and its report are collected,")) return;
+
+    {
+        ViewGate gate;
+        open_details(ctx, 0);
+        if (ctx->IsError()) return;
+        // The panel first shows the tab the test before this one left
+        // selected. When that was the Preview, its load counts as a job of
+        // its own, so it goes before the click's job is looked at alone.
+        ctx->Yield(2);
+        if (h.app->preview) h.app->preview->close();
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "song click",
+                [&] { return h.app->view_job && !h.app->view_job->finished(); },
+                [&] { gate.open(); }))
+            return;
+    }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->view_settled(); }, 30), );
+    answers_false_when_idle(ctx, "After the song click is collected,");
+}
+
 // D266 (user ruling "Refuse, like on open"): a click on Scan library with a
 // chart folder that cannot be read starts no scan, shows no scan strip, keeps
 // the library and its saved results, and the status line names the folder.
@@ -2909,6 +3055,9 @@ void test_version_bar(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->update_check_running());
     if (ctx->IsError()) return;
+    // The held check is a running job that never reads the store. No frame has
+    // drawn since the start, so the open's scan, which does, has not started.
+    if (!answers_for_unused_store_job(*h.app, "While the update check is held,")) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kCheckingForUpdatesText); }, 5));
     IM_CHECK_NO_RET(dot_is(Dot::Neutral));
     seams.release_check();
@@ -2996,9 +3145,10 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // B7: the resting bar's Update downloads with a Cancel button, and Skip
     // this version is gone meanwhile. The download is held part-way, so it
     // never ends; Cancel brings the offer and its three buttons back, and
-    // leaves no file.
+    // leaves no file. This start's own scan uses the store until it ends, so it
+    // goes first: the held download is then looked at alone.
+    if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
     seams.hold_download();
-    if (ctx->IsError()) return;
     ctx->ItemClick("**/Update##update");
     const std::string downloading = "Downloading " + named_release + "...";
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, downloading); }, 5));
@@ -3008,6 +3158,8 @@ void test_version_bar(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!ctx->ItemExists("**/Skip this version"));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return seams.download_held(); }, 10));
+    // The held download is a running job that never reads the store.
+    if (!answers_for_unused_store_job(*h.app, "While the update download is held,")) return;
     IM_CHECK_NO_RET(phase_is(Phase::Downloading));
     IM_CHECK_NO_RET(on_screen(h, downloading));
     IM_CHECK_NO_RET(h.app->update.release.has_value());
@@ -3285,6 +3437,7 @@ const std::vector<TestEntry>& library_tests() {
         {"old-library-set-aside", test_old_library_set_aside},
         {"rescan-on-open", test_rescan_on_open},
         {"rescan-on-open-cancel", test_rescan_on_open_cancel},
+        {"job-answers", test_job_answers},
         {"scan-strip", test_scan_strip},
         {"scan-entries", test_scan_entries},
         {"scan-empty-library", test_scan_empty_library},

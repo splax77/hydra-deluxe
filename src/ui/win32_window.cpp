@@ -166,18 +166,34 @@ bool WindowStartup::start_backends()
     return true;
 }
 
-bool pump_messages()
+bool pump_messages(bool* handled)
 {
     bool quit = false;
+    // PeekMessage runs the window procedure for a message sent from another
+    // thread or program without returning it, so the loop below never sees
+    // one. The queue's own status does.
+    if (handled && (HIWORD(::GetQueueStatus(QS_ALLINPUT)) & QS_SENDMESSAGE) != 0)
+        *handled = true;
     MSG msg;
     while (::PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
     {
+        if (handled) *handled = true;
         ::TranslateMessage(&msg);
         ::DispatchMessage(&msg);
         if (msg.message == WM_QUIT)
             quit = true;
     }
     return !quit;
+}
+
+bool wait_for_message(std::optional<uint32_t> wait_ms)
+{
+    // MWMO_INPUTAVAILABLE: a message that came in since the last PeekMessage
+    // ends the wait even when something has already looked at the queue.
+    // A failed wait counts as a message, so the loop draws instead of
+    // spinning on it.
+    return ::MsgWaitForMultipleObjectsEx(0, nullptr, wait_ms ? *wait_ms : INFINITE, QS_ALLINPUT,
+                                         MWMO_INPUTAVAILABLE) != WAIT_TIMEOUT;
 }
 
 bool main_window_hidden(WindowDevice& w)

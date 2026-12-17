@@ -27,6 +27,7 @@ void render_status_line(AppState& app) {
     if (generation.changed(app.status_generation)) shown_at = ImGui::GetTime();
     if (shown_at < 0.0 || app.status_message.empty()) return;
     if (!app.status_is_problem && ImGui::GetTime() - shown_at > AppState::kStatusFadeSeconds) return;
+    if (!app.status_is_problem) app.deadlines.add(shown_at + AppState::kStatusFadeSeconds);
     if (app.status_is_problem) {
         if (ImGui::SmallButton("X##dismissstatus")) {
             app.dismiss_status();

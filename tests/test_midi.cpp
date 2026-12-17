@@ -534,10 +534,10 @@ TEST_CASE("midi: the lean reader keeps the notes of the first drum track by eith
     CHECK(mid.tracks[2].messages.empty());
 }
 
-TEST_CASE("midi: the lean reader sizes each track's messages once") {
-    // Each track holds exactly what it keeps, with no spare room from growing
-    // one message at a time. The kept counts (1, 7, 5) are ones a vector
-    // grown by push_back would overshoot.
+TEST_CASE("midi: the lean reader leaves no spare room in a track's messages") {
+    // Each track holds exactly what it keeps. Every track here has more bytes
+    // than its kept messages need, so room sized from the bytes and not given
+    // back would show.
     using namespace testmidi;
     std::vector<std::vector<uint8_t>> drums = {track_name("PART DRUMS"),
                                                text_event("[mix 3 drums0d]")};
@@ -588,6 +588,189 @@ TEST_CASE("midi: the lean reader refuses a file where the full reader does") {
                   not_midi_full);
     CHECK_THROWS_WITH_AS(hydra::MidiFile::lean(not_midi.data(), not_midi.size(), lean_test_filter()),
                          not_midi_full.c_str(), hydra::MidiError);
+}
+
+namespace {
+
+// A message at its absolute tick, so a full read's message and a lean read's
+// compare whatever was dropped between them.
+struct TickedMessage {
+    int64_t tick = 0;
+    hydra::Message msg;
+};
+
+bool same_ticked(const TickedMessage& a, const TickedMessage& b) {
+    return a.tick == b.tick && a.msg.type == b.msg.type && a.msg.str_attr == b.msg.str_attr &&
+           a.msg.note == b.msg.note && a.msg.velocity == b.msg.velocity &&
+           a.msg.tempo == b.msg.tempo && a.msg.numerator == b.msg.numerator &&
+           a.msg.denominator == b.msg.denominator && a.msg.str == b.msg.str;
+}
+
+// The messages of `track` that `accepts` takes, each at its absolute tick.
+template <class Accepts>
+std::vector<TickedMessage> ticked_messages(const hydra::MidiTrack& track, Accepts&& accepts) {
+    std::vector<TickedMessage> out;
+    int64_t tick = 0;
+    for (const hydra::Message& m : track.messages) {
+        tick += m.time;
+        if (accepts(m)) out.push_back({tick, m});
+    }
+    return out;
+}
+
+// Checks the lean read of `file` against the full read: the same tracks by
+// name and last note ticks, and in each the full read's messages its role
+// keeps (MidiFile::lean in parse/midi.h), in order, at the same ticks, and no
+// others. `label` names the file in a failure. Returns how many messages the
+// lean read had to keep.
+size_t check_lean_matches_full(const std::vector<uint8_t>& file,
+                               const hydra::MidiLeanFilter& filter, const std::string& label) {
+    using T = hydra::Message::Type;
+    const hydra::MidiFile full(file);
+    const hydra::MidiFile lean = hydra::MidiFile::lean(file.data(), file.size(), filter);
+    CHECK_MESSAGE(lean.format == full.format, label);
+    CHECK_MESSAGE(lean.ticks_per_beat == full.ticks_per_beat, label);
+    CHECK_MESSAGE(lean.tracks.size() == full.tracks.size(), label);
+    if (lean.tracks.size() != full.tracks.size()) return 0;
+
+    size_t wanted = 0;
+    for (size_t i = 0; i < full.tracks.size(); ++i) {
+        const hydra::MidiTrack& from = full.tracks[i];
+        const hydra::MidiTrack& got = lean.tracks[i];
+        const std::string where = label + ", track " + std::to_string(i) + " " + from.name;
+        CHECK_MESSAGE(got.name == from.name, where);
+        CHECK_MESSAGE(got.last_note_tick == from.last_note_tick, where);
+        CHECK_MESSAGE(got.last_low_note_tick == from.last_low_note_tick, where);
+
+        const bool timing = i == hydra::MidiFile::kTimingTrack;
+        const bool drums = &from == full.drums_track();
+        const bool texts = drums || &from == full.events_track();
+        const std::vector<TickedMessage> want =
+            ticked_messages(from, [&](const hydra::Message& m) {
+                if (m.type == T::SetTempo || m.type == T::TimeSignature) return timing;
+                if (m.type == T::NoteOn || m.type == T::NoteOff) return drums && filter.keeps(m);
+                return texts && m.str_attr == hydra::Message::StrAttr::Text;
+            });
+        const std::vector<TickedMessage> have =
+            ticked_messages(got, [](const hydra::Message&) { return true; });
+        wanted += want.size();
+
+        CHECK_MESSAGE(have.size() == want.size(), where);
+        const auto differ =
+            std::mismatch(want.begin(), want.end(), have.begin(), have.end(), same_ticked);
+        if (differ.first != want.end()) {
+            FAIL_CHECK(where << ": the full read's message at tick " << differ.first->tick
+                             << " is missing or changed in the lean read");
+        } else if (differ.second != have.end()) {
+            FAIL_CHECK(where << ": the lean read adds a message at tick " << differ.second->tick);
+        }
+    }
+    return wanted;
+}
+
+// A filter that keeps every note message.
+hydra::MidiLeanFilter keep_all_filter() {
+    hydra::MidiLeanFilter f;
+    std::fill(std::begin(f.note_on), std::end(f.note_on), true);
+    std::fill(std::begin(f.note_off), std::end(f.note_off), true);
+    return f;
+}
+
+}  // namespace
+
+TEST_CASE("midi: on every corpus .mid the lean read is the full read cut to each track's role") {
+    // Once with a filter that drops nearly every note, so most deltas are
+    // handed on, and once with one that drops none.
+    size_t mids = 0;
+    for (const std::string& path : corpus::chart_paths()) {
+        if (hydra::chart_format_of(path) != hydra::ChartFormat::Mid) continue;
+        ++mids;
+        const std::vector<uint8_t> bytes = hydra::read_file_bytes(path);
+        check_lean_matches_full(bytes, lean_test_filter(), path);
+        CHECK_MESSAGE(check_lean_matches_full(bytes, keep_all_filter(), path) > 0, path);
+    }
+    REQUIRE(mids > 0);
+}
+
+TEST_CASE("midi: the lean read keeps messages that come before the name that gives the role") {
+    using namespace testmidi;
+    const std::vector<uint8_t> timing = concat({set_tempo(), end_of_track()});
+    const std::vector<uint8_t> kept_note = note_on(96, 100);
+    const std::vector<uint8_t> late_drums_name = after(10, track_name("PART DRUMS"));
+
+    // The drum track's name comes after its first note, then after its first
+    // text only.
+    for (const std::vector<uint8_t>& first : {kept_note, text_event("[mix 3 drums0d]")}) {
+        const std::vector<uint8_t> file = smf_tracks({
+            timing,
+            concat({track_name("notes"), after(5, first), late_drums_name, after(20, kept_note),
+                    end_of_track()}),
+        });
+        CHECK(hydra::MidiFile(file).drums_track() != nullptr);
+        // The message before the name and the note after it.
+        CHECK(check_lean_matches_full(file, lean_test_filter(), "late drum name") ==
+              1 + 2);  // the tempo, then those two
+    }
+
+    // Track 0 is the timing track and, once its late name is read, the events
+    // track too: its tempos and its texts are each kept once, in order.
+    const std::vector<uint8_t> both_roles = smf_tracks({
+        concat({set_tempo(400000), after(5, text_event("[section A]")),
+                after(5, track_name("EVENTS")), after(5, set_tempo(300000)),
+                after(5, text_event("[section B]")), end_of_track()}),
+        concat({track_name("PART DRUMS"), kept_note, end_of_track()}),
+    });
+    const hydra::MidiFile full(both_roles);
+    CHECK(full.events_track() == &full.tracks[hydra::MidiFile::kTimingTrack]);
+    CHECK(check_lean_matches_full(both_roles, lean_test_filter(), "late events name, track 0") ==
+          2 + 2 + 1);  // two tempos, two texts, the drum note
+}
+
+TEST_CASE("midi: the lean read keeps one of two tracks with a drum name, named early or late") {
+    using namespace testmidi;
+    const std::vector<uint8_t> timing = concat({set_tempo(), end_of_track()});
+    const auto early = [](uint8_t velocity) {
+        return concat({track_name("PART DRUMS"), note_on(96, velocity), end_of_track()});
+    };
+    const auto late = [](uint8_t velocity) {
+        return concat({note_on(96, velocity), after(10, track_name("PART DRUM")), end_of_track()});
+    };
+    for (const std::vector<uint8_t>& file :
+         {smf_tracks({timing, early(11), late(22)}), smf_tracks({timing, late(11), early(22)})}) {
+        CHECK(check_lean_matches_full(file, lean_test_filter(), "two drum tracks") ==
+              1 + 1);  // the tempo and the first drum track's note
+        CHECK(drum_velocity(hydra::MidiFile::lean(file.data(), file.size(), lean_test_filter())) ==
+              11);
+    }
+}
+
+TEST_CASE("midi: a bad length after the drum track reads or refuses as the full reader does") {
+    using namespace testmidi;
+    const std::vector<uint8_t> timing = concat({set_tempo(), end_of_track()});
+    const std::vector<uint8_t> drums =
+        concat({track_name("PART DRUMS"), note_on(96, 100), end_of_track()});
+    const std::vector<uint8_t> events =
+        concat({track_name("EVENTS"), text_event("[section A]"), end_of_track()});
+
+    // A track chunk whose length runs far past the end of the file is read to
+    // the end of the file, so its text is kept.
+    std::vector<uint8_t> long_chunk = smf_tracks({timing, drums, events});
+    const size_t length_at = long_chunk.size() - events.size() - 4;  // the length's four bytes
+    std::fill_n(long_chunk.begin() + static_cast<std::ptrdiff_t>(length_at), 4, uint8_t{0xFF});
+    CHECK(check_lean_matches_full(long_chunk, lean_test_filter(), "long last chunk") ==
+          1 + 1 + 1);  // the tempo, the drum note and the text
+
+    // A message length past the reader's cap refuses the file, in the full
+    // reader's words, though the drum track was read whole before it.
+    const std::vector<uint8_t> over_cap = smf_tracks({
+        timing, drums,
+        concat({track_name("EVENTS"), std::vector<uint8_t>{0x00, 0xFF, 0x01},
+                varlen(kLongestFourByteLength), std::vector<uint8_t>{'x'}}),
+    });
+    const std::string refusal = midi_refusal(over_cap);
+    CHECK_THROWS_WITH_AS(
+        hydra::MidiFile::lean(over_cap.data(), over_cap.size(), lean_test_filter()),
+        refusal.c_str(), hydra::MidiError);
 }
 
 TEST_CASE("midi: is_midi_header reads the first four bytes only") {

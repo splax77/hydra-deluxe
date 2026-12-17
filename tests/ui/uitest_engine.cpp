@@ -224,6 +224,11 @@ void Engine::frame() {
         std::fflush(stderr);
         std::exit(3);
     }
+    pacer.frame_drawn();
+    // The frames run on ImGui's made-up clock (ConfigFixedDeltaTime), so the
+    // decision reads that clock too.
+    note_decision(pacer.decide(
+        hooks.frame_signals ? hooks.frame_signals() : hydra::ui::FrameSignals{}, ImGui::GetTime()));
     ImGuiTestEngine_PostSwap(engine);
 }
 

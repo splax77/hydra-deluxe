@@ -21,8 +21,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "app/allocator.h"
 #include "app/config.h"
 #include "app/launch.h"  // read_path_builder_args
 #include "app/user_messages.h"
@@ -31,6 +33,7 @@
 #include "pathbuilder/pb_open.h"
 #include "pathbuilder/pb_resource.h"
 #include "pathbuilder/pb_window.h"
+#include "ui/frame_pacing.h"
 #include "ui/imgui_setup.h"
 #include "ui/win32_window.h"
 
@@ -117,7 +120,12 @@ int main()
     app->open_command_line(hydra::app::read_path_builder_args(
         std::vector<std::string>(args.begin() + (args.empty() ? 0 : 1), args.end())));
 
-    while (hydra::ui::pump_messages())
+    // Draws a frame only when something changes, and waits otherwise
+    // (ui/frame_pacing.h).
+    hydra::ui::FramePacer pacer;
+    const std::optional<double> memory_delay = hydra::app::freed_memory_delay_seconds();
+    bool message = false;  // one arrived since the last decision
+    while (hydra::ui::pump_messages(&message))
     {
         if (g_DroppedFile)
         {
@@ -127,7 +135,20 @@ int main()
 
         if (hydra::ui::main_window_hidden(g_window))
         {
+            pacer.frame_skipped_hidden();
             ::Sleep(kHiddenPollMs);
+            continue;
+        }
+
+        hydra::ui::FrameSignals signals = app->frame_signals();
+        signals.message = std::exchange(message, false);
+        signals.return_memory_after = memory_delay;
+        const hydra::ui::FrameDecision next = pacer.decide(signals, pacer.now());
+        if (!next.draw)
+        {
+            if (next.return_memory)
+                hydra::app::return_freed_memory();
+            message = hydra::ui::wait_for_message(next.wait_ms);
             continue;
         }
         g_window.occluded = false;
@@ -149,6 +170,7 @@ int main()
         }
 
         hydra::ui::present_frame(g_window);
+        pacer.frame_drawn();
     }
 
     app->close_preview();

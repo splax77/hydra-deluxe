@@ -70,7 +70,7 @@ The sections below explain each difference.
 
 **The Stars tab is new.** It shows the exact score each star needs on that chart (1 to 7 in Clone Hero, 1 to 5 and then gold in Stage Tour), and what the full solo bonus adds on top.
 
-**You analyze the whole library in the app.** A batch runs in the background on all but one CPU core, up to 8, with Pause and Stop, and you can keep browsing while it runs. When it finishes it builds a sortable path report of every song's paths, shown in its own Hydra window. Opening the path report first analyzes any song that has no result yet, and the report counts every song it can't show.
+**You analyze the whole library in the app.** A batch runs in the background on every thread your CPU has, with Pause and Stop, and you can keep browsing while it runs. When it finishes it builds a sortable path report of every song's paths, shown in its own Hydra window. Opening the path report first analyzes any song that has no result yet, and the report counts every song it can't show.
 
 **Compare with dmleaderboards is new.** It fetches a player's posted scores from dmleaderboards.com and lines them up against your optimals.
 

@@ -972,6 +972,67 @@
       "note": "A job list of its own: one job tested for \"held and not finished\" and the answer returned as busy. A wait on one Preview load (no \"held and\" test) is a different question."
     },
     {
+      "question": "Which background jobs can the app hold, and which of them hold the store or are parked?",
+      "owner": "AppState::background_jobs in src/ui/app_state.cpp",
+      "owner_file": "src/ui/app_state.cpp",
+      "owner_symbol": "AppState::background_jobs",
+      "date": "2026-12-16",
+      "decision": "speed-leads plan task R0, owner-map row O5.10 (`git show afd59d428:docs/superpowers/plans/2026-12-16-speed-leads.md`)",
+      "added_by": "SPEED-R0",
+      "pattern": "_job\\s*(!=\\s*nullptr\\s*)?&&\\s*![\\w.>()-]*finished(\\(\\))?\\)*\\s*\\|\\||\\|\\|\\s*\\(?[\\w.>-]*_job\\s*(!=\\s*nullptr\\s*)?&&\\s*!|_job\\s*&&\\s*![\\w.>()-]*finished(\\(\\))?\\s*,",
+      "anchor": "_job",
+      "must_match": [
+        "return (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||",
+        "(app.dm_report_job && !app.dm_report_job->finished()) || app.batch_running();",
+        "const bool busy = app.batch_running() || (app.report_job != nullptr && !app.report_job->finished());",
+        "{report_job && !report_job->finished(), true},"
+      ],
+      "must_not_match": [
+        "if (report_job && !report_job->finished()) {",
+        "bool AppState::view_thread_alive() const { return view_job && !view_job->finished(); }",
+        "if (!store_open_job || !store_open_job->finished()) return;",
+        "return store_open_job && !store_open_job->finished() &&",
+        "IM_CHECK_RETV(h.app->report_job != nullptr && !h.app->report_job->finished(), );"
+      ],
+      "owner_lines": [
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{store_open_job && !store_open_job->finished(), Store::Unused, Place::Current},",
+          "why": "the startup open's entry in background_jobs, the owner"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{report_job && !report_job->finished(), Store::Held, Place::Current},",
+          "why": "the path report's entry in background_jobs, the owner"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{dm_fetch_job && !dm_fetch_job->finished(), Store::Unused, Place::Current},",
+          "why": "the leaderboard user list's entry in background_jobs, the owner"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{dm_report_job && !dm_report_job->finished(), Store::Held, Place::Current},",
+          "why": "the comparison's entry in background_jobs, the owner"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{update_check_job && !update_check_job->finished(), Store::Unused, Place::Current},",
+          "why": "the update check's entry in background_jobs, the owner"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "{update_download_job && !update_download_job->finished(), Store::Unused, Place::Current},",
+          "why": "the update download's entry in background_jobs, the owner"
+        }
+      ],
+      "scope": [
+        "src",
+        "tests"
+      ],
+      "note": "One job tested for \"held and not finished\" and joined to another by || or listed in braces. A line that asks about one job alone is a different question. The Path Builder's jobs end in _job_, so its own busy answer (pb_coach.cpp) is not matched."
+    },
+    {
       "question": "Where do the measure and the bars start on an activation row?",
       "owner": "kRowMeasureX and kRowMinBarsX in src/ui/activation_row_layout.h",
       "owner_file": "src/ui/activation_row_layout.h",
