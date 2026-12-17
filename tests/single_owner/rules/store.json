@@ -496,14 +496,16 @@
       "date": "2026-10-06",
       "decision": "D86 item 3 (task W1)",
       "added_by": "W1",
-      "pattern": "wal_(auto)?checkpoint",
-      "anchor": "checkpoint",
+      "pattern": "wal_(auto)?checkpoint|sqlite3_wal_hook",
+      "anchor": "wal_",
       "owner_files": [
         "src/store/record_store.h",
         "src/store/record_store.cpp"
       ],
       "must_match": [
         "exec(\"PRAGMA wal_autocheckpoint=10000\");",
+        "sqlite3_wal_hook(db, on_commit, checkpoints);",
+        "sqlite3_wal_autocheckpoint(db, 10000);",
         "sqlite3_exec(db, \"PRAGMA wal_checkpoint(TRUNCATE)\", nullptr, nullptr, nullptr);",
         "sqlite3_wal_checkpoint_v2(db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);"
       ],
@@ -511,7 +513,7 @@
         "const store::RecordStore::BatchWrites batch_writes(store);",
         "exec(\"PRAGMA journal_mode=WAL\");"
       ],
-      "note": "D86 item 3: the checkpoint threshold changes only while a batch runs, and the log is emptied only when it ends. A second place that sets either one is a second answer."
+      "note": "D86 item 3: the checkpoint threshold changes only while a batch runs, and the log is emptied only when it ends. BatchWrites hands the batch's threshold to its checkpoint thread (RecordStore::BatchCheckpoints, in the same file). A second place that sets the threshold, hooks the log's commits or runs a checkpoint is a second answer."
     },
     {
       "question": "Is a transaction still open, or has sqlite already rolled it back?",

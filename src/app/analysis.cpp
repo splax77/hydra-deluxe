@@ -829,8 +829,8 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
     const ChartAnalyzer analyze =
         callbacks.analyze ? callbacks.analyze : chart_file_analyzer();
 
-    // The batch's checkpoint setting, put back when run_batch leaves by any
-    // way, an exception included (D86 item 3).
+    // The batch's checkpoints, on a thread of their own, ended when run_batch
+    // leaves by any way, an exception included (D86 item 3).
     const store::RecordStore::BatchWrites batch_writes(store);
 
     // Each of the chart's rows is counted and reported, under the first

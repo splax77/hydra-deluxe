@@ -47,6 +47,7 @@
 #include "srb_util.h"
 #include "store/chart_index.h"
 #include "store/record_store.h"
+#include "store_file_fixtures.h"  // StoreFile
 #include "temp_util.h"
 #include "wait_util.h"
 
@@ -1502,6 +1503,66 @@ TEST_CASE("run_batch: a group commits before any of its charts is reported") {
     CHECK(reported == 40);
     CHECK(visible == 40);
     std::remove(path.c_str());
+}
+
+TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, and the log ends "
+          "empty") {
+    using hydra::store::RecordStatus;
+    const BatchRun run = Settings{}.batch_run();
+    auto [items, errors] = discover_charts({corpus::root()});
+    REQUIRE(errors.empty());
+    const hydra::test::StoreFile file("batch_mid_run_fold");
+    hydra::store::RecordStore store(file.path);
+    // One page, the least there is, so every group's commit asks for a fold
+    // while the next groups are being saved.
+    store.set_wal_autocheckpoint_for_test(1);
+
+    const BatchPlan plan = plan_batch(items, charts_with_result(store, run, /*redo=*/false));
+    // More than one group's worth, so a group commits after the first report.
+    REQUIRE(plan.todo.size() > static_cast<size_t>(hydra::store::kSaveGroupSize));
+
+    BatchCallbacks callbacks;
+    int64_t folds_at_first = 0, folds_at_last = 0;
+    callbacks.on_progress = [&](const BatchProgress& p) {
+        if (p.completed == 1) folds_at_first = store.wait_for_batch_checkpoints_for_test();
+        if (p.completed == p.total) folds_at_last = store.wait_for_batch_checkpoints_for_test();
+    };
+    // The store's reader has a connection of its own, which sees only what
+    // the batch's connection committed.
+    std::vector<std::string> not_on_disk;
+    const auto must_read = [&](const ScanItem& item, RecordStatus want) {
+        if (store.reader().lookup_one(item.md5, run.profile).status != want)
+            not_on_disk.push_back(item.notespath);
+    };
+    int results = 0, failures_saved = 0;
+    std::vector<std::string> failures;
+    callbacks.on_result = [&](const ScanItem& item, const hydra::store::PreparedRecord&) {
+        ++results;
+        must_read(item, RecordStatus::Ready);
+    };
+    callbacks.on_failure_saved = [&](const ScanItem& item, const hydra::store::PreparedRecord&) {
+        ++failures_saved;
+        must_read(item, RecordStatus::CantAnalyze);
+    };
+    callbacks.on_error = [&](const std::string& title, const std::string& sentence,
+                             const std::string& detail) {
+        failures.push_back(title + ": " + sentence + " " + detail);
+    };
+    run_batch(plan, run, store, batch_worker_count(), BatchItems::ThisRunsScan, callbacks);
+
+    CHECK(results > 0);
+    const std::string first_not_on_disk = not_on_disk.empty() ? "" : not_on_disk.front();
+    CAPTURE(first_not_on_disk);
+    CHECK(not_on_disk.empty());
+    // A fold never makes a save fail: every failure is a chart's own, which
+    // the store keeps.
+    const std::string first_failure = failures.empty() ? "" : failures.front();
+    CAPTURE(first_failure);
+    CHECK(failures.size() == static_cast<size_t>(failures_saved));
+    // Folds ran during the batch, after its first group and again later.
+    CHECK(folds_at_first > 0);
+    CHECK(folds_at_last > folds_at_first);
+    CHECK(std::filesystem::file_size(std::filesystem::u8path(file.path + "-wal")) == 0);
 }
 
 TEST_CASE("run_batch: cancel during a group writes nothing more and leaves no transaction open") {
