@@ -1491,8 +1491,10 @@ TEST_CASE("store: a batch's save group waits out a lock another connection holds
                          nullptr, nullptr) == SQLITE_OK);
     // Gives the lock up a moment after the group starts, well inside the wait
     // a batch's connection allows.
-    std::thread release([holder] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    // Fixture size only: any moment well under kBusyTimeoutMs (2,000 ms).
+    constexpr std::chrono::milliseconds kHoldFor{300};
+    std::thread release([holder, kHoldFor] {
+        std::this_thread::sleep_for(kHoldFor);
         sqlite3_exec(holder, "ROLLBACK", nullptr, nullptr, nullptr);
     });
     CHECK_NOTHROW([&] {
