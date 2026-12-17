@@ -17,9 +17,9 @@ namespace hydra::ui {
 // nothing-to-report text instead of a table.
 enum class ReportBuild { None, Building, Ready, Cancelled, Failed };
 
-// Why the rows on screen may be older than the library or the settings: a
-// batch finished after the report was built (Library), or a setting it reads
-// changed (Settings). The later of the two wins (D103). The window's
+// Why the rows on screen may be older than the library or the settings: the
+// library or its stored results changed after the report was built (Library),
+// or a setting it reads changed (Settings). The later of the two wins (D103). The window's
 // out-of-date strip reads it.
 enum class ReportOutOfDate { None, Library, Settings };
 

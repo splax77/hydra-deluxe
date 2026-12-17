@@ -239,15 +239,19 @@ std::string scan_problems_text(int64_t problems) {
     return counted(problems, "problem", "problems") + " during the scan:";
 }
 
-const char* empty_library_message(const app::Settings& s) {
+const char* empty_library_message(const app::Settings& s, bool scan_coming) {
     // Songs from the game's install have no song folders: "Scan library"
     // reads them.
-    if (app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall)
-        return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
-               "install.";
-    return s.chartfolders.empty()
-               ? "No song folders yet. Click \"Manage folders...\" to add the folder your "
-                 "charts are in, then \"Scan library\"."
+    const bool from_install =
+        app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall;
+    if (!from_install && s.chartfolders.empty())
+        return "No song folders yet. Click \"Manage folders...\" to add the folder your "
+               "charts are in, then \"Scan library\".";
+    // What is left asks for a scan, and one is already on its way.
+    if (scan_coming) return "";
+    return from_install
+               ? "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
+                 "install."
                : "No charts found yet. Click \"Scan library\" to read your song folders.";
 }
 
@@ -357,8 +361,8 @@ void render_folder_manager(AppState& app) {
     ImGui::EndPopup();
 }
 
-// The running scan, in a strip under the toolbar: why Hydra started it when an
-// older version is why, what it's doing, how far, how long, and Cancel.
+// The running scan, in a strip under the toolbar: what it's doing, how far,
+// how long, and Cancel. Every scan shows the same strip, whatever started it.
 void render_scan_strip(AppState& app) {
     if (!app.scan_job) return;
     const ScanProgress p = app.scan_job->snapshot();
@@ -377,7 +381,6 @@ void render_scan_strip(AppState& app) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
-    if (app.scan_for_older_version) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
     const std::string line = scan_strip_line(p, app::game_rules(app.game_mode()));
     if (!line.empty()) text_ellipsized(line.c_str());
     strip_progress_bar(app::progress_fraction(p.charts_done, p.charts_total));

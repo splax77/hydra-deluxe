@@ -171,8 +171,9 @@ inline constexpr const char* kSettingsLockedText = "Stop the batch to change the
 std::string reset_settings_tooltip(const app::Settings& s, bool locked);
 
 // What the library area says when there are no charts: add a folder first,
-// or scan the folders you have.
-const char* empty_library_message(const app::Settings& s);
+// or scan the folders you have. With `scan_coming` (AppState::scan_coming) a
+// message that asks for a scan is empty, and the caller draws nothing.
+const char* empty_library_message(const app::Settings& s, bool scan_coming = false);
 
 // The batch confirm popup, the running strip and the finished strip.
 void render_batch_confirm(AppState& app);

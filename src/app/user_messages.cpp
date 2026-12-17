@@ -331,11 +331,6 @@ std::string old_library_set_aside_notice(const std::string& db_path) {
            " and started a fresh library.";
 }
 
-std::string library_rescan_notice() {
-    return "An older version of Hydra scanned this library. Scanning again to read what this "
-           "version adds.";
-}
-
 std::string library_scan_blocked_notice(const std::string& folder, ScanAsker asker) {
     const std::string first = asker == ScanAsker::Open
                                   ? "Your library needs a scan, but " + folder + " cannot be read."

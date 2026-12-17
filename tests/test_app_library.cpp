@@ -22,6 +22,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/dm_report.h"  // GeneratedDmReport
 #include "app/user_messages.h"  // database_read_sentence, old_library_set_aside_notice, library_scan_blocked_notice
 #include "app_state_fixtures.h"
 #include "core/error_kind.h"
@@ -48,6 +49,7 @@ using hydra::store::RecordStore;
 using hydra::test::returns_while_held;
 using hydra::ui::AppState;
 using hydra::ui::GenerationWatcher;
+using hydra::ui::ReportOutOfDate;
 using hydra::ui::ViewedSong;
 using testwait::wait_until;
 
@@ -1718,6 +1720,130 @@ TEST_CASE("the open's scan drops a gone chart's result and keeps a listed chart'
     const hydra::store::RecordLookup after = app.store->lookup_one(kept.md5, profile);
     REQUIRE(after.status == RecordStatus::Ready);
     CHECK(after.record == before.record);
+}
+
+namespace {
+
+// Runs one scan from its start until it is collected.
+void scan_to_end(AppState& app) {
+    app.start_scan();
+    REQUIRE(app.scan_job != nullptr);
+    collect_ended_scan(app);
+    REQUIRE(app.last_scan->errors.empty());
+}
+
+// An AppState whose library is its own scan of `charts`, each with a stored
+// result, and a current path report built from them.
+std::unique_ptr<AppState> app_with_report(const ScratchPaths& paths,
+                                          const std::vector<ChartLibraryEntry>& charts) {
+    std::unique_ptr<AppState> app = app_with(paths, charts, settings_over(charts));
+    scan_to_end(*app);
+    for (const ChartLibraryEntry& chart : charts) {
+        click(*app, chart);
+        REQUIRE(app->viewed.ready());
+    }
+    app->request_path_report();
+    finish_path_report(*app);
+    REQUIRE(app->path_report.result != nullptr);
+    REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
+    return app;
+}
+
+}  // namespace
+
+// Every open scans, so a scan marks a report in memory only when it changed
+// something the report shows. The comparison is marked with the path report.
+TEST_CASE("a scan marks the reports out of date only when it changes what they show") {
+    ScratchPaths paths("appstate_scanmarks");
+    const ChartLibraryEntry kept = corpus_chart("scan_marks_kept");
+    const ChartLibraryEntry other = corpus_chart("scan_marks_other", /*extra_note=*/true);
+    REQUIRE(kept.md5 != other.md5);
+    std::unique_ptr<AppState> app = app_with_report(paths, {kept, other});
+    // Only its presence counts here: a real one needs dmleaderboards.
+    app->dm_report.result = std::make_shared<const hydra::app::dm_report::GeneratedDmReport>();
+    REQUIRE(app->dm_report.out_of_date == ReportOutOfDate::None);
+
+    ReportOutOfDate expected = ReportOutOfDate::Library;
+    size_t rows = 2;
+    SUBCASE("the same library") { expected = ReportOutOfDate::None; }
+    SUBCASE("the same library in another order") {
+        std::reverse(app->settings.chartfolders.begin(), app->settings.chartfolders.end());
+        expected = ReportOutOfDate::None;
+    }
+    SUBCASE("a chart added") {
+        // A copy of a listed chart: the path report counts copies.
+        app->settings.chartfolders.push_back(corpus_chart("scan_marks_added").rootfolder);
+        rows = 3;
+    }
+    SUBCASE("a chart removed") {
+        std::filesystem::remove(std::filesystem::u8path(other.notespath));
+        rows = 1;
+    }
+    SUBCASE("a chart renamed in its song.ini") {
+        const std::string folder =
+            std::filesystem::u8path(other.notespath).parent_path().u8string();
+        audiochart::write_text_file(folder + "\\song.ini", "[song]\nname = Another name\n");
+    }
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == rows);
+    CHECK(app->path_report.out_of_date == expected);
+    CHECK(app->dm_report.out_of_date == expected);
+    // No batch finished, so neither window names a time.
+    CHECK_FALSE(app->path_report.batch_finished.has_value());
+    CHECK_FALSE(app->dm_report.batch_finished.has_value());
+}
+
+TEST_CASE("a scan with no report in memory marks nothing") {
+    ScratchPaths paths("appstate_scanmarksnone");
+    const ChartLibraryEntry song = corpus_chart("scan_marks_none");
+    std::unique_ptr<AppState> app = app_with(paths, {}, settings_over({song}));
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == 1);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::None);
+    CHECK(app->dm_report.out_of_date == ReportOutOfDate::None);
+}
+
+// The build may have read the rows before the scan replaced them, so its
+// report starts out of date.
+TEST_CASE("a scan that changes the library during a report build leaves it out of date") {
+    ScratchPaths paths("appstate_scanmarksbuild");
+    const ChartLibraryEntry song = corpus_chart("scan_marks_build");
+    std::atomic<bool> release{false};  // before the AppState, whose end joins the build
+    std::unique_ptr<AppState> app = app_with_report(paths, {song});
+    {
+        const ScopedHook hold(hydra::ui::set_report_hold_for_test, [&release] {
+            wait_until([&release] { return release.load(); }, "the test to release the report");
+        });
+        app->request_path_report();
+    }
+    REQUIRE(app->path_report_build() == hydra::ui::ReportBuild::Building);
+    app->settings.chartfolders.push_back(
+        corpus_chart("scan_marks_build_added", /*extra_note=*/true).rootfolder);
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == 2);
+    release = true;
+    finish_path_report(*app);
+    REQUIRE(app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
+}
+
+// The window names a batch's time only for the change that batch made: a
+// later scan's change drops it.
+TEST_CASE("a scan's change after a batch's names no batch") {
+    ScratchPaths paths("appstate_scanafterbatch");
+    const ChartLibraryEntry song = corpus_chart("scan_after_batch");
+    std::unique_ptr<AppState> app = app_with_report(paths, {song});
+    run_redo_batch_over(*app, app->library_row_at(0).title);
+    app->update_background_jobs();
+    REQUIRE(app->path_report.batch_finished.has_value());
+    finish_path_report(*app);  // the batch's own report
+    REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
+
+    app->settings.chartfolders.push_back(
+        corpus_chart("scan_after_batch_added", /*extra_note=*/true).rootfolder);
+    scan_to_end(*app);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
+    CHECK_FALSE(app->path_report.batch_finished.has_value());
 }
 
 // A song can be opened while a scan runs. The result its click stores is

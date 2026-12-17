@@ -12,6 +12,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "ui/app_shell.h"
 
@@ -20,11 +21,12 @@ namespace hydra::ui {
 namespace {
 
 // The library pane: heading, search box, chips and table (library_table.cpp),
-// or the empty-library message when nothing is scanned yet.
+// or the empty-library message, if there is one to show, when it has no rows.
 void render_library_pane(AppState& app) {
     detail::render_library(app);
-    if (app.library.rows().empty())
-        ImGui::TextUnformatted(detail::empty_library_message(app.settings));
+    if (!app.library.rows().empty()) return;
+    const std::string message = detail::empty_library_message(app.settings, app.scan_coming());
+    if (!message.empty()) ImGui::TextUnformatted(message.c_str());
 }
 
 // The library and, when a song is open, the song panel beside it. The
