@@ -8,6 +8,10 @@
 // not show in a picture, so whatever draws one reports its time
 // (FrameDeadlines).
 //
+// A loop that waits allocates nothing, and mimalloc gives freed memory back to
+// Windows only from calls the program makes into it. So the pacer also says
+// when the program has been quiet long enough to hand that memory back.
+//
 // Nothing here reads AppState or PbApp. Each fills in a FrameSignals.
 
 #ifndef HYDRA_UI_FRAME_PACING_H
@@ -45,7 +49,7 @@ private:
 
 // What the program and its loop know that the picture does not show. Each
 // answer comes from its own owner (AppState::frame_signals,
-// PbApp::frame_signals); the loop fills in the first two.
+// PbApp::frame_signals); the loop fills in the first two and the last.
 struct FrameSignals {
     // Windows handed the program a message since the last decision.
     bool message = false;
@@ -64,6 +68,9 @@ struct FrameSignals {
     uint64_t jobs_started = 0;
     // FrameDeadlines::nearest() after the last frame.
     std::optional<double> deadline;
+    // How many quiet seconds pass before freed memory is handed back
+    // (app::freed_memory_delay_seconds). Empty: it never is.
+    std::optional<double> return_memory_after;
 };
 
 // What the loop does next.
@@ -73,10 +80,15 @@ struct FrameDecision {
     // The nearest time something changes by itself, ImGui's own included.
     // Set whether or not `draw` is.
     std::optional<double> deadline;
-    // How long to wait, in milliseconds rounded up, so the deadline has passed
-    // when the wait ends. Empty with no deadline: wait for a message alone.
-    // Means nothing while `draw` is true.
+    // How long to wait, in milliseconds rounded up, so the deadline, or the
+    // time to hand memory back if that is nearer, has passed when the wait
+    // ends. Empty with neither: wait for a message alone. Means nothing while
+    // `draw` is true.
     std::optional<uint32_t> wait_ms;
+    // Call app::return_freed_memory now, before the wait. Set once in each
+    // quiet stretch, and never with `draw`: the call takes some ms, which
+    // would hold the frame up.
+    bool return_memory = false;
 };
 
 // One per frame loop.
@@ -116,6 +128,14 @@ private:
     bool was_woken_ = true;
     bool was_hidden_ = false;
     uint64_t jobs_seen_ = 0;
+
+    // When the program went quiet: the last decision with a reason to draw
+    // besides a passed deadline or a changed picture. Those two come round
+    // while nobody touches the program (a song's file check, a text box's
+    // cursor), so they do not start the count again. Empty before the first
+    // decision.
+    std::optional<double> quiet_from_;
+    bool memory_returned_ = false;  // in this quiet stretch
 };
 
 }  // namespace hydra::ui

@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/allocator.h"
 #include "app/config.h"
 #include "app/user_messages.h"
 #include "core/version.h"
@@ -331,6 +332,7 @@ int main()
     // Draws a frame only when something changes, and waits otherwise
     // (ui/frame_pacing.h).
     hydra::ui::FramePacer pacer;
+    const std::optional<double> memory_delay = hydra::app::freed_memory_delay_seconds();
     bool message = false;  // one arrived since the last decision
     // Drain the Win32 message queue before each frame.
     while (hydra::ui::pump_messages(&message))
@@ -394,12 +396,17 @@ int main()
         hydra::ui::FrameSignals signals = app ? app->frame_signals() : hydra::ui::FrameSignals{};
         signals.message = std::exchange(message, false);
         signals.main_hidden = main_hidden;
+        // Not while frames keep coming: the loop would draw past the answer.
+        if (!frames_keep_coming)
+            signals.return_memory_after = memory_delay;
         const hydra::ui::FrameDecision next = pacer.decide(signals, pacer.now());
 #ifdef HYDRA_UITEST_ATTACHED
         if (uitest) uitest->note_decision(next);
 #endif
         if (!next.draw && !frames_keep_coming)
         {
+            if (next.return_memory)
+                hydra::app::return_freed_memory();
             std::optional<uint32_t> wait_ms = next.wait_ms;
             // Windows sends nothing when a covered window is uncovered, so
             // while only a report window shows, keep asking.
