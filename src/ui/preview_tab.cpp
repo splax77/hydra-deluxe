@@ -16,6 +16,7 @@
 #include "ui/widgets.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <optional>
 #include <string>
 
@@ -60,6 +61,16 @@ void render_path_picker(AppState& app) {
         const float box_w = std::min(widest + chrome, ImGui::GetContentRegionAvail().x);
         const std::string shown = render::ellipsize(current, box_w - chrome, text_width);
         ImGui::SetNextItemWidth(box_w);
+        // The open list is as tall as its paths, so the last one, the all-0
+        // path, shows without a scroll. It scrolls only when the paths run past
+        // the bottom of the window.
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const float list_top = ImGui::GetCursorScreenPos().y + ImGui::GetFrameHeight();
+        const float list_bottom = viewport->Pos.y + viewport->Size.y -
+                                  ImGui::GetStyle().DisplaySafeAreaPadding.y;
+        ImGui::SetNextWindowSizeConstraints(
+            ImVec2(0.0f, 0.0f),
+            ImVec2(FLT_MAX, std::max(list_bottom - list_top, ImGui::GetFrameHeight())));
         const bool open = ImGui::BeginCombo("##previewpath", shown.c_str());
         if (!open && shown != current) overflow_tooltip(current.c_str());
         if (open) {
