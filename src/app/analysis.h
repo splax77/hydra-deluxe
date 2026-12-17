@@ -303,9 +303,13 @@ inline std::string batch_preparing_text(const GameRules& game) {
     return std::string("Preparing the ") + game.song_word + " list...";
 }
 
-// The default batch pool size: one core is left for the UI (or shell) and for
-// whatever else the machine is doing; capped so peak memory (a discography
-// chart can reach hundreds of MB) stays bounded.
+// How many workers a PC with this many processor threads gets: one per thread.
+// 0 means the thread count is unknown. The pool still needs a worker then
+// (run_work_pool, app/work_pool.h), so the count never goes below 1.
+int workers_for_threads(unsigned int hardware_threads);
+
+// The default batch pool size: workers_for_threads of the processor threads
+// Windows reports for this PC.
 int batch_worker_count();
 
 // Everything one batch run is: the profile its records are saved and looked
