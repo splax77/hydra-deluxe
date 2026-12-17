@@ -1416,6 +1416,30 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
     CHECK(store.lookup_one("broken", at4()).status == RecordStatus::NotAnalyzed);
 }
 
+TEST_CASE("store: a full save group whose commit fails keeps nothing, and every chart saves again "
+          "alone") {
+    RecordStore store(":memory:");
+    std::vector<std::string> ids;
+    for (int i = 0; i < kSaveGroupSize; ++i) ids.push_back("chart" + std::to_string(i));
+
+    store.begin_save_group();
+    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    // The whole group was there to lose.
+    CHECK(store.record_count() == kSaveGroupSize);
+    store.fail_next_group_commit_for_test();
+    CHECK_THROWS_AS(store.commit_save_group(), KindedError);
+    CHECK_FALSE(store.save_group_open());
+    CHECK(store.record_count() == 0);
+
+    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    const std::vector<RecordLookup> found = store.lookup(ids, at4());
+    REQUIRE(found.size() == ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+        CAPTURE(ids[i]);
+        CHECK(found[i].status == RecordStatus::Ready);
+    }
+}
+
 TEST_CASE("store: a record's best path text is rank 1's, and empty when it kept no paths") {
     CHECK(RecordRow{}.best_path_text().empty());
     // A real analysis with several paths: the text is the engine's rank 1
