@@ -247,8 +247,11 @@ std::optional<DirEntry> file_entry(const std::string& path_utf8) {
     const std::wstring path = win32_path(path_utf8);
     const size_t from = has_namespace_prefix(path) ? kLongPrefix.size() : 0;
     if (path.find_first_of(L"*?", from) != std::wstring::npos) return std::nullopt;
+    // FindExInfoBasic leaves the file's old-style short name (8.3) out of the
+    // record; entry_from_find never reads it.
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(path.c_str(), &fd);
+    HANDLE h = FindFirstFileExW(path.c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch,
+                                nullptr, 0);
     if (h == INVALID_HANDLE_VALUE) return std::nullopt;
     FindClose(h);
     return entry_from_find(fd);
