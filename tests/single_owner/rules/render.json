@@ -69,7 +69,8 @@
       "pattern": "&\\s*(st\\.)?fill_\\s*,\\s*&\\s*(st\\.)?fill_taken_\\s*,\\s*&\\s*(st\\.)?fill_ghost_\\s*,\\s*&\\s*(st\\.)?sp_active_\\s*,\\s*&\\s*(st\\.)?fill_lane_ivs_\\b",
       "anchor": "fill_lane_ivs_",
       "scope": [
-        "src/render/track_state.cpp"
+        "src/render/track_state.cpp",
+        "src/render/track_state.h"
       ],
       "must_match": [
         "{&st.fill_, &st.fill_taken_, &st.fill_ghost_, &st.sp_active_, &st.fill_lane_ivs_})",
