@@ -318,50 +318,104 @@ bool timing_meta(int meta_type) {
     return meta_type == kSetTempoMeta || meta_type == kTimeSignatureMeta;
 }
 
-// One track as the lean reader's first walk sees it: the name the full read
-// gives it, and how many messages each lean role would keep from it, so
-// MidiFile::lean can size the track once. Each count uses the predicate the
-// lean walk keeps by. A count can run high (a kept type whose payload
-// meta_message refuses) but never low, and it only sizes a vector.
-struct TrackScan {
-    std::string name;
-    std::optional<int64_t> last_note_tick;      // MidiTrack::last_note_tick
-    std::optional<int64_t> last_low_note_tick;  // MidiTrack::last_low_note_tick
-    size_t timing_metas = 0;  // timing_meta
-    size_t text_metas = 0;    // text_meta
-    size_t kept_notes = 0;    // MidiLeanFilter::keeps
+// Room for every message a track of these bytes can hold. A channel event
+// with running status is three bytes (delta, two data bytes), the smallest
+// message the readers emit, so bytes / 3 is a cheap upper estimate that saves
+// the vector's repeated regrowth on huge tracks.
+size_t most_messages(size_t pos, size_t end) {
+    return (end - pos) / 3;
+}
 
-    size_t kept(bool timing, bool texts, bool drums) const {
-        return (timing ? timing_metas : 0) + (texts ? text_metas : 0) +
-               (drums ? kept_notes : 0);
-    }
+// What a track is to the song parser, and so what MidiFile::lean keeps from it
+// (see the header). One track can be both the timing and the events track.
+struct LeanRole {
+    bool timing = false;
+    bool drums = false;
+    bool events = false;
+
+    bool any() const { return timing || drums || events; }
+    bool texts() const { return drums || events; }
 };
 
-// A walk that keeps nothing. Throws where the full read throws.
-TrackScan scan_track(const uint8_t* data, size_t pos, size_t end,
-                     const MidiLeanFilter& filter) {
-    TrackScan scan;
+// The role of `track`, the last track of `mf` so far, as its name stands.
+// drums_track and events_track each take the first track in file order, so no
+// later track can change the answer, and a name that TrackNamePick has not
+// settled gives neither role.
+LeanRole lean_role(const MidiFile& mf, const MidiTrack& track) {
+    LeanRole role;
+    role.timing = &track == &mf.tracks[MidiFile::kTimingTrack];
+    role.drums = &track == mf.drums_track();
+    role.events = &track == mf.events_track();
+    return role;
+}
+
+// Reads `track`, the last track of `mf`, from its bytes: its name, its last
+// note ticks and the messages its role keeps. The role is known from the first
+// byte on the timing track, and from the moment the name settles on the drum
+// and events tracks. Returns false when a message the role keeps went by
+// before that, so the messages are incomplete. The name is known by then, so a
+// second call has the role from the first byte and returns true. Throws where
+// the full read throws.
+bool read_lean_track(const uint8_t* data, size_t pos, size_t end, const MidiLeanFilter& filter,
+                     const MidiFile& mf, MidiTrack& track) {
+    LeanRole role = lean_role(mf, track);
+    const size_t room = most_messages(pos, end);
+    track.messages.clear();
+    if (role.any()) track.messages.reserve(room);
+
     TrackNamePick pick;
+    // Whether a text meta, or a note `filter` keeps, was dropped because the
+    // role known so far does not keep it.
+    bool dropped_text = false;
+    bool dropped_note = false;
+    bool complete = true;
+
+    // Both callbacks below return false, so walk_track never starts a fresh
+    // delta and hands them the absolute tick. Each kept message's delta counts
+    // from the kept one before it.
+    int64_t kept_tick = 0;
+    const auto keep = [&](Message&& msg, int64_t tick) {
+        msg.time = tick - kept_tick;
+        kept_tick = tick;
+        track.messages.push_back(std::move(msg));
+    };
+
     walk_track(
         data, pos, end,
-        [&](int meta_type, const uint8_t* payload, size_t plen, int64_t) {
-            if (meta_type == kTrackNameMeta && !pick.settled())
-                pick.offer(decode_chart_text(payload, plen), scan.name);
+        [&](int meta_type, const uint8_t* payload, size_t plen, int64_t tick) {
+            if (meta_type == kTrackNameMeta && !pick.settled()) {
+                pick.offer(decode_chart_text(payload, plen), track.name);
+                if (!pick.settled()) return false;
+                role = lean_role(mf, track);
+                complete = !(role.texts() && dropped_text) && !(role.drums && dropped_note);
+                if (!complete) role = LeanRole{};  // the second call keeps them all
+                if (role.any()) track.messages.reserve(room);
+                return false;
+            }
             MType text_type;
-            if (timing_meta(meta_type)) ++scan.timing_metas;
-            if (text_meta(meta_type, &text_type)) ++scan.text_metas;
+            const bool text = text_meta(meta_type, &text_type);
+            if ((role.timing && timing_meta(meta_type)) || (role.texts() && text)) {
+                Message msg;
+                if (meta_message(meta_type, payload, plen, tick, &msg)) keep(std::move(msg), tick);
+            } else if (text) {
+                dropped_text = true;
+            }
             return false;
         },
-        [&](int high, uint8_t d1, uint8_t d2, int64_t pending) {
-            // This walk keeps nothing, so `pending` is the absolute tick, and
-            // ticks only grow along a track.
-            const Message msg = note_message(high, d1, d2, 0);
-            if (is_gem_pitch(msg.note)) scan.last_note_tick = pending;
-            if (is_low_vocal_pitch(msg.note)) scan.last_low_note_tick = pending;
-            if (filter.keeps(msg)) ++scan.kept_notes;
+        [&](int high, uint8_t d1, uint8_t d2, int64_t tick) {
+            Message msg = note_message(high, d1, d2, tick);
+            // Ticks only grow along a track, so the last one seen is the last.
+            if (is_gem_pitch(msg.note)) track.last_note_tick = tick;
+            if (is_low_vocal_pitch(msg.note)) track.last_low_note_tick = tick;
+            if (!filter.keeps(msg)) return false;
+            if (role.drums) {
+                keep(std::move(msg), tick);
+            } else {
+                dropped_note = true;
+            }
             return false;
         });
-    return scan;
+    return complete;
 }
 
 }  // namespace
@@ -386,49 +440,15 @@ void MidiFile::parse(const uint8_t* data, size_t size) {
 
 MidiFile MidiFile::lean(const uint8_t* data, size_t size, const MidiLeanFilter& filter) {
     MidiFile mf;
-    // First every track's byte range, name and kept counts: every track is
-    // walked, so a bad length anywhere throws as the full read does.
-    std::vector<std::pair<size_t, size_t>> ranges;
-    std::vector<TrackScan> scans;
+    // Every track is walked, whatever its role, so a bad length anywhere
+    // throws as the full read does.
     walk_chunks(data, size, mf.format, mf.ticks_per_beat, [&](size_t start, size_t end) {
-        ranges.emplace_back(start, end);
-        scans.push_back(scan_track(data, start, end, filter));
         MidiTrack& track = mf.tracks.emplace_back();
-        track.name = std::move(scans.back().name);
-        track.last_note_tick = scans.back().last_note_tick;
-        track.last_low_note_tick = scans.back().last_low_note_tick;
+        if (!read_lean_track(data, start, end, filter, mf, track))
+            read_lean_track(data, start, end, filter, mf, track);
+        // most_messages runs high, so the spare room goes back.
+        track.messages.shrink_to_fit();
     });
-
-    // Then each track keeps only what its role reads (see the header).
-    const MidiTrack* const drums_track = mf.drums_track();
-    const MidiTrack* const events_track = mf.events_track();
-    for (size_t i = 0; i < mf.tracks.size(); ++i) {
-        MidiTrack& track = mf.tracks[i];
-        const bool timing = i == kTimingTrack;
-        const bool drums = &track == drums_track;
-        const bool texts = drums || &track == events_track;
-        if (!timing && !texts) continue;
-        track.messages.reserve(scans[i].kept(timing, texts, drums));
-        walk_track(
-            data, ranges[i].first, ranges[i].second,
-            [&](int meta_type, const uint8_t* payload, size_t plen, int64_t pending) {
-                MType text_type;
-                const bool keep = (timing && timing_meta(meta_type)) ||
-                                  (texts && text_meta(meta_type, &text_type));
-                if (!keep) return false;
-                Message msg;
-                if (!meta_message(meta_type, payload, plen, pending, &msg)) return false;
-                track.messages.push_back(std::move(msg));
-                return true;
-            },
-            [&](int high, uint8_t d1, uint8_t d2, int64_t pending) {
-                if (!drums) return false;
-                Message msg = note_message(high, d1, d2, pending);
-                if (!filter.keeps(msg)) return false;
-                track.messages.push_back(std::move(msg));
-                return true;
-            });
-    }
     return mf;
 }
 
@@ -489,10 +509,7 @@ const MidiTrack* MidiFile::events_track() const {
 
 MidiTrack MidiFile::parse_track(const uint8_t* data, size_t pos, size_t end) {
     MidiTrack track;
-    // A channel event with running status is three bytes (delta, two data
-    // bytes), the smallest message the reader emits, so bytes / 3 is a cheap
-    // upper estimate that saves the vector's repeated regrowth on huge tracks.
-    track.messages.reserve((end - pos) / 3);
+    track.messages.reserve(most_messages(pos, end));
 
     TrackNamePick pick;
     int64_t tick = 0;  // the absolute tick of the last kept message
