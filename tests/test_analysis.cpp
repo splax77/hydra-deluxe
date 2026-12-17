@@ -432,7 +432,7 @@ TEST_CASE("run_work_pool: a cancel mid-run never strands the consumer") {
     CHECK(s->consumed.load() == kWorkers);
 }
 
-// R7.22: batch_worker_count owns the floor of 1. The pool checks the count it
+// R7.22: workers_for_threads owns the floor of 1. The pool checks the count it
 // is given instead of quietly raising it: with no workers nothing would ever
 // reach the consumer.
 TEST_CASE("run_work_pool refuses a worker count below 1") {

@@ -840,9 +840,9 @@
     },
     {
       "question": "How many workers does a batch get?",
-      "owner": "batch_worker_count in src/app/analysis.cpp",
+      "owner": "workers_for_threads in src/app/analysis.cpp",
       "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "batch_worker_count",
+      "owner_symbol": "workers_for_threads",
       "date": "2026-10-04",
       "decision": "audit R7.22 (the floor of 1 has one owner); the count itself: \"is there a way to use whatever the cpu has instead of a fixed number of workers? every computer is different\" (session 012cf5ce-2c31-44e1-99e9-e1937b39ea2c), which replaces D54's worker rule",
       "added_by": "J1-6",
@@ -861,7 +861,7 @@
         {
           "file": "src/app/analysis.cpp",
           "line_text": "return std::max(1, workers);",
-          "why": "workers_for_threads, which batch_worker_count calls with this PC's thread count"
+          "why": "workers_for_threads, the owner: batch_worker_count calls it with this PC's thread count"
         }
       ],
       "note": "A floor of 1 on a worker count. batch_worker_count keeps the floor, through workers_for_threads; run_work_pool refuses a count below 1 rather than raising it."
