@@ -2482,7 +2482,11 @@ void test_scan_finished(ImGuiTestContext* ctx) {
         const std::unique_ptr<std::FILE, int (*)(std::FILE*)> lock(
             _wfsopen((songs / "locked" / "notes.mid").c_str(), L"rb", _SH_DENYRW), &std::fclose);
         IM_CHECK_RETV(lock != nullptr, );
-        h.app->settings.chartfolders = {songs.u8string()};  // the open's own scan reads these
+        h.app->settings.chartfolders = {songs.u8string()};
+        // The scratch app opens with no folders, so no scan has run yet: this
+        // click starts the first one, over the locked chart.
+        ctx->SetRef("//Hydra");
+        ctx->ItemClick("Scan library");
         if (!wait_scan_collected(ctx, h)) return;
         const hydra::ui::ScanProgress done = *h.app->last_scan;
         IM_CHECK_RETV(!done.errors.empty(), );
