@@ -844,7 +844,7 @@
       "owner_file": "src/app/analysis.cpp",
       "owner_symbol": "batch_worker_count",
       "date": "2026-10-04",
-      "decision": "audit R7.22; D54 (the worker rule recorded as it is)",
+      "decision": "audit R7.22 (the floor of 1 has one owner); the count itself: \"is there a way to use whatever the cpu has instead of a fixed number of workers? every computer is different\" (session 012cf5ce-2c31-44e1-99e9-e1937b39ea2c), which replaces D54's worker rule",
       "added_by": "J1-6",
       "pattern": "std::max\\(\\s*1\\s*,\\s*(std::min\\(\\s*)?(worker\\w*|guess)\\b",
       "anchor": "std::max(",
@@ -860,11 +860,11 @@
       "owner_lines": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "return std::max(1, std::min(guess, kBatchMaxWorkers));",
-          "why": "batch_worker_count, the owner"
+          "line_text": "return std::max(1, workers);",
+          "why": "workers_for_threads, which batch_worker_count calls with this PC's thread count"
         }
       ],
-      "note": "A floor of 1 on a worker count. batch_worker_count keeps the floor (D54 records its rule as it is); run_work_pool refuses a count below 1 rather than raising it."
+      "note": "A floor of 1 on a worker count. batch_worker_count keeps the floor, through workers_for_threads; run_work_pool refuses a count below 1 rather than raising it."
     },
     {
       "question": "How is a chart hash spelled for matching?",

@@ -445,6 +445,17 @@ TEST_CASE("run_work_pool refuses a worker count below 1") {
     CHECK(batch_worker_count() >= 1);
 }
 
+// A cap fails the larger counts, and a thread held back fails 16 and 32. The
+// last check sees either one added around workers_for_threads instead of in it,
+// where this PC has enough threads to show it.
+TEST_CASE("a batch gets one worker per processor thread, and one when the count is unknown") {
+    CHECK(workers_for_threads(1) == 1);
+    CHECK(workers_for_threads(16) == 16);
+    CHECK(workers_for_threads(32) == 32);
+    CHECK(workers_for_threads(0) == 1);
+    CHECK(batch_worker_count() == workers_for_threads(std::thread::hardware_concurrency()));
+}
+
 // Concept audit M21 (audit finding 256 before it): a scan row is the library
 // entry itself, so no copy between the two can drop or swap a field. The save
 // stores every field the scan read.
