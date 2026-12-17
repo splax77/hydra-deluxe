@@ -15,6 +15,7 @@
 #include "../testdata_dirs.h"
 #include "../wait_util.h"  // tests/ is not on the runner's include path
 
+#include "app/user_messages.h"  // kComparisonBuilding
 #include "imgui_internal.h"
 #include "search/graph.h"  // fill_rule_for
 #include "ui/app_state.h"
@@ -166,6 +167,7 @@ void test_pacing_job_inside_one_frame(ImGuiTestContext* ctx) {
     reset_app(h);
     h.app->settings.chartfolders = {
         (fs::u8path(corpus::root()) / "common" / "IB24" / "T1").u8string()};
+    ctx->Yield();  // reset_app draws no frame, and park_mouse needs the main window
     park_mouse(ctx);
     IM_CHECK(wait_still(ctx));
     IM_CHECK(h.app->library.rows().empty());
@@ -252,10 +254,13 @@ void test_pacing_hidden_preview_load(ImGuiTestContext* ctx) {
     IM_CHECK(wait_waiting(ctx));
 }
 
-// The click's progress box with its dots, then the path report's moving bar:
-// a frame every time while either shows. The bar sits in a window of its own,
-// and a pacer told nothing about jobs keeps drawing for it too, so it fails if
-// the picture comparison looks at the main window alone.
+// The click's progress box with its dots, then the moving bar the
+// dmleaderboards comparison shows while it builds: a frame every time while
+// either shows. The bar sits in a window of its own, nothing in the main
+// window moves beside it, and a pacer told nothing about jobs keeps drawing
+// for it too, so it fails if the picture comparison leaves the report window
+// out. Headless, ImGui draws both windows into one viewport, so this does not
+// see a comparison that leaves out the OS windows beside the main one.
 void test_pacing_moving_pictures(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     scan_small_library(ctx);
@@ -275,18 +280,18 @@ void test_pacing_moving_pictures(ImGuiTestContext* ctx) {
     park_mouse(ctx);
     IM_CHECK(wait_waiting(ctx));
 
-    ReportHold hold;
-    // A threshold of 0 makes the report ask before it analyzes; its Cancel
-    // builds from what is stored, so no batch runs.
-    h.app->report_confirm_above = 0;
-    h.app->show_path_report();
-    if (h.app->path_report_awaits_confirm()) h.app->cancel_path_report();
-    h.app->report_confirm_above = AppState::kReportConfirmAbove;
-    IM_CHECK(h.app->report_job != nullptr && !h.app->report_job->finished());
-    ctx->Yield(5);
+    const std::string building = hydra::app::kComparisonBuilding;
+    FetchHold hold(h);
+    h.app->start_dm_report("1", "Someone");
+    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, building); }, kStillWaitSeconds));
+    ctx->Yield(5);  // past the window's opening, so the bar alone moves
     PacingRecorder run(h);
     ctx->Yield(30);
-    for (const PacedFrame& f : run.frames) IM_CHECK(f.decision.draw && f.picture_draws);
+    IM_CHECK(!run.frames.empty());
+    for (const PacedFrame& f : run.frames) {
+        IM_CHECK(f.text.find(building) != std::string::npos);  // still held, so the bar shows
+        IM_CHECK(f.decision.draw && f.picture_draws);
+    }
 }
 
 // The status line: news holds a deadline at the end of its stay, a problem

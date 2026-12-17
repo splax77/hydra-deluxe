@@ -238,6 +238,29 @@ private:
     std::optional<ScopedHook> seam_;
 };
 
+// Holds every fetch (net::http_get) on the thread that made it until the hold
+// goes away or the fetch's job is cancelled, so a test can look at what Hydra
+// shows while it waits for a server. The fetch then fails, as every fetch in a
+// headless run does; nothing is ever sent, in the real window (Hydra.exe
+// --uitest) either. Make it after reset_app, which installs its own fetcher,
+// and before the job that fetches.
+//
+// A job calls the fetcher through the global, not a copy of its own, so the
+// destructor lets the fetch go and drops the app, which joins its jobs, before
+// the seam is removed. So it is the last thing a test uses the app for, and
+// not for a test whose last frame drew the Preview (reset_app says why).
+class FetchHold {
+public:
+    explicit FetchHold(Harness& h);
+    ~FetchHold();
+    FetchHold(const FetchHold&) = delete;
+    FetchHold& operator=(const FetchHold&) = delete;
+
+private:
+    Harness& h_;
+    ScopedHook seam_;
+};
+
 // Where an OpenGate holds the open, and what lets it go besides open().
 enum class OpenHold {
     // At the conversion to records, until open(). Only an old library file
