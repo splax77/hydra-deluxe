@@ -261,6 +261,26 @@ private:
     ScopedHook seam_;
 };
 
+// Holds every scan job built while it lives on its own thread, before the
+// scan reads anything, until release(). The job copies the hold when it is
+// made; the destructor lets a held scan go and removes the seam, so a check
+// that fails early leaves nothing stuck. To hold the scan an open asks for,
+// make it before the frame that starts that scan. Only one can exist at a
+// time.
+class ScanHold {
+public:
+    ScanHold();
+    ~ScanHold();
+    ScanHold(const ScanHold&) = delete;
+    ScanHold& operator=(const ScanHold&) = delete;
+    void release();
+    // Scans that have reached the hold (1 = the first is held there).
+    int held() const;
+
+private:
+    std::optional<ScopedHook> seam_;
+};
+
 // Where an OpenGate holds the open, and what lets it go besides open().
 enum class OpenHold {
     // At the conversion to records, until open(). Only an old library file

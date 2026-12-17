@@ -590,15 +590,15 @@ void test_stars(ImGuiTestContext* ctx) {
     IM_CHECK(table_at != std::string::npos);
     if (ctx->IsError()) return;
     // Each star's row, in star order after the table's headers: its factor
-    // (kStarMultipliers, one decimal as the tab words it), its cutoff, then
+    // (kCloneHeroRules.star_multipliers, one decimal as the tab words it), its cutoff, then
     // its with-solo figure, the last two star_cutoffs()'s. The tab draws a
     // row's cells one after another, so a figure found after the previous
     // row's last cell is in its own row, not in a headline or another row.
     size_t at = table_at;
-    for (int stars = 1; stars <= hydra::kMaxStars; ++stars) {
+    for (int stars = 1; stars <= hydra::kCloneHeroRules.star_count; ++stars) {
         char factor[16];
         std::snprintf(factor, sizeof(factor), "%.1f",
-                      static_cast<double>(hydra::kStarMultipliers[stars - 1]));
+                      static_cast<double>(hydra::kCloneHeroRules.star_multipliers[stars - 1]));
         at = text.find(factor, at);
         IM_CHECK(at != std::string::npos);
         if (ctx->IsError()) return;
@@ -635,7 +635,7 @@ void test_stars(ImGuiTestContext* ctx) {
     text = visible_text(h);
     IM_CHECK_NO_RET(text.find("Base score: " + hydra::group_thousands(sc.chart_base_score)) !=
              std::string::npos);
-    IM_CHECK_NO_RET(text.find(hydra::group_thousands(sc.cutoffs[hydra::kMaxStars - 1])) !=
+    IM_CHECK_NO_RET(text.find(hydra::group_thousands(sc.cutoffs[hydra::kCloneHeroRules.star_count - 1])) !=
              std::string::npos);
     IM_CHECK_NO_RET(text.find("Solo bonus") == std::string::npos);
     IM_CHECK_NO_RET(text.find("With full solo bonus") == std::string::npos);
@@ -709,14 +709,11 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->preview->playing());
     if (ctx->IsError()) return;
 
-    // The rescan the button asked for runs; finish it so the app is idle.
+    // The rescan the button asked for runs; it ends here so the app is idle.
+    // The scratch folder has no chart left, so the library it saves is empty.
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->scan_job && h.app->scan_job->snapshot().finished;
+        return !jobs_busy(h) && h.app->last_scan.has_value() && h.app->library.rows().empty();
     }, 60));
-    if (ctx->IsError()) return;
-    ctx->SetRef("//Scanning charts");
-    ctx->ItemClick("Continue");
-    ctx->Yield(2);
 }
 
 // A rescan that reads a changed song.ini changes the open song panel too: the

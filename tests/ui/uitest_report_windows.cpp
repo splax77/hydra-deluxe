@@ -22,7 +22,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
-#include <functional>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +32,7 @@
 #include "../scoped_hook.h"
 #include "../wait_util.h"
 #include "imgui_internal.h"
+#include "app/config.h"  // game_rules
 #include "app/dm_report.h"
 #include "app/html_page.h"  // kNothingMatches, path_report_search_hint
 #include "app/path_report_view.h"  // timing_choices
@@ -1359,31 +1360,27 @@ void open_path_report_declining_batch(ImGuiTestContext* ctx, bool refresh) {
     h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
 }
 
-// Waits up to `seconds` for `seen` to hold of the running batch's snapshot,
-// read beside what the last frame drew. The batch runs the real analyzer on
-// the corpus, so it can end before then: that fails at once, because the
-// running state can no longer be seen.
-bool while_batch_runs(ImGuiTestContext* ctx,
-                      const std::function<bool(const hydra::ui::BatchJob::Snapshot&)>& seen,
-                      double seconds) {
+// The path window waiting on a whole-library batch held at `gate`, with no
+// chart let through: the first chart reaches the gate, and the window shows
+// its whole count line, none done out of every row the scan listed.
+// The line is the one draw_path_report_window builds (path_report_window.cpp).
+void held_batch_count_shows(ImGuiTestContext* ctx, const BatchGate& gate) {
     Harness& h = harness(ctx);
-    IM_CHECK_RETV(h.app->batch_job != nullptr, false);
-    bool ended = false;
-    const bool met = wait_until(ctx, [&] {
-        const hydra::ui::BatchJob::Snapshot s = h.app->batch_job->snapshot();
-        if (!s.finished && seen(s)) return true;
-        ended = s.finished;
-        return ended;
-    }, seconds);
-    IM_CHECK_RETV(!ended, false);  // the batch ended before its running state showed
-    return met;
+    const hydra::GameRules& game = hydra::app::game_rules(h.app->game_mode());
+    const std::string line =
+        std::string(hydra::app::kPathReportAnalyzing) + "0 of " +
+        hydra::counted(static_cast<int64_t>(h.app->library.rows().size()), game.song_word, game.songs_word);
+    if (!wait_until(ctx, [&] { return gate.started() >= 1 && on_screen(h, line); }, 10))
+        IM_ERRORF("%d charts reached the gate, and the path window should read \"%s\"", gate.started(),
+                  line.c_str());
 }
 
 // More rows to run than the threshold (lowered to 0 here): the path window
 // itself asks, in the batch confirm's words, and its Analyze runs the batch
 // the report then waits on, its count over the bar. No "Analyze library"
-// popup opens in the main window. The running state is read, and the window's
-// Cancel pressed, while the real batch over the corpus is paused.
+// popup opens in the main window. The batch is held at its first chart from
+// before the Analyze click, so it is still running when the count is read and
+// when the window's Cancel stops it.
 void test_open_asks(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1404,25 +1401,14 @@ void test_open_asks(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);
 
     if (ctx->IsError()) return;
+    BatchGate gate;
     ctx->SetRef(path_window());
     ctx->ItemClick("Analyze");
     IM_CHECK_RETV(h.app->batch_job != nullptr, );
     IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
-    // The window's Cancel stops only a batch still running
-    // (AppState::cancel_path_report), and the corpus batch can end within
-    // the frames a click takes. So the batch is paused at once, as the batch
-    // strip's Pause pauses it (library_dialogs.cpp): it finishes the charts it
-    // has started and takes no more. pause() leaves a batch that has already
-    // finished as it is, which fails here.
-    h.app->batch_job->pause();
-    {
-        const hydra::ui::BatchJob::Snapshot s = h.app->batch_job->snapshot();
-        IM_CHECK_RETV(s.paused && !s.finished, );
-    }
     if (ctx->IsError()) return;
-    IM_CHECK_RETV(while_batch_runs(ctx, [&](const hydra::ui::BatchJob::Snapshot& s) {
-        return !s.preparing && s.total > 0 && on_screen(h, hydra::app::kPathReportAnalyzing);
-    }, 10), );
+    held_batch_count_shows(ctx, gate);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 
@@ -1530,8 +1516,8 @@ void test_open_path(ImGuiTestContext* ctx) {
 
 // Opening the report with nothing analyzed runs a batch over the corpus first
 // (D249 item 8): the window shows the batch's own count over
-// its bar, then the rows once the batch's report lands. The batch runs the
-// real analyzer, and its count is read while it runs.
+// its bar, then the rows once the batch's report lands. The batch is held at
+// its first chart while the count is read, then runs to its end.
 void test_open_analyzes(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1541,18 +1527,19 @@ void test_open_analyzes(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     IM_CHECK_NO_RET(ctx->ItemExists("**/Open path report"));  // offered with nothing analyzed
     if (ctx->IsError()) return;
+    BatchGate gate;
     ctx->ItemClick("**/Open path report");
     IM_CHECK_RETV(h.app->batch_job != nullptr, );
     IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
-    // The window shows the batch's own total over its bar.
+    // The window shows the batch's own count over its bar.
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(while_batch_runs(ctx, [&](const hydra::ui::BatchJob::Snapshot& s) {
-        return !s.preparing && s.total > 0 && on_screen(h, hydra::app::kPathReportAnalyzing) &&
-               on_screen(h, " of " + hydra::counted(s.total, "chart", "charts"));
-    }, 10));
+    held_batch_count_shows(ctx, gate);
     IM_CHECK_RETV(path_window() != nullptr, );
 
+    // Every chart goes through: a chart reaches the gate once, however many
+    // rows list it, so the row count covers them all.
     if (ctx->IsError()) return;
+    gate.allow(static_cast<int>(h.app->library.rows().size()));
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->report_job == nullptr &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
@@ -1906,18 +1893,20 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->path_report.batch_finished.has_value());
 
     // A batch that is stopped builds no report, so the one in memory stays,
-    // out of date. The real batch over the corpus is stopped once it reaches
-    // its charts, before it can end by itself.
+    // out of date. The batch is stopped while its first chart is held at the
+    // gate, so it cannot end by itself first. The gate goes once the batch
+    // has stopped: the Refresh below runs a batch of its own, to its end.
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemInputValue("**/##search", "");
     IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->search.empty(); }, 5), );
-    start_library_batch(ctx);
-    IM_CHECK_RETV(while_batch_runs(ctx, [](const hydra::ui::BatchJob::Snapshot& s) {
-        return !s.preparing && s.total > 0;
-    }, 30), );
-    h.app->batch_job->stop();
-    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300), );
+    {
+        BatchGate gate;
+        start_library_batch(ctx);
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
+        h.app->batch_job->stop();
+        IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300), );
+    }
     ctx->Yield(3);
     IM_CHECK_NO_RET(h.app->report_job == nullptr);
     IM_CHECK_RETV(h.app->path_report.batch_finished.has_value(), );
@@ -1974,6 +1963,55 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(on_screen(h, settings_line));
 }
 
+// With the path report open, a scan that finds the same library leaves the
+// strip off, and a scan that finds one more chart shows the library sentence
+// with no batch time. The second scan is held first, so the strip is seen to
+// come with the scan's end. It fails if every scan marks the report, or none
+// does.
+void test_scan_out_of_date(ImGuiTestContext* ctx) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const fs::path chart = scan_scratch_overrated(ctx, "report_scan");
+    if (ctx->IsError()) return;
+    IM_CHECK_RETV(batch_search(ctx, quoted_title(h, 0)), );
+    dismiss_done(ctx);
+    if (ctx->IsError()) return;
+    h.app->show_path_report();
+    ctx->Yield(3);
+    IM_CHECK_RETV(path_window() != nullptr, );
+    IM_CHECK_RETV(h.app->path_report.result != nullptr, );
+    const std::string library_line =
+        hydra::ui::report_frame::out_of_date_text(ReportOutOfDate::Library, std::nullopt);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+
+    // Asked for as the song panel's "Rescan library" asks, so no click has to
+    // reach the main window behind the report's.
+    const auto ask_for_scan = [&] {
+        h.app->last_scan.reset();  // so the wait sees only this scan's end
+        h.app->request_scan = true;
+    };
+    const auto scan_collected = [&] {
+        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
+    };
+    ask_for_scan();
+    IM_CHECK_RETV(wait_until(ctx, scan_collected, 60), );
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+
+    fs::copy(chart, chart.parent_path() / "A second copy", fs::copy_options::recursive);
+    ScanHold hold;
+    ask_for_scan();
+    IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() > 0; }, 10), );
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!text_drawn(h, library_line));
+    hold.release();
+    IM_CHECK_RETV(wait_until(ctx, scan_collected, 60), );
+    ctx->Yield(2);
+    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
+    IM_CHECK_NO_RET(text_drawn(h, library_line));
+}
+
 }  // namespace
 
 // The end-to-end scripts, registered by uitest_tests.cpp with no GUI function:
@@ -1989,6 +2027,7 @@ const std::vector<TestEntry>& report_window_flow_tests() {
         {"report-window-hidden-lets-go", test_hidden_lets_go},
         {"report-window-reopen-keeps-filters", test_reopen_keeps_filters},
         {"report-window-out-of-date", test_out_of_date},
+        {"report-window-scan-out-of-date", test_scan_out_of_date},
         {"report-window-fresh-state", test_fresh_state},
     };
     return entries;

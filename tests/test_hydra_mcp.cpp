@@ -294,16 +294,17 @@ json raw_ok(RawLive& raw, const std::string& line) {
 // Start the helper's headless session, then scan the corpus in it and in
 // `raw`. A headless session starts on an empty database, and an empty library
 // draws no search box and no rows, so both sessions scan first, the way
-// docs/agents/ui-testing.md's command file does. A refused start or step
-// fails the test (McpClient::call).
+// docs/agents/ui-testing.md's command file does. The first wait is for the
+// scan the open itself asks for, which greys the button. A refused start or
+// step fails the test (McpClient::call).
 void start_and_scan(McpClient& mcp, RawLive& raw) {
     mcp.call("hydra_start", {{"mode", "headless"}});
+    raw_ok(raw, "wait-idle");
     raw_ok(raw, "click Scan library");
     raw_ok(raw, "wait-idle");
-    raw_ok(raw, "click //Scanning charts/Continue");
+    mcp.call("hydra_wait_idle");
     mcp.call("hydra_click", {{"ref", "Scan library"}});
     mcp.call("hydra_wait_idle");
-    mcp.call("hydra_click", {{"ref", "//Scanning charts/Continue"}});
 }
 
 // A failed step's reason: the first line of its text. The live channel puts

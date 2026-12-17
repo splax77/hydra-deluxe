@@ -210,6 +210,27 @@ std::string visible_text(Engine& e);
 // True when `s` is somewhere in visible_text.
 bool on_screen(Engine& e, const std::string& s);
 
+// True when `s` is in the text ImGui drew last frame. Unlike on_screen it
+// leaves the program's status line hook out, so a message the program still
+// holds but no longer draws does not count.
+bool text_drawn(Engine& e, const std::string& s);
+
+// Lays the program out `width` wide for one scope and puts the old width back
+// however the test ends, so a failed check cannot leave later tests on it.
+// Headless only: attached, the real window sets the width. The render target
+// keeps its size, so a screenshot shows no more than that.
+class DisplayWidth {
+public:
+    DisplayWidth(Engine& e, int width) : e_(e), saved_(e.width) { e_.width = width; }
+    ~DisplayWidth() { e_.width = saved_; }
+    DisplayWidth(const DisplayWidth&) = delete;
+    DisplayWidth& operator=(const DisplayWidth&) = delete;
+
+private:
+    Engine& e_;
+    int saved_;
+};
+
 // A window drawn last frame whose name holds `part`, or nullptr when none
 // was. A part finds child windows too, whose names ImGui mangles.
 ImGuiWindow* window_named(const char* part);

@@ -46,7 +46,7 @@ The sections below explain each difference.
 
 ## What you see
 
-**The library is one table you scroll and sort by any column.** The search box takes quoted phrases and ignores accents and colour tags. It also takes filters: `artist:`, `album:`, `charter:`, `folder:`, `title:`, `stars:7`, `squeeze<=20` and `squeeze>20`. The `Search tips` link under the box lists every filter with an example. Chips above the table filter by state, with a count on each: `All`, `Not analyzed`, `Stale`, `Analyzed` and `Can't analyze`.
+**The library is one table you scroll and sort by any column.** The search box takes quoted phrases and ignores accents and colour tags. It also takes filters: `artist:`, `album:`, `charter:`, `folder:`, `title:`, `stars:7` (`stars:gold` in Stage Tour), `squeeze<=20` and `squeeze>20`. The `Search tips` link under the box lists every filter with an example. Chips above the table filter by state, with a count on each: `All`, `Not analyzed`, `Stale`, `Analyzed` and `Can't analyze`.
 
 **One button holds the analysis settings.** The toolbar's `Analysis settings` button names the settings you've changed from their defaults, or reads `defaults`. Click it to open a panel with every analysis setting. A change applies as you make it. `Reset to defaults` puts them all back in one click and leaves your song folders alone.
 
@@ -60,7 +60,7 @@ The sections below explain each difference.
 
 **Best all-0 path** is the best path that activates at the first chance every time, with no skips. An early fill it lets pass (an E1) doesn't count as a skip. Every squeeze and early fill on it is 0 ms or easier.
 
-**The Preview tab is new.** It plays the chart as a 3D note highway in time with the song's audio, including the audio inside `.srb` bundles. It draws the chosen path on the highway: the Star Power windows, the fills you'd see, a running score, an SP meter and an SP drain timer. During a solo, a solo box like Clone Hero's shows how much of it you have hit. Under the score, a row of seven stars fills in as you earn them, and a line says how many points the next star needs. A box on the highway shows the next activation in path notation with its timings, like `5+ (100.0 ms)`. The highway itself is a port of Onyx's drum previewer.
+**The Preview tab is new.** It plays the chart as a 3D note highway in time with the song's audio, including the audio inside `.srb` bundles. It draws the chosen path on the highway: the Star Power windows, the fills you'd see, a running score, an SP meter and an SP drain timer. During a solo, a solo box like Clone Hero's shows how much of it you have hit. Under the score, a row of stars fills in white as you earn them, and a line says how many points the next star needs. The row has seven stars in Clone Hero. In Stage Tour it has five, and they all turn gold together when you reach gold stars. A box on the highway shows the next activation in path notation with its timings, like `5+ (100.0 ms)`. The highway itself is a port of Onyx's drum previewer.
 
 ![The Preview tab for Burnout, stopped at its first activation](images/preview-tab.png)
 
@@ -68,7 +68,7 @@ The sections below explain each difference.
 
 **The Dynamics tab is new.** It counts ghost and accent notes per pad and for kicks. It also says whether the chart has dynamics turned on, since Clone Hero ignores them in a MIDI chart that doesn't opt in.
 
-**The Stars tab is new.** It shows the exact score each star from 1 to 7 needs on that chart, and what the full solo bonus adds on top.
+**The Stars tab is new.** It shows the exact score each star needs on that chart (1 to 7 in Clone Hero, 1 to 5 and then gold in Stage Tour), and what the full solo bonus adds on top.
 
 **You analyze the whole library in the app.** A batch runs in the background on every thread your CPU has, with Pause and Stop, and you can keep browsing while it runs. When it finishes it builds a sortable path report of every song's paths, shown in its own Hydra window. Opening the path report first analyzes any song that has no result yet, and the report counts every song it can't show.
 

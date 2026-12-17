@@ -53,9 +53,9 @@ Each test starts from scratch: a temp folder with a settings INI (song folder = 
 A command file is one verb per line. Example:
 
 ```
+wait-idle
 click Scan library
 wait-idle
-click //Scanning charts/Continue
 state
 type **/##search | Burnout
 wait 0.2
@@ -104,8 +104,8 @@ Clicking a song starts its analysis (D87 item 1), and `wait-idle` waits for it. 
 ## Refs (how to name a widget)
 
 - A bare label is looked up in the current window: `Scan library`.
-- `//Window/Label` is absolute: `//Scanning charts/Continue`, `//Analyze library/Start analyzing`.
-- `**/Label` searches every child window too. Most of the screen now lives in child windows (the library, the song panel, the batch strips), so use it for anything below the toolbar: `**/##search`, `**/Try again`, `**/Expand all`, `**/Pause`.
+- `//Window/Label` is absolute: `//Analyze library/Start analyzing`.
+- `**/Label` searches every child window too. Most of the screen now lives in child windows (the library, the song panel, the scan and batch strips), so use it for anything below the toolbar: `**/##search`, `**/Try again`, `**/Expand all`, `**/Pause`.
 - `##id` labels work as written: `**/##spcap`, `**/##DetailsTabs/Preview`, `**/##scrub`.
 - `###` labels are addressed by the part after `###`: DM picker rows are `**/###<discord id>`.
 - Library rows: `**/<title>`; escape `/` and `#` in the title with a backslash.
@@ -131,7 +131,9 @@ These are the labels the merged app draws. Every GUI test finds widgets by them.
 | Path report window, `###pathreport` (title `Path report — Hydra`) | header `Export to Excel...` and `Refresh` (Ready only; `Export to Excel...` only with rows, and in a headless test the window's callback, never a save dialog) and `Close` (every state); the export's line under the subtitle (`Saved to <path>`, or why the save failed); out-of-date strip `Refresh##outofdate`; search `##search`, combo `##timing` (`All timing tiers` first), checkbox `Optimal paths only`; table `##pathtable`, whose rows are clicked by their row number (`**/1`); when nothing passes, `Clear filters`; while building, `Cancel`; cancelled or failed, `Try again`. `Escape` and `Ctrl+W` close it |
 | Comparison window, `###dmreport` (title `dmleaderboards: <player> — Hydra`) | the same frame, `Export to Excel...` and its line included, plus `Compare another player...` in the header (left of `Export to Excel...`) and the failed state; combo `##status` (`All charts` first, then the statuses, like `##status/Not in your library`); table `##dmtable`. A `not in library` row has no click |
 | Startup screen (window `Hydra`, drawn instead of everything above until the store is open) | an empty window until the click's progress delay (`kViewProgressDelaySeconds`) has passed. Then a bordered box reads `Opening your library...` with no bar while the file itself opens, then `Reading your charts...` and `Reading your results...`, each over a bar whose overlay reads `charts done / charts total`. An upgrade of an old library file puts two lines above the step line, `Updating your library file for this version of Hydra` and `This happens once. Your charts and results are kept.`, and its step line reads `Updating the results table...` and `Reading saved paths...` over a bar of rows done out of rows total (`12,345 / 38,009`) before the same two library-read lines. `StoreOpenProgress::label()` in `src/ui/library_jobs.cpp` owns the lines. There are no buttons |
-| Other modals | `Scanning charts` (`Continue`, `Cancel`); `Song folders` (`Add folder...`, `Scan now`, `Close`); `Compare dmleaderboards user` (`Cancel` while the list loads, `Retry` and `Close` when it fails, then `##dmfilter`, player rows `###<discord id>` and `Close`; picking a player closes the box and opens the comparison window) |
+| Running scan, a strip under the toolbar | `Cancel` |
+| Finished scan, a strip under the toolbar, only when the scan had problems or was cancelled | an X that dismisses it; `dump Hydra` prints its label |
+| Other modals | `Song folders` (`Add folder...`, `Scan now`, `Close`); `Compare dmleaderboards user` (`Cancel` while the list loads, `Retry` and `Close` when it fails, then `##dmfilter`, player rows `###<discord id>` and `Close`; picking a player closes the box and opens the comparison window) |
 
 When unsure, `dump Hydra` and read the labels off it. The dump lists items at every depth, so controls inside tables and pushed IDs show too, indented by their depth. It prints whole labels, through a Hydra patch to the test engine (`THIRD_PARTY_NOTICES.txt` lists the patches). Combos print with an empty label; take their `##id` from the source.
 
@@ -145,7 +147,7 @@ Their tests live in `tests/ui/uitest_report_windows.cpp`, in two groups.
 
 The first group opens the windows on a real report. Its fixture (`real_path_fixture`) scans the corpus, batches its first chart (or the whole corpus, when a test needs many rows), and takes the path window's input from AppState's report through `path_report_input`, with recording callbacks in place of the app's. The comparison side holds no rows, because a real one needs dmleaderboards. The test's own GUI function (`draw_windows`) draws both windows from that input every frame and records what each button hands back. These tests are `report-window-sort`, `report-window-filters`, `report-window-states`, `report-window-keys` and `report-windows-both`. The app's own frame also calls both windows every frame, open or not (`render_main_window`, `src/ui/library_view.cpp`), from AppState's input and state, while the fixture holds its own. Each test starts from a fresh AppState, whose windows are closed, and nothing in these tests opens them, so the app's frame draws neither window over the fixture's.
 
-The second group goes end to end through AppState: the toolbar, the batch strip and the analysis settings, on real batches over the corpus. These are `report-window-open-path`, `report-window-row-click`, `report-window-reopen`, `report-window-hidden-lets-go`, `report-window-reopen-keeps-filters` and `report-window-out-of-date`. `report-window-hidden-lets-go` holds a path report build, hides the window, lets the build land and checks the old result is let go while the window is still hidden (D280). No test in this group fetches dmleaderboards scores, because the GUI tests have no network.
+The second group goes end to end through AppState: the toolbar, the batch strip and the analysis settings, on real batches over the corpus. These are `report-window-open-path`, `report-window-open-analyzes`, `report-window-open-asks`, `report-window-cant-analyze-list`, `report-window-row-click`, `report-window-reopen`, `report-window-hidden-lets-go`, `report-window-reopen-keeps-filters`, `report-window-out-of-date`, `report-window-scan-out-of-date` and `report-window-fresh-state`. `report-window-hidden-lets-go` holds a path report build, hides the window, lets the build land and checks the old result is let go while the window is still hidden (D280). No test in this group fetches dmleaderboards scores, because the GUI tests have no network.
 
 ## The Path Builder's tests
 
@@ -232,7 +234,7 @@ A step that did not happen comes back as an MCP error (`isError: true`), with th
 | `hydra_run(script)` | each line in turn | stops at the first failure with `stopped at line N of M`, counting the script's own lines |
 | `hydra_audio_level(seconds)` | nothing | the loudest sample Windows receives from the session's Hydra process and its child processes over `seconds`, from 0 (silence) to 1 (full scale). Other programs' sound is not in it. It is a per-process loopback capture, and `audio_level` in `tools/hydra_mcp/main.cpp` owns it. The reply is one line, such as `audio level: peak 0.37 over 2.0 s (Hydra pid 1234)`; silence reads `peak 0.00`, and so does a capture whose packets Windows marks silent or that gets no packets at all. A headless session answers `audio level: headless sessions are muted`. If Windows refuses the capture, the reply is `audio level: Windows refused a per-process capture (<error code>)`, with the code in hex, and the tool never measures the whole speaker instead. It never starts a session: with none it answers `no session; call hydra_start`, and a Hydra that has exited gets the same exit report as a command tool (`kill_report`; see "A dead or silent Hydra" below), never a level. `seconds` is required and has no default. Without it the reply is `missing argument: seconds`, and a value that is not a number gets `argument seconds must be a number`. A number that is not above 0, or is too long for one Windows wait, gets `argument seconds must be above 0 and below <limit>` |
 
-`hydra_run` exists so a known sequence (scan, continue, search, open) costs one tool call instead of five. To open one song, `hydra_open_song` does the search and the click in one call.
+`hydra_run` exists so a known sequence (scan, wait, search, open) costs one tool call instead of four. To open one song, `hydra_open_song` does the search and the click in one call.
 
 ### The real-app record
 
@@ -269,7 +271,7 @@ The helper refuses the folder, and says what was wrong and what to pass, unless 
 
 ### An open dialog
 
-A dialog of the kind that blocks the rest of the app (a modal) stops every click and key outside it. `Scan library` leaves one open: the "Scanning charts" dialog stays on its "Done" line until you click `//Scanning charts/Continue`. The checked-in tests never see it, because the harness's `scan_library` clicks Continue itself.
+A dialog of the kind that blocks the rest of the app (a modal) stops every click and key outside it. `Analyze library...` opens one: the `Analyze library` box stays until you click `//Analyze library/Start analyzing` or `//Analyze library/Cancel`. A scan opens none. It shows in a strip under the toolbar, and `wait-idle` waits for it to end.
 
 The replies name an open dialog, with its buttons, in one line that `open_modal_note` in `tests/ui/uitest_engine.cpp` writes. `wait-idle` still answers ok once jobs stop, but its text is that line while a dialog is open. A command that fails while a dialog is open adds the line after its first line, or after the `!! failed at line N` line in a command file. `dump` lists the open dialog's window first, so a long dump that the helper cuts from the end still shows it.
 
@@ -326,7 +328,7 @@ Template:
 void test_thing(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);                 // fresh scratch library
-    scan_library(ctx);            // helper: Scan library + Continue
+    scan_library(ctx);            // helper: click Scan library, wait for the scan to end
     if (ctx->IsError()) return;   // helpers only return from themselves
     open_details(ctx, 0);         // click row 0, wait for the song panel, land on Paths
     if (ctx->IsError()) return;

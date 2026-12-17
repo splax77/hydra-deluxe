@@ -56,6 +56,17 @@ const ImVec4 kModeOnTextColor{0x15 / 255.0f, 0x15 / 255.0f, 0x15 / 255.0f, 1.0f}
 const ImVec4 kModeOffColor{0.0f, 0.0f, 0.0f, 0.0f};
 const ImVec4 kModeOffTextColor{0xd0 / 255.0f, 0xd0 / 255.0f, 0xd0 / 255.0f, 1.0f};
 
+// The tooltip of the button just drawn while a batch or a scan keeps it
+// greyed: the status line's own sentence for that (D114 item 12).
+void busy_tooltip(const AppState& app) {
+    const char* busy = app.batch_running()  ? AppState::kBatchRunningStatus
+                       : app.scan_running() ? AppState::kScanRunningStatus
+                                            : nullptr;
+    if (busy &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", busy);
+}
+
 // One segment of the mode switch. A click on the other mode asks
 // AppState::set_game_mode, the switch's one entry point; it is off while
 // AppState::can_switch_mode says no.
@@ -70,9 +81,7 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
     if (ImGui::Button(label) && !on) app.set_game_mode(mode);
     end_disabled_button(off);
     ImGui::PopStyleColor(4);
-    if (off && app.batch_running() &&
-        ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", AppState::kBatchRunningStatus);
+    if (off) busy_tooltip(app);
 }
 
 }  // namespace
@@ -82,13 +91,6 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
 // has Scan library and Analyze library..., with no folder button and no
 // dmleaderboards comparison (AppState::dm_comparison_shown).
 void render_actions_row(AppState& app) {
-    const bool batch_busy = app.batch_running();
-    auto busy_tooltip = [&] {
-        if (batch_busy && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal |
-                                               ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", AppState::kBatchRunningStatus);  // D114 item 12
-    };
-
     mode_segment(app, "Clone Hero", app::GameMode::CloneHero);
     ImGui::SameLine(0.0f, 0.0f);
     mode_segment(app, "Stage Tour", app::GameMode::StageTour);
@@ -111,12 +113,9 @@ void render_actions_row(AppState& app) {
 
     const bool scan_off = !app.can_scan();
     begin_disabled_button(scan_off);
-    if (ImGui::Button("Scan library")) {
-        app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));
-    }
+    if (ImGui::Button("Scan library")) app.start_scan();
     end_disabled_button(scan_off);
-    busy_tooltip();
+    busy_tooltip(app);
     ImGui::SameLine();
 
     // The button counts and runs the rows on screen, the heading's own number
@@ -141,7 +140,7 @@ void render_actions_row(AppState& app) {
     begin_disabled_button(analyze_off);
     if (button_in_slot(label.c_str(), analyze_w)) app.open_batch_confirm();
     end_disabled_button(analyze_off);
-    busy_tooltip();
+    busy_tooltip(app);
 
     // app::dm_report::why_not_comparable says whether these settings can be
     // compared with the leaderboard, asked of the profile the page is built

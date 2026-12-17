@@ -76,7 +76,17 @@ Removing a folder takes its songs out of the list at the next scan, and that sca
 
 Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng` archives, and the `.srb` bundles that Clone Hero's built-in setlist ships with. Adding the game's own `Clone Hero_Data\StreamingAssets\songs` folder brings in the default songs too.
 
-`Scan library` reads your folders and updates the song list. A song needs a valid ini file to show up. A song that fails is skipped, and the scan window lists the problems when it finishes. Re-scans are fast, because a chart whose file size and timestamp haven't changed is not read again. You can cancel a scan part-way, and the old library stays as it was. When Hydra Deluxe opens a library that an older version scanned, it starts this scan by itself, and the `Scanning charts` window says `An older version of Hydra scanned this library. Scanning again to read what this version adds.` If you click `Cancel`, the scan starts again the next time you open Hydra Deluxe, and if a song folder can't be read, it waits and a line under the toolbar names the folder. A scan you start yourself stops the same way: while a song folder can't be read, clicking `Scan library` scans nothing, your songs and results stay as they were, and the line under the toolbar says `<folder> cannot be read, so nothing was scanned. Click Scan library when it is back.` Songs stay in the list as they were until the next scan, even if you changed their files, so scan again after you add, remove or edit songs.
+`Scan library` reads your folders and updates the song list. A song needs a valid ini file to show up. A song that fails is skipped. Re-scans are fast, because a chart whose file size and timestamp haven't changed is not read again.
+
+Hydra Deluxe also starts this scan by itself every time you open it, so songs you added, removed or edited while it was closed are picked up. Songs stay in the list as they were until the next scan, even if you changed their files. If you add, remove or edit songs while Hydra Deluxe is open, click `Scan library`.
+
+A scan runs in the background, and you can keep browsing and open songs while it does. A strip under the toolbar shows its progress with a bar, the time so far and an estimate of the time left. The list changes once, when the scan ends. To stop a scan part-way, click `Cancel` in the strip. The old library stays as it was, and the next scan starts when you click `Scan library` or open Hydra Deluxe again.
+
+When a scan ends with no problems, the strip goes away, and the line under the toolbar says `Done: N songs found.` for a moment. When there were problems, a strip stays with that sentence and a list headed `N problems during the scan:`. After you cancel, the strip says `Scan cancelled. The library was left unchanged.` Click its `X` to close either one.
+
+A scan deletes the saved results of songs it no longer finds, and that includes the scan at every open. If a scan runs while some songs are moved out of your folders, they read `Not analyzed` when you put them back and scan again.
+
+If one of your song folders can't be read, nothing is scanned, and your songs and results stay as they were. The line under the toolbar says `<folder> cannot be read, so nothing was scanned. Click Scan library when it is back.` When you open a library that an older version scanned, it says `Your library needs a scan, but <folder> cannot be read. Click Scan library when it is back.` A song folder that is still there but empty can be read, so its songs leave the list and their saved results are deleted.
 
 `Analyze library...` analyzes many songs at once, in the background. While a search or a chip other than `All` narrows the list, the button reads `Analyze shown (N)...` and analyzes only the N songs the table shows. A filter Hydra Deluxe can't read narrows nothing, so with only `stars:9` typed and the `All` chip on, the button still reads `Analyze library...`. See [Analyzing the whole library](#analyzing-the-whole-library).
 
@@ -86,7 +96,7 @@ Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng
 
 `Open path report` opens the path report in its own window. When the report has to be built, Hydra Deluxe first analyzes every song that has no current result. The button appears whenever your library has songs and neither `hydra_settings.ini` nor `hydra_rules.ini` has an error, and it stays while a report is open or building. While a report builds, it reads `Building path report...`. You can still click it, and the window shows that the report is building. See [Reports](#reports).
 
-While a batch runs, `Scan library` and `Analyze library...` are greyed out, and hovering them says `A batch is running.` `Scan library` is also greyed out while a scan runs, when you have no folders, and while `hydra_settings.ini` has an error. `Analyze library...` is also greyed out when there is nothing to analyze, and while `hydra_settings.ini` or `hydra_rules.ini` has an error.
+While a batch runs, `Scan library` and `Analyze library...` are greyed out, and hovering them says `A batch is running.` While a scan runs, both are greyed out too, and hovering them says `A scan is running.` The `Start analyzing` button in the `Analyze library` window and the `Analyze` button in the path report window are also greyed out until the scan ends. `Scan library` is also greyed out when you have no folders, and while `hydra_settings.ini` has an error. `Analyze library...` is also greyed out when there is nothing to analyze, and while `hydra_settings.ini` or `hydra_rules.ini` has an error.
 
 #### When a new version is out
 
@@ -215,7 +225,8 @@ Searching ignores case and accents, so `ALLISTER` finds Allister and `beyonce` f
 | `charter:` | the charter only | `charter:onyxite` finds 8 songs |
 | `folder:` | the folder only | `folder:"tier 4"` finds the 5 songs in Tier 4 |
 | `title:` | the title only | `title:everlong` finds Everlong |
-| `stars:N` | songs whose best path earns exactly N stars (0 to 7) | `stars:7` finds Burnout once it is analyzed |
+| `stars:N` | songs whose best path earns exactly N stars (0 to 7, or 0 to 5 in Stage Tour) | `stars:7` finds Burnout once it is analyzed |
+| `stars:gold` | songs whose best path earns gold stars | works in Stage Tour only, since Clone Hero has no gold stars |
 | `squeeze<=N` | songs whose best path's hardest squeeze or required early fill is N ms or less | `squeeze<=200` keeps Burnout (163.0 ms); `squeeze<=20` drops it |
 | `squeeze<N` | songs whose best path's hardest squeeze or required early fill is less than N ms | `squeeze<200` keeps Burnout (163.0 ms); `squeeze<163` drops it |
 | `squeeze>N` | songs whose best path's hardest squeeze or required early fill is more than N ms | `squeeze>20` keeps Burnout (163.0 ms); `squeeze>163` drops it |
@@ -237,7 +248,7 @@ Click a song to open its panel beside the library. Opening a song analyzes it un
 
 `Open in Path Builder`, left of `Hide library`, opens the song in the [Path Builder](#path-builder).
 
-Below the header is the headline: the best score, its path, and one line like `Optimal path · 7 stars`. When the chart has 2x kicks, that line also says how many there are and what share of the chart's kick notes they make up, like `Optimal path · 7 stars · 37 2x kicks (8%)` for Acid Romance. The count is the same with 2x Bass on or off. A chart with no 2x kicks shows no such part. Under it are four tabs: `Paths`, `Preview`, `Dynamics` and `Stars`.
+Below the header is the headline: the best score, its path, and one line like `Optimal path · 7 stars`. In Stage Tour, a path that turns all five stars gold reads `Optimal path · gold stars`. When the chart has 2x kicks, that line also says how many there are and what share of the chart's kick notes they make up, like `Optimal path · 7 stars · 37 2x kicks (8%)` for Acid Romance. The count is the same with 2x Bass on or off. A chart with no 2x kicks shows no such part. Under it are four tabs: `Paths`, `Preview`, `Dynamics` and `Stars`.
 
 Most songs take a few milliseconds to analyze, so the paths appear at once. A song that takes longer than 0.15 seconds shows `Analyzing chart...` with a progress bar and a `Cancel` button. Cancelling shows `Analysis cancelled.` with a `Try again` button, and nothing is saved for that song. Closing the panel or clicking another song cancels it the same way.
 
@@ -245,7 +256,7 @@ When the analysis finishes, the song's result is saved to the library if it was 
 
 If the analysis fails, the panel says why in orange, with the error itself dimmed under it, and a `Continue` button. `Continue` clears the panel. A song the analysis kept no path for shows `No paths found.`
 
-If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
+If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay until the next scan, which deletes them if the song is still gone. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
 
 ## Paths tab
 
@@ -362,7 +373,7 @@ The time box, at the top left, shows the measure you're at and the measure where
 
 A position reads like `m27.2.450`: measure 27, beat 2, and 450 ticks into that beat. A tick is the chart's own smallest step of time, and the chart's resolution sets how many ticks make a quarter note. The beat number counts the beat lines on the highway, so a beat is a quarter note in 4/4 and an eighth note in 6/8 or 7/8. The Paths tab writes positions the same way.
 
-The score box, under it, shows the running score in large type, then a row of seven stars, then the multiplier and combo, like `x4 · combo 212`. The stars you have earned so far are filled in gold. A last line says which star comes next and how many points it still needs, like `star 3 in 595`; once you have all seven, that line goes away. Stars count your score without the solo bonus, as Clone Hero does, so a solo's bonus raises the score but never the stars. The box appears once the song is analyzed. It reads `Score unavailable` when the path can't be replayed to its stored score.
+The score box, under it, shows the running score in large type, then a row of stars (seven in Clone Hero, five in Stage Tour), then the multiplier and combo, like `x4 · combo 212`. The stars you have earned so far are filled in white. A last line says which star comes next and how many points it still needs, like `star 3 in 595`. In Clone Hero that line goes away once you have all seven. In Stage Tour, with five stars earned, it counts down to gold, like `gold stars in 4,880`. When you reach that score, all five stars turn gold together and the line goes away. Stars count your score without the solo bonus, as Clone Hero does, so a solo's bonus raises the score but never the stars. The box appears once the song is analyzed. It reads `Score unavailable` when the path can't be replayed to its stored score.
 
 The SP meter, at the right edge, is a gauge of banked Star Power, one line per bar, with the bars shown under it. It rises one bar at each phrase you collect and drains through each activation, reaching empty where the path's SP ends. When a squeeze-out ends SP early, on the squeezed note, the gauge stops there and drops what is left. It holds as many bars as the result's SP cap. Before the song is analyzed, it uses the SP cap from the Analysis settings, the one the next analysis will run at. A chart with no Star Power still shows the meter, empty, and the drain box.
 
@@ -404,12 +415,12 @@ This tab shows the score you need for each star. A star counts once your score, 
 
 Above the table, `Base score` is every note hit once at 1x, with no Star Power. When the chart has a solo, `Solo bonus` is its full solo bonus. Hydra leaves the solo bonus out when it counts stars. Whether Clone Hero does the same has not been checked in the game.
 
-The table has one row for each of stars 1 to 7:
+In Clone Hero the table has one row for each of stars 1 to 7. In Stage Tour it has one for each of stars 1 to 5, then a `Gold` row: the score that turns all five stars gold.
 
 | Column | What it shows |
 |---|---|
-| `Stars` | the star |
-| `Average Multiplier` | the average multiplier a path needs for that star; the cutoff is the base score times this factor: 0.1<!-- default: kStarMultipliers[1] -->, 0.5<!-- default: kStarMultipliers[2] -->, 1.0<!-- default: kStarMultipliers[3] -->, 2.0<!-- default: kStarMultipliers[4] -->, 2.8<!-- default: kStarMultipliers[5] -->, 3.6<!-- default: kStarMultipliers[6] --> and 4.4<!-- default: kStarMultipliers[7] --> |
+| `Stars` | the star, or `Gold` |
+| `Average Multiplier` | the average multiplier a path needs for that star; the cutoff is the base score times this factor. Stage Tour's factors are 0.5, 1.0, 1.75, 2.5, 3.4 and, for gold, 4.2. Clone Hero's are 0.1<!-- default: kStarMultipliers[1] -->, 0.5<!-- default: kStarMultipliers[2] -->, 1.0<!-- default: kStarMultipliers[3] -->, 2.0<!-- default: kStarMultipliers[4] -->, 2.8<!-- default: kStarMultipliers[5] -->, 3.6<!-- default: kStarMultipliers[6] --> and 4.4<!-- default: kStarMultipliers[7] --> |
 | `Cutoff` | the score that earns the star. Hydra rounds it up to a whole point; how Clone Hero rounds it has not been checked in the game. |
 | `With full solo bonus` | the cutoff plus the whole solo bonus: what the results screen shows at that cutoff if you also collect every solo bonus. This column shows only when the chart has a solo. |
 
@@ -464,7 +475,7 @@ Click a column heading to sort by it, and click it again to flip the order. Shif
 
 When no row passes the filters, the window says `Nothing matches.` `Clear filters` then empties the search and sets the dropdown back to its first entry.
 
-The window never changes its rows behind your back. After a batch, a report built before it shows a strip: `Your library changed since this report was built (a batch finished at HH:MM).` Opening a song that saves a new result shows the same strip with no time: `Your library changed since this report was built.` Changing a setting the report depends on shows `The settings changed since this report was built.` Each report's section below lists the settings that count for it. The old rows stay readable under the strip. `Refresh` builds the report again and clears the strip.
+The window never changes its rows behind your back. After a batch, a report built before it shows a strip: `Your library changed since this report was built (a batch finished at HH:MM).` Opening a song that saves a new result shows the same strip with no time: `Your library changed since this report was built.` So does a scan that finds a song added, removed, renamed or with a changed chart file. A scan that finds the same songs shows no strip. Changing a setting the report depends on shows `The settings changed since this report was built.` Each report's section below lists the settings that count for it. The old rows stay readable under the strip. `Refresh` builds the report again and clears the strip.
 
 `Tab` moves through the controls and the table. The `Up` and `Down` arrows move the row selection, and each move selects the song, like a click. `Escape` or `Ctrl+W` closes the window, and so do its `X` and `Close`. While you're typing in the search box, `Escape` doesn't close the window: the first press empties the box, as in the Library's search. Closing the path report window only hides it, so opening it again shows the same report at once. The comparison fetches the player's scores again when you pick the player again.
 
@@ -596,7 +607,7 @@ The search box matches the song, artist and charter. The table starts sorted by 
 
 Clicking a row selects its song, as in the path report. A `Not in your library` row has no song to select, so clicking it does nothing, the `Up` and `Down` arrows pass over it, and hovering it says `Not in your library`.
 
-The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 rules`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
+The comparison goes out of date the same way the path report does, with the same strips. A batch marks it, and so does opening a song that saves a new result. So does a scan that changes your song list. So does a change to the difficulty, Pro Drums, 2x Bass, Note Shuffle, `1.0 rules`, the early fill window, the score range, the path limit or Safe paths, because those decide which of your results it compared against.
 
 ## Path Builder
 

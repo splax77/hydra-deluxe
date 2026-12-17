@@ -115,6 +115,7 @@ struct StageTourApp {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         REQUIRE(app.scan_job->snapshot().finished);
         CHECK(app.scan_job->snapshot().errors.empty());
+        app.tick_library(0.0);  // reads the rows and lets the job go, as a frame does
     }
 
     // Starts the library's analysis and waits for it to finish, at most 20 s;

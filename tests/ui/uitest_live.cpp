@@ -14,12 +14,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cfloat>
 #include <chrono>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -33,7 +35,9 @@
 #include "core/winstr.h"
 #include "live_protocol.h"
 #include "store/record_store.h"  // list_chart_library_copies
+#include "ui/library_jobs.h"   // set_scan_hold_for_test
 #include "ui/library_model.h"
+#include "ui/library_parts.h"  // kFoldersModalId
 
 namespace uitest {
 
@@ -702,22 +706,55 @@ void test_command_bare_ref_ambiguous(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(listed, claimed);
 }
 
-// A scan leaves its "Scanning charts" dialog open until Continue, and the
-// dialog blocks every click and key outside it. The replies name it.
-void test_command_modal_named(ImGuiTestContext* ctx) {
+// A command sent while a scan runs is answered: no dialog stands in its way.
+// The scan is held, so it is still running when each reply comes; wait-idle
+// then waits for it to end, with no click. It fails if the scan blocks the
+// window again, or if wait-idle returns before the scan is collected.
+void test_command_during_scan(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    start_session(ctx);
-    ctx->SetRef("//Hydra");
-    CommandSession session;
-    session.live = true;
+    CommandSession session = scanned_session(ctx);
+    if (ctx->IsError()) return;
+    const auto let_go = std::make_shared<std::atomic<bool>>(false);
+    // Lets the held scan go on every way out of this test.
+    const std::shared_ptr<void> at_end(nullptr, [let_go](void*) { *let_go = true; });
+    const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [let_go] {
+        testwait::wait_until([&] { return let_go->load(); }, "the test to release the held scan");
+    });
     CommandResult r = run_command(ctx, session, "click Scan library");
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(h.app->scan_running());
+    IM_CHECK_STR_EQ_NO_RET(open_modal_note(ctx).c_str(), "");
+    if (ctx->IsError()) return;
+    r = run_command(ctx, session, "state");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(r.text.find("scan=running") != std::string::npos);
+    if (ctx->IsError()) return;
+    r = run_command(ctx, session, "type **/##search | burnout");
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(h.app->scan_running());
+    *let_go = true;
+    if (ctx->IsError()) return;
+    r = run_command(ctx, session, "wait-idle");
+    IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
+    IM_CHECK_NO_RET(r.ok);
+    IM_CHECK_NO_RET(h.app->scan_job == nullptr && h.app->last_scan.has_value());
+}
+
+// The Song folders dialog blocks every click and key outside it until it is
+// closed. The replies name it.
+void test_command_modal_named(ImGuiTestContext* ctx) {
+    CommandSession session = scanned_session(ctx);
+    if (ctx->IsError()) return;
+    CommandResult r = run_command(ctx, session, "click Manage folders... (1)");
     IM_CHECK_NO_RET(r.ok);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; },
-                        60));
+    ctx->Yield(2);
+    const std::string title = std::string("\"") + hydra::ui::detail::kFoldersModalId + "\"";
     const std::string note = open_modal_note(ctx);
-    IM_CHECK_NO_RET(note.find("\"Scanning charts\"") != std::string::npos);
-    IM_CHECK_NO_RET(note.find("Continue") != std::string::npos);
+    IM_CHECK_NO_RET(note.find(title) != std::string::npos);
+    IM_CHECK_NO_RET(note.find("Close") != std::string::npos);
 
     if (ctx->IsError()) return;
     r = run_command(ctx, session, "wait-idle");
@@ -729,9 +766,10 @@ void test_command_modal_named(ImGuiTestContext* ctx) {
     // First, not just somewhere: a full dump runs to hundreds of lines, and
     // the MCP helper cuts a long reply from the end (cap_reply).
     const std::string first = r.text.substr(0, r.text.find('\n'));
-    IM_CHECK_STR_EQ_NO_RET(first.substr(0, 25).c_str(), "window \"Scanning charts\" ");
+    const std::string head = "window " + title + " ";
+    IM_CHECK_STR_EQ_NO_RET(first.substr(0, head.size()).c_str(), head.c_str());
     IM_CHECK_NO_RET(first.find(" popup") != std::string::npos);
-    IM_CHECK_NO_RET(r.text.find("\"Continue\"") != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("\"Close\"") != std::string::npos);
 
     if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | x");
@@ -744,11 +782,11 @@ void test_command_modal_named(ImGuiTestContext* ctx) {
     // The dump again, after the failed command: the failure must not hide it.
     if (ctx->IsError()) return;
     r = run_command(ctx, session, "dump");
-    IM_CHECK_NO_RET(r.text.find("window \"Scanning charts\"") != std::string::npos);
-    IM_CHECK_NO_RET(r.text.find("\"Continue\"") != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("window " + title) != std::string::npos);
+    IM_CHECK_NO_RET(r.text.find("\"Close\"") != std::string::npos);
 
     if (ctx->IsError()) return;
-    r = run_command(ctx, session, "click //Scanning charts/Continue");
+    r = run_command(ctx, session, "click //Song folders/Close");
     IM_CHECK_NO_RET(r.ok);
     if (ctx->IsError()) return;
     ctx->Yield(2);
@@ -917,6 +955,7 @@ const std::vector<TestEntry>& command_tests() {
         {"library-scroll-guard-keys", test_library_scroll_guard_keys},
         {"command-bare-ref-retried", test_command_bare_ref_retried},
         {"command-bare-ref-missing", test_command_bare_ref_missing},
+        {"command-during-scan", test_command_during_scan},
         {"command-modal-named", test_command_modal_named},
         {"command-wait-text-reply", test_command_wait_text_reply},
         {"live-reset-draws-while-opening", test_live_reset_draws_while_opening},

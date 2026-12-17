@@ -22,10 +22,11 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/dm_report.h"  // GeneratedDmReport
 #include "app/user_messages.h"  // database_read_sentence, old_library_set_aside_notice, library_scan_blocked_notice
 #include "app_state_fixtures.h"
 #include "core/error_kind.h"
-#include "core/stars.h"  // kMaxStars
+#include "core/stars.h"  // kCloneHeroRules.star_icons
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
@@ -48,6 +49,7 @@ using hydra::store::RecordStore;
 using hydra::test::returns_while_held;
 using hydra::ui::AppState;
 using hydra::ui::GenerationWatcher;
+using hydra::ui::ReportOutOfDate;
 using hydra::ui::ViewedSong;
 using testwait::wait_until;
 
@@ -96,6 +98,40 @@ size_t seed_scanned_corpus(const ScratchPaths& paths) {
     REQUIRE(app->settings.profile() == scratch_settings().profile());
     save_engine_result(*app, scratch_chart_with_paths());
     return app->library_shown_count();
+}
+
+// Holds every scan started while it lives at its start, before it reads
+// anything, until release(). Declare it after the AppState, as ViewLatch is:
+// its destructor lets a held scan go, and the app's destructor joins it.
+struct HeldScan {
+    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
+    const ScopedHook seam{hydra::ui::set_scan_hold_for_test, [open = open] {
+                              wait_until([&open] { return open->load(); },
+                                         "the test to let the scan go on");
+                          }};
+    ~HeldScan() { release(); }
+    void release() { open->store(true); }
+};
+
+// Starts the scan the open asked for, as the main window's next frame does.
+void run_requested_scan(AppState& app) {
+    REQUIRE(app.request_scan);
+    app.request_scan = false;
+    app.start_scan();
+    REQUIRE(app.scan_job != nullptr);
+}
+
+void wait_scan_finished(const AppState& app) {
+    wait_until([&] { return !app.scan_running(); }, "the scan to finish");
+}
+
+// scratch_settings with `charts`' own folders as the chart folders, so a scan
+// reads only those.
+Settings settings_over(const std::vector<ChartLibraryEntry>& charts) {
+    Settings s = scratch_settings();
+    s.chartfolders.clear();
+    for (const ChartLibraryEntry& c : charts) s.chartfolders.push_back(c.rootfolder);
+    return s;
 }
 
 // The rows on screen, top to bottom, as chart files.
@@ -153,7 +189,7 @@ TEST_CASE("set_search narrows the library and the match count") {
     CHECK(app->library_shown_count() == all);
 }
 
-// A stars: value one past the most stars a path can earn (kMaxStars) is a
+// A stars: value one past the most stars a path can earn (kCloneHeroRules.star_icons) is a
 // filter that does not parse, so the search narrows nothing. The toolbar's
 // batch button names the whole library unless LibraryModel::narrowed says
 // otherwise (D48, Q15).
@@ -161,7 +197,7 @@ TEST_CASE("set_search: a filter that does not parse leaves the query empty") {
     ScratchPaths paths("appstate_badfilter");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
     const size_t all = app->library_shown_count();
-    app->set_search("stars:" + std::to_string(hydra::kMaxStars + 1));
+    app->set_search("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1));
     CHECK_FALSE(app->library.query().errors.empty());
     CHECK(app->library.query().empty());
     CHECK_FALSE(app->library.searching());
@@ -1262,6 +1298,7 @@ TEST_CASE("an AppState on a pre-2.2.0 library sets it aside, leaves one notice, 
         // Hydra starts this scan on its own, like the scan of an out-of-date
         // library, so it is the open's scan (D268).
         CHECK(app.scan_started_by_open);
+        CHECK(app.scan_for_older_version);
         // Once: a second close asks for nothing more.
         app.request_scan = false;
         app.startup_notice_closed();
@@ -1305,20 +1342,75 @@ TEST_CASE("the scan after the set-aside box says the library needs a scan when a
     remove_aside();
 }
 
-TEST_CASE("an AppState on a current library leaves no notice and asks for no scan") {
+// Every open scans, a current library's too. Its scan is not marked as an
+// older version's, so nothing says the library needs one.
+TEST_CASE("an AppState on a current library leaves no notice and asks for a scan") {
     ScratchPaths paths("appstate_nosetaside");
     REQUIRE(scratch_settings().save());  // chart folders that a scan could read
     seeded_store(paths.db).reset();
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
+    REQUIRE_FALSE(app.store->chart_library_out_of_date());
     CHECK(app.startup_notice().empty());
-    CHECK_FALSE(app.request_scan);
-    CHECK_FALSE(app.scan_started_by_open);
+    CHECK(app.request_scan);
+    CHECK(app.scan_started_by_open);
+    CHECK_FALSE(app.scan_for_older_version);
+    CHECK(app.status_message.empty());
+    // No box was up, so its close asks for nothing more.
+    app.request_scan = false;
     app.startup_notice_closed();
     CHECK_FALSE(app.request_scan);
     CHECK_FALSE(std::filesystem::exists(
         std::filesystem::u8path(hydra::store::set_aside_path(paths.db))));
+}
+
+// The open's scan is refused where a scan the user starts is.
+TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
+    ScratchPaths paths("appstate_opennoscan");
+    seeded_store(paths.db).reset();
+    SUBCASE("no chart folders") {
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        REQUIRE(app.settings.chartfolders.empty());
+        CHECK_FALSE(app.request_scan);
+        CHECK_FALSE(app.scan_started_by_open);
+        CHECK(app.scan_job == nullptr);
+        CHECK(app.status_message.empty());
+    }
+    SUBCASE("a settings file that cannot be read") {
+        const std::string bad = "chartfolder=" + corpus::root() + "\nsp_cap=abc\n";
+        testtemp::write_bytes(paths.ini, std::vector<uint8_t>(bad.begin(), bad.end()));
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        REQUIRE_FALSE(app.settings_error.empty());
+        CHECK_FALSE(app.request_scan);
+        CHECK_FALSE(app.scan_started_by_open);
+        CHECK(app.scan_job == nullptr);
+    }
+    // The library needs no scan, so the line says nothing was scanned, the
+    // sentence a scan the user starts gets.
+    SUBCASE("a chart folder that cannot be read") {
+        const std::string missing = testtemp::temp_path("appstate_opennoscan", "_nofolder");
+        REQUIRE_FALSE(std::filesystem::exists(std::filesystem::u8path(missing)));
+        Settings s = scratch_settings();
+        s.chartfolders.push_back(missing);
+        REQUIRE(s.save());
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+        REQUIRE_FALSE(app.store->chart_library_out_of_date());
+        CHECK_FALSE(app.request_scan);
+        CHECK_FALSE(app.scan_started_by_open);
+        CHECK_FALSE(app.scan_for_older_version);
+        CHECK(app.scan_job == nullptr);
+        CHECK(app.status_is_problem);
+        CHECK(app.status_message ==
+              hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
+        CHECK(app.library_shown_count() == static_cast<size_t>(kChartCount));
+    }
 }
 
 // ---- the scan on open of an out-of-date library -----------------------------
@@ -1350,10 +1442,11 @@ TEST_CASE("an AppState on a library scanned by an older Hydra asks for a scan, m
     CHECK(app.startup_notice().empty());
     CHECK(app.request_scan);
     CHECK(app.scan_started_by_open);
+    CHECK(app.scan_for_older_version);
     CHECK(app.status_message.empty());
 }
 
-TEST_CASE("an AppState on an empty library asks for no scan") {
+TEST_CASE("an AppState on an empty library asks for a scan, not as an older version's") {
     ScratchPaths paths("appstate_rescanempty");
     REQUIRE(scratch_settings().save());
     std::make_unique<RecordStore>(paths.db).reset();
@@ -1361,8 +1454,9 @@ TEST_CASE("an AppState on an empty library asks for no scan") {
     app.wait_store_open();
     REQUIRE(app.store_ready());
     CHECK(app.library.rows().empty());
-    CHECK_FALSE(app.request_scan);
-    CHECK_FALSE(app.scan_started_by_open);
+    CHECK(app.request_scan);
+    CHECK(app.scan_started_by_open);
+    CHECK_FALSE(app.scan_for_older_version);
 }
 
 // A cancelled scan writes nothing, so the library stays out of date and the
@@ -1373,19 +1467,21 @@ TEST_CASE("a cancelled scan on open leaves the library out of date; a finished o
     AppState app;
     app.wait_store_open();
     REQUIRE(app.request_scan);
-    app.request_scan = false;  // what the main window's next frame does
-
-    // Cancelled before it starts, so the cancel cannot lose a race with a scan
-    // that finishes first; the job checks the flag after reading the charts.
-    app.scan_job = std::make_unique<hydra::ui::ScanJob>(app.settings.chartfolders, *app.store);
-    app.scan_job->cancel();
-    app.scan_job->start();
-    wait_until([&] { return app.scan_job->snapshot().finished; }, "the cancelled scan to end");
+    // Cancelled while it is held at its start, so the cancel cannot lose a
+    // race with a scan that finishes first; the job checks the flag after
+    // reading the charts.
+    {
+        HeldScan held;
+        run_requested_scan(app);
+        app.scan_job->cancel();
+        held.release();
+        wait_scan_finished(app);
+    }
     CHECK(app.scan_job->snapshot().cancelled);
     CHECK(app.store->chart_library_out_of_date());
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
-    app.scan_job.reset();
+    CHECK(app.scan_job == nullptr);
 
     app.start_scan();
     REQUIRE(app.scan_job != nullptr);
@@ -1411,6 +1507,7 @@ TEST_CASE("a refused start_scan drops the open's mark so a later scan the user s
     app.start_scan();
     CHECK(app.scan_job == nullptr);
     CHECK_FALSE(app.scan_started_by_open);
+    CHECK_FALSE(app.scan_for_older_version);
 }
 
 // A scan over a folder it cannot list would drop that folder's charts and
@@ -1463,8 +1560,9 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
-    REQUIRE_FALSE(app.request_scan);  // a current library asks for no scan
-    REQUIRE(app.can_scan());          // so the toolbar's button stays on
+    REQUIRE_FALSE(app.request_scan);  // the open's own scan was refused
+    REQUIRE(app.can_scan());          // and the toolbar's button stays on
+    app.dismiss_status();             // the open's line, so the one below is the click's
     app.start_scan();
     CHECK(app.scan_job == nullptr);
     CHECK_FALSE(app.scan_started_by_open);
@@ -1474,6 +1572,356 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
     CHECK(app.store->record_count() == records_before);
+}
+
+// ---- a scan in the background ------------------------------------------------
+
+// While any scan runs, the library analysis and a second scan are turned
+// away; both come back once the scan is collected, with no click.
+TEST_CASE("a running scan turns away the library analysis and a second scan") {
+    ScratchPaths paths("appstate_scangates");
+    const ChartLibraryEntry song = corpus_chart("scan_gates");
+    const Settings settings = settings_over({song});
+    std::unique_ptr<AppState> app;
+    bool by_open = false;
+    SUBCASE("the open's own scan") {
+        by_open = true;
+        REQUIRE(settings.save());
+        app_with(paths, {song}, settings).reset();  // writes the library
+        app = std::make_unique<AppState>();
+        app->wait_store_open();
+        REQUIRE(app->store_ready());
+    }
+    SUBCASE("a scan started by hand") { app = app_with(paths, {song}, settings); }
+    REQUIRE(app->can_analyze());
+
+    HeldScan held;
+    if (by_open)
+        run_requested_scan(*app);
+    else
+        app->start_scan();
+    REQUIRE(app->scan_running());
+    CHECK(app->scan_started_by_open == by_open);
+
+    CHECK_FALSE(app->can_analyze());
+    app->start_batch(false);
+    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(app->batch_confirm_pending);
+
+    const hydra::ui::ScanJob* running = app->scan_job.get();
+    CHECK_FALSE(app->can_scan());
+    app->start_scan();
+    CHECK(app->scan_job.get() == running);
+    CHECK(app->status_message == AppState::kScanRunningStatus);
+    CHECK_FALSE(app->status_is_problem);  // news, which fades
+    CHECK(app->scan_started_by_open == by_open);  // the running scan keeps its mark
+
+    held.release();
+    wait_scan_finished(*app);
+    app->tick_library(0.0);
+    CHECK(app->scan_job == nullptr);
+    CHECK_FALSE(app->scan_started_by_open);
+    CHECK(app->can_analyze());
+    CHECK(app->can_scan());
+}
+
+namespace {
+
+// Waits for the running scan to end and ticks the library until it is
+// collected: the job is gone, a new scan may start, and last_scan says how
+// the old one ended.
+void collect_ended_scan(AppState& app) {
+    wait_scan_finished(app);
+    app.tick_library(0.0);
+    app.tick_library(0.0);
+    CHECK(app.scan_job == nullptr);
+    CHECK(app.can_scan());
+    REQUIRE(app.last_scan.has_value());
+}
+
+}  // namespace
+
+// Nothing on screen has to be clicked for a finished scan to be let go.
+TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
+    ScratchPaths paths("appstate_scancollect");
+    const ChartLibraryEntry song = corpus_chart("scan_collect");
+    std::unique_ptr<AppState> app = app_with(paths, {song}, settings_over({song}));
+    REQUIRE_FALSE(app->settings.is_rescan);
+
+    SUBCASE("a scan that found its chart") {
+        app->start_scan();
+        REQUIRE(app->scan_job != nullptr);
+        collect_ended_scan(*app);
+        CHECK(app->last_scan->finished);
+        CHECK_FALSE(app->last_scan->cancelled);
+        CHECK(app->last_scan->charts_found == 1);
+        CHECK(app->last_scan->errors.empty());
+        CHECK(app->settings.is_rescan);
+        CHECK(Settings::load_file(paths.ini).is_rescan);  // saved, not only set
+        // The next scan's start takes the old one's end off the screen.
+        app->start_scan();
+        CHECK_FALSE(app->last_scan.has_value());
+    }
+    SUBCASE("a scan with a problem keeps the problem") {
+        const std::runtime_error broke("scan broke");
+        const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&broke] { throw broke; });
+        app->start_scan();
+        REQUIRE(app->scan_job != nullptr);
+        collect_ended_scan(*app);
+        REQUIRE(app->last_scan->errors.size() == 1);
+        CHECK(app->last_scan->errors[0] == hydra::app::plain_error_line(broke));
+        CHECK(app->settings.is_rescan);
+    }
+    SUBCASE("a cancelled scan") {
+        HeldScan held;
+        app->start_scan();
+        REQUIRE(app->scan_job != nullptr);
+        app->scan_job->cancel();
+        held.release();
+        collect_ended_scan(*app);
+        CHECK(app->last_scan->cancelled);
+        CHECK_FALSE(app->settings.is_rescan);
+    }
+}
+
+// The open's scan saves as a manual one does: the result of a chart whose
+// file is gone goes with its row, and a listed chart's result stays.
+TEST_CASE("the open's scan drops a gone chart's result and keeps a listed chart's") {
+    ScratchPaths paths("appstate_scanpurge");
+    const ChartLibraryEntry kept = corpus_chart("scan_purge_kept");
+    const ChartLibraryEntry gone = corpus_chart("scan_purge_gone", /*extra_note=*/true);
+    REQUIRE(kept.md5 != gone.md5);
+    const Settings settings = settings_over({kept, gone});
+    REQUIRE(settings.save());
+    {
+        std::unique_ptr<AppState> seed = app_with(paths, {kept, gone}, settings);
+        for (const ChartLibraryEntry& chart : {kept, gone})
+            save_engine_result(*seed, corpus::ChartWithPaths{
+                                          chart.notespath,
+                                          hydra::app::analyze_chart_file(
+                                              chart.notespath, settings.to_analysis_settings())});
+    }
+    // The folder stays, so the scan is not refused.
+    std::filesystem::remove(std::filesystem::u8path(gone.notespath));
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    const hydra::store::Profile profile = app.settings.profile();
+    const hydra::store::RecordLookup before = app.store->lookup_one(kept.md5, profile);
+    REQUIRE(before.status == RecordStatus::Ready);
+    REQUIRE(app.store->lookup_one(gone.md5, profile).status == RecordStatus::Ready);
+
+    run_requested_scan(app);
+    wait_scan_finished(app);
+    app.tick_library(0.0);
+    CHECK(app.library_shown_count() == 1);
+    CHECK(row_of(app, kept.md5).status == RecordStatus::Ready);
+    CHECK(app.store->lookup_one(gone.md5, profile).status == RecordStatus::NotAnalyzed);
+    const hydra::store::RecordLookup after = app.store->lookup_one(kept.md5, profile);
+    REQUIRE(after.status == RecordStatus::Ready);
+    CHECK(after.record == before.record);
+}
+
+namespace {
+
+// Runs one scan from its start until it is collected.
+void scan_to_end(AppState& app) {
+    app.start_scan();
+    REQUIRE(app.scan_job != nullptr);
+    collect_ended_scan(app);
+    REQUIRE(app.last_scan->errors.empty());
+}
+
+// An AppState whose library is its own scan of `charts`, each with a stored
+// result, and a current path report built from them.
+std::unique_ptr<AppState> app_with_report(const ScratchPaths& paths,
+                                          const std::vector<ChartLibraryEntry>& charts) {
+    std::unique_ptr<AppState> app = app_with(paths, charts, settings_over(charts));
+    scan_to_end(*app);
+    for (const ChartLibraryEntry& chart : charts) {
+        click(*app, chart);
+        REQUIRE(app->viewed.ready());
+    }
+    app->request_path_report();
+    finish_path_report(*app);
+    REQUIRE(app->path_report.result != nullptr);
+    REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
+    return app;
+}
+
+}  // namespace
+
+// Every open scans, so a scan marks a report in memory only when it changed
+// something the report shows. The comparison is marked with the path report.
+TEST_CASE("a scan marks the reports out of date only when it changes what they show") {
+    ScratchPaths paths("appstate_scanmarks");
+    const ChartLibraryEntry kept = corpus_chart("scan_marks_kept");
+    const ChartLibraryEntry other = corpus_chart("scan_marks_other", /*extra_note=*/true);
+    REQUIRE(kept.md5 != other.md5);
+    std::unique_ptr<AppState> app = app_with_report(paths, {kept, other});
+    // Only its presence counts here: a real one needs dmleaderboards.
+    app->dm_report.result = std::make_shared<const hydra::app::dm_report::GeneratedDmReport>();
+    REQUIRE(app->dm_report.out_of_date == ReportOutOfDate::None);
+
+    ReportOutOfDate expected = ReportOutOfDate::Library;
+    size_t rows = 2;
+    SUBCASE("the same library") { expected = ReportOutOfDate::None; }
+    SUBCASE("the same library in another order") {
+        std::reverse(app->settings.chartfolders.begin(), app->settings.chartfolders.end());
+        expected = ReportOutOfDate::None;
+    }
+    SUBCASE("a chart added") {
+        // A copy of a listed chart: the path report counts copies.
+        app->settings.chartfolders.push_back(corpus_chart("scan_marks_added").rootfolder);
+        rows = 3;
+    }
+    SUBCASE("a chart removed") {
+        std::filesystem::remove(std::filesystem::u8path(other.notespath));
+        rows = 1;
+    }
+    SUBCASE("a chart renamed in its song.ini") {
+        const std::string folder =
+            std::filesystem::u8path(other.notespath).parent_path().u8string();
+        audiochart::write_text_file(folder + "\\song.ini", "[song]\nname = Another name\n");
+    }
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == rows);
+    CHECK(app->path_report.out_of_date == expected);
+    CHECK(app->dm_report.out_of_date == expected);
+    // No batch finished, so neither window names a time.
+    CHECK_FALSE(app->path_report.batch_finished.has_value());
+    CHECK_FALSE(app->dm_report.batch_finished.has_value());
+}
+
+TEST_CASE("a scan with no report in memory marks nothing") {
+    ScratchPaths paths("appstate_scanmarksnone");
+    const ChartLibraryEntry song = corpus_chart("scan_marks_none");
+    std::unique_ptr<AppState> app = app_with(paths, {}, settings_over({song}));
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == 1);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::None);
+    CHECK(app->dm_report.out_of_date == ReportOutOfDate::None);
+}
+
+// The build may have read the rows before the scan replaced them, so its
+// report starts out of date.
+TEST_CASE("a scan that changes the library during a report build leaves it out of date") {
+    ScratchPaths paths("appstate_scanmarksbuild");
+    const ChartLibraryEntry song = corpus_chart("scan_marks_build");
+    std::atomic<bool> release{false};  // before the AppState, whose end joins the build
+    std::unique_ptr<AppState> app = app_with_report(paths, {song});
+    {
+        const ScopedHook hold(hydra::ui::set_report_hold_for_test, [&release] {
+            wait_until([&release] { return release.load(); }, "the test to release the report");
+        });
+        app->request_path_report();
+    }
+    REQUIRE(app->path_report_build() == hydra::ui::ReportBuild::Building);
+    app->settings.chartfolders.push_back(
+        corpus_chart("scan_marks_build_added", /*extra_note=*/true).rootfolder);
+    scan_to_end(*app);
+    REQUIRE(app->library.rows().size() == 2);
+    release = true;
+    finish_path_report(*app);
+    REQUIRE(app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
+}
+
+// The window names a batch's time only for the change that batch made: a
+// later scan's change drops it.
+TEST_CASE("a scan's change after a batch's names no batch") {
+    ScratchPaths paths("appstate_scanafterbatch");
+    const ChartLibraryEntry song = corpus_chart("scan_after_batch");
+    std::unique_ptr<AppState> app = app_with_report(paths, {song});
+    run_redo_batch_over(*app, app->library_row_at(0).title);
+    app->update_background_jobs();
+    REQUIRE(app->path_report.batch_finished.has_value());
+    finish_path_report(*app);  // the batch's own report
+    REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
+
+    app->settings.chartfolders.push_back(
+        corpus_chart("scan_after_batch_added", /*extra_note=*/true).rootfolder);
+    scan_to_end(*app);
+    CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
+    CHECK_FALSE(app->path_report.batch_finished.has_value());
+}
+
+// A song can be opened while a scan runs. The result its click stores is
+// still there after the scan replaces the library's rows.
+TEST_CASE("a click's result stored while a scan runs survives the scan's save") {
+    ScratchPaths paths("appstate_scanclickresult");
+    const ChartLibraryEntry song = corpus_chart("scan_click_result");
+    std::unique_ptr<AppState> app = app_with(paths, {song}, settings_over({song}));
+    const hydra::store::Profile profile = app->settings.profile();
+    REQUIRE(app->store->lookup_one(song.md5, profile).status == RecordStatus::NotAnalyzed);
+
+    HeldScan held;
+    app->start_scan();
+    REQUIRE(app->scan_running());
+    click(*app, song);
+    REQUIRE(app->viewed.ready());
+    const hydra::store::RecordLookup stored = app->store->lookup_one(song.md5, profile);
+    REQUIRE(stored.status == RecordStatus::Ready);
+    REQUIRE(app->scan_running());  // the result landed before the scan's save
+
+    held.release();
+    wait_scan_finished(*app);
+    app->tick_library(0.0);
+    REQUIRE(app->last_scan.has_value());
+    REQUIRE(app->last_scan->errors.empty());
+    const hydra::store::RecordLookup after = app->store->lookup_one(song.md5, profile);
+    REQUIRE(after.status == RecordStatus::Ready);
+    CHECK(after.record == stored.record);
+    CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
+}
+
+// The path report's question, asked while a scan runs, is asked again over
+// the rows the scan wrote, so neither it nor its batch holds a chart the scan
+// dropped.
+TEST_CASE("a path report question asked during a scan is planned again when the scan ends") {
+    ScratchPaths paths("appstate_scanreport");
+    const ChartLibraryEntry kept = corpus_chart("scan_report_kept");
+    const ChartLibraryEntry gone = corpus_chart("scan_report_gone", /*extra_note=*/true);
+    REQUIRE(kept.md5 != gone.md5);
+    std::unique_ptr<AppState> app = app_with(paths, {kept, gone}, settings_over({kept, gone}));
+    app->report_confirm_above = 0;  // any row to run asks
+    std::filesystem::remove(std::filesystem::u8path(gone.notespath));
+    const auto plans = [](const hydra::app::BatchPlan& plan, const ChartLibraryEntry& chart) {
+        return std::any_of(plan.todo.begin(), plan.todo.end(),
+                           [&](const ChartLibraryEntry& e) { return e.md5 == chart.md5; });
+    };
+
+    HeldScan held;
+    app->start_scan();
+    REQUIRE(app->scan_running());
+    app->show_path_report();
+    REQUIRE(app->path_report_awaits_confirm());
+    REQUIRE(plans(app->batch_plan, gone));  // the rows before the scan
+    // Its Analyze runs nothing while the scan runs, and the window still asks.
+    app->start_path_report_batch();
+    CHECK(app->batch_job == nullptr);
+    REQUIRE(app->path_report_awaits_confirm());
+
+    held.release();
+    wait_scan_finished(*app);
+    app->tick_library(0.0);
+    REQUIRE(app->path_report_awaits_confirm());
+    CHECK(plans(app->batch_plan, kept));
+    CHECK_FALSE(plans(app->batch_plan, gone));
+    CHECK_FALSE(plans(app->batch_redo_plan, gone));
+
+    app->start_path_report_batch();
+    REQUIRE(app->batch_job != nullptr);
+    wait_batch_finished(*app);
+    const hydra::ui::BatchJob::Snapshot run = app->batch_job->snapshot();
+    CHECK(run.total == 1);
+    CHECK(run.analyzed == 1);
+    CHECK(run.failed == 0);  // the gone chart's file would fail
+    // The question kept its cause: an opening's report.
+    app->update_background_jobs();
+    finish_path_report(*app);
+    CHECK(app->path_report.built_on_open);
 }
 
 TEST_CASE("the startup screen's line names what the open is doing") {

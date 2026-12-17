@@ -12,6 +12,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "ui/app_shell.h"
 
@@ -20,11 +21,12 @@ namespace hydra::ui {
 namespace {
 
 // The library pane: heading, search box, chips and table (library_table.cpp),
-// or the empty-library message when nothing is scanned yet.
+// or the empty-library message, if there is one to show, when it has no rows.
 void render_library_pane(AppState& app) {
     detail::render_library(app);
-    if (app.library.rows().empty())
-        ImGui::TextUnformatted(detail::empty_library_message(app.settings));
+    if (!app.library.rows().empty()) return;
+    const std::string message = detail::empty_library_message(app.settings, app.scan_coming());
+    if (!message.empty()) ImGui::TextUnformatted(message.c_str());
 }
 
 // The library and, when a song is open, the song panel beside it. The
@@ -80,6 +82,10 @@ void render_library_and_panel(AppState& app) {
     if (library_shown) {
         render_library_pane(app);
         ImGui::EndChild();
+    } else {
+        // The pane's own tick (render_library): with the library hidden, a
+        // finished scan is still collected.
+        app.tick_library(ImGui::GetTime());
     }
 
     if (panel) {
@@ -182,27 +188,29 @@ void render_main_window(AppState& app) {
     if (!app.dm_picker_open && app.dm_fetch_job && app.dm_fetch_job->finished())
         app.dm_fetch_job.reset();
 
-    // The song panel's "Rescan library" and the Song folders' "Scan now"
-    // land here: the scan modal belongs to this window, so the scan has to
-    // start from its frame. start_scan may refuse (see AppState::start_scan),
-    // and then there is no modal to open.
+    // Every scan but the toolbar button's lands here (AppState::request_scan).
+    // start_scan may refuse, and says why itself.
     if (app.request_scan) {
         app.request_scan = false;
         app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(detail::scan_modal_id(app.game_mode()));
     }
 
     // The version bar is the window's first row, above the toolbar.
     detail::render_version_bar(app);
     detail::render_actions_row(app);
-    // The batch strips sit between the toolbar and the library (the Batch
-    // mockup).
+    // The scan and batch strips sit between the toolbar and the library (the
+    // Batch mockup).
+    detail::render_scan_strip(app);
+    detail::render_scan_done(app);
     detail::render_batch_strip(app);
     detail::render_batch_done(app);
+    // The library pane's tick collects a finished scan (AppState::collect_scan),
+    // so a job that goes inside this call is one that just ended.
+    const bool had_scan = app.scan_job != nullptr;
     render_library_and_panel(app);
+    if (had_scan && !app.scan_job) detail::announce_finished_scan(app);
     render_store_open_box(app, box_top, box_room);
 
-    if (app.scan_job) detail::render_scan_modal(app);
     detail::render_batch_confirm(app);
     if (app.dm_picker_open) detail::render_dm_picker_modal(app);
 

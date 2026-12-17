@@ -242,6 +242,12 @@ struct ScanProgress {
     std::vector<std::string> errors;
     bool cancelled = false;
     bool finished = false;
+    // Seconds since the scan started, as of the snapshot.
+    double elapsed_s = 0.0;
+    // Seconds left of the charts to read
+    // (app::TimeLeftClock::over_last_second). Empty outside Reading, and
+    // while the rate is not known.
+    std::optional<double> time_left_s;
 };
 
 // A cancelled scan writes nothing: the previous library stays as-is.
@@ -272,12 +278,17 @@ private:
     store::RecordStore& store_;
     std::function<void()> hold_;  // set_scan_hold_for_test's hook, taken at construction
 
+    // When start() ran, on the steady clock; empty before it. Set before the
+    // thread starts, then read-only.
+    std::optional<double> started_s_;
+
     mutable std::mutex mu_;
-    ScanProgress progress_;
+    ScanProgress progress_;  // elapsed_s and time_left_s are snapshot()'s to fill
+    mutable app::TimeLeftClock time_left_ = app::TimeLeftClock::over_last_second();
 };
 
 // Test seam: when set, every scan job built from now on calls this on its own
-// thread before it reads anything, so a test can make a scan throw. An empty
+// thread before it reads anything, so a test can hold a scan or make it throw. An empty
 // hook clears it. Only tests set it.
 void set_scan_hold_for_test(std::function<void()> hold);
 

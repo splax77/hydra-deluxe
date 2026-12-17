@@ -186,7 +186,7 @@ void test_pacing_job_inside_one_frame(ImGuiTestContext* ctx) {
     };
     ctx->Yield(4);
     h.hooks.draw_frame = plain;
-    IM_CHECK(h.app->scan_job != nullptr);
+    IM_CHECK(h.app->last_scan.has_value());  // the scan ran and was collected
     IM_CHECK(scan_frame.has_value());
     IM_CHECK_GT(run.frames.size(), *scan_frame + 1);
     const PacedFrame& started = run.frames[*scan_frame];

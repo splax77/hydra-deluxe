@@ -276,7 +276,10 @@ void test_preview_controls(ImGuiTestContext* ctx) {
     // And the stars the details header shows for that path (path_stars), with
     // the next-star line gone only at the most there are.
     IM_CHECK_EQ_NO_RET(end.stars, hydra::path_stars(*shown));
-    IM_CHECK_EQ_NO_RET(end.next_star.empty(), end.stars == hydra::kMaxStars);
+    IM_CHECK_EQ_NO_RET(end.next_star.empty(), end.stars == hydra::kCloneHeroRules.star_count);
+    // Clone Hero's row has a star for each, and never turns gold.
+    IM_CHECK_EQ_NO_RET(end.star_icons, hydra::kCloneHeroRules.star_count);
+    IM_CHECK_NO_RET(!end.gold_stars);
 
     // Jumps of the panel's size (kJumpMs), clamped to 0 and to where playback
     // stops (playback_end_ms, the song's length). The audio's own length
@@ -778,17 +781,6 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(early_checked);
     IM_CHECK_NO_RET(late_checked);
 }
-
-// Sets the harness display width for one test and puts it back however the
-// test ends, so a failed check cannot leave later tests on a narrow display.
-struct DisplayWidth {
-    Harness& h;
-    int saved;
-    DisplayWidth(Harness& harness_, int width) : h(harness_), saved(harness_.width) {
-        h.width = width;
-    }
-    ~DisplayWidth() { h.width = saved; }
-};
 
 // The Preview's text boxes shrink to sit beside the highway in a narrow
 // panel and keep their size in a wide one. The song panel shares the window
