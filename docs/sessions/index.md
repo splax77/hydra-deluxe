@@ -671,7 +671,7 @@
 - 2026-12-04 26f26df0 Release 3.5.0 (2026-12-04) | release, installer, docs | Hydra Deluxe 3.5.0 was published as GitHub's latest release, and the v3.5.0 tag points at main's tip, 9653429ac. [stale]
 - 2026-12-05 e905fee9 File path display only on search (2026-12-05) | library-row, library-search, selection-scroll, review, tests, agents | The session ended with both fixes merged on main and the Selection scroll entry in CONTEXT.md rewritten, at 15:42 UTC. [stale]
 - 2026-12-05 39308264 CI run failure (2026-12-05) | ci, tests, performance, agents, review | The session ended at 22:18 UTC with its fixes pushed to GitHub's main, after the user approved each push. [stale]
-- 2026-12-06 2ceb2847 Release 3.5.1 (2026-12-06) | release, installer, review, memory | Hydra Deluxe 3.5.1 was published as the latest GitHub release, with its tag on main's tip.
+- 2026-12-06 2ceb2847 Release 3.5.1 (2026-12-06) | release, installer, review, memory | Hydra Deluxe 3.5.1 was published as the latest GitHub release, with its tag on main's tip. [stale]
 - 2026-12-09 6ffe6366 Clone Hero guitar vs drum hit window (2026-12-09) | clone-hero, timing-step, squeeze, docs | The session ended after the exact-math answer, with the guitar findings and the page 03 corrections committed on main and not pushed.
 - 2026-12-09 3154dc23 Dynamic drum hit window graphs (2026-12-09) | clone-hero, timing-step | The session ended after both graphs were drawn in chat, with no files edited and nothing committed.
 - 2026-12-11 0a8e0b16 Chaotropic entry in songs folder (2026-12-11) | library, scan, library-row, chart | The session ended with the fix merged into main as 82b4bd75f, after the whole test suite passed. [stale]
@@ -699,9 +699,10 @@
 - 2026-12-14 ce88d7a4 Random text above activation list (2026-12-14) | path, measure, release, tests | Release 3.6.1 was published on GitHub, with the Paths tab's end label back under the timeline's right end. [stale]
 - 2026-12-14 2a1bdb5f Marigold by periphery disco flip (2026-12-14) | disco-flip, clone-hero, fill-rule, release, installer, review | The session ended with Hydra 3.6.2 published on GitHub, with disco markers read by the Clone Hero 1.1 rule by default and by the 1.0 rule under the 1.0 rules setting. [stale]
 - 2026-12-14 093e008e Preview flickering on setting changes (2026-12-14) | preview, result-status, release, planning, agents | Ended with release 3.6.4 published, after the Preview fix and the Stage Tour stamp fix were merged to main. The 95 saved Stage Tour results read Stale once.
-- 2026-12-15 012cf5ce Floating-point loop performance analysis (2026-12-15) | performance, planning, agents, chart-reading, library, batch-counts | Ended with the speed fixes merged into main and main pushed to GitHub, with the memory question left open for a handoff.
+- 2026-12-15 012cf5ce Floating-point loop performance analysis (2026-12-15) | performance, planning, agents, chart-reading, library, batch-counts | Ended with the speed fixes merged into main and main pushed to GitHub, with the memory question left open for a handoff. [stale]
 - 2026-12-15 3592fd8e Python hook blocking scratchpad script (2026-12-15) | hooks, agents, review | The session ended with the refusal message changed and merged into hooks main (d7edd4e), after one reviewer signed off with no findings. The hook's rules did not change.
-- 2026-12-15 a87e116c Stop counting charts whose files were deleted (2026-12-15) | library, scan, analyze, result-status, batch-counts | The session ended on the user's stop order, with a handoff for the plan committed on branch plan/gone-charts and not pushed. The hash is not recorded here. No Hydra code changed.
+- 2026-12-15 a87e116c Stop counting charts whose files were deleted (2026-12-15) | library, scan, analyze, result-status, batch-counts | The session ended on the user's stop order, with a handoff for the plan committed on branch plan/gone-charts and not pushed. The hash is not recorded here. No Hydra code changed. [stale]
+- 2026-12-16 ab05cf28 Best all 0 dropdown option (2026-12-16) | all-0-path, preview, path, tests, review, agents | The Preview's Showing dropdown now opens tall enough to show every path, in both Clone Hero and Stage Tour, and was merged into main as 740caad7f; it was not pushed.
 
 ## Proposed tags
 
