@@ -34,9 +34,9 @@ tasks. With one file per area, two agents adding rows for different owners
 never touch the same file.
 
 Rows went silently vacuous, meaning they still passed but checked nothing. A
-row without owner lines only ever says "nothing else may say this", so it kept
-passing after its owner was renamed or deleted. 173 of the 357 rows had no
-guard against that.
+row that names no place in its owner only ever says "nothing else may say
+this", so it kept passing after its owner was renamed or deleted. 173 of the
+357 rows had no guard against that.
 
 The baselines never shrank. They were meant to: each entry is a known copy
 parked until a fix removes it. But all four known copies were still there,
@@ -91,7 +91,7 @@ field quietly.
 | exempt | optional | Files whose matches answer a different question, each with the reason. |
 | must_match | optional | Example lines the row must flag. |
 | must_not_match | optional | Example lines the row must not flag. |
-| owner_lines | optional | The owner's own lines that answer the question, each of which must still match. |
+| owner_names | optional | The named places in the owner that may answer the question: a function, a constant or a test case. Each must still exist in its file. |
 | scope | optional | The folders or single files the row reads, when not the default. |
 | scan_comments | optional | Set when comments must not use the spelling either. |
 | language | optional | "py" for a row that reads Python files; left out for C++. |
@@ -99,7 +99,7 @@ field quietly.
 
 The regular expressions need their backslashes doubled in JSON. A slip there
 fails at once: the self-test "single-owner rules match their own examples"
-checks every example line, and checks that every example and owner line holds
+checks every example line, and checks that every must-match example holds
 the row's anchor (`anchor_misses`).
 
 A row that fails names its rules file at the end of the message, so the fixer
