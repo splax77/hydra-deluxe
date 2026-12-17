@@ -1529,10 +1529,10 @@ TEST_CASE("run_batch: a group closes at kSaveGroupSize charts, and not before wh
     constexpr int kGroup = hydra::store::kSaveGroupSize;
     // Two full groups, then one chart on its own.
     constexpr int kCharts = 2 * kGroup + 1;
-    // One real chart's record for every item, without the parsed song, which
-    // run_batch does not read.
-    AnalysisResult real;
-    real.record = analyze_chart_file(corpus::first_chart_with_notes(), {}).record;
+    // One real chart's record for every item, beside an empty song: run_batch
+    // does not read the parsed one, so it is not copied for each item.
+    const AnalysisResult real{analyze_chart_file(corpus::first_chart_with_notes(), {}).record,
+                              hydra::Song(192)};
     BatchCallbacks callbacks = real_result_callbacks(real);
     BatchRun run;
     run.profile.chartmode = "group-size-test";
