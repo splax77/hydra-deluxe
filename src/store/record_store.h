@@ -771,8 +771,10 @@ public:
     // 3). While it lives the saving connection folds nothing in itself: a
     // thread with a connection of its own does, each time the WAL log has
     // grown by kBatchWalAutocheckpointPages (BatchCheckpoints in
-    // record_store.cpp), so a save never waits for a checkpoint. When it
-    // ends, that thread ends, one checkpoint writes every result into the
+    // record_store.cpp), so a save never waits for a checkpoint. The saving
+    // connection also waits out a lock another connection holds for a moment
+    // (kBusyTimeoutMs in record_store.cpp). When it ends, that thread ends,
+    // the wait ends, one checkpoint writes every result into the
     // file and empties the log, and SQLite's own threshold comes back. A
     // store with no file has no log, so the guard does nothing for it.
     class BatchWrites {

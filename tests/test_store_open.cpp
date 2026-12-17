@@ -14,6 +14,7 @@
 
 #include <sqlite3.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -27,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1802,6 +1804,45 @@ TEST_CASE("the batch guard moves the checkpoints to its own thread and truncates
         CHECK(std::filesystem::file_size(wal) == 0);
         CHECK(store.wal_autocheckpoint_for_test() == sqlite_default);
         CHECK(store.record_count() == 1);
+    }
+    std::remove(path.c_str());
+}
+
+TEST_CASE("a save during a batch waits out a lock another connection holds for a moment") {
+    // The batch's checkpoint connection holds the write lock for a moment when
+    // it re-reads the log's header; any other connection's write lock is the
+    // same to the saving connection.
+    const std::string path = testtemp::temp_path("batch_save_waits", ".db");
+    std::remove(path.c_str());
+    {
+        RecordStore store(path);
+        sqlite3* holder = nullptr;
+        REQUIRE(sqlite3_open(path.c_str(), &holder) == SQLITE_OK);
+        // Takes the write lock, and gives it up a moment after the save starts.
+        const auto hold_for_a_moment = [&] {
+            REQUIRE(sqlite3_exec(holder, "BEGIN IMMEDIATE; DELETE FROM meta WHERE key = 'none';",
+                                 nullptr, nullptr, nullptr) == SQLITE_OK);
+            return std::thread([holder] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                sqlite3_exec(holder, "ROLLBACK", nullptr, nullptr, nullptr);
+            });
+        };
+        const auto save_one = [&] {
+            store.save(prepare_record("w", Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
+        };
+        {
+            const RecordStore::BatchWrites batch(store);
+            std::thread release = hold_for_a_moment();
+            CHECK_NOTHROW(save_one());
+            release.join();
+        }
+        CHECK(store.record_count() == 1);
+        // The batch's end takes the wait away: a lock held then fails a save
+        // at once, as it did before the batch.
+        std::thread release = hold_for_a_moment();
+        CHECK_THROWS_AS(save_one(), KindedError);
+        release.join();
+        sqlite3_close(holder);
     }
     std::remove(path.c_str());
 }

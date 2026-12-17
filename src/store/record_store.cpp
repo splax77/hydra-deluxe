@@ -853,19 +853,22 @@ struct CloseDb {
 };
 using OwnedDb = std::unique_ptr<sqlite3, CloseDb>;
 
-// How long a connection open_beside opened waits for a lock on the file
-// before its call fails. A new connection's first read can meet a lock
-// another connection holds for a moment (several readers opening at once, or
-// a checkpoint), which normally clears within milliseconds; without a wait
-// SQLite fails that read at once with "database is locked". Two seconds is
+// How long a connection waits for a lock on the file before its call fails,
+// when it is one open_beside opened or the store's own connection while a
+// BatchWrites guard lives. A first read on a new connection can meet a lock
+// another connection holds for a moment (several readers opening at once, a
+// checkpoint, or a read of the log's shared header that SQLite repeats under
+// the write lock), which normally clears within milliseconds; without a wait
+// SQLite fails that call at once with "database is locked". Two seconds is
 // far past such a lock, and short enough that a lock that never clears
-// still fails the read soon, and says so, as any failed read does. The
-// store's own read-write connection sets no wait: its writes rely on failing
-// fast when another connection holds the write lock (drop_empty_profiles).
-constexpr int kReaderBusyTimeoutMs = 2000;
+// still fails the call soon, and says so, as any failed call does. The
+// store's own read-write connection waits only under a BatchWrites guard;
+// otherwise its writes rely on failing fast when another connection holds
+// the write lock (drop_empty_profiles).
+constexpr int kBusyTimeoutMs = 2000;
 
 // Opens `path`, the store's file (shared_file_path), on a connection beside
-// the writer's, waiting up to kReaderBusyTimeoutMs for a lock. A failed open
+// the writer's, waiting up to kBusyTimeoutMs for a lock. A failed open
 // throws KindedError(failure), worded with `what` and SQLite's own message.
 OwnedDb open_beside(const std::string& path, int flags, ErrorKind failure, const char* what) {
     sqlite3* db = nullptr;
@@ -874,7 +877,7 @@ OwnedDb open_beside(const std::string& path, int flags, ErrorKind failure, const
     if (rc != SQLITE_OK)
         throw KindedError(failure, std::string("opening ") + what + " failed: " +
                                        (db ? sqlite3_errmsg(db) : "unknown error"));
-    sqlite3_busy_timeout(db, kReaderBusyTimeoutMs);
+    sqlite3_busy_timeout(db, kBusyTimeoutMs);
     return owned;
 }
 
@@ -1425,6 +1428,10 @@ RecordStore::BatchWrites::BatchWrites(RecordStore& store) : store_(store) {
     // connection's own automatic checkpoint off.
     sqlite3_wal_hook(store_.writer_.db, &BatchCheckpoints::on_commit,
                      store_.batch_checkpoints_.get());
+    // The checkpoint connection's reads of the log's shared header can hold
+    // the write lock for a moment, which would fail a save that begins then.
+    // The wait ends in ~BatchWrites, before its checkpoint.
+    sqlite3_busy_timeout(store_.writer_.db, kBusyTimeoutMs);
 }
 
 RecordStore::BatchWrites::~BatchWrites() {
@@ -1432,8 +1439,12 @@ RecordStore::BatchWrites::~BatchWrites() {
     // SQLite's own default threshold (D86 item 3). It replaces the callback,
     // so nothing calls the checkpoints object once it is gone. A store closed
     // under the guard has no connection left to set.
-    if (store_.writer_.db)
+    if (store_.writer_.db) {
         sqlite3_wal_autocheckpoint(store_.writer_.db, kSqliteWalAutocheckpointPages);
+        // No wait again, so the checkpoint below never waits on a reader it
+        // passes by today.
+        sqlite3_busy_timeout(store_.writer_.db, 0);
+    }
     // Ends the checkpoint thread and closes its connection first, so the
     // checkpoint below never finds another one holding SQLite's checkpoint
     // lock.
@@ -2461,7 +2472,7 @@ std::vector<ChartLibraryEntry> RecordStore::read_chart_library_on_threads(
     // The store's own connection stays open all the while, so the new
     // connections find the WAL index built and never race to rebuild it. A
     // lock a new connection's first read still meets for a moment is waited
-    // out in open_reader (kReaderBusyTimeoutMs), not failed at once.
+    // out in open_beside (kBusyTimeoutMs), not failed at once.
     const int fail_at = fail_chart_list_reader_open_for_test_;
     fail_chart_list_reader_open_for_test_ = 0;
     std::vector<OwnedDb> readers;
