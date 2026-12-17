@@ -258,9 +258,11 @@ void test_pacing_hidden_preview_load(ImGuiTestContext* ctx) {
 // dmleaderboards comparison shows while it builds: a frame every time while
 // either shows. The bar sits in a window of its own, nothing in the main
 // window moves beside it, and a pacer told nothing about jobs keeps drawing
-// for it too, so it fails if the picture comparison leaves the report window
-// out. Headless, ImGui draws both windows into one viewport, so this does not
-// see a comparison that leaves out the OS windows beside the main one.
+// for it too, so it fails if the picture comparison does not see the bar's
+// drawing. Headless, ImGui has no platform backend and draws both windows into
+// one viewport, so this does not see a comparison that leaves out the OS
+// windows beside the main one (frame_pacing.cpp, append_picture, walks every
+// viewport).
 void test_pacing_moving_pictures(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     scan_small_library(ctx);
