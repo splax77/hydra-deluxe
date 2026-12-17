@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/allocator.h"
 #include "app/config.h"
 #include "app/launch.h"  // read_path_builder_args
 #include "app/user_messages.h"
@@ -122,6 +123,7 @@ int main()
     // Draws a frame only when something changes, and waits otherwise
     // (ui/frame_pacing.h).
     hydra::ui::FramePacer pacer;
+    const std::optional<double> memory_delay = hydra::app::freed_memory_delay_seconds();
     bool message = false;  // one arrived since the last decision
     while (hydra::ui::pump_messages(&message))
     {
@@ -140,9 +142,12 @@ int main()
 
         hydra::ui::FrameSignals signals = app->frame_signals();
         signals.message = std::exchange(message, false);
+        signals.return_memory_after = memory_delay;
         const hydra::ui::FrameDecision next = pacer.decide(signals, pacer.now());
         if (!next.draw)
         {
+            if (next.return_memory)
+                hydra::app::return_freed_memory();
             message = hydra::ui::wait_for_message(next.wait_ms);
             continue;
         }

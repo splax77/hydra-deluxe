@@ -176,12 +176,28 @@ FrameDecision FramePacer::decide(const FrameSignals& signals, double at) {
     const bool due = d.deadline && *d.deadline <= at;
     // A job's own flag says finished before any frame has collected it, so the
     // frame after a busy decision is drawn for the job too.
-    const bool woken = signals.message || busy || was_busy_ || job_started || uncovered || due ||
-                       imgui_pending_;
+    const bool happened = signals.message || busy || was_busy_ || job_started || uncovered ||
+                          imgui_pending_;
+    const bool woken = happened || due;
     d.draw = woken || was_woken_ || picture_changed_;
-    if (!d.draw && d.deadline) {
-        const double left_ms = std::ceil((*d.deadline - at) * 1000.0);
-        // A signed 32-bit count of milliseconds is 24 days, past any deadline
+
+    if (happened || !quiet_from_) {
+        quiet_from_ = at;
+        memory_returned_ = false;
+    }
+    std::optional<double> wake = d.deadline;
+    if (!d.draw && signals.return_memory_after && !memory_returned_) {
+        const double return_at = *quiet_from_ + *signals.return_memory_after;
+        if (return_at <= at) {
+            d.return_memory = true;
+            memory_returned_ = true;
+        } else if (!wake || return_at < *wake) {
+            wake = return_at;
+        }
+    }
+    if (!d.draw && wake) {
+        const double left_ms = std::ceil((*wake - at) * 1000.0);
+        // A signed 32-bit count of milliseconds is 24 days, past any time
         // here, and stays clear of Windows' "forever" (INFINITE).
         d.wait_ms = static_cast<uint32_t>(
             std::min(left_ms, static_cast<double>(std::numeric_limits<int32_t>::max())));

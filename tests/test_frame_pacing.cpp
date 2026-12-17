@@ -8,6 +8,8 @@
 
 #include "headless_imgui_fixture.h"
 
+#include <vector>
+
 using namespace hydra::ui;
 
 namespace {
@@ -35,6 +37,34 @@ bool settle(FramePacer& pacer, const FrameSignals& signals = {}) {
         if (!pacer.decide(signals, ImGui::GetTime()).draw) return true;
     }
     return false;
+}
+
+// Made-up times for the memory hand-back: when the last thing happened, and
+// the quiet seconds asked for.
+constexpr double kStart = 100.0;
+constexpr double kDelay = 5.0;
+
+// Draws the same picture at `at` until the pacer waits, and returns the
+// decision to wait. No decision to draw may hand memory back.
+FrameDecision draw_until_wait(FramePacer& pacer, const FrameSignals& s, double at) {
+    FrameDecision d;
+    for (int frame = 0; frame < 10 && d.draw; ++frame) {
+        draw_two_windows(pacer);
+        d = pacer.decide(s, at);
+        CHECK_FALSE((d.draw && d.return_memory));
+    }
+    REQUIRE_FALSE(d.draw);
+    return d;
+}
+
+// A message comes at `at`, and the loop draws for it until it waits again.
+FrameDecision message_then_wait(FramePacer& pacer, FrameSignals s, double at) {
+    s.message = true;
+    const FrameDecision d = pacer.decide(s, at);
+    CHECK(d.draw);
+    CHECK_FALSE(d.return_memory);
+    s.message = false;
+    return draw_until_wait(pacer, s, at);
 }
 
 }  // namespace
@@ -171,4 +201,146 @@ TEST_CASE("frame pacing: a mouse button held still draws") {
     }
     ImGui::GetIO().AddMouseButtonEvent(0, false);
     CHECK(settle(pacer));
+}
+
+TEST_CASE("frame pacing: a quiet loop hands memory back once, then waits for a message alone") {
+    hydra::test::HeadlessImGui imgui;
+    FramePacer pacer;
+    REQUIRE(settle(pacer));
+    FrameSignals s;
+    s.return_memory_after = kDelay;
+    FrameDecision d = message_then_wait(pacer, s, kStart);
+    CHECK_FALSE(d.return_memory);
+    REQUIRE(d.wait_ms.has_value());
+    CHECK(*d.wait_ms == 5000);
+    CHECK_FALSE(d.deadline.has_value());  // nothing on screen changes then
+
+    d = pacer.decide(s, kStart + kDelay);
+    CHECK(d.return_memory);
+    CHECK_FALSE(d.draw);
+    CHECK_FALSE(d.wait_ms.has_value());
+
+    d = pacer.decide(s, kStart + 10.0 * kDelay);
+    CHECK_FALSE(d.return_memory);
+    CHECK_FALSE(d.draw);
+    CHECK_FALSE(d.wait_ms.has_value());
+}
+
+// The song's file check with a song open: a deadline more often than the
+// delay, each one drawn. Fails if a timed wake starts the count again. A delay
+// that ends on a deadline is tried too, because that decision draws.
+TEST_CASE("frame pacing: timed wakes do not put the memory hand-back off") {
+    hydra::test::HeadlessImGui imgui;
+    constexpr double every = 2.0;
+    for (const double delay : {2.0 * every, 2.5 * every}) {
+        CAPTURE(delay);
+        FramePacer pacer;
+        REQUIRE(settle(pacer));
+        FrameSignals s;
+        s.return_memory_after = delay;
+        s.deadline = kStart + every;
+        double at = kStart;
+        FrameDecision d = message_then_wait(pacer, s, at);
+        CHECK_FALSE(d.return_memory);
+
+        int deadlines_drawn = 0;
+        std::vector<double> returned_at;
+        while (deadlines_drawn < 6) {
+            // No message comes, so each wait runs its full length.
+            REQUIRE(d.wait_ms.has_value());
+            REQUIRE(*d.wait_ms > 0);
+            at += *d.wait_ms / 1000.0;
+            const bool due = at >= *s.deadline;
+            d = pacer.decide(s, at);
+            CHECK(d.draw == due);  // the hand-back's own wake draws nothing
+            if (d.draw) {
+                CHECK_FALSE(d.return_memory);
+                ++deadlines_drawn;
+                s.deadline = at + every;
+                d = draw_until_wait(pacer, s, at);
+            }
+            if (d.return_memory) returned_at.push_back(at);
+        }
+        REQUIRE(returned_at.size() == 1);
+        CHECK(returned_at[0] == kStart + delay);
+    }
+}
+
+TEST_CASE("frame pacing: a message starts the memory hand-back's count again") {
+    hydra::test::HeadlessImGui imgui;
+    FramePacer pacer;
+    REQUIRE(settle(pacer));
+    FrameSignals s;
+    s.return_memory_after = kDelay;
+    message_then_wait(pacer, s, kStart);
+
+    // Before the delay is up.
+    const double second = kStart + 3.0;
+    FrameDecision d = message_then_wait(pacer, s, second);
+    REQUIRE(d.wait_ms.has_value());
+    CHECK(*d.wait_ms == 5000);
+    d = pacer.decide(s, kStart + kDelay);
+    CHECK_FALSE(d.return_memory);
+    REQUIRE(d.wait_ms.has_value());
+    CHECK(*d.wait_ms == 3000);
+    CHECK(pacer.decide(s, second + kDelay).return_memory);
+
+    // After a hand-back: one more, and only one.
+    const double third = kStart + 60.0;
+    d = message_then_wait(pacer, s, third);
+    CHECK_FALSE(d.return_memory);
+    CHECK(pacer.decide(s, third + kDelay).return_memory);
+    CHECK_FALSE(pacer.decide(s, third + 2.0 * kDelay).return_memory);
+}
+
+TEST_CASE("frame pacing: no memory is handed back while anything runs") {
+    hydra::test::HeadlessImGui imgui;
+    for (bool FrameSignals::* const signal :
+         {&FrameSignals::working, &FrameSignals::playing, &FrameSignals::switching,
+          &FrameSignals::installing}) {
+        FramePacer pacer;
+        REQUIRE(settle(pacer));
+        FrameSignals s;
+        s.return_memory_after = kDelay;
+        message_then_wait(pacer, s, kStart);
+        s.*signal = true;
+        double at = kStart;
+        for (int frame = 0; frame < 10; ++frame) {
+            at += kDelay;
+            const FrameDecision d = pacer.decide(s, at);
+            CHECK(d.draw);
+            CHECK_FALSE(d.return_memory);
+            draw_two_windows(pacer);
+        }
+        // The count starts where it ended.
+        s.*signal = false;
+        at += kDelay;
+        FrameDecision d = draw_until_wait(pacer, s, at);
+        CHECK_FALSE(d.return_memory);
+        REQUIRE(d.wait_ms.has_value());
+        CHECK(*d.wait_ms == 5000);
+        CHECK(pacer.decide(s, at + kDelay).return_memory);
+    }
+}
+
+TEST_CASE("frame pacing: with no delay given, no memory is handed back") {
+    hydra::test::HeadlessImGui imgui;
+    FramePacer pacer;
+    REQUIRE(settle(pacer));
+    FrameSignals s;
+    FrameDecision d = message_then_wait(pacer, s, kStart);
+    CHECK_FALSE(d.return_memory);
+    CHECK_FALSE(d.wait_ms.has_value());
+
+    const double later = kStart + 3600.0;
+    d = pacer.decide(s, later);
+    CHECK_FALSE(d.draw);
+    CHECK_FALSE(d.return_memory);
+    CHECK_FALSE(d.wait_ms.has_value());
+
+    s.deadline = later + 60.0;
+    d = pacer.decide(s, later);
+    CHECK_FALSE(d.return_memory);
+    REQUIRE(d.wait_ms.has_value());
+    CHECK(*d.wait_ms == 60000);
 }
