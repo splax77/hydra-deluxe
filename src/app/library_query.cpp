@@ -8,12 +8,14 @@
 #include <charconv>
 #include <cmath>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 
 #include "app/config.h"     // GameMode, game_rules
+#include "app/display_format.h"  // star_count_text
+#include "core/game_rules.h"     // GameRules::star_icons, has_gold_stars
 #include "core/model.h"    // timing_within_limit, timing_reaches_floor, has_early_fill
-#include "core/stars.h"    // kMaxStars
 #include "core/strutil.h"  // lower_ascii, is_ascii_space, equals_ci, starts_with_ci
 #include "core/winstr.h"   // wide_to_utf8
 
@@ -23,10 +25,15 @@ namespace {
 
 constexpr size_t npos = std::string_view::npos;
 
-// The stars filter's out-of-range sentence, its top built from kMaxStars so
-// the message and the range check below read the same number.
-std::string stars_error() {
-    return "stars: needs a number from 0 to " + std::to_string(kMaxStars);
+// The word stars: takes for the gold tier, in a game that has one.
+constexpr std::string_view kGoldStarsValue = "gold";
+
+// The stars filter's bad-value sentence, its top built from the game's star
+// icons so the message and the range check below read the same number.
+std::string stars_error(const GameRules& game) {
+    std::string out = "stars: needs a number from 0 to " + std::to_string(game.star_icons);
+    if (has_gold_stars(game)) out.append(", or ").append(kGoldStarsValue);
+    return out;
 }
 // The squeeze filter's bad-number sentence, naming the operator typed.
 std::string squeeze_number_error(std::string_view op) {
@@ -260,12 +267,17 @@ void add_error(LibraryQuery& q, std::string message) {
 }
 
 void parse_stars(LibraryQuery& q, std::string_view value) {
+    const GameRules& game = *q.game;
+    if (has_gold_stars(game) && equals_ci(value, kGoldStarsValue)) {
+        q.stars = game.star_count;
+        return;
+    }
     int n = -1;
     const char* first = value.data();
     const char* last = value.data() + value.size();
     const auto [end, ec] = std::from_chars(first, last, n);
-    if (value.empty() || ec != std::errc{} || end != last || n < 0 || n > kMaxStars) {
-        add_error(q, stars_error());
+    if (value.empty() || ec != std::errc{} || end != last || n < 0 || n > game.star_icons) {
+        add_error(q, stars_error(game));
         return;
     }
     q.stars = n;
@@ -362,8 +374,9 @@ bool LibraryQuery::empty() const {
     return terms.empty() && !stars && !squeeze_max_ms && !squeeze_min_ms;
 }
 
-LibraryQuery parse_library_query(std::string_view text) {
+LibraryQuery parse_library_query(std::string_view text, const GameRules& game) {
     LibraryQuery q;
+    q.game = &game;
     size_t i = 0;
     while (i < text.size()) {
         if (is_ascii_space(text[i])) {
@@ -508,15 +521,34 @@ std::vector<MatchSpan> match_spans(const LibraryQuery& q, QueryField field,
 
 namespace {
 
-// One kind of game's search tips. The two squeeze meanings name what the
-// squeeze filters read: the hardest squeeze, and the hardest required early
-// fill when `early_fills` (a game that has early fills, has_early_fill,
-// core/model.h). The meanings are built in place and the object never moves,
-// so the views stay valid.
+// The stars: tip's example, which asks for the game's highest star count.
+std::string top_stars_example(const GameRules& game) {
+    const std::string key = "stars:";
+    if (has_gold_stars(game)) return key + std::string(kGoldStarsValue);
+    return key + std::to_string(game.star_icons);
+}
+
+// What that example does. A game with a gold tier also gets an example with a
+// number, since its own example shows none.
+std::string top_stars_meaning(const GameRules& game) {
+    const std::string exactly = "exactly " + star_count_text(game.star_icons, game) + ".";
+    if (!has_gold_stars(game)) return "Songs whose best path earns " + exactly;
+    return "Songs whose best path earns " + star_count_text(game.star_count, game) + ". stars:" +
+           std::to_string(game.star_icons) + " finds songs whose best path earns " + exactly;
+}
+
+// One game's search tips. The two squeeze meanings name what the squeeze
+// filters read: the hardest squeeze, and the hardest required early fill in a
+// game that has early fills (has_early_fill, core/model.h). The meanings are
+// built in place and the object never moves, so the views stay valid.
 class GameSearchTips {
 public:
-    explicit GameSearchTips(bool early_fills)
-        : timing_(early_fills ? "hardest squeeze or required early fill" : "hardest squeeze"),
+    explicit GameSearchTips(const GameRules& game)
+        : game_(&game),
+          stars_example_(top_stars_example(game)),
+          stars_meaning_(top_stars_meaning(game)),
+          timing_(has_early_fill(game) ? "hardest squeeze or required early fill"
+                                       : "hardest squeeze"),
           at_most_("Songs whose best path's " + timing_ +
                    " is 20 ms or less. A path that needs no timing counts too. squeeze<20 leaves "
                    "out exactly 20 ms."),
@@ -533,28 +565,33 @@ public:
                "Songs with these words side by side, in this order. With no key it looks "
                "wherever a plain word does. A key takes quotes too: artist:\"green day\" finds "
                "Burnout."},
-              {"stars:7", "Songs whose best path earns exactly 7 stars."},
+              {stars_example_, stars_meaning_},
               {"squeeze<=20", at_most_},
               {"squeeze>20", more_than_},
           } {}
     GameSearchTips(const GameSearchTips&) = delete;
     GameSearchTips& operator=(const GameSearchTips&) = delete;
 
+    const GameRules* game() const { return game_; }
     const std::vector<SearchTip>& tips() const { return tips_; }
 
 private:
+    const GameRules* game_;
+    std::string stars_example_;
+    std::string stars_meaning_;
     std::string timing_;
     std::string at_most_;
     std::string more_than_;
     std::vector<SearchTip> tips_;
 };
 
-// The tips for a game under `rules`. Games whose tables agree on early fills
-// share one list.
+// The tips for a game under `rules`, one list per rules table.
 const std::vector<SearchTip>& tips_for(const GameRules& rules) {
-    static const GameSearchTips with_early_fills(true);
-    static const GameSearchTips without_early_fills(false);
-    return has_early_fill(rules) ? with_early_fills.tips() : without_early_fills.tips();
+    static const GameSearchTips lists[] = {GameSearchTips(kCloneHeroRules),
+                                           GameSearchTips(kStageTourRules)};
+    for (const GameSearchTips& list : lists)
+        if (list.game() == &rules) return list.tips();
+    throw std::logic_error("no search tips for this game's rules");
 }
 
 }  // namespace

@@ -116,7 +116,8 @@ TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour"
     // Stage Tour's list is Clone Hero's less the tip the parser reads as the folder field.
     REQUIRE(stour.size() + 1 == all.size());
     for (const app::SearchTip& tip : stour)
-        for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
+        for (const app::QueryTerm& term :
+             app::parse_library_query(tip.example, hydra::kStageTourRules).terms)
             CHECK(term.field != app::QueryField::Folder);
 }
 

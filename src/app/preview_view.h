@@ -421,16 +421,20 @@ PreviewCountdown build_countdown(const PreviewScene& scene, double now_ms, doubl
 //
 // The star counter reads the same last chord. `stars` is stars_for_score
 // (core/stars.h, the rule's home) on that chord's score_without_solo, so a
-// solo's bonus raises `score` but never the stars. `next_star` is
-// "star <n> in <points>": the next star's number and the points still needed
-// for it, with thousands separators. It is empty at kMaxStars. Neither is
-// set unless `available`.
+// solo's bonus raises `score` but never the stars. `star_icons` is how many
+// stars the row draws and `gold_stars` whether they are all gold
+// (GameRules::star_icons, is_gold_star_count); `stars` counts past the icons
+// when they are. `next_star` is next_star_text (app/display_format.h), empty
+// once the game has no more stars to give. None of them is set unless
+// `available`.
 struct PreviewScoreBox {
     bool shown = false;
     bool available = false;
     std::string score;
     std::string detail;
     int stars = 0;
+    int star_icons = 0;
+    bool gold_stars = false;
     std::string next_star;
 };
 

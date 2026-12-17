@@ -302,7 +302,7 @@ Rule: The game's star table holds nine 32-bit floats: 0.1, 0.5, 1.0, 2.0, 2.8, 3
 Label: Proven in the game's code
 Evidence: The constructor builds an array of 9 and fills it at lines 12 to 22. dump.cs line 541526 names the data's metadata offset 0x891AC0, and the nine floats occur once in the game's `global-metadata.dat` (under `Clone Hero_Data\il2cpp_data\Metadata\` in the 1.1 install), at that offset (a byte search, 2026-10-31).
 Game code (6142): RVA `0x214C320` (class #8611 static constructor), `code/6142/star_table_cctor_214C320.asm` lines 12 to 22
-Hydra: `kStarMultipliers` in src/core/stars.h line 25 (the first seven)
+Hydra: `kStarMultipliers` in src/core/game_rules.cpp line 16 (the first seven)
 Ruling: none needed: same values
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -312,7 +312,7 @@ Rule: The star count is the number of table slots 0 to 6 whose cutoff the score 
 Label: Proven in the game's code
 Evidence: Lines 15 (count starts at 0), 30 (table load), 35 to 37 (float multiply), 46 to 48 (rounding call and cut), 49 and 50 (stop at the first miss), 51 to 53 (stop at 7), 55 (return). Whether the rounding helper 0x183031130 rounds up is SC-26.
 Game code (6142): RVA `0x210DD00` (class #8351), `code/6142/star_count_210DD00.asm` lines 15 to 55
-Hydra: `star_cutoff`, `kMaxStars` and `stars_for_score` in src/core/stars.h lines 29, 21 and 47
+Hydra: `star_cutoff` and `stars_for_score` in src/core/stars.h lines 25 and 50; the 7 is `kCloneHeroRules.star_count` in src/core/game_rules.cpp line 34
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -352,7 +352,7 @@ Rule: The game counts stars on the score before the solo bonus (engine +0xA0) is
 Label: Proven in the game's code
 Evidence: The star counter `0x210DD00` has four direct callers, all in #8351 (byte scan of il2cpp and .text), and all four take the same three steps. In `code/6142/band_stars_210E2A0.asm`, lines 111 to 118 add each player's `+0x14`, `+0x10`, `+0x18` and `+0x1C` into the band's `+0x18`, `+0x10`, `+0x14` and `+0x1C`. Lines 171 to 175 then call the counter with the band's `+0x18` as the score and `+0x10` as the star base and keep the count at `+0x20`. Only after that do lines 176 to 181 add `+0x14` and then `+0x1C` into the score. `band_stars_210F140.asm`, `band_stars_21104F0.asm` and `band_stars_2110920.asm` show the same steps (their `.md` files give the lines). Which player field is which comes from the engine and the stats file: `code/6142/engine_stats_20F3DC0.asm` lines 219 and 220 copy the engine score `+0x94` into the player's `+0x14`, lines 234 and 235 the solo bonus `+0xA0` into `+0x18`, and lines 236 and 237 `+0xA4` into `+0x1C`. `code/6142/stats_fill_112490.asm` lines 115 and 116 and 127 and 128 copy `+0x18` and `+0x1C` into the record fields that `code/6142/score_submit.asm` lines 262 and 272 write as solo_bonus_total and clean_play_bonus. The file's score is the getter `0x2130490`, `+0x1C` plus `+0x18` plus `+0x14` (`code/6142/player_total_score_2130490.asm`), so the stars are counted on score less solo_bonus_total less clean_play_bonus. The engine's own star count and the HUD star bar (SC-30) also count on the engine score `+0x94`, without `+0xA0` (`code/6142/engine_stats_20F3DC0.asm` lines 199 to 207; `code/6142/score_manager_sum_1285A0.asm` lines 30 to 34). Where the band count at `+0x20` is shown was not traced. Four saved runs have a solo bonus (SC-20); in none of them does it carry the score across a cutoff (worked from SC-24's table on 2026-11-08).
 Game code (6142): the four callers of RVA `0x210DD00` in #8351, RVAs `0x210E2A0`, `0x210F140`, `0x21104F0` and `0x2110920`, `code/6142/band_stars_210E2A0.asm` lines 111 to 181; the engine stats method, RVA `0x20F3DC0`; the total-score getter, RVA `0x2130490`
-Hydra: `score_without_solo` in src/core/stars.h line 51; `path_stars` line 59. Hydra has no clean-play bonus.
+Hydra: `score_without_solo` in src/core/stars.h line 54; `path_stars` line 62. Hydra has no clean-play bonus.
 Ruling: none needed: same rule while the clean-play bonus is 0
 Found: 2026-10-30, session b02ab3e6 (the reference build); the solo runs, 2026-11-08, session 77057df2 (docs-gaps search); the four callers 2026-11-08, session 77057df2; checked 2026-11-11, session 428cf079
 
@@ -362,7 +362,7 @@ Rule: The HUD star bar rebuilds its own nine cutoffs as ceil(float(base) times s
 Label: Proven in the game's code
 Evidence: Lines 19 and 20, 38, 54 (adds +0x1D0), 96 to 101, 119 and 120 (the copy from engine +0xF8), 122, 123 and 145. The only direct caller found is `ScoreManager.Update`. Four near-copies (`0x2DF200`, `0x2DFC20`, `0x2E0150`, `0x2E0540`) exist; two start at slot 1, and which copies run in play is unchecked.
 Game code (6142): `StarProgress` method RVA `0x2DF7F0`, `code/6142/star_progress_update_2DF7F0.asm` lines 19 to 145
-Hydra: `stars_for_score` in src/core/stars.h line 47 (no HUD bar)
+Hydra: `stars_for_score` in src/core/stars.h line 50 (no HUD bar)
 Ruling: none needed: the copy that is known to run starts at slot 0
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 

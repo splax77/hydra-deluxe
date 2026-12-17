@@ -29,6 +29,20 @@ std::string star_factor_hint(const GameRules& game, int64_t solo_bonus) {
            "a path needs for this many stars. The cutoff is the Base score times this factor.";
 }
 
+std::string star_count_text(int stars, const GameRules& game) {
+    return is_gold_star_count(stars, game) ? "gold stars" : counted(stars, "star", "stars");
+}
+
+std::string star_row_text(int stars, const GameRules& game) {
+    return is_gold_star_count(stars, game) ? "Gold" : std::to_string(stars);
+}
+
+std::string next_star_text(int stars, int64_t points, const GameRules& game) {
+    return (is_gold_star_count(stars, game) ? star_count_text(stars, game)
+                                            : "star " + std::to_string(stars)) +
+           " in " + group_thousands(points);
+}
+
 namespace {
 
 int64_t ten_to(int decimals) {

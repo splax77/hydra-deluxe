@@ -405,7 +405,7 @@ TEST_CASE("dm comparison: a score's search text is folded and tag-free") {
     // query, is found.
     for (const std::string& name : {rows[0].song, rows[0].artist, rows[0].charter}) {
         CAPTURE(name);
-        const app::LibraryQuery query = app::parse_library_query(name);
+        const app::LibraryQuery query = app::parse_library_query(name, hydra::kCloneHeroRules);
         CHECK_FALSE(query.terms.empty());
         for (const app::QueryTerm& term : query.terms) {
             CAPTURE(term.folded);

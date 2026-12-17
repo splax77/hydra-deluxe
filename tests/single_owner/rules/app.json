@@ -1037,13 +1037,12 @@
         "constexpr const char* kStarsError = \"stars: needs a number from 0 to 7\";"
       ],
       "must_not_match": [
-        "return \"stars: needs a number from 0 to \" + std::to_string(kMaxStars);",
-        "std::optional<int> stars;             // stars:N, N in 0..kMaxStars"
+        "std::string out = \"stars: needs a number from 0 to \" + std::to_string(game.star_icons);"
       ],
       "scope": [
         "src"
       ],
-      "note": "The stars filter's range typed out as text. The owner builds the top of the range from kMaxStars, so no line matches it. The tests pin the whole sentence on purpose, so they are outside the scope."
+      "note": "The stars filter's range typed out as text. The owner builds the top of the range from the game's star icons (GameRules::star_icons), so no line matches it. The tests pin the whole sentence on purpose, so they are outside the scope."
     },
     {
       "question": "Does a term apply to a column? (matching)",

@@ -26,7 +26,7 @@
 #include "app/user_messages.h"  // database_read_sentence, old_library_set_aside_notice, library_scan_blocked_notice
 #include "app_state_fixtures.h"
 #include "core/error_kind.h"
-#include "core/stars.h"  // kMaxStars
+#include "core/stars.h"  // kCloneHeroRules.star_icons
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
@@ -189,7 +189,7 @@ TEST_CASE("set_search narrows the library and the match count") {
     CHECK(app->library_shown_count() == all);
 }
 
-// A stars: value one past the most stars a path can earn (kMaxStars) is a
+// A stars: value one past the most stars a path can earn (kCloneHeroRules.star_icons) is a
 // filter that does not parse, so the search narrows nothing. The toolbar's
 // batch button names the whole library unless LibraryModel::narrowed says
 // otherwise (D48, Q15).
@@ -197,7 +197,7 @@ TEST_CASE("set_search: a filter that does not parse leaves the query empty") {
     ScratchPaths paths("appstate_badfilter");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
     const size_t all = app->library_shown_count();
-    app->set_search("stars:" + std::to_string(hydra::kMaxStars + 1));
+    app->set_search("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1));
     CHECK_FALSE(app->library.query().errors.empty());
     CHECK(app->library.query().empty());
     CHECK_FALSE(app->library.searching());

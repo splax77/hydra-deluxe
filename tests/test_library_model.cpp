@@ -26,7 +26,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // shown_timing, timing_within_limit: what the squeeze filter reads
 #include "core/rules.h"
-#include "core/stars.h"   // kMaxStars: the top of the stars: filter
+#include "core/stars.h"   // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"  // parent_folder, join_folder: a chart's song folder
 #include "corpus_util.h"      // charts_with_paths, scanned_entry: corpus charts and their results
 #include "display_fixtures.h"  // kTagOnlyTitle, add_stale_records, empty_analysis_under
@@ -538,7 +538,7 @@ TEST_CASE("library model: an artist made only of tags reads (unknown), and searc
     const hydra::ui::LibraryRow& row = row_in(m, "tags");
     CHECK(row.artist == hydra::kUnknownTitle);
     CHECK(row.searchable.artist.find(unknown_word()) == std::string::npos);
-    m.set_query(unknown_word());
+    m.set_query(unknown_word(), hydra::kCloneHeroRules);
     CHECK(m.order().empty());
 }
 
@@ -560,9 +560,9 @@ TEST_CASE("library model: a missing charter sorts and searches as a missing arti
     m.set_sort(LibrarySort::Artist, true);
     CHECK(titles(m) == std::vector<std::string>{"Song P", "Song T", "Song N", "Song L"});
 
-    m.set_query("charter:" + unknown_word());
+    m.set_query("charter:" + unknown_word(), hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Song P"});
-    m.set_query("artist:" + unknown_word());
+    m.set_query("artist:" + unknown_word(), hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Song P"});
 }
 
@@ -585,9 +585,9 @@ TEST_CASE("library model: an album draws without its tags, a blank one draws emp
     CHECK(row_in(m, "b").album.empty());
     CHECK(row_in(m, "b").searchable.album.empty());
     CHECK(row_in(m, "c").album.empty());
-    m.set_query("album:dookie");
+    m.set_query("album:dookie", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Song A"});
-    m.set_query(unknown_word());
+    m.set_query(unknown_word(), hydra::kCloneHeroRules);
     CHECK(m.order().empty());
 }
 
@@ -869,36 +869,36 @@ TEST_CASE("library model: a new failure text or kind changes the row") {
 
 TEST_CASE("library model: the search narrows the rows and the chip counts follow it") {
     LibraryModel m = scanned_sample().model;
-    m.set_query("\"tier 4\"");
+    m.set_query("\"tier 4\"", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Burnout", "Chair", "YYZ"});
     CHECK(m.counts().all == 3);
     CHECK(m.counts().not_analyzed == 1);
     CHECK(m.counts().stale == 1);
     CHECK(m.counts().analyzed == 1);
 
-    m.set_query("green burnout");
+    m.set_query("green burnout", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
-    m.set_query("bloodline");
+    m.set_query("bloodline", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Acid Romance"});
-    m.set_query("beyonce");
+    m.set_query("beyonce", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Halo"});
-    m.set_query("album:quiet");
+    m.set_query("album:quiet", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Acid Romance"});
     CHECK(m.counts().all == 1);
-    m.set_query("album:thrice");  // Thrice is an artist here, not an album
+    m.set_query("album:thrice", hydra::kCloneHeroRules);  // Thrice is an artist here, not an album
     CHECK(titles(m).empty());
     CHECK(m.counts().all == 0);
-    m.set_query("dookie");  // a plain word matches an album too
+    m.set_query("dookie", hydra::kCloneHeroRules);  // a plain word matches an album too
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
     // stars: reads the saved stars of the one Ready row; Chair's Stale result
     // is not current, so it has none to match.
     const std::optional<int> stars = row_in(m, "burnout").summary.stars;
     REQUIRE(stars.has_value());
-    m.set_query("stars:" + std::to_string(*stars));
+    m.set_query("stars:" + std::to_string(*stars), hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
-    m.set_query("stars:" + std::to_string(hydra::kMaxStars + 1));
+    m.set_query("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1), hydra::kCloneHeroRules);
     CHECK_FALSE(m.query().errors.empty());
-    m.set_query("");
+    m.set_query("", hydra::kCloneHeroRules);
     CHECK(m.order().size() == 6);
 }
 
@@ -924,15 +924,15 @@ TEST_CASE("library model: a status chip narrows the rows, and an emptied chip fa
 TEST_CASE("library model: the search or a chip narrows the table, and nothing else does") {
     LibraryModel m = scanned_sample().model;
     CHECK_FALSE(m.narrowed());                    // neither
-    m.set_query("\"tier 4\"");
+    m.set_query("\"tier 4\"", hydra::kCloneHeroRules);
     CHECK(m.narrowed());                          // the search alone
     m.set_chip(StatusChip::NotAnalyzed);
     CHECK(m.narrowed());                          // both
-    m.set_query("");
+    m.set_query("", hydra::kCloneHeroRules);
     CHECK(m.narrowed());                          // the chip alone
     CHECK(m.order().size() == 4);
     m.set_chip(StatusChip::All);
-    m.set_query("stars:" + std::to_string(hydra::kMaxStars + 1));  // a filter that does not parse
+    m.set_query("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1), hydra::kCloneHeroRules);  // a filter that does not parse
     CHECK_FALSE(m.query().errors.empty());
     CHECK_FALSE(m.narrowed());
     CHECK(m.order().size() == 6);
@@ -1035,7 +1035,7 @@ TEST_CASE("library model: a held row still leaves a chip it no longer belongs to
 TEST_CASE("library model: a search, a chip or a header click sorts a held order at once") {
     LibraryModel m = sample_with_held_yyz();
     SUBCASE("a search") {
-        m.set_query("e");
+        m.set_query("e", hydra::kCloneHeroRules);
         CHECK(titles(m).front() == "YYZ");
     }
     SUBCASE("a chip") {
@@ -1058,7 +1058,7 @@ TEST_CASE("library model: a search, a chip or a header click sorts a held order 
 // and the search box and chips can repeat themselves: only a change counts.
 TEST_CASE("library model: asking for the search, chip and sort already in place holds the order") {
     LibraryModel m = sample_with_held_yyz();
-    m.set_query("");
+    m.set_query("", hydra::kCloneHeroRules);
     m.set_chip(StatusChip::All);
     m.set_sort(LibrarySort::BestPath, false);
     CHECK(titles(m) == kHeldOrder);
@@ -1119,11 +1119,11 @@ TEST_CASE("library model: a Ready row with no paths is Analyzed but has no facts
     REQUIRE(m.set_summary_for(lib.md5, lib.ready) == 2);
     REQUIRE(m.set_summary_for(empty_md5, no_paths) == 1);
     const std::vector<std::string> scored{"Song", "Song"};
-    m.set_query("stars:" + std::to_string(*stars));
+    m.set_query("stars:" + std::to_string(*stars), hydra::kCloneHeroRules);
     CHECK(titles(m) == scored);
-    m.set_query("squeeze<=100000");
+    m.set_query("squeeze<=100000", hydra::kCloneHeroRules);
     CHECK(titles(m) == scored);
-    m.set_query("");
+    m.set_query("", hydra::kCloneHeroRules);
     CHECK(m.counts().analyzed == 3);
 }
 
@@ -1175,14 +1175,15 @@ TEST_CASE("library model: the squeeze filters read the saved figure as shown") {
     REQUIRE(m.set_summary_for(on_end_entry.md5, on_end_answer) == 1);
     // A figure below 0 needs no timing, which reaches no floor; the raw figure
     // would match a floor just under it.
-    m.set_query("squeeze>" + std::to_string(static_cast<long long>(std::floor(inside_figure)) - 1));
+    m.set_query("squeeze>" + std::to_string(static_cast<long long>(std::floor(inside_figure)) - 1),
+                hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"On End"});
     // 0.0 is a timing to hit: it matches >=0 and <=0 and not the strict <0.
-    m.set_query("squeeze>=0");
+    m.set_query("squeeze>=0", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"On End"});
-    m.set_query("squeeze<=0");
+    m.set_query("squeeze<=0", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Inside", "On End"});
-    m.set_query("squeeze<0");
+    m.set_query("squeeze<0", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Inside"});
 }
 
@@ -1580,7 +1581,7 @@ TEST_CASE("library model: rows_version moves when the rows are replaced and at n
     LibraryModel m = lib.model;
     const std::uint64_t first = m.rows_version();
     REQUIRE(m.set_summary_for(lib.chair, lib.chair_ready) == 1);
-    m.set_query("burnout");
+    m.set_query("burnout", hydra::kCloneHeroRules);
     m.set_chip(StatusChip::Analyzed);
     m.set_sort(LibrarySort::Artist, false);
     CHECK(m.rows_version() == first);
@@ -1597,12 +1598,12 @@ TEST_CASE("library model: query_version moves when the search changes and at no 
     m.set_sort(LibrarySort::Artist, false);
     m.set_charts(one_scanned_chart("lm_query_version"));
     CHECK(m.query_version() == first);
-    m.set_query("burnout");
+    m.set_query("burnout", hydra::kCloneHeroRules);
     const std::uint64_t searched = m.query_version();
     CHECK(searched != first);
-    m.set_query("burnout");  // the same search again is no change
+    m.set_query("burnout", hydra::kCloneHeroRules);  // the same search again is no change
     CHECK(m.query_version() == searched);
-    m.set_query("");
+    m.set_query("", hydra::kCloneHeroRules);
     CHECK(m.query_version() != searched);
 }
 
@@ -1730,7 +1731,7 @@ TEST_CASE("library model: filtering 20,000 charts gives each search the rows it 
     };
     for (const QueryRows& qr : queries) {
         t0 = std::chrono::steady_clock::now();
-        m.set_query(qr.query);
+        m.set_query(qr.query, hydra::kCloneHeroRules);
         const double ms =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         MESSAGE("query \"" << std::string(qr.query) << "\": " << ms << " ms, " << m.order().size()

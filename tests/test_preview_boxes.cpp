@@ -827,7 +827,7 @@ TEST_CASE("score box stars: the analyzed chart ends on the path's own star count
     PreviewScoreBox end = score_box_at(scene, last_note_ms(scene));
     // path_stars is the number the details header shows.
     CHECK(end.stars == path_stars(best));
-    CHECK(end.next_star.empty() == (end.stars == kMaxStars));
+    CHECK(end.next_star.empty() == (end.stars == kCloneHeroRules.star_count));
 }
 
 TEST_CASE("score box stars: a solo's bonus raises the score but not the stars") {
@@ -855,7 +855,7 @@ TEST_CASE("score box stars: a solo's bonus raises the score but not the stars") 
         CHECK(box.score == group_thousands(c.cum_onscreen_total));
         const int64_t counted = score_without_solo(c.cum);
         CHECK(box.stars == stars_for_score(cut, counted));
-        if (box.stars < kMaxStars)
+        if (box.stars < kCloneHeroRules.star_count)
             CHECK(box.next_star == "star " + std::to_string(box.stars + 1) + " in " +
                                        group_thousands(cut.cutoffs[box.stars] - counted));
     }
