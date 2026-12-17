@@ -2333,6 +2333,17 @@ bool both_answers_are(bool any_job_running, bool store_in_use, bool expected, co
     return false;
 }
 
+// Whether a job that works on screen without reading the store (the update
+// check and download) reads true in any_job_running and false in store_in_use.
+bool answers_for_unused_store_job(const hydra::ui::AppState& app, const char* when) {
+    const bool any_job_running = app.any_job_running();
+    const bool store_in_use = app.store_in_use();
+    if (any_job_running && !store_in_use) return true;
+    IM_ERRORF("%s any_job_running() should be true and store_in_use() false: they are %s and %s",
+              when, any_job_running ? "true" : "false", store_in_use ? "true" : "false");
+    return false;
+}
+
 // Checks, frame by frame, that both answers read true while the job `at_work`
 // asks about works: for a few frames while the test holds it, then from
 // `let_go` until it ends. A job ends on its own thread, so a frame counts
@@ -2692,6 +2703,8 @@ void test_version_bar(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->update_check_running());
     if (ctx->IsError()) return;
+    // The held check is a running job that never reads the store.
+    if (!answers_for_unused_store_job(*h.app, "While the update check is held,")) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kCheckingForUpdatesText); }, 5));
     IM_CHECK_NO_RET(dot_is(Dot::Neutral));
     seams.release_check();
@@ -2791,6 +2804,8 @@ void test_version_bar(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!ctx->ItemExists("**/Skip this version"));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return seams.download_held(); }, 10));
+    // The held download is a running job that never reads the store.
+    if (!answers_for_unused_store_job(*h.app, "While the update download is held,")) return;
     IM_CHECK_NO_RET(phase_is(Phase::Downloading));
     IM_CHECK_NO_RET(on_screen(h, downloading));
     IM_CHECK_NO_RET(h.app->update.release.has_value());

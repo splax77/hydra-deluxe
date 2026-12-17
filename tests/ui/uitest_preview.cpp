@@ -62,6 +62,24 @@ void test_preview(ImGuiTestContext* ctx) {
     // loaded Preview and its Play and Pause.
     start_preview(ctx);
     if (ctx->IsError()) return;
+    // The Preview's own jobs are background jobs: any_job_running reads true
+    // in every frame where the Preview was busy before and after the read, and
+    // at least one such frame comes before the load ends. Another job may
+    // also work, so only a false answer fails.
+    bool saw_busy = false;
+    bool answered_false = false;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+        const bool busy_before = h.app->preview->busy();
+        const bool any_job_running = h.app->any_job_running();
+        const bool busy_after = h.app->preview->busy();
+        if (busy_before && busy_after) {
+            saw_busy = true;
+            answered_false = answered_false || !any_job_running;
+        }
+        return answered_false || (saw_busy && !busy_after);
+    }, 120));
+    IM_CHECK_NO_RET(saw_busy);
+    IM_CHECK_NO_RET(!answered_false);
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120));
     IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
     IM_CHECK_NO_RET(!h.app->preview->playing());
