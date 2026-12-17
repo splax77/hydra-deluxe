@@ -845,6 +845,7 @@ void render_path_footer(AppState& app, const app::PathsTabCache::Details& d,
     if (copied_at >= 0.0 && ImGui::GetTime() - copied_at < AppState::kCopiedSeconds) {
         ImGui::SameLine();
         ImGui::TextDisabled("Copied!");
+        app.deadlines.add(copied_at + AppState::kCopiedSeconds);
     }
 
     // The backend tables' display window. Purely a filter on what the tables

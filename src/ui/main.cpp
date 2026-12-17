@@ -14,10 +14,14 @@
 #include <shobjidl.h>
 #include <tchar.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/config.h"
@@ -27,6 +31,7 @@
 #include "ui/resource.h"
 #include "ui/app_shell.h"
 #include "ui/app_state.h"
+#include "ui/frame_pacing.h"
 #include "ui/icons.h"
 #include "ui/win32_window.h"
 
@@ -323,8 +328,12 @@ int main()
 #endif
     }
 
+    // Draws a frame only when something changes, and waits otherwise
+    // (ui/frame_pacing.h).
+    hydra::ui::FramePacer pacer;
+    bool message = false;  // one arrived since the last decision
     // Drain the Win32 message queue before each frame.
-    while (hydra::ui::pump_messages())
+    while (hydra::ui::pump_messages(&message))
     {
         // A database that won't open or upgrade closes Hydra with the
         // startup message box (D72 item 1), outside any ImGui frame.
@@ -350,6 +359,7 @@ int main()
             } catch (const std::exception& e) {
                 show_startup_error(hwnd, e);
             }
+            message = true;  // the box ran its own message loop
         }
         // A library file set aside at startup is said once, outside any
         // ImGui frame; closing the box starts the scan.
@@ -357,6 +367,7 @@ int main()
         {
             show_startup_notice(hwnd, own_app->startup_notice());
             own_app->startup_notice_closed();
+            message = true;  // the box ran its own message loop
         }
 
         // Skip rendering while nothing Hydra draws can be seen: the main
@@ -365,7 +376,36 @@ int main()
         const bool main_hidden = hydra::ui::main_window_hidden(g_window);
         if (main_hidden && !other_platform_window_showing())
         {
+            pacer.frame_skipped_hidden();
             ::Sleep(kHiddenPollMs);
+            continue;
+        }
+
+        hydra::ui::AppState* app = own_app.get();
+        // A test or a live client runs inside the frames, so they keep coming
+        // while one does.
+        bool frames_keep_coming = false;
+#ifdef HYDRA_UITEST_ATTACHED
+        if (uitest) {
+            app = uitest->app.get();
+            frames_keep_coming = !uitest_results_written;
+        }
+#endif
+        hydra::ui::FrameSignals signals = app ? app->frame_signals() : hydra::ui::FrameSignals{};
+        signals.message = std::exchange(message, false);
+        signals.main_hidden = main_hidden;
+        const hydra::ui::FrameDecision next = pacer.decide(signals, pacer.now());
+#ifdef HYDRA_UITEST_ATTACHED
+        if (uitest) uitest->note_decision(next);
+#endif
+        if (!next.draw && !frames_keep_coming)
+        {
+            std::optional<uint32_t> wait_ms = next.wait_ms;
+            // Windows sends nothing when a covered window is uncovered, so
+            // while only a report window shows, keep asking.
+            if (main_hidden)
+                wait_ms = std::min<uint32_t>(wait_ms.value_or(kHiddenPollMs), kHiddenPollMs);
+            message = hydra::ui::wait_for_message(wait_ms);
             continue;
         }
         g_window.occluded = false;
@@ -379,14 +419,13 @@ int main()
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        hydra::ui::AppState* app = own_app.get();
 #ifdef HYDRA_UITEST_ATTACHED
-        if (uitest) {
-            app = uitest->app.get();
-            // The engine's panel helps a --uitest run being watched; in live
-            // mode it only covers the app Claude is driving.
-            if (!live) ImGuiTestEngine_ShowTestEngineWindows(uitest->engine, &uitest_windows_open);
-        }
+        // The engine's panel helps a --uitest run being watched; in live
+        // mode it only covers the app Claude is driving.
+        if (uitest && !live)
+            ImGuiTestEngine_ShowTestEngineWindows(uitest->engine, &uitest_windows_open);
+        // NewFrame can let a test run on, and a test may have replaced the app.
+        if (uitest) app = uitest->app.get();
 #endif
         g_FrameApp = app;
         if (app) hydra::ui::run_frame(*app, frame_text);
@@ -410,6 +449,7 @@ int main()
         // frames that only a report window still shows.
         if (main_hidden)
             ::Sleep(kHiddenPollMs);
+        pacer.frame_drawn();
 
 #ifdef HYDRA_UITEST_ATTACHED
         if (uitest) {

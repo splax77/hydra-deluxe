@@ -30,6 +30,7 @@
 #include "store/record_store.h"
 #include "ui/column_widths.h"
 #include "ui/dm_jobs.h"
+#include "ui/frame_pacing.h"
 #include "ui/generation.h"
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
@@ -667,6 +668,14 @@ public:
     // and nothing on screen waits on them. The GUI tests' wait-idle waits on
     // this.
     bool any_job_running() const;
+
+    // When each timed thing drawn this frame next changes by itself. Whatever
+    // draws one adds its time beside the test that ends it; tick() clears the
+    // list first.
+    FrameDeadlines deadlines;
+    // What this app tells its frame loop (ui/frame_pacing.h). The loop fills
+    // in what only it knows.
+    FrameSignals frame_signals() const;
 
     // Once per frame, before any view draws (run_frame). Collects the
     // startup open once it finishes. Owns the panel's

@@ -236,6 +236,14 @@ void PbApp::open_by(const std::function<void()>& start) {
 
 bool PbApp::busy() const { return state.busy() || (preview_ && preview_->busy()); }
 
+ui::FrameSignals PbApp::frame_signals() const {
+    ui::FrameSignals s;
+    s.working = busy();
+    s.playing = preview_ && preview_->playing();
+    s.jobs_started = ui::jobs_started();
+    return s;
+}
+
 void PbApp::close_preview() {
     if (preview_) preview_->close();
 }

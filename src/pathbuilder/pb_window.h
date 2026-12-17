@@ -25,6 +25,7 @@
 
 #include "app/launch.h"  // PathBuilderArgs
 #include "pathbuilder/pb_state.h"
+#include "ui/frame_pacing.h"
 #include "ui/preview_timeline.h"  // kTimelineActivationsLabel
 #include "ui/timeline_view.h"
 
@@ -94,6 +95,10 @@ public:
     void open_command_line(const app::PathBuilderArgs& args);
     // An open or the highway's load is still running.
     bool busy() const;
+    // What the builder tells its frame loop (ui/frame_pacing.h). It draws no
+    // timed thing of its own; the tooltips' delay and a text cursor are
+    // ImGui's, which the pacer reads itself.
+    ui::FrameSignals frame_signals() const;
     // Stops the highway's audio and frees its scene (PreviewController::close).
     // Call outside a frame, before the device goes.
     void close_preview();

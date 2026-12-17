@@ -238,6 +238,7 @@ void render_search_box(AppState& app) {
         ui.search_applied_at = now;
         app.set_search(buf);
     }
+    if (ui.search_pending) app.deadlines.add(ui.search_applied_at + AppState::kSearchThrottleSeconds);
 
     ImGui::SameLine();
     if (ImGui::Button("X##clearsearch")) clear_search(app);

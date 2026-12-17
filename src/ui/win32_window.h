@@ -10,7 +10,9 @@
 
 #include <d3d11.h>
 
+#include <cstdint>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 
 namespace hydra::ui {
@@ -76,8 +78,15 @@ struct WindowStartup {
 };
 
 // Dispatches every waiting window message. False once WM_QUIT came, when the
-// frame loop ends.
-bool pump_messages();
+// frame loop ends. *handled is set when there was one, a message another
+// thread or program sent straight to a window included, and is otherwise left
+// as it was.
+bool pump_messages(bool* handled = nullptr);
+
+// Waits until a window message waits, or until `wait_ms` milliseconds have
+// passed when it is given. True when a message ended the wait; pump_messages
+// then dispatches it.
+bool wait_for_message(std::optional<uint32_t> wait_ms);
 
 // True when the main window can't be seen: the last present found it hidden
 // and a test present still does.
