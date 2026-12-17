@@ -2,9 +2,9 @@
 # It runs most verbs once on the testdata/input corpus and passes when every
 # line does. Verb table: docs/agents/ui-testing.md.
 timeout 30
-click Scan library
+# The scan every open asks for greys the button until it ends.
 wait-idle
-click //Scanning charts/Continue
+click Scan library
 wait-idle
 wait 0.1
 state
@@ -29,9 +29,15 @@ expect-not-text Nothing matches.
 expect-text Burnout
 text |
 dump Hydra |
+# A reset starts the app again: the search typed before it is gone, and the
+# open's own scan fills the new library.
+type **/##search | zzqx
+expect-text Nothing matches.
 reset
+wait-idle
 state
-expect-not-text Burnout
+expect-not-text Nothing matches.
+expect-text Burnout
 quit
 # quit ends the script with a pass, so this line never runs. If it did, the
 # timeout verb would refuse it.

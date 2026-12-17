@@ -307,6 +307,10 @@ bool on_screen(Engine& e, const std::string& s) {
     return visible_text(e).find(s) != std::string::npos;
 }
 
+bool text_drawn(Engine& e, const std::string& s) {
+    return e.frame_text.text.find(s) != std::string::npos;
+}
+
 namespace {
 
 // The drawn items under `parent` at every depth (-1), because items inside

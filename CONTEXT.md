@@ -292,7 +292,7 @@ While a batch runs, a scan or a second batch is turned away with one
 sentence, `AppState::kBatchRunningStatus` ("A batch is running.") in
 src/ui/app_state.h, on the status line and as the greyed buttons' tooltip
 (D114 item 12). `AppState::can_analyze` (the rules file is good and no batch
-runs) and `AppState::can_scan` are the gates the buttons and the starts read.
+or scan runs) and `AppState::can_scan` are the gates the buttons and the starts read.
 _Avoid_: busy
 
 **UI timings**:

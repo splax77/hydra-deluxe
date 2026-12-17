@@ -709,14 +709,11 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->preview->playing());
     if (ctx->IsError()) return;
 
-    // The rescan the button asked for runs; finish it so the app is idle.
+    // The rescan the button asked for runs; it ends here so the app is idle.
+    // The scratch folder has no chart left, so the library it saves is empty.
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->scan_job && h.app->scan_job->snapshot().finished;
+        return !jobs_busy(h) && h.app->last_scan.has_value() && h.app->library.rows().empty();
     }, 60));
-    if (ctx->IsError()) return;
-    ctx->SetRef("//Scanning charts");
-    ctx->ItemClick("Continue");
-    ctx->Yield(2);
 }
 
 // A rescan that reads a changed song.ini changes the open song panel too: the
