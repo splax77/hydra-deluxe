@@ -255,7 +255,7 @@ When the analysis finishes, the song's result is saved to the library if it was 
 
 If the analysis fails, the panel says why in orange, with the error itself dimmed under it, and a `Continue` button. `Continue` clears the panel. A song the analysis kept no path for shows `No paths found.`
 
-If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
+If the song's file has moved or been deleted since the last scan, the panel says `Song file not found.` and offers a `Rescan library` button. Its library row and result stay until the next scan, which deletes them if the song is still gone. If the chart was edited since the last scan, opening it reads the edited file, and the library row follows.
 
 ## Paths tab
 
