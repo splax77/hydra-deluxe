@@ -9,10 +9,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -1414,6 +1417,200 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
     CHECK(store.lookup_one("kept", at4()).status == RecordStatus::Ready);
     CHECK(store.lookup_one("after", at4()).status == RecordStatus::Ready);
     CHECK(store.lookup_one("broken", at4()).status == RecordStatus::NotAnalyzed);
+}
+
+TEST_CASE("store: a full save group whose commit fails keeps nothing, and every chart saves again "
+          "alone") {
+    RecordStore store(":memory:");
+    std::vector<std::string> ids;
+    for (int i = 0; i < kSaveGroupSize; ++i) ids.push_back("chart" + std::to_string(i));
+
+    store.begin_save_group();
+    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    // The whole group was there to lose.
+    CHECK(store.record_count() == kSaveGroupSize);
+    store.fail_next_group_commit_for_test();
+    CHECK_THROWS_AS(store.commit_save_group(), KindedError);
+    CHECK_FALSE(store.save_group_open());
+    CHECK(store.record_count() == 0);
+
+    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    const std::vector<RecordLookup> found = store.lookup(ids, at4());
+    REQUIRE(found.size() == ids.size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+        CAPTURE(ids[i]);
+        CHECK(found[i].status == RecordStatus::Ready);
+    }
+}
+
+// ---- what a batch changes about its saves (RecordStore::BatchWrites) --------
+
+TEST_CASE("store: a batch's save deletes another build's record that was there when the batch "
+          "began") {
+    StoreFile file("batch_old_record");
+    for (const std::string& path : {file.path, std::string(":memory:")}) {
+        INFO(path);
+        RecordStore store(path);
+        hydra::test::save_old_build_record(
+            store, prepare_record("h1", at4("other mode"), fixture().record));
+        REQUIRE(store.record_count() == 1);
+
+        const RecordStore::BatchWrites batch(store);
+        store.save(prepare_record("h1", at4(), fixture().record));
+        CHECK(store.record_count() == 1);
+        CHECK(store.lookup_one("h1", at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one("h1", at4("other mode")).status == RecordStatus::NotAnalyzed);
+    }
+}
+
+TEST_CASE("store: a batch's save deletes another build's record this store filed during the "
+          "batch") {
+    StoreFile file("batch_old_record_added");
+    for (const std::string& path : {file.path, std::string(":memory:")}) {
+        INFO(path);
+        RecordStore store(path);
+        // The store is empty when the batch begins, so the batch starts out
+        // knowing of no record to delete.
+        const RecordStore::BatchWrites batch(store);
+        hydra::test::save_old_build_record(store,
+                                           prepare_record("h1", at4(), fixture().record));
+        REQUIRE(store.lookup_one("h1", at4()).status == RecordStatus::Stale);
+
+        store.save(prepare_record("h1", at4(), fixture().record));
+        CHECK(store.record_count() == 1);
+        CHECK(store.lookup_one("h1", at4()).status == RecordStatus::Ready);
+    }
+}
+
+TEST_CASE("store: another build's record a second store writes during a batch is never shown") {
+    StoreFile file("batch_old_record_beside");
+    RecordStore store(file.path);
+    const RecordStore::BatchWrites batch(store);
+    {
+        RecordStore beside(file.path);
+        hydra::test::save_old_build_record(beside,
+                                           prepare_record("h1", at4(), fixture().record));
+    }
+    // The other store's record is in the file the batch saves to.
+    REQUIRE(store.lookup_one("h1", at4()).status == RecordStatus::Stale);
+
+    const PreparedRecord saved = prepare_record("h1", at4(), fixture().record);
+    store.save(saved);
+    const RecordLookup got = store.lookup_one("h1", at4());
+    CHECK(got.status == RecordStatus::Ready);
+    CHECK(got.record == saved.record);
+}
+
+TEST_CASE("store: a batch's save group waits out a lock another connection holds for a moment") {
+    // With no unreadable record to delete, a save's first statement is a
+    // read. The group must still wait for the write lock.
+    StoreFile file("batch_group_waits");
+    RecordStore store(file.path);
+    store.save(prepare_record("h1", at4(), fixture().record));
+    const RecordStore::BatchWrites batch(store);
+
+    sqlite3* holder = nullptr;
+    REQUIRE(sqlite3_open(file.path.c_str(), &holder) == SQLITE_OK);
+    REQUIRE(sqlite3_exec(holder, "BEGIN IMMEDIATE; DELETE FROM meta WHERE key = 'none';", nullptr,
+                         nullptr, nullptr) == SQLITE_OK);
+    // Gives the lock up a moment after the group starts, well inside the wait
+    // a batch's connection allows.
+    // Fixture size only: any moment well under kBusyTimeoutMs (2,000 ms).
+    constexpr std::chrono::milliseconds kHoldFor{300};
+    std::thread release([holder, kHoldFor] {
+        std::this_thread::sleep_for(kHoldFor);
+        sqlite3_exec(holder, "ROLLBACK", nullptr, nullptr, nullptr);
+    });
+    CHECK_NOTHROW([&] {
+        store.begin_save_group();
+        store.save(prepare_record("h2", at4(), fixture().record));
+        store.commit_save_group();
+    }());
+    release.join();
+    sqlite3_close(holder);
+    CHECK(store.lookup_one("h2", at4()).status == RecordStatus::Ready);
+}
+
+namespace {
+
+// Saves `charts` copies of `record`, each under its own chart id, in save
+// groups of `per_group`, and calls `after_group` once each group commits.
+void save_in_groups(RecordStore& store, PreparedRecord record, int charts, int per_group,
+                    const std::function<void()>& after_group) {
+    for (int first = 0; first < charts; first += per_group) {
+        store.begin_save_group();
+        for (int i = first; i < first + per_group; ++i) {
+            record.record.song_id = "chart" + std::to_string(i);
+            store.save(record);
+        }
+        store.commit_save_group();
+        after_group();
+    }
+}
+
+// Fills a new store's file until it is bigger than the saving connection's
+// cache limit, then saves every chart in it again, twice, in save groups,
+// under a BatchWrites guard when `in_batch`. Returns how many pages the second
+// of those passes read. Checks the cache limit on the way.
+int64_t page_reads_of_second_pass(bool in_batch) {
+    // Fixture sizes only: no check depends on them.
+    constexpr int kPerGroup = 16;
+    constexpr int kMostCharts = 50000;  // stops a fill that never gets there
+
+    StoreFile file("batch_cache");
+    RecordStore store(file.path);
+    const PreparedRecord record = prepare_record("chart", at4(), fixture().record);
+    const int64_t limit_before = store.cache_limit_bytes_for_test();
+    REQUIRE(limit_before > 0);
+
+    const auto file_bytes = [&] {
+        return scalar_on_file(file.path, "PRAGMA page_count") *
+               scalar_on_file(file.path, "PRAGMA page_size");
+    };
+    int charts = 0;
+    while (file_bytes() <= limit_before && charts < kMostCharts) {
+        store.begin_save_group();
+        for (int i = 0; i < kPerGroup; ++i) {
+            PreparedRecord next = record;
+            next.record.song_id = "chart" + std::to_string(charts++);
+            store.save(next);
+        }
+        store.commit_save_group();
+    }
+    REQUIRE(file_bytes() > limit_before);
+    // With no batch open the limit never moves.
+    CHECK(store.cache_limit_bytes_for_test() == limit_before);
+
+    int64_t second_pass = 0;
+    {
+        std::optional<RecordStore::BatchWrites> batch;
+        if (in_batch) batch.emplace(store);
+        bool lowered = false;
+        const auto watch_limit = [&] {
+            if (store.cache_limit_bytes_for_test() < limit_before) lowered = true;
+        };
+        watch_limit();
+        // The first pass reads every page a save of these charts needs.
+        save_in_groups(store, record, charts, kPerGroup, watch_limit);
+        const int64_t reads_before = store.page_reads_for_test();
+        REQUIRE(reads_before > 0);
+        save_in_groups(store, record, charts, kPerGroup, watch_limit);
+        second_pass = store.page_reads_for_test() - reads_before;
+        CHECK_FALSE(lowered);
+        // The file outgrew the limit, so only a batch raised it.
+        CHECK((store.cache_limit_bytes_for_test() > limit_before) == in_batch);
+    }
+    CHECK(store.cache_limit_bytes_for_test() == limit_before);
+    return second_pass;
+}
+
+}  // namespace
+
+TEST_CASE("store: a batch's saves read no page a second time, and its cache limit ends with it") {
+    CHECK(page_reads_of_second_pass(/*in_batch=*/true) == 0);
+    // The same saves with no batch do read pages again, so the zero above is
+    // the batch's doing.
+    CHECK(page_reads_of_second_pass(/*in_batch=*/false) > 0);
 }
 
 TEST_CASE("store: a record's best path text is rank 1's, and empty when it kept no paths") {

@@ -7,7 +7,8 @@
 // The batch cases run the real analyzer on corpus charts, or hold it at a gate
 // and then run it. A chart that must fail is a scanned corpus chart whose song
 // file was then deleted. A few cases still use a stand-in analyzer: the ones
-// that need a result of a chosen size, or a chart held at the store's lookup.
+// that need a result of a chosen size, a chart held at the store's lookup, a
+// failure the store keeps, or more charts than corpus_rows gives.
 // The leaderboard cases use the real transport, and where a job would reach
 // dmleaderboards itself, the seam hands it a failure the real transport
 // threw. The startup open's cases read libraries a scan of the corpus writes.
@@ -49,6 +50,7 @@
 #include "scoped_hook.h"
 #include "record_lookup_same.h"  // same_answer
 #include "store/record_store.h"
+#include "store_file_fixtures.h"  // StoreFile
 #include "store_fixtures.h"  // save_as_old_build
 #include "store_lock_holder.h"
 #include "temp_util.h"
@@ -212,6 +214,51 @@ void wait_for_batch_step(const BatchJob& job, Done done, const std::string& what
                                  "the batch has finished, so it can no longer reach this step");
 }
 
+// Holds a batch's saver inside its first save, with nothing of that save
+// written yet, until the test lets it go. Build it after the store and before
+// the job, and start the job after it.
+class HeldSaver {
+public:
+    explicit HeldSaver(RecordStore& store) : store_(store) {
+        store_.set_after_save_step_for_test([this] {
+            inside_ = true;
+            if (let_go_.load()) return;
+            try {
+                wait_until([this] { return let_go_.load(); }, "the test to let the saver go");
+            } catch (const testwait::WaitTimeout&) {
+                let_go_ = true;  // one wait past its cap is enough to fail
+                gave_up_ = true;
+            }
+        });
+    }
+    ~HeldSaver() { store_.set_after_save_step_for_test({}); }
+    HeldSaver(const HeldSaver&) = delete;
+    HeldSaver& operator=(const HeldSaver&) = delete;
+
+    // Waits until the batch's saver is inside its first save.
+    void wait_inside(const BatchJob& job) {
+        wait_for_batch_step(job, [this] { return inside_.load(); }, "the saver to begin a save");
+    }
+    // Whether the saver is inside its first save and held there.
+    bool holding() const { return inside_.load() && !let_go_.load(); }
+    void let_go() { let_go_ = true; }
+    // Whether the saver went on by itself, because the test never let it go.
+    bool gave_up() const { return gave_up_.load(); }
+
+private:
+    RecordStore& store_;
+    std::atomic<bool> inside_{false};
+    std::atomic<bool> let_go_{false};
+    std::atomic<bool> gave_up_{false};
+};
+
+// How many charts a batch can finish while its saver is held in the first
+// one's save: that one, a full waiting line (run_work_pool), and the result
+// each worker then holds in hand.
+constexpr int finished_while_saver_held(int workers) {
+    return 1 + (static_cast<int>(hydra::app::kWorkPoolWaitingPerWorker) + 1) * workers;
+}
+
 }  // namespace
 
 // AOA-W3 V9-SN1: an exception out of the scan ends the job with the error as
@@ -301,15 +348,15 @@ TEST_CASE("jobs: the batch clock leaves paused time out") {
 // (D352). Each expected value below is the charts left over that speed,
 // written out as its division.
 //
-// Steady pace, W = 8 so the figure shows from 16 charts: a group of 16 lands
-// once a second from 1 s to 20 s, of 1,600. A reading right as the group at
-// 20 s lands, one just after and one nearly a second after all see 320 done.
-// The figure barely moves between bursts.
+// Steady pace, W = 8 so the figure shows from 16 charts: 16 charts finish
+// together once a second from 1 s to 20 s, of 1,600. A reading right as the
+// charts at 20 s finish, one just after and one nearly a second after all see
+// 320 done. The figure barely moves between bursts.
 TEST_CASE("jobs: time left at a steady pace is the charts left over charts done per second") {
     const int shows_after = hydra::ui::kTimeLeftWorkerRounds * 8;
     REQUIRE(shows_after == 16);
     const double total = 1600;
-    const double done = 320;  // 20 groups of 16
+    const double done = 320;  // 20 seconds of 16
     const auto fresh_read = [&](double now_s) {
         hydra::app::TimeLeftClock clock = hydra::app::TimeLeftClock::since_start(shows_after);
         return clock.read(now_s, done, total);
@@ -325,7 +372,7 @@ TEST_CASE("jobs: time left at a steady pace is the charts left over charts done 
     CHECK(*before_next == doctest::Approx(1280.0 / (320.0 / 20.9)));  // 83.6 s
 }
 
-// The same feed, then the group due at 21 s does not land: a reading at
+// The same feed, then the charts due at 21 s do not finish: a reading at
 // 21.3 s still sees 320 done. The gap adds its own length to the time only,
 // not the charts left times the gap over 16.
 TEST_CASE("jobs: a gap in results moves time left by the gap's share, not a multiple of it") {
@@ -439,66 +486,52 @@ TEST_CASE("jobs: time left leaves a pause out of its window") {
     wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
 }
 
-// The batch driven as it runs on a PC with 8 processor threads: 8 workers, and save groups of
-// store::kSaveGroupSize whose charts are reported together once the group
-// commits. The batch thread is held at its lookup after each group's last
-// chart, for a little over the time-left step, so each reading is a fresh one
-// and nothing lands while it is held. A stand-in analyzer returns one real
-// result at once, so the pace of the groups is the holds' alone.
-//
-// The first chart to start runs alone and lands as a group of its own; the
-// rest wait until the batch is held after it. While the batch is held
-// after it, and after each later group, the workers fill the pool's waiting
-// line (app::kWorkPoolWaitingPerWorker per worker) and each hold one result
-// more, so the next group fills from the line without the line ever running
-// empty, which is what closes a group early (run_batch's flush_group).
-TEST_CASE("jobs: a running batch's time left neither collapses after a group nor climbs in a gap") {
+// The saver is held inside the first chart's save while the worker goes on.
+// The test lets one chart through, waits a little over the time-left step, so
+// each reading is a fresh one, and reads; then the next chart. Once no more
+// charts can finish behind the held save, the saver goes on and saves them
+// all, and the count and the time left are read as they land and a gap later.
+// A stand-in analyzer returns one real result, so the pace is the test's own.
+TEST_CASE("jobs: a running batch's time left neither collapses nor climbs while a group is saved, "
+          "when it lands, or in a gap") {
     using Clock = std::chrono::steady_clock;
     const auto seconds = [](Clock::duration d) { return std::chrono::duration<double>(d).count(); };
-    constexpr int kWorkers = 8;
-    constexpr int kGroup = hydra::store::kSaveGroupSize;
-    REQUIRE(hydra::app::kWorkPoolWaitingPerWorker * static_cast<size_t>(kWorkers) ==
-            static_cast<size_t>(kGroup));
-    constexpr int kGroups = 6;
-    constexpr int kCharts = 1 + kGroups * kGroup;  // the first chart's group, then six full ones
-    // The hold whose gap is read at both ends: in the second half of the
-    // batch, with two groups still to come.
-    constexpr int kGapRow = 1 + 4 * kGroup;
-    REQUIRE(kGapRow > kCharts / 2);
-    REQUIRE(kCharts - kGapRow == 2 * kGroup);
-    // A test margin, not an app number: a hold this much over the time-left
+    constexpr int kWorkers = 1;
+    constexpr int kShowsAfter = hydra::ui::kTimeLeftWorkerRounds * kWorkers;
+    constexpr int kWhileHeld = finished_while_saver_held(kWorkers);
+    // Enough charts finish behind the held save for two readings in a row
+    // with a figure, and more than half of the batch is done by the last one.
+    REQUIRE(kWhileHeld > kShowsAfter);
+    constexpr int kCharts = 2 * kWhileHeld - 1;
+    // A test margin, not an app number: a wait this much over the time-left
     // step makes each reading a fresh one.
     const double gap_s = hydra::app::kTimeLeftStepSeconds + 0.1;
     const auto gap = std::chrono::duration<double>(gap_s);
     const AnalysisResult real = corpus::first_analyzed_with_paths(AnalysisSettings{});
 
     struct Reading {
-        int row = 0;  // the chart whose lookup the batch was held at
+        int expected = 0;  // how many charts the test had let finish
         int completed = 0;
         std::optional<double> eta;
         Clock::time_point before, after;  // around the snapshot
     };
-    std::atomic<int> begun{0};
-    std::atomic<int> produced{0};  // results the analyzer has handed back
-    std::atomic<bool> go{false};
-    std::atomic<int> holds{0};
-    std::atomic<bool> fill_timed_out{false};
-    std::vector<Reading> readings;  // the batch thread's; read once the batch has finished
+    std::vector<Reading> readings;
+    std::atomic<int> started{0};
+    std::atomic<int> released{0};
     RecordStore store(":memory:");
+    HeldSaver saver(store);
     BatchJob job(plan_of(fake_charts(kCharts)), test_run(), store);
     job.set_analyzer_for_test(
-        [&](const std::string&, const AnalysisSettings&,
-            const std::function<void(float)>&,
-                   const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
-            if (begun++ > 0) wait_until([&go] { return go.load(); }, "the first chart's group to land");
-            AnalysisResult r = real;
-            ++produced;
-            return r;
+        [&](const std::string&, const AnalysisSettings&, const std::function<void(float)>&,
+            const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
+            const int me = started++;
+            wait_until([&released, me] { return released.load() > me; }, "the test to release it");
+            return real;
         },
         kWorkers);
-    const auto take_reading = [&](int row) {
+    const auto take_reading = [&] {
         Reading r;
-        r.row = row;
+        r.expected = released.load();
         r.before = Clock::now();
         const BatchJob::Snapshot s = job.snapshot();
         r.after = Clock::now();
@@ -506,67 +539,49 @@ TEST_CASE("jobs: a running batch's time left neither collapses after a group nor
         r.eta = s.eta_s;
         readings.push_back(r);
     };
-    // One lookup per chart, each right after the chart's row is reported.
-    job.set_lookup_hold_for_test([&] {
-        const int row = ++holds;
-        if ((row - 1) % kGroup != 0 || row == kCharts) return;  // not a group's last chart
-        take_reading(row);
-        go = true;
-        try {
-            // Every worker holds a result and the line is full, or every
-            // chart is done.
-            wait_until([&] { return produced.load() >= (std::min)(kCharts, row + kGroup + kWorkers); },
-                       "the workers to fill the pool's line");
-        } catch (const std::exception&) {
-            fill_timed_out = true;
-        }
-        std::this_thread::sleep_until(readings.back().after + gap);
-        if (row == kGapRow) take_reading(row);
-    });
-    job.start();
-    wait_until([&] { return holds.load() == kCharts; }, "every chart's lookup");
-    wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
+    const auto wait_a_gap = [&gap] { std::this_thread::sleep_until(Clock::now() + gap); };
 
+    job.start();
+    for (int n = 1; n <= kWhileHeld; ++n) {
+        released = n;
+        wait_for_batch_step(job, [&] { return job.snapshot().completed == n; },
+                            "chart " + std::to_string(n) + " to be counted");
+        saver.wait_inside(job);
+        wait_a_gap();
+        take_reading();
+        CHECK(saver.holding());  // the count moved, and nothing has been saved
+    }
+    saver.let_go();
+    wait_for_batch_step(job, [&] { return job.answered_count() == kWhileHeld; },
+                        "the waiting charts to be saved");
+    take_reading();  // as they land
+    wait_a_gap();
+    take_reading();  // a gap later, with no chart finished in it
+
+    released = kCharts;
+    wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
     const BatchJob::Snapshot done = job.snapshot();
     CHECK(done.completed == kCharts);
     CHECK(done.failed == 0);
-    CHECK_FALSE(fill_timed_out.load());
-    // A hold after each group but the last, and one more at the gap's end.
-    REQUIRE(readings.size() == static_cast<size_t>(kGroups + 1));
-    for (const Reading& r : readings) {
-        INFO("held after chart " << r.row);
-        // The strip's count at each hold is every chart up to it: the group
-        // that just landed was whole.
-        CHECK(r.completed == r.row);
-    }
+    CHECK_FALSE(saver.gave_up());
 
-    // The two readings at kGapRow: as the batch is held, and at the gap's end.
-    std::vector<const Reading*> at_gap;
-    for (const Reading& r : readings)
-        if (r.row == kGapRow) at_gap.push_back(&r);
-    REQUIRE(at_gap.size() == 2);
-    const Reading& gap_start = *at_gap[0];
-    const Reading& gap_end = *at_gap[1];
-
-    // Right after a group lands, with at least two groups to come, the figure
-    // is at least one gap: two more groups cannot land in less. The first
-    // chart's group lands before the figure shows.
+    REQUIRE(readings.size() == static_cast<size_t>(kWhileHeld + 2));
+    const Reading* last = nullptr;  // the reading before, once the figure shows
     for (const Reading& r : readings) {
-        if (r.row == 1 || kCharts - r.row < 2 * kGroup || &r == &gap_end) continue;
-        INFO("held after chart " << r.row);
+        INFO("reading with " << r.expected << " charts let finish");
+        // Every chart let through is counted, saved or not, and landing adds
+        // none of them again.
+        CHECK(r.completed == r.expected);
+        if (r.expected < kShowsAfter) continue;
         CHECK(r.eta.has_value());
         if (!r.eta.has_value()) continue;
-        CHECK(*r.eta >= gap_s);
+        // No chart so far took less than a gap, so the charts left take at
+        // least a gap each at that speed.
+        CHECK(*r.eta >= (kCharts - r.expected) * gap_s);
+        // The figure never rises by as much as the time that passed.
+        if (last) CHECK(*r.eta - *last->eta < seconds(r.after - last->before));
+        last = &r;
     }
-
-    // Across the gap at kGapRow nothing lands, and the figure rises by less
-    // than the gap itself.
-    CHECK(gap_end.completed == gap_start.completed);
-    REQUIRE(gap_start.eta.has_value());
-    REQUIRE(gap_end.eta.has_value());
-    const double span_s = seconds(gap_end.after - gap_start.before);
-    CHECK(span_s >= gap_s);
-    CHECK(*gap_end.eta - *gap_start.eta < span_s);
 }
 
 TEST_CASE("jobs: pause lets the chart in flight finish and starts no new one") {
@@ -726,9 +741,10 @@ TEST_CASE("jobs: a batch that fails as a whole shows its error and counts no cha
 }
 
 TEST_CASE("jobs: the snapshot's counts come from the batch in one piece") {
-    // Finding 142: one progress callback writes all five numbers, so no frame
-    // can read a failure counted before its chart is. Every snapshot read
-    // while the batch runs must add up. Two corpus charts analyze for real,
+    // Finding 142: one callback writes all five numbers, so no frame can read
+    // a failure counted before its chart is. Every snapshot read while the
+    // batch runs must add up, the ones read while the saver is held inside
+    // the first chart's save included. Two corpus charts analyze for real,
     // and a third's song file was deleted after the scan, so it fails.
     std::vector<ChartLibraryEntry> charts = corpus_rows(3);
     charts[1] = missing_copy(charts[1], empty_dir("jobs_counts_in_one_piece"));
@@ -736,6 +752,7 @@ TEST_CASE("jobs: the snapshot's counts come from the batch in one piece") {
     std::atomic<int> started{0};
     std::atomic<int> released{0};
     RecordStore store(":memory:");
+    HeldSaver saver(store);
     BatchJob job(plan_of(charts), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
     job.start();
@@ -753,7 +770,10 @@ TEST_CASE("jobs: the snapshot's counts come from the batch in one piece") {
         released = i;
         wait_for_batch_step(job, [&] { return read_frame().completed == i; },
                             "chart " + std::to_string(i) + " to be counted");
+        saver.wait_inside(job);
     }
+    CHECK(saver.holding());  // every frame so far was read with nothing saved
+    saver.let_go();
     wait_until([&] { return read_frame().finished; }, "the batch to finish");
     CHECK(frames > 0);
     CHECK(torn == 0);
@@ -948,7 +968,9 @@ TEST_CASE("jobs: the tray is empty after it is taken, and a stopped run's tray h
     wait_for_batch_step(held.job, [&] { return held.job.answered_count() == 1; },
                         "the first chart's answer");
     held.job.stop();
-    held.released = 2;  // the second chart runs after the stop, so it is dropped
+    // The second chart's search starts after the stop, so it is stopped
+    // part-way and has no result to save.
+    held.released = 2;
     wait_until([&] { return held.job.snapshot().finished; }, "the stopped batch to finish");
 
     const SavedRows rows = held.job.take_saved_rows();
@@ -1096,6 +1118,160 @@ TEST_CASE("jobs: a frame's snapshot does not wait while the batch job waits on t
     REQUIRE(rows.answers.size() == 1);
     CHECK(rows.answers[0].first == "fake0");
     check_answers_match_store(rows, store, run);
+}
+
+// ---- the running count while the saver is busy, and Stop ------------------
+
+TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, and ends as the number "
+          "of records on disk") {
+    constexpr int kCharts = finished_while_saver_held(/*workers=*/1);
+    const hydra::app::BatchPlan plan = plan_of(corpus_rows(kCharts));
+    REQUIRE(plan.todo.size() == static_cast<size_t>(kCharts));  // one row each
+    std::atomic<int> started{0};
+    std::atomic<int> released{0};
+    const hydra::test::StoreFile file("jobs_count_while_saving");
+    RecordStore store(file.path);
+    HeldSaver saver(store);
+    BatchJob job(plan, test_run(), store);
+    job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
+    job.start();
+
+    for (int n = 1; n <= kCharts; ++n) {
+        released = n;
+        wait_for_batch_step(job, [&] { return job.snapshot().completed == n; },
+                            "chart " + std::to_string(n) + " to be counted");
+        saver.wait_inside(job);
+        INFO("chart " << n << " counted");
+        const BatchJob::Snapshot s = job.snapshot();
+        CHECK(s.completed == n);
+        CHECK(s.analyzed == n);
+        CHECK(s.total == kCharts);
+        // The store's reader has a connection of its own, which sees only
+        // what the saver committed.
+        CHECK(store.reader().record_count() == 0);
+        CHECK(saver.holding());
+    }
+
+    saver.let_go();
+    wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
+    CHECK_FALSE(saver.gave_up());
+    const BatchJob::Snapshot done = job.snapshot();
+    CHECK(done.completed == kCharts);
+    CHECK(done.failed == 0);
+    CHECK(store.reader().record_count() == done.analyzed);
+}
+
+TEST_CASE("jobs: a save that fails moves its chart from analyzed to failed and leaves the total "
+          "alone") {
+    const std::string dir = empty_dir("jobs_failed_save_copy");
+    const BatchRun run = test_run();
+    // Two charts, three library rows: chart 0, whose save is refused, sits in
+    // two folders, so two rows move.
+    const std::vector<ChartLibraryEntry> charts = corpus_rows_with_a_copy(2, dir);
+    const hydra::test::StoreFile file("jobs_failed_save");
+    { RecordStore create(file.path); }
+    const std::string trigger = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
+                                " WHEN NEW.song_id = '" +
+                                charts[0].md5 + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
+    hydra::test::exec_on_file(file.path, trigger.c_str());
+    {
+        RecordStore store(file.path);
+        HeldSaver saver(store);
+        BatchJob job(plan_of(charts), run, store);
+        job.set_analyzer_for_test(real_analyzer(), /*workers=*/1);
+        job.start();
+        wait_for_batch_step(job, [&] { return job.snapshot().completed == 3; },
+                            "both charts to be counted");
+        saver.wait_inside(job);
+        const BatchJob::Snapshot before = job.snapshot();
+        CHECK(saver.holding());
+        CHECK(before.analyzed == 3);
+        CHECK(before.failed == 0);
+
+        saver.let_go();
+        // Every frame on the way to the end shows the same total done.
+        int other_totals = 0;
+        wait_until(
+            [&] {
+                const BatchJob::Snapshot f = job.snapshot();
+                if (f.completed != before.completed || f.analyzed + f.failed != f.completed)
+                    ++other_totals;
+                return f.finished;
+            },
+            "the batch to finish");
+        CHECK(other_totals == 0);
+        const BatchJob::Snapshot after = job.snapshot();
+        CHECK(after.analyzed == 1);
+        CHECK(after.failed == 2);
+        CHECK(after.failures.size() == 2);  // the list is as long as its count
+        CHECK(store.lookup_one(charts[0].md5, run.profile).status ==
+              hydra::store::RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(charts[1].md5, run.profile).status ==
+              hydra::store::RecordStatus::Ready);
+    }
+    testtemp::remove_dir(dir);
+}
+
+// Stop lands while the saver is inside chart 0's save, charts 1 and 2 have
+// finished and wait for it, and chart 3's analysis is still going. All four
+// end up in the store, and the final counts are the ones the strip showed at
+// the stop, plus chart 3.
+TEST_CASE("jobs: stop saves every chart whose analysis finished, and the counts it showed stand") {
+    using hydra::store::RecordStatus;
+    constexpr int kFails = 1;       // the chart the store keeps a failure for
+    constexpr int kAfterStop = 3;   // the chart that finishes after the stop
+    const BatchRun run = test_run();
+    const hydra::app::BatchPlan plan = plan_of(corpus_rows(4));
+    REQUIRE(plan.todo.size() == 4);  // one row each
+    std::atomic<int> started{0};
+    std::atomic<int> released{0};
+    const hydra::test::StoreFile file("jobs_stop_keeps_finished");
+    RecordStore store(file.path);
+    HeldSaver saver(store);
+    BatchJob job(plan, run, store);
+    // One worker, so the charts start in the plan's order.
+    job.set_analyzer_for_test(
+        [&](const std::string& path, const AnalysisSettings& settings,
+            const std::function<void(float)>& on_progress,
+            const std::optional<hydra::ChartDrumKeys>&) -> AnalysisResult {
+            const int me = started++;
+            wait_until([&released, me] { return released.load() > me; }, "the test to release it");
+            if (me == kFails) throw hydra::NoNotesError(hydra::Difficulty::Expert, true);
+            // A search past its last progress tick when Stop is pressed is
+            // not stopped: this one never ticks, so it runs to its end.
+            if (me == kAfterStop) return hydra::app::analyze_chart_file(path, settings);
+            return hydra::app::analyze_chart_file(path, settings, on_progress);
+        },
+        /*workers=*/1);
+    job.start();
+
+    released = kAfterStop;
+    wait_for_batch_step(job, [&] { return started.load() == kAfterStop + 1; },
+                        "the last chart to start");
+    saver.wait_inside(job);
+    const BatchJob::Snapshot at_stop = job.snapshot();
+    CHECK(at_stop.analyzed == 2);
+    CHECK(at_stop.failed == 1);
+    CHECK(store.reader().record_count() == 0);
+    job.stop();
+    released = kAfterStop + 1;
+    wait_for_batch_step(job, [&] { return job.snapshot().completed == at_stop.completed + 1; },
+                        "the last chart to be counted");
+    CHECK(saver.holding());
+    saver.let_go();
+    wait_until([&] { return job.snapshot().finished; }, "the stopped batch to finish");
+    CHECK_FALSE(saver.gave_up());
+
+    const BatchJob::Snapshot done = job.snapshot();
+    CHECK(done.analyzed == at_stop.analyzed + 1);
+    CHECK(done.failed == at_stop.failed);
+    CHECK(done.failures.size() == static_cast<size_t>(done.failed));
+    CHECK(job.answered_count() == 4);
+    for (int i = 0; i < 4; ++i) {
+        INFO("chart " << i);
+        CHECK(store.lookup_one(plan.todo[static_cast<size_t>(i)].md5, run.profile).status ==
+              (i == kFails ? RecordStatus::CantAnalyze : RecordStatus::Ready));
+    }
 }
 
 // D88: every exe runs on mimalloc, this one too. An exe whose link puts

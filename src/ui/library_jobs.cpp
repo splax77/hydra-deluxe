@@ -617,9 +617,10 @@ void BatchJob::run() {
     }
 
     app::BatchCallbacks callbacks;
-    // run_batch counts; the snapshot copies all five numbers in one step, so
-    // a frame never reads a failure before the chart it belongs to.
-    callbacks.on_progress = [this](const app::BatchProgress& p) {
+    // run_batch counts; the snapshot copies all five numbers of its running
+    // count in one step, so a frame never reads a failure before the chart it
+    // belongs to. This runs on the batch's workers too.
+    callbacks.on_running_count = [this](const app::BatchProgress& p) {
         std::lock_guard<std::mutex> lock(mu_);
         snap_.total = p.total;
         snap_.completed = p.completed;
