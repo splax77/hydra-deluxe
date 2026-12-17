@@ -120,9 +120,10 @@ std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
         // The query parser, not a spelling of the key, says which tip is the
         // folder one.
         bool folder_tip = false;
-        for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
+        const GameRules& rules = app::game_rules(game);
+        for (const app::QueryTerm& term : app::parse_library_query(tip.example, rules).terms)
             folder_tip = folder_tip || term.field == app::QueryField::Folder;
-        if (folder_tip && app::game_rules(game).song_source == LibraryKind::GameInstall) continue;
+        if (folder_tip && rules.song_source == LibraryKind::GameInstall) continue;
         out.push_back(tip);
     }
     return out;

@@ -21,7 +21,7 @@
 #include "app/config.h"    // Settings::batch_run: the default analysis
 #include "app/library_query.h"
 #include "core/model.h"   // engine_hardest_ms, shown_timing
-#include "core/stars.h"   // kMaxStars: the top of the stars: filter
+#include "core/stars.h"   // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"  // wide_to_utf8
 #include "corpus_util.h"  // chart_paths, analyzed: corpus charts and their analyses
 #include "store/record_store.h"
@@ -32,7 +32,7 @@ using namespace hydra::app;
 namespace {
 
 bool matches(std::string_view query, const SearchableRow& row, const RowFacts& facts = {}) {
-    return query_matches(parse_library_query(query), row, facts);
+    return query_matches(parse_library_query(query, hydra::kCloneHeroRules), row, facts);
 }
 
 // The rows a library scan of the corpus saves, read once.
@@ -156,7 +156,7 @@ std::string ms_text(double ms) {
 std::vector<std::string> lit_texts(std::string_view query, QueryField field,
                                    std::string_view shown) {
     std::vector<std::string> out;
-    for (const MatchSpan& s : match_spans(parse_library_query(query), field, shown))
+    for (const MatchSpan& s : match_spans(parse_library_query(query, hydra::kCloneHeroRules), field, shown))
         out.emplace_back(shown.substr(s.begin, s.end - s.begin));
     return out;
 }
@@ -403,7 +403,7 @@ TEST_CASE("library query: words match in any order and across fields") {
 }
 
 TEST_CASE("library query: a quoted phrase must appear whole in one field") {
-    const LibraryQuery q = parse_library_query("\"tier 4\"");
+    const LibraryQuery q = parse_library_query("\"tier 4\"", hydra::kCloneHeroRules);
     REQUIRE(q.terms.size() == 1);
     CHECK(q.terms[0].phrase);
     CHECK(q.terms[0].field == QueryField::Any);
@@ -444,12 +444,12 @@ TEST_CASE("library query: artist: charter: folder: and title: limit a term to on
     CHECK(matches("Artist:\"green day\"", scanned_burnout()));
     CHECK_FALSE(matches("title:\"green day\"", scanned_burnout()));
 
-    const LibraryQuery album = parse_library_query("ALBUM:Dookie");
+    const LibraryQuery album = parse_library_query("ALBUM:Dookie", hydra::kCloneHeroRules);
     REQUIRE(album.terms.size() == 1);
     CHECK(album.terms[0].field == QueryField::Album);
     CHECK(album.terms[0].folded == "dookie");
 
-    const LibraryQuery q = parse_library_query("ARTIST:\"Green Day\" folder:tier");
+    const LibraryQuery q = parse_library_query("ARTIST:\"Green Day\" folder:tier", hydra::kCloneHeroRules);
     REQUIRE(q.terms.size() == 2);
     CHECK(q.terms[0].field == QueryField::Artist);
     CHECK(q.terms[0].folded == "green day");
@@ -470,7 +470,7 @@ TEST_CASE("library query: a term applies to its own column, and Any applies ever
 }
 
 TEST_CASE("library query: unknown field names are words and empty field values are dropped") {
-    const LibraryQuery unknown = parse_library_query("genre:rock");
+    const LibraryQuery unknown = parse_library_query("genre:rock", hydra::kCloneHeroRules);
     REQUIRE(unknown.terms.size() == 1);
     CHECK(unknown.terms[0].field == QueryField::Any);
     CHECK(unknown.terms[0].folded == "genre:rock");
@@ -478,7 +478,7 @@ TEST_CASE("library query: unknown field names are words and empty field values a
 
     // A field name with nothing after it is dropped, so the list doesn't
     // empty out while the user is still typing.
-    const LibraryQuery typing = parse_library_query("artist:");
+    const LibraryQuery typing = parse_library_query("artist:", hydra::kCloneHeroRules);
     CHECK(typing.terms.empty());
     CHECK(typing.empty());
 }
@@ -522,7 +522,7 @@ std::string check_example_parses(const std::string& sentence) {
     REQUIRE(space != std::string::npos);
     const std::string example = sentence.substr(space + 1);
     INFO("example: " << example);
-    const LibraryQuery q = parse_library_query(example);
+    const LibraryQuery q = parse_library_query(example, hydra::kCloneHeroRules);
     CHECK(q.errors.empty());
     CHECK(q.terms.empty());
     CHECK((q.squeeze_max_ms.has_value() || q.squeeze_min_ms.has_value()));
@@ -536,14 +536,14 @@ TEST_CASE("library query: stars:N keeps analyzed rows with exactly N stars") {
     REQUIRE(c.facts.stars.has_value());
     const int stars = *c.facts.stars;
     const std::string own = "stars:" + std::to_string(stars);
-    const LibraryQuery q = parse_library_query(own);
+    const LibraryQuery q = parse_library_query(own, hydra::kCloneHeroRules);
     REQUIRE(q.stars.has_value());
     CHECK(*q.stars == stars);
     CHECK(q.errors.empty());
     CHECK(query_matches(q, c.row, c.facts));
     CHECK_FALSE(query_matches(q, c.row, RowFacts{}));  // not analyzed
     // Every other count the filter takes leaves the row out.
-    for (int n = 0; n <= hydra::kMaxStars; ++n) {
+    for (int n = 0; n <= hydra::kCloneHeroRules.star_icons; ++n) {
         if (n == stars) continue;
         CAPTURE(n);
         CHECK_FALSE(matches("stars:" + std::to_string(n), c.row, c.facts));
@@ -558,7 +558,7 @@ TEST_CASE("library query: squeeze<=N keeps analyzed rows whose hardest squeeze i
         INFO("chart: " << c->chart);
         if (!c->facts.hardest_ms) continue;  // the untimed case is the next block's
         const double ms = *c->facts.hardest_ms;
-        const LibraryQuery q = parse_library_query("squeeze<=" + ms_text(ms));
+        const LibraryQuery q = parse_library_query("squeeze<=" + ms_text(ms), hydra::kCloneHeroRules);
         CHECK(q.squeeze_max_ms.has_value());
         if (!q.squeeze_max_ms.has_value()) continue;
         CHECK(*q.squeeze_max_ms == ms);
@@ -577,10 +577,10 @@ TEST_CASE("library query: squeeze<=N keeps analyzed rows whose hardest squeeze i
 }
 
 TEST_CASE("library query: a row at exactly N ms matches <=N and >=N, not <N or >N") {
-    CHECK(parse_library_query("squeeze<20").squeeze_max_strict);
-    CHECK_FALSE(parse_library_query("squeeze<=20").squeeze_max_strict);
-    CHECK(parse_library_query("squeeze>20").squeeze_min_strict);
-    CHECK_FALSE(parse_library_query("squeeze>=20").squeeze_min_strict);
+    CHECK(parse_library_query("squeeze<20", hydra::kCloneHeroRules).squeeze_max_strict);
+    CHECK_FALSE(parse_library_query("squeeze<=20", hydra::kCloneHeroRules).squeeze_max_strict);
+    CHECK(parse_library_query("squeeze>20", hydra::kCloneHeroRules).squeeze_min_strict);
+    CHECK_FALSE(parse_library_query("squeeze>=20", hydra::kCloneHeroRules).squeeze_min_strict);
 
     const ChartFacts& on_end = on_end_facts();
     REQUIRE(on_end.facts.hardest_ms.has_value());
@@ -639,11 +639,11 @@ TEST_CASE("library query: squeeze>N and squeeze>=N keep rows whose hardest timin
     CHECK_FALSE(matches("squeeze>=0", untimed.row, untimed.facts));
     CHECK_FALSE(matches("squeeze>-5", untimed.row, untimed.facts));
 
-    const LibraryQuery q = parse_library_query("squeeze>20");
+    const LibraryQuery q = parse_library_query("squeeze>20", hydra::kCloneHeroRules);
     CHECK(q.terms.empty());
     CHECK(q.errors.empty());
     CHECK_FALSE(q.empty());
-    CHECK(parse_library_query("squeeze>=20").terms.empty());
+    CHECK(parse_library_query("squeeze>=20", hydra::kCloneHeroRules).terms.empty());
 }
 
 TEST_CASE("library query: a squeeze floor and limit combine into a range, last of each side counts") {
@@ -677,7 +677,7 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
     // Every wrong operator gets the same one sentence. It names squeeze and
     // the operators it does take, and the example it ends on is itself a
     // filter that parses.
-    const std::vector<std::string> first = parse_library_query("squeeze=20").errors;
+    const std::vector<std::string> first = parse_library_query("squeeze=20", hydra::kCloneHeroRules).errors;
     REQUIRE(first.size() == 1);
     const std::string& sentence = first[0];
     CHECK(sentence.find("squeeze") != std::string::npos);
@@ -689,7 +689,7 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
     for (const char* text :
          {"squeeze=20", "squeeze==20", "squeeze:20", "squeeze=>20", "squeeze<>20", "SQUEEZE=20"}) {
         CAPTURE(text);
-        const LibraryQuery q = parse_library_query(text);
+        const LibraryQuery q = parse_library_query(text, hydra::kCloneHeroRules);
         CHECK(q.terms.empty());
         CHECK(q.errors == first);
         CHECK_FALSE(q.squeeze_max_ms.has_value());
@@ -700,7 +700,7 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
     // Words that only start with "squeeze" still search as text.
     for (const char* text : {"squeeze", "squeezed", "squeeze!"}) {
         CAPTURE(text);
-        const LibraryQuery q = parse_library_query(text);
+        const LibraryQuery q = parse_library_query(text, hydra::kCloneHeroRules);
         CHECK(q.errors.empty());
         CHECK(q.terms.size() == 1);
         if (q.terms.size() != 1) continue;
@@ -709,16 +709,16 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
 }
 
 TEST_CASE("library query: bad filter values give a plain error and filter nothing") {
-    // A count past the top of the stars: filter (kMaxStars) is refused, and
+    // A count past the top of the stars: filter (kCloneHeroRules.star_icons) is refused, and
     // the rest of the query still works.
-    const std::string too_many = "stars:" + std::to_string(hydra::kMaxStars + 1);
-    const LibraryQuery stars = parse_library_query("burnout " + too_many);
+    const std::string too_many = "stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1);
+    const LibraryQuery stars = parse_library_query("burnout " + too_many, hydra::kCloneHeroRules);
     CHECK_FALSE(stars.stars.has_value());
     REQUIRE(stars.errors.size() == 1);
     // The sentence names the filter and the top of its range.
     const std::string stars_sentence = stars.errors[0];
     CHECK(stars_sentence.find("stars:") == 0);
-    CHECK(stars_sentence.find(std::to_string(hydra::kMaxStars)) != std::string::npos);
+    CHECK(stars_sentence.find(std::to_string(hydra::kCloneHeroRules.star_icons)) != std::string::npos);
     REQUIRE(stars.terms.size() == 1);
     CHECK(stars.terms[0].folded == "burnout");
     CHECK(query_matches(stars, scanned_burnout(), RowFacts{}));
@@ -726,7 +726,7 @@ TEST_CASE("library query: bad filter values give a plain error and filter nothin
     // Every bad stars: value gets that same one sentence and sets no filter.
     for (const char* text : {"stars:x", "stars:-1", "stars:"}) {
         CAPTURE(text);
-        const LibraryQuery q = parse_library_query(text);
+        const LibraryQuery q = parse_library_query(text, hydra::kCloneHeroRules);
         CHECK(q.errors == std::vector<std::string>{stars_sentence});
         CHECK_FALSE(q.stars.has_value());
     }
@@ -739,7 +739,7 @@ TEST_CASE("library query: bad filter values give a plain error and filter nothin
         for (const std::string& value : {std::string("abc"), std::string(""), std::string("20ms")}) {
             const std::string text = filter + value;
             CAPTURE(text);
-            const LibraryQuery q = parse_library_query(text);
+            const LibraryQuery q = parse_library_query(text, hydra::kCloneHeroRules);
             CHECK_FALSE(q.squeeze_max_ms.has_value());
             CHECK_FALSE(q.squeeze_min_ms.has_value());
             CHECK(q.errors.size() == 1);
@@ -754,12 +754,48 @@ TEST_CASE("library query: bad filter values give a plain error and filter nothin
     }
 
     // The same mistake twice is reported once.
-    CHECK(parse_library_query(too_many + " " + too_many).errors.size() == 1);
+    CHECK(parse_library_query(too_many + " " + too_many, hydra::kCloneHeroRules).errors.size() == 1);
+}
+
+TEST_CASE("library query: stars:gold finds Stage Tour's gold songs, and stars:6 is refused there") {
+    const hydra::GameRules& st = hydra::kStageTourRules;
+    const SearchableRow row = scanned_burnout();
+    const RowFacts gold{st.star_count, std::nullopt};
+    const RowFacts five{st.star_icons, std::nullopt};
+    for (const char* text : {"stars:gold", "STARS:Gold", "stars:\"gold\""}) {
+        CAPTURE(text);
+        const LibraryQuery q = parse_library_query(text, st);
+        CHECK(q.errors.empty());
+        CHECK(query_matches(q, row, gold));
+        CHECK_FALSE(query_matches(q, row, five));
+        CHECK_FALSE(query_matches(q, row, RowFacts{}));  // not analyzed
+    }
+    // Five stars is its own count: a gold song is not one of them.
+    const LibraryQuery q = parse_library_query("stars:" + std::to_string(st.star_icons), st);
+    CHECK(q.errors.empty());
+    CHECK(query_matches(q, row, five));
+    CHECK_FALSE(query_matches(q, row, gold));
+    // The stored count behind gold is not a number the filter takes.
+    for (const char* text : {"stars:6", "stars:7", "stars:golden", "stars:"}) {
+        CAPTURE(text);
+        const LibraryQuery bad = parse_library_query(text, st);
+        CHECK(bad.errors ==
+              std::vector<std::string>{"stars: needs a number from 0 to 5, or gold"});
+        CHECK_FALSE(bad.stars.has_value());
+        CHECK(query_matches(bad, row, RowFacts{}));
+    }
+}
+
+TEST_CASE("library query: Clone Hero has no gold stars to search for") {
+    const LibraryQuery q = parse_library_query("stars:gold", hydra::kCloneHeroRules);
+    CHECK(q.errors == std::vector<std::string>{"stars: needs a number from 0 to 7"});
+    CHECK_FALSE(q.stars.has_value());
+    CHECK(q.terms.empty());
 }
 
 TEST_CASE("library query: an empty query matches every row") {
     for (std::string_view text : {"", "   ", "\"\"", "\" \"", "title:"}) {
-        const LibraryQuery q = parse_library_query(text);
+        const LibraryQuery q = parse_library_query(text, hydra::kCloneHeroRules);
         CHECK(q.empty());
         CHECK(q.errors.empty());
         // Rows with and without analysed facts, timed and untimed, all pass.
@@ -769,9 +805,9 @@ TEST_CASE("library query: an empty query matches every row") {
             CHECK(query_matches(q, c->row, c->facts));
         }
     }
-    CHECK_FALSE(parse_library_query("x").empty());
-    CHECK_FALSE(parse_library_query("stars:7").empty());
-    CHECK_FALSE(parse_library_query("squeeze<=20").empty());
+    CHECK_FALSE(parse_library_query("x", hydra::kCloneHeroRules).empty());
+    CHECK_FALSE(parse_library_query("stars:7", hydra::kCloneHeroRules).empty());
+    CHECK_FALSE(parse_library_query("squeeze<=20", hydra::kCloneHeroRules).empty());
 }
 
 TEST_CASE("library query: highlight spans cover the displayed bytes") {
@@ -825,8 +861,8 @@ TEST_CASE("library query: a chart with no album matches nothing through its albu
     CHECK_FALSE(matches("album:" + row.title, row));
     CHECK_FALSE(matches("album:" + row.title.substr(0, 1), row));
     CHECK(matches(row.title, row));  // the title still matches as a plain word
-    CHECK(match_spans(parse_library_query(row.title), QueryField::Album, e.album).empty());
-    CHECK(match_spans(parse_library_query("album:" + row.title), QueryField::Album, e.album).empty());
+    CHECK(match_spans(parse_library_query(row.title, hydra::kCloneHeroRules), QueryField::Album, e.album).empty());
+    CHECK(match_spans(parse_library_query("album:" + row.title, hydra::kCloneHeroRules), QueryField::Album, e.album).empty());
 }
 
 TEST_CASE("library query: the report pages' search text holds no album") {
@@ -861,7 +897,7 @@ TEST_CASE("library query: every Search tips example parses into the key its entr
         const std::string example(tip.example);
         const std::string meaning(tip.meaning);
         CAPTURE(example);
-        const LibraryQuery q = parse_library_query(example);
+        const LibraryQuery q = parse_library_query(example, hydra::kCloneHeroRules);
         CHECK(q.errors.empty());
         // Each example sets exactly one key: one term or one filter.
         const size_t keys = q.terms.size() + (q.stars ? 1u : 0u) + (q.squeeze_max_ms ? 1u : 0u) +

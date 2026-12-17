@@ -94,8 +94,9 @@ struct OverlayTops {
 OverlayTops overlay_tops(const OverlayHeights& sizes, bool drain_drawn, bool score_shown);
 
 // One line of a Preview text box. A Text line is `text` at font size `size`
-// in `color`; a Stars line is the score box's star row, `filled` of its stars
-// in `color` and the rest in `off_color`, each star `size` tall. `width` is
+// in `color`; a Stars line is the score box's star row, the first `filled` of
+// its `icons` stars in `color` and the rest in `off_color`, each star `size`
+// tall. `width` is
 // the line as the caller's font measures it, and `line_h` how far below its
 // top the next line starts. Colours are packed the way the UI's draw list
 // takes them.
@@ -106,6 +107,7 @@ struct BoxLine {
     float size = 0.0f;
     uint32_t color = 0;
     uint32_t off_color = 0;  // Stars only
+    int icons = 0;           // Stars only
     int filled = 0;          // Stars only
     float width = 0.0f;
     float line_h = 0.0f;

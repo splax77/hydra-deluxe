@@ -3,11 +3,17 @@
 #include <array>
 
 #include "core/model.h"
-#include "core/stars.h"
 
 namespace hydra {
 
 namespace {
+
+// Clone Hero's star multipliers, from 1 star to 7, copied from the game
+// (v1.1.0.6142, decoded from GameAssembly.dll on 2026-09-27). The game's
+// table has two more entries (5.2 and 6.0), but its star counter stops at 7,
+// so they are never reached. Both tables are private to this file: everyone
+// else reads them through a game's GameRules.
+constexpr std::array<float, 7> kStarMultipliers{0.1f, 0.5f, 1.0f, 2.0f, 2.8f, 3.6f, 4.4f};
 
 // Stage Tour's star multipliers, from 1 star to 6: the six floats of
 // ScoringConstants (its static constructor makes a float array of 6), which
@@ -24,8 +30,9 @@ const GameRules kCloneHeroRules{
     kCymbalBonusPoints,               // cymbal_bonus_points (core/model.h)
     DynamicsPay::Doubled,             // dynamics_pay: ChordNote::basescore
     SameColourNotes::Refused,         // same_colour_notes: Chord::add_note
-    kStarMultipliers.data(),          // star_multipliers (core/stars.h)
-    kMaxStars,                        // star_count (core/stars.h)
+    kStarMultipliers.data(),          // star_multipliers, above
+    static_cast<int>(kStarMultipliers.size()),  // star_count
+    static_cast<int>(kStarMultipliers.size()),  // star_icons: one per star
     kMinSpeedPercent,                 // min_speed_percent (core/model.h)
     kMaxSpeedPercent,                 // max_speed_percent (core/model.h)
     FillDeadline::ByFillRule,         // fill_deadline: fill_refuses
@@ -67,6 +74,9 @@ const GameRules kStageTourRules{
     // BaseHitLogic.SetStarThresholds, above.
     kStageTourStarMultipliers.data(),
     static_cast<int>(kStageTourStarMultipliers.size()),
+    // star_icons: the user's choice (the field's Rests on line in
+    // game_rules.h). Every star below the gold tier has its own icon.
+    static_cast<int>(kStageTourStarMultipliers.size()) - 1,
     // min_speed_percent and max_speed_percent: SongPlayer.MIN_SONG_SPEED and
     // SongPlayer.MAX_SONG_SPEED (section 6, "Song speed").
     75,

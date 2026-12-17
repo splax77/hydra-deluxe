@@ -7,7 +7,6 @@
 
 #include "app/config.h"        // Settings::clamp, the volume's range
 #include "app/preview_view.h"  // scrub_thumb_ms
-#include "core/stars.h"        // kMaxStars
 #include "imgui.h"
 #include "imgui_internal.h"  // SetKeyOwner, owner-aware IsKeyPressed
 #include "render/overlay_layout.h"
@@ -157,12 +156,12 @@ void name_box(const char* label, ImVec2 min, ImVec2 max) {
 // next-activation box's and the gauge's "SP" label all step by it.
 float line_height(float size) { return size * kOverlayLineHeight; }
 
-// The score box's star row: kMaxStars stars, each as tall as a line of text
+// The score box's star row: `icons` stars, each as tall as a line of text
 // at `size`, with a fifth of that between them. The overlay font has no star
 // glyph, so draw_star (ui/preview_timeline) draws each one as a shape.
 float star_gap(float size) { return size * 0.2f; }
-float star_row_width(float size) {
-    return size * static_cast<float>(kMaxStars) + star_gap(size) * (kMaxStars - 1);
+float star_row_width(float size, int icons) {
+    return size * static_cast<float>(icons) + star_gap(size) * static_cast<float>(icons - 1);
 }
 
 // The one way a text box is drawn (D114 item 27): its panel at `min`, as big
@@ -182,7 +181,7 @@ void draw_text_box(ImDrawList* dl, ImFont* font, const render::TextBox& box, ImV
         if (l.kind == render::BoxLine::Kind::Stars) {
             // Centred in its line, as the text lines' glyphs sit.
             const float y = at[i].y + (l.line_h - l.size) * 0.5f;
-            for (int s = 0; s < kMaxStars; ++s) {
+            for (int s = 0; s < l.icons; ++s) {
                 const bool on = s < l.filled;
                 draw_star(dl, ImVec2(at[i].x + (l.size + star_gap(l.size)) * s, y), l.size, on,
                           on ? l.color : l.off_color);
@@ -339,9 +338,9 @@ OverlayTextBoxes overlay_box_sizes(float scale, const render::PreviewConfig& cfg
         s.time.lines.push_back(text_line(text_width, lines[i], s.size, white, s.line_h));
 
     // The running score in large type, then a row of star shapes (earned
-    // ones filled in the Star Power gold, the rest grey outlines), then
-    // "x<mult> · combo <n>" and "star <n> in <points>" in light grey, each one
-    // line at the time box's size. "Score unavailable" is at the time box's
+    // ones filled white, or all of them in the Star Power gold once the box
+    // says so, the rest grey outlines), then the box's detail and next-star
+    // lines in light grey, each one line at the time box's size. "Score unavailable" is at the time box's
     // size too and has no stars.
     // The large type, which the solo box's first line uses too.
     auto big_line = [](float sz) { return sz * kBigTypeLineHeight; };
@@ -354,10 +353,11 @@ OverlayTextBoxes overlay_box_sizes(float scale, const render::PreviewConfig& cfg
         render::BoxLine stars;
         stars.kind = render::BoxLine::Kind::Stars;
         stars.size = s.size;
-        stars.color = ImGui::GetColorU32(kStarPowerColor);
+        stars.color = score.gold_stars ? ImGui::GetColorU32(kStarPowerColor) : white;
         stars.off_color = IM_COL32(138, 138, 138, 255);
+        stars.icons = score.star_icons;
         stars.filled = score.stars;
-        stars.width = star_row_width(s.size);
+        stars.width = star_row_width(s.size, score.star_icons);
         stars.line_h = s.line_h;
         s.score.lines.push_back(stars);
     }

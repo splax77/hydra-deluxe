@@ -133,9 +133,15 @@ struct GameRules {
     // the owner.
     // Rests on: game fact, section 4, "Stars".
     const float* star_multipliers;
-    // How many stars the game has, and so how many multipliers.
+    // The highest star count the game gives, and so how many multipliers.
     // Rests on: game fact, section 4, "Stars".
     int star_count;
+    // How many star icons the screens draw. A star count past the last icon
+    // is the game's gold tier (is_gold_star_count).
+    // Rests on: the user's words "in stage tour the stars turn gold, you dont
+    // get a sixth star. 6 stars should be renamed gold stars" (session
+    // 14b01057).
+    int star_icons;
 
     // The lowest song speed, whole percent. The speed key in app/config.cpp
     // clamps to it, and the Settings panel prints it.
@@ -238,6 +244,18 @@ extern const GameRules kStageTourRules;
 // the one place that asks.
 inline bool has_per_note_window(const GameRules& game) {
     return !game.fixed_window_side_ms.has_value();
+}
+
+// Is a count of `stars` the game's gold tier, every icon gold, rather than
+// one more star? It is when the count is past the game's last star icon
+// (GameRules::star_icons). This is the one place that asks.
+inline bool is_gold_star_count(int stars, const GameRules& game) {
+    return stars > game.star_icons;
+}
+
+// Does `game` have a gold tier at all: is its highest star count one?
+inline bool has_gold_stars(const GameRules& game) {
+    return is_gold_star_count(game.star_count, game);
 }
 
 // Does a ghost or accent mark change what a note pays under `game`

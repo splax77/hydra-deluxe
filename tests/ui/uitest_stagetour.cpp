@@ -608,10 +608,13 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(text.find("Cutoff", table_at) != std::string::npos);
     IM_CHECK_NO_RET(text.find("1.75", table_at) != std::string::npos);
     if (ctx->IsError()) return;
-    // Each of the game's stars, in order: its number, its factor and its
-    // cutoff, and no row past the game's last star.
+    // Each of the game's rows, in order: its number, or Gold for the last
+    // one, then its factor and its cutoff.
     size_t at = table_at;
     for (int stars = 1; stars <= sc.star_count; ++stars) {
+        at = text.find(hydra::app::star_row_text(stars, game), at);
+        IM_CHECK_NO_RET(at != std::string::npos);
+        if (ctx->IsError()) return;
         at = text.find(hydra::ui::detail::star_factor_text(game.star_multipliers[stars - 1]), at);
         IM_CHECK_NO_RET(at != std::string::npos);
         if (ctx->IsError()) return;
@@ -619,6 +622,26 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(at != std::string::npos);
         if (ctx->IsError()) return;
     }
+    IM_CHECK_NO_RET(text.find("Gold", table_at) != std::string::npos);
+    // The headline words the best path's count under the same rules.
+    IM_CHECK_NO_RET(on_screen(h, "Optimal path" + std::string(hydra::app::kFactSeparator) +
+                                     hydra::app::star_count_text(
+                                         hydra::path_stars(h.app->viewed.record->best_path(), game), game)));
+    if (ctx->IsError()) return;
+
+    // ---- The search reads stars: under the open game, and again on a switch ----
+    h.app->set_search("stars:6");
+    IM_CHECK_EQ_NO_RET(h.app->library.query().errors.size(), size_t{1});
+    h.app->set_search("stars:gold");
+    IM_CHECK_NO_RET(h.app->library.query().errors.empty());
+    IM_CHECK_NO_RET(h.app->library.query().stars == std::optional<int>(game.star_count));
+    ctx->SetRef("//Hydra");
+    switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+    if (ctx->IsError()) return;
+    IM_CHECK_STR_EQ_NO_RET(h.app->search.c_str(), "stars:gold");
+    IM_CHECK_EQ_NO_RET(h.app->library.query().errors.size(), size_t{1});
+    IM_CHECK_NO_RET(!h.app->library.query().stars.has_value());
+    h.app->set_search("");
 }
 
 // Stage Tour on a made-up install of one song, switched to and scanned: the

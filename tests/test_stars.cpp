@@ -27,8 +27,16 @@ using hydra::test::combos_through_top_multiplier;
 
 namespace {
 
-std::array<int64_t, kMaxStars> cutoffs_for(int64_t chart_base_score) {
-    std::array<int64_t, kMaxStars> out{};
+// Clone Hero's highest star count and its multipliers, read from its rules
+// table, the only place that holds them.
+const int kMaxStars = kCloneHeroRules.star_count;
+const std::vector<float> kStarMultipliers(kCloneHeroRules.star_multipliers,
+                                          kCloneHeroRules.star_multipliers + kMaxStars);
+
+// The cutoffs the tests below list by hand are seven, one per star.
+std::array<int64_t, 7> cutoffs_for(int64_t chart_base_score) {
+    std::array<int64_t, 7> out{};
+    REQUIRE(static_cast<size_t>(kMaxStars) == out.size());
     for (int stars = 1; stars <= kMaxStars; ++stars)
         out[stars - 1] = star_cutoff(chart_base_score, stars);
     return out;

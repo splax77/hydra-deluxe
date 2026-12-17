@@ -62,7 +62,7 @@ void render_stars_panel(AppState& app) {
     if (has_solo) specs.push_back(figure_column_spec("With full solo bonus"));
     std::vector<std::vector<std::string>> rows;
     for (int stars = 1; stars <= sc.star_count; ++stars) {
-        rows.push_back({std::to_string(stars), star_factor_text(game.star_multipliers[stars - 1]),
+        rows.push_back({app::star_row_text(stars, game), star_factor_text(game.star_multipliers[stars - 1]),
                         group_thousands(sc.cutoffs[stars - 1])});
         if (has_solo) rows.back().push_back(group_thousands(sc.with_solo[stars - 1]));
     }

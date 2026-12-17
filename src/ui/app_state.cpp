@@ -196,7 +196,7 @@ void AppState::collect_store_open() {
 void AppState::take_opened_store(StoreOpenJob& job) {
     store = job.take_store();
     library = job.take_library();
-    library.set_query(search);
+    library.set_query(search, app::game_rules(game_mode()));
     startup_notice_ = job.startup_notice();
     // Every open asks for a scan, a mode switch's included. A set-aside file
     // asks for its scan when its box closes (startup_notice_closed), so it
@@ -285,7 +285,7 @@ bool AppState::read_store(const std::function<void()>& read) {
 void AppState::reload_library() {
     if (!store) return;
     const std::string problem = read_library(*store, settings, library);
-    library.set_query(search);
+    library.set_query(search, app::game_rules(game_mode()));
     if (!problem.empty()) set_problem(problem);
     follow_selected_row();
 }
@@ -343,7 +343,7 @@ bool AppState::refresh_library_row(const std::string& md5) {
 
 void AppState::set_search(std::string text) {
     search = std::move(text);
-    library.set_query(search);
+    library.set_query(search, app::game_rules(game_mode()));
 }
 
 std::vector<store::ChartLibraryEntry> AppState::library_matches() const {

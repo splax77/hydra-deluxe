@@ -72,7 +72,10 @@ std::vector<store::ChartLibraryEntry> find_rows(
             if (e.md5 == request.md5) out.push_back(e);
         return out;
     }
-    const app::LibraryQuery q = app::parse_library_query(request.search);
+    // find has no best path, so the stars: filter is never applied; the game
+    // only decides which star words the parser accepts, and the tool is told
+    // none, so it names Clone Hero's.
+    const app::LibraryQuery q = app::parse_library_query(request.search, kCloneHeroRules);
     if (!q.errors.empty()) throw std::runtime_error(q.errors.front());
     for (const store::ChartLibraryEntry& e : library) {
         // The columns LibraryModel::set_charts hands make_searchable.

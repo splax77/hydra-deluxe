@@ -330,11 +330,11 @@ void LibraryModel::summaries_changed() {
     refilter();
 }
 
-void LibraryModel::set_query(std::string_view text) {
-    if (text == query_text_) return;
+void LibraryModel::set_query(std::string_view text, const GameRules& game) {
+    if (text == query_text_ && query_.game == &game) return;
     query_text_.assign(text.data(), text.size());
     ++query_version_;
-    query_ = app::parse_library_query(text);
+    query_ = app::parse_library_query(text, game);
     if (!sort_if_out_of_date()) refilter();
 }
 
