@@ -3,6 +3,7 @@
 #include "../update_replay.h"  // GitHubReplay, ScopedTempFolder
 
 #include <algorithm>
+#include <climits>  // INT_MAX
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -2322,6 +2323,131 @@ void test_rescan_on_open_cancel(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->store->chart_library_out_of_date());
 }
 
+// Whether any_job_running and store_in_use both read `expected`. When one
+// does not, the test fails with a line naming `when` and what each read.
+bool both_answers_are(bool any_job_running, bool store_in_use, bool expected, const char* when) {
+    if (any_job_running == expected && store_in_use == expected) return true;
+    IM_ERRORF("%s both answers should be %s: any_job_running() is %s, store_in_use() is %s", when,
+              expected ? "true" : "false", any_job_running ? "true" : "false",
+              store_in_use ? "true" : "false");
+    return false;
+}
+
+// Checks, frame by frame, that both answers read true while the job `at_work`
+// asks about works: for a few frames while the test holds it, then from
+// `let_go` until it ends. A job ends on its own thread, so a frame counts
+// only when the job still works after both answers were read. False when the
+// test must stop.
+bool answers_true_while_working(ImGuiTestContext* ctx, const char* job,
+                                const std::function<bool()>& at_work,
+                                const std::function<void()>& let_go) {
+    const hydra::ui::AppState& app = *harness(ctx).app;
+    const std::string when = std::string("While the ") + job + " works,";
+    const auto frame_agrees = [&] {
+        const bool any_job_running = app.any_job_running();
+        const bool store_in_use = app.store_in_use();
+        return !at_work() || both_answers_are(any_job_running, store_in_use, true, when.c_str());
+    };
+    for (int frame = 0; frame < 3; ++frame) {
+        IM_CHECK_RETV(at_work(), false);  // the test's hold keeps it working
+        if (!frame_agrees()) return false;
+        ctx->Yield();
+    }
+    let_go();
+    bool agreed = true;
+    const bool ended = wait_until(ctx, [&] {
+        agreed = frame_agrees();
+        return !agreed || !at_work();
+    }, 60);
+    if (!agreed) return false;
+    IM_CHECK_RETV(ended, false);
+    return true;
+}
+
+// Checks that both answers read false for a few frames with no job left.
+bool answers_false_when_idle(ImGuiTestContext* ctx, const char* when) {
+    const hydra::ui::AppState& app = *harness(ctx).app;
+    for (int frame = 0; frame < 3; ++frame) {
+        if (!both_answers_are(app.any_job_running(), app.store_in_use(), false, when)) return false;
+        ctx->Yield();
+    }
+    return true;
+}
+
+// any_job_running and store_in_use read one list of jobs
+// (AppState::background_jobs). A scan, a batch, the batch's path report and a
+// song click each run alone here, held by the test's gates, so a job missing
+// from either answer has no other job to hide behind.
+void test_job_answers(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    // One small folder of the corpus, so the batch is short.
+    h.app->settings.chartfolders = {
+        (fs::u8path(corpus::root()) / "common" / "IB24" / "T1").u8string()};
+    if (!answers_false_when_idle(ctx, "Before any job starts,")) return;
+
+    {
+        ScanHold hold;
+        ctx->SetRef("//Hydra");
+        ctx->ItemClick("Scan library");
+        IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() == 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "scan",
+                [&] { return h.app->scan_job && !h.app->scan_job->snapshot().finished; },
+                [&] { hold.release(); }))
+            return;
+    }
+    ctx->SetRef("//Scanning charts");
+    ctx->ItemClick("Continue");
+    ctx->Yield(2);
+    IM_CHECK_RETV(h.app->scan_job == nullptr, );
+    IM_CHECK_RETV(!h.app->library.rows().empty(), );
+    if (!answers_false_when_idle(ctx, "After the scan is collected,")) return;
+
+    {
+        // The finished batch starts its path report by itself. Holding the
+        // report keeps the two jobs apart.
+        ReportHold report_hold;
+        BatchGate gate;
+        start_library_batch(ctx);
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "batch",
+                [&] { return h.app->batch_job && !h.app->batch_job->snapshot().finished; },
+                [&] { gate.allow(INT_MAX); }))
+            return;
+        IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job != nullptr; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "path report",
+                [&] { return h.app->report_job && !h.app->report_job->finished(); },
+                [&] { report_hold.release(); }))
+            return;
+    }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job == nullptr; }, 30), );
+    dismiss_done(ctx);  // lets the batch go
+    if (ctx->IsError()) return;
+    if (!answers_false_when_idle(ctx, "After the batch and its report are collected,")) return;
+
+    {
+        ViewGate gate;
+        open_details(ctx, 0);
+        if (ctx->IsError()) return;
+        // The panel first shows the tab the test before this one left
+        // selected. When that was the Preview, its load counts as a job of
+        // its own, so it goes before the click's job is looked at alone.
+        ctx->Yield(2);
+        if (h.app->preview) h.app->preview->close();
+        IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
+        if (!answers_true_while_working(
+                ctx, "song click",
+                [&] { return h.app->view_job && !h.app->view_job->finished(); },
+                [&] { gate.open(); }))
+            return;
+    }
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->view_settled(); }, 30), );
+    answers_false_when_idle(ctx, "After the song click is collected,");
+}
+
 // D266 (user ruling "Refuse, like on open"): a click on Scan library with a
 // chart folder that cannot be read starts no scan, opens no scan window, keeps
 // the library and its saved results, and the status line names the folder.
@@ -2942,6 +3068,7 @@ const std::vector<TestEntry>& library_tests() {
         {"old-library-set-aside", test_old_library_set_aside},
         {"rescan-on-open", test_rescan_on_open},
         {"rescan-on-open-cancel", test_rescan_on_open_cancel},
+        {"job-answers", test_job_answers},
         {"scan-missing-folder", test_scan_missing_folder},
         {"version-bar", test_version_bar},
         {"library-search-tips", test_library_search_tips},
