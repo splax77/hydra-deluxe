@@ -141,9 +141,12 @@ void setup_imgui(const ImGuiSetupOptions& options) {
         options.resource_dir.empty() ? app::resource_dir() : options.resource_dir;
     ImFont* main_font = add_font_file(join_folder(fonts_dir, "ShipporiAntiqueB1-Regular.ttf"), kFontSize);
     g_mono_font = add_font_file(join_folder(fonts_dir, "CourierPrime-Regular.ttf"), kFontSize);
+    // The break countdown's number, shipped unmodified; its licence text is
+    // Lato-OFL.txt beside it. It draws digits only, so it gets no backups.
+    g_countdown_font = add_font_file(join_folder(fonts_dir, "Lato-Heavy.ttf"), kFontSize);
     if (main_font) io.FontDefault = main_font;
 
-    // Merge the backup fonts (fallback_fonts.h) behind both fonts, so a
+    // Merge the backup fonts (fallback_fonts.h) behind the main and mono fonts, so a
     // character neither file holds draws from Windows' fonts instead of as
     // "?". DstFont names the target: without it ImGui merges into the font
     // added last. ImGui rasterizes glyphs on demand, so a backup costs nothing

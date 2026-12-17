@@ -327,6 +327,10 @@ public:
     // The time box the panel draws over the highway (Onyx's top-left text).
     hydra::app::PreviewTimeBox time_box() const;
 
+    // The break countdown the panel draws over the highway
+    // (app::build_countdown).
+    hydra::app::PreviewCountdown countdown() const;
+
     // The score box the panel draws under the time box.
     hydra::app::PreviewScoreBox score_box() const;
 

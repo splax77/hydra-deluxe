@@ -402,6 +402,7 @@ target_link_libraries(hydra_stcheck PRIVATE hydra_app hydra_audio hydra_stagetou
 add_library(hydra_core STATIC
     src/core/timing.cpp
     src/core/song.cpp
+    src/core/break_list.cpp
     src/core/model.cpp
     src/core/note_window.cpp
     src/core/pad_order.cpp

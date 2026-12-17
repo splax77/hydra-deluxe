@@ -157,6 +157,41 @@ float overlay_scale(const PreviewConfig& cfg, int width, int height, const Overl
     return std::clamp(scale, min_scale, 1.0f);
 }
 
+CountdownRing countdown_ring(int width, int height) {
+    // Clone Hero's own sizes (IN-126 on docs/clone-hero/07-internals.md): the
+    // view's height in its units, the ring's square art in those units and in
+    // its own pixels, and the art's radii in those pixels.
+    constexpr float kViewHeight = 1080.0f;
+    constexpr float kArtUnits = 262.5f;
+    constexpr float kArtPixels = 512.0f;
+    constexpr float kRimInner = 162.0f;
+    constexpr float kRimOuter = 186.0f;
+    constexpr float kShadowOuter = 228.0f;
+    // The number's em, 100 units at the art's 0.75 scale. ImGui sizes a font
+    // by its line height, which in Lato Heavy is 1.2 em (the font's hhea
+    // ascent and descent, 1974 and 426, over its 2000 units an em).
+    constexpr float kNumberEm = 75.0f;
+    constexpr float kLatoLineHeightEm = 1.2f;
+
+    const float unit = static_cast<float>(height) / kViewHeight;
+    const float art_px = unit * kArtUnits / kArtPixels;
+    CountdownRing ring;
+    ring.center = {static_cast<float>(width) * 0.5f, static_cast<float>(height) * 0.5f};
+    ring.rim_inner = kRimInner * art_px;
+    ring.rim_outer = kRimOuter * art_px;
+    ring.shadow_outer = kShadowOuter * art_px;
+    ring.number_size = kNumberEm * kLatoLineHeightEm * unit;
+    return ring;
+}
+
+float countdown_number_size(const CountdownRing& ring, float width_at_largest) {
+    // The box's corners touch the disc's edge when its diagonal is the disc's
+    // width; both its sides scale with the font size.
+    const float diagonal = std::hypot(width_at_largest, ring.number_size);
+    const float disc = 2.0f * ring.rim_inner;
+    return diagonal > disc ? ring.number_size * disc / diagonal : ring.number_size;
+}
+
 float right_room(const PreviewConfig& cfg, int width, int height, float right_edge, float row,
                  float gap) {
     return right_edge - highway_span_at(cfg, width, height, row).right - gap;

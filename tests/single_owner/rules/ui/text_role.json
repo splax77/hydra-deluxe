@@ -8,18 +8,18 @@
       "date": "2026-10-22",
       "decision": "D258, the user's yes to docs/superpowers/plans/2026-10-22-font-role-single-owner.md (removed; git show 98e165b9:docs/superpowers/plans/2026-10-22-font-role-single-owner.md): \"Approved. Yes to all five recommendations (Q1-Q5).\"",
       "added_by": "FONT-ROLE-T5",
-      "pattern": "\\bg_mono_font\\b|ImGui::PushFont\\(|ImGui::GetFont\\(\\)|->CalcTextSizeA\\(|io\\.FontDefault",
+      "pattern": "\\bg_mono_font\\b|\\bg_countdown_font\\b|ImGui::PushFont\\(|ImGui::GetFont\\(\\)|->CalcTextSizeA\\(|io\\.FontDefault",
       "owner_files": [
         "src/ui/text_role.h"
       ],
       "exempt": [
         {
           "file": "src/ui/imgui_setup.cpp",
-          "why": "loads the two font files and sets the default font; it picks no role"
+          "why": "loads the font files and sets the default font; it picks no role"
         },
         {
           "file": "src/ui/fonts.h",
-          "why": "declares the handle the loader fills; the owner is its only reader"
+          "why": "declares the handles the loader fills; the owner is their only reader"
         },
         {
           "file": "src/ui/column_widths.cpp",
@@ -28,6 +28,7 @@
       ],
       "must_match": [
         "ImGui::PushFont(g_mono_font, 0.0f);",
+        "dl->AddText(g_countdown_font, size, at, white, number.c_str());",
         "ImFont* font = g_mono_font ? g_mono_font : ImGui::GetFont();",
         "dl->AddText(ImGui::GetFont(), num_size, ImVec2(*lefts[i], top.y + px(2.0f)),",
         "ImGui::PushFont(nullptr, 40.0f);",

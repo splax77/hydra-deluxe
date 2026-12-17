@@ -23,7 +23,7 @@ namespace {
 
 using hydra::test::HeadlessImGui;
 
-enum class Face { Mono, Default };
+enum class Face { Mono, Default, Countdown };
 
 struct RoleRow {
     TextRole role;
@@ -40,6 +40,7 @@ const RoleRow kRoleRows[] = {
     {TextRole::Title, Face::Default, 0.0f},
     {TextRole::Control, Face::Default, 0.0f},
     {TextRole::Overlay, Face::Mono, 0.0f},
+    {TextRole::Countdown, Face::Countdown, 0.0f},
     {TextRole::SongTitle, Face::Default, 26.0f},
     {TextRole::HeadlineScore, Face::Default, 40.0f},
     {TextRole::HeadlinePath, Face::Mono, 24.0f},
@@ -50,10 +51,21 @@ const RoleRow kRoleRows[] = {
     {TextRole::TimelineAxis, Face::Mono, 0.0f},
 };
 
+// The font a row's face names, with `mono` the one a mono role should draw in
+// and `countdown` the break countdown's.
+ImFont* face_font(Face face, ImFont* mono, ImFont* countdown) {
+    switch (face) {
+        case Face::Mono: return mono;
+        case Face::Countdown: return countdown;
+        case Face::Default: break;
+    }
+    return ImGui::GetIO().FontDefault;
+}
+
 }  // namespace
 
 TEST_CASE("text_role: every role draws in its font at its size") {
-    CHECK(hydra::ui::kTextRoleCount == 15);
+    CHECK(hydra::ui::kTextRoleCount == 16);
     REQUIRE(std::size(kRoleRows) == hydra::ui::kTextRoleCount);
     for (std::size_t i = 0; i < std::size(kRoleRows); ++i) {
         CHECK(static_cast<std::size_t>(kRoleRows[i].role) == i);  // one row per role, in order
@@ -65,13 +77,17 @@ TEST_CASE("text_role: every role draws in its font at its size") {
     REQUIRE(mono != nullptr);
     REQUIRE(deflt != nullptr);
     REQUIRE(mono != deflt);  // else the table could not tell the faces apart
+    ImFont* const countdown = hydra::ui::g_countdown_font;
+    REQUIRE(countdown != nullptr);
+    REQUIRE(countdown != deflt);
+    REQUIRE(countdown != mono);
 
     ImGui::NewFrame();
     // Inside a mono scope, so a default-font role must switch back.
     ImGui::PushFont(mono, 0.0f);
     for (const RoleRow& row : kRoleRows) {
         CAPTURE(static_cast<int>(row.role));
-        ImFont* const want = row.face == Face::Mono ? mono : deflt;
+        ImFont* const want = face_font(row.face, mono, countdown);
         const FontPick pick = font_for(row.role);
         CHECK(pick.font == want);
         CHECK(pick.size == row.size);
@@ -237,8 +253,11 @@ TEST_CASE("text_role: with no mono font, mono roles take the current font") {
         CAPTURE(static_cast<int>(row.role));
         const FontPick pick = font_for(row.role);
         CHECK(pick.font != nullptr);
-        CHECK(pick.font == (row.face == Face::Mono ? current : deflt));
+        CHECK(pick.font == face_font(row.face, current, hydra::ui::g_countdown_font));
     }
+    // With no countdown font its number takes the default font.
+    hydra::ui::g_countdown_font = nullptr;
+    CHECK(font_for(TextRole::Countdown).font == deflt);
     ImGui::PopFont();
     ImGui::EndFrame();
 }

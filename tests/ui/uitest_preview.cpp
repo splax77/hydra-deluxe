@@ -511,6 +511,56 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(pc.solo_box().shown, next_begun);
 }
 
+// The break countdown on a chart with one long gap. Its values are
+// build_countdown's, pinned by the unit tests; this checks the panel feeds it
+// the playhead and draws it, centred on the highway, only when it shows.
+void test_preview_break_countdown(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    open_titled(ctx, "lunaris", "Lunaris");
+    if (ctx->IsError()) return;
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK(wait_until(ctx, [&] { return h.app->preview && h.app->preview->active(); }, 10));
+    auto& pc = *h.app->preview;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.loading() && pc.scene().has_notes; }, 120));
+    if (ctx->IsError()) return;
+    // The [ExpertDrums] notes either side of Lunaris' long gap.
+    IM_CHECK(pc.scene().timing.has_value());
+    const hydra::MsIndex& ms = pc.scene().timing->ms_index();
+    const double start_ms = ms.at(40704);
+    const double end_ms = ms.at(45024);
+    auto drawn = [&] {
+        ctx->Yield(2);
+        return ctx->ItemInfo("**/##countdown", ImGuiTestOpFlags_NoError).ID != 0;
+    };
+
+    // Before the break.
+    pc.seek_ms(start_ms - 1.0);
+    IM_CHECK_NO_RET(!pc.countdown().shown);
+    IM_CHECK_NO_RET(!drawn());
+    if (ctx->IsError()) return;
+
+    // Ten seconds before the next note.
+    pc.seek_ms(end_ms - 10000.0);
+    IM_CHECK_NO_RET(pc.countdown().shown);
+    IM_CHECK_EQ_NO_RET(pc.countdown().seconds, 10);
+    IM_CHECK_NO_RET(drawn());
+    if (ctx->IsError()) return;
+    const ImVec2 at = ctx->ItemInfo("**/##countdown").RectFull.GetCenter();
+    const ImVec2 middle = ctx->ItemInfo("**/##highway_image").RectFull.GetCenter();
+    // Half a pixel: the item's rectangle may be rounded to whole pixels.
+    IM_CHECK_NO_RET(std::fabs(at.x - middle.x) <= 0.5f);
+    IM_CHECK_NO_RET(std::fabs(at.y - middle.y) <= 0.5f);
+    IM_CHECK_NO_RET(screenshot(ctx, "break-countdown.png"));
+
+    // In the last two seconds it is gone.
+    pc.seek_ms(end_ms - 1500.0);
+    IM_CHECK_NO_RET(!pc.countdown().shown);
+    IM_CHECK_NO_RET(!drawn());
+}
+
 // The SP drain box beside the gauge. Its values are build_drain_box's, pinned
 // by the unit tests; this checks the panel feeds it the playhead and the
 // viewed path, and saves a frame of the active box to look at.
@@ -2144,6 +2194,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"preview-drain-box", test_preview_drain_box},
         {"preview-squeeze-out-gauge", test_preview_squeeze_out_gauge},
         {"preview-solo-box", test_preview_solo_box},
+        {"preview-break-countdown", test_preview_break_countdown},
         {"preview-overlay-fit", test_preview_overlay_fit},
         {"preview-buttons-keys", test_preview_buttons_keys},
         {"scrub-hold", test_scrub_hold},

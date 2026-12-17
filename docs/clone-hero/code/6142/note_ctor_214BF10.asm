@@ -1,33 +1,32 @@
-0214bf10: mov    qword ptr [rsp + 8], rbx
-0214bf15: push   rdi
-0214bf16: sub    rsp, 0x40
-0214bf1a: movaps xmmword ptr [rsp + 0x30], xmm6
-0214bf1f: xor    edx, edx
-0214bf21: movaps xmmword ptr [rsp + 0x20], xmm7
-0214bf26: movzx  ebx, r9w
-0214bf2a: movaps xmm7, xmm2
-0214bf2d: mov    dword ptr [rcx + 0x50], 0xffffffff
-0214bf34: movaps xmm6, xmm1
-0214bf37: mov    rdi, rcx
-0214bf3a: call   0x180006d60                              ; System.Configuration.ConfigurationCollectionAttribute$$.ctor
-0214bf3f: mov    eax, dword ptr [rsp + 0x70]
-0214bf43: xorps  xmm0, xmm0
-0214bf46: movsd  qword ptr [rdi + 0x30], xmm7
-0214bf4b: subsd  xmm7, xmm6
-0214bf4f: mov    dword ptr [rdi + 0x7c], eax
-0214bf52: mov    rax, qword ptr [rsp + 0x78]
-0214bf57: mov    qword ptr [rdi + 0x40], rax
-0214bf5b: mov    rax, qword ptr [rsp + 0x80]
-0214bf63: cvtsd2ss xmm0, xmm7
-0214bf67: mov    word ptr [rdi + 0x80], bx
-0214bf6e: mov    rbx, qword ptr [rsp + 0x50]
-0214bf73: mov    qword ptr [rdi + 0x48], rax
-0214bf77: mov    qword ptr [rdi + 0x60], rax
-0214bf7b: movaps xmm7, xmmword ptr [rsp + 0x20]
-0214bf80: movsd  qword ptr [rdi + 0x28], xmm6
-0214bf85: movaps xmm6, xmmword ptr [rsp + 0x30]
-0214bf8a: movss  dword ptr [rdi + 0x38], xmm0
-0214bf8f: add    rsp, 0x40
-0214bf93: pop    rdi
-0214bf94: ret    
-0214bf95: int3   
+214BF10: mov qword [rsp+8],rbx
+214BF15: push rdi
+214BF16: sub rsp,40h
+214BF1A: movaps xmmword [rsp+30h],xmm6
+214BF1F: xor edx,edx
+214BF21: movaps xmmword [rsp+20h],xmm7
+214BF26: movzx ebx,r9w
+214BF2A: movaps xmm7,xmm2
+214BF2D: mov dword [rcx+50h],0FFFFFFFFh
+214BF34: movaps xmm6,xmm1
+214BF37: mov rdi,rcx
+214BF3A: call 80006D60
+214BF3F: mov eax,dword [rsp+70h]
+214BF43: xorps xmm0,xmm0
+214BF46: movsd mmword [rdi+30h],xmm7
+214BF4B: subsd xmm7,xmm6
+214BF4F: mov dword [rdi+7Ch],eax
+214BF52: mov rax,qword [rsp+78h]
+214BF57: mov qword [rdi+40h],rax
+214BF5B: mov rax,qword [rsp+80h]
+214BF63: cvtsd2ss xmm0,xmm7
+214BF67: mov word [rdi+80h],bx
+214BF6E: mov rbx,qword [rsp+50h]
+214BF73: mov qword [rdi+48h],rax
+214BF77: mov qword [rdi+60h],rax
+214BF7B: movaps xmm7,xmmword [rsp+20h]
+214BF80: movsd mmword [rdi+28h],xmm6
+214BF85: movaps xmm6,xmmword [rsp+30h]
+214BF8A: movss dword [rdi+38h],xmm0
+214BF8F: add rsp,40h
+214BF93: pop rdi
+214BF94: ret
