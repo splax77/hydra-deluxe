@@ -1002,11 +1002,6 @@
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "{scan_job && !scan_job->snapshot().finished, Store::Held, Place::Current},",
-          "why": "the scan's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
           "line_text": "{report_job && !report_job->finished(), Store::Held, Place::Current},",
           "why": "the path report's entry in background_jobs, the owner"
         },

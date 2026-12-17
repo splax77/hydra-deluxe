@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "uitest_harness.h"
@@ -28,6 +29,7 @@ namespace fs = std::filesystem;
 namespace uitest {
 
 void start_library_batch(ImGuiTestContext* ctx);  // uitest_batch_reports.cpp
+bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h);  // uitest_library.cpp
 
 namespace {
 
@@ -161,13 +163,21 @@ void test_pacing_idle_and_batch(ImGuiTestContext* ctx) {
 
 // A job that starts and ends inside one frame. No decision sees it working,
 // yet the next frame is drawn, and that frame collects it. It fails if such a
-// scan sits finished until the mouse moves.
+// scan sits finished until the mouse moves. The scan the open asks for goes
+// first, over a folder with no charts, so the library is still empty.
 void test_pacing_job_inside_one_frame(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
+    const fs::path no_charts = fs::u8path(h.temp_dir) / "pacing_no_charts";
+    std::error_code ec;
+    fs::remove_all(no_charts, ec);
+    IM_CHECK(fs::create_directories(no_charts, ec));
+    // No frame has started the open's scan yet, so it reads this folder.
+    h.app->settings.chartfolders = {no_charts.u8string()};
+    if (!wait_scan_collected(ctx, h)) return;
+    IM_CHECK_EQ(h.app->last_scan->charts_found, 0);
     h.app->settings.chartfolders = {
         (fs::u8path(corpus::root()) / "common" / "IB24" / "T1").u8string()};
-    ctx->Yield();  // reset_app draws no frame, and park_mouse needs the main window
     park_mouse(ctx);
     IM_CHECK(wait_still(ctx));
     IM_CHECK(h.app->library.rows().empty());
@@ -186,7 +196,10 @@ void test_pacing_job_inside_one_frame(ImGuiTestContext* ctx) {
     };
     ctx->Yield(4);
     h.hooks.draw_frame = plain;
-    IM_CHECK(h.app->last_scan.has_value());  // the scan ran and was collected
+    // The scan ran and was collected: the open's scan, still in last_scan if
+    // start_scan refused, found no charts.
+    IM_CHECK(h.app->last_scan.has_value());
+    IM_CHECK_GT(h.app->last_scan->charts_found, 0);
     IM_CHECK(scan_frame.has_value());
     IM_CHECK_GT(run.frames.size(), *scan_frame + 1);
     const PacedFrame& started = run.frames[*scan_frame];

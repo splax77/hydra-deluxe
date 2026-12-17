@@ -1981,8 +1981,12 @@ bool wait_scan_held(ImGuiTestContext* ctx, Harness& h, const ScanHold& hold) {
     return true;
 }
 
+}  // namespace
+
 // Waits until the scan is collected (AppState::last_scan), then a few frames
-// for what it leaves on screen.
+// for what it leaves on screen, and sets the ref on the main window. False,
+// with the test failed, when no scan is. Shared with uitest_pacing.cpp, which
+// declares it.
 bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
     IM_CHECK_RETV(wait_until(ctx, [&] {
         return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
@@ -1991,6 +1995,8 @@ bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
     ctx->SetRef("//Hydra");
     return true;
 }
+
+namespace {
 
 // The titles of the startup test's songs.
 constexpr const char* kStartupTitles[] = {"Startup Song One", "Startup Song Two"};
@@ -2736,18 +2742,21 @@ bool answers_false_when_idle(ImGuiTestContext* ctx, const char* when) {
 // any_job_running and store_in_use read one list of jobs
 // (AppState::background_jobs). A scan, a batch, the batch's path report and a
 // song click each run alone here, held by the test's gates, so a job missing
-// from either answer has no other job to hide behind.
+// from either answer has no other job to hide behind. The scan the open asks
+// for ends before the first of them.
 void test_job_answers(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    // One small folder of the corpus, so the batch is short.
+    // One small folder of the corpus, so the batch is short. No frame has
+    // started the open's scan yet, so it reads this folder.
     h.app->settings.chartfolders = {
         (fs::u8path(corpus::root()) / "common" / "IB24" / "T1").u8string()};
-    if (!answers_false_when_idle(ctx, "Before any job starts,")) return;
+    if (!wait_scan_collected(ctx, h)) return;
+    if (!answers_false_when_idle(ctx, "After the open's scan is collected,")) return;
 
     {
+        // The click's own scan: the hold counts only scans made after it.
         ScanHold hold;
-        ctx->SetRef("//Hydra");
         ctx->ItemClick("Scan library");
         IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() == 1; }, 30), );
         if (!answers_true_while_working(
@@ -2758,7 +2767,10 @@ void test_job_answers(ImGuiTestContext* ctx) {
     }
     if (!wait_scan_collected(ctx, h)) return;
     IM_CHECK_RETV(!h.app->library.rows().empty(), );
-    if (!answers_false_when_idle(ctx, "After the scan is collected,")) return;
+    // The scan's news goes now: left to fade, it could move the library under
+    // the row click below.
+    h.app->dismiss_status();
+    if (!answers_false_when_idle(ctx, "After the clicked scan is collected,")) return;
 
     {
         // The finished batch starts its path report by itself. Holding the
@@ -3043,7 +3055,8 @@ void test_version_bar(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->update_check_running());
     if (ctx->IsError()) return;
-    // The held check is a running job that never reads the store.
+    // The held check is a running job that never reads the store. No frame has
+    // drawn since the start, so the open's scan, which does, has not started.
     if (!answers_for_unused_store_job(*h.app, "While the update check is held,")) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kCheckingForUpdatesText); }, 5));
     IM_CHECK_NO_RET(dot_is(Dot::Neutral));
@@ -3132,9 +3145,10 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // B7: the resting bar's Update downloads with a Cancel button, and Skip
     // this version is gone meanwhile. The download is held part-way, so it
     // never ends; Cancel brings the offer and its three buttons back, and
-    // leaves no file.
+    // leaves no file. This start's own scan uses the store until it ends, so it
+    // goes first: the held download is then looked at alone.
+    if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
     seams.hold_download();
-    if (ctx->IsError()) return;
     ctx->ItemClick("**/Update##update");
     const std::string downloading = "Downloading " + named_release + "...";
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, downloading); }, 5));
