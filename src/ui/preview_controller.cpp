@@ -553,6 +553,10 @@ hydra::app::PreviewTimeBox PreviewController::time_box() const {
     return hydra::app::build_time_box(scene_, transport_.now_ms(), playback_end_ms());
 }
 
+hydra::app::PreviewCountdown PreviewController::countdown() const {
+    return hydra::app::build_countdown(scene_, transport_.now_ms(), playback_end_ms());
+}
+
 hydra::app::PreviewScoreBox PreviewController::score_box() const {
     return hydra::app::build_score_box(scene_, transport_.now_ms(), playback_end_ms());
 }

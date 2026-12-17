@@ -659,13 +659,14 @@ TEST_CASE("app_shell: set_ui_scale rescales sizes, fonts and px() together") {
 TEST_CASE("app_shell: the atlas reads every UI font from a file map it does not own") {
     const hydra::test::HeadlessImGui imgui;
     const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-    // Both fonts Hydra draws with, the UI font and the mono one, loaded, so
-    // the loop below sees them.
+    // Every font Hydra draws with, the UI font, the mono one and the break
+    // countdown's, loaded, so the loop below sees them.
     const ImFont* ui_font = ImGui::GetIO().FontDefault;
     const ImFont* mono_font = hydra::ui::g_mono_font;
     REQUIRE(ui_font != nullptr);
     REQUIRE(mono_font != nullptr);
     REQUIRE(ui_font != mono_font);
+    REQUIRE(hydra::ui::g_countdown_font != nullptr);
     // Every source, the merged Japanese fallback too when this machine has one.
     for (int i = 0; i < atlas->Sources.Size; ++i) {
         const ImFontConfig& source = atlas->Sources[i];
@@ -686,6 +687,7 @@ TEST_CASE("app_shell: a folder without the font files loads no fonts") {
     CHECK(ImGui::GetIO().Fonts->Fonts.Size == 0);
     CHECK(ImGui::GetIO().FontDefault == nullptr);
     CHECK(hydra::ui::g_mono_font == nullptr);
+    CHECK(hydra::ui::g_countdown_font == nullptr);
     hydra::ui::shutdown_imgui();
     std::filesystem::remove_all(hydra::os_path(empty));
 }

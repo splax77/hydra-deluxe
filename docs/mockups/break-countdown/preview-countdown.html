@@ -1,0 +1,108 @@
+<title>Preview break countdown</title>
+<meta name="claude:search" content="Playable mockup of a break countdown in Hydra Deluxe's Preview. Plays a real 16-second break in the song Lunaris, with a ring and number over the note highway counting down the seconds to the next note, the way Clone Hero does. Has play, step and scrub controls.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&family=Courier+Prime&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1b1b1b;--ink:#f2f2f2;--dim:#a9a9a9;--teal:#007f7f;--blue:#3f86e8;--line:#3a3a3a}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Shippori Antique B1",system-ui,sans-serif;padding-block:20px 40px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px))}
+main{max-width:1280px;margin:auto}
+h1{font-size:clamp(22px,3vw,32px);line-height:1.1;font-weight:400;margin:0 0 14px}
+#stage{position:relative;aspect-ratio:1280/714;background:#252525;border:1px solid var(--line);overflow:hidden;cursor:pointer}
+#stage video,#stage svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage svg{pointer-events:none}
+.num{font:400 29px "Shippori Antique B1",system-ui,sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central}
+.track{position:relative;margin-top:14px}
+.zone{position:relative;height:26px;font-size:13px;color:var(--dim)}
+.zone div{position:absolute;top:0;bottom:4px;background:#10393a;border-left:2px solid var(--teal);border-right:2px solid var(--teal);color:#cfeeee;padding:0 8px;white-space:nowrap;overflow:hidden;line-height:22px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:-10px 0 0;background:none;display:block;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:24px;background:#303033}
+input[type=range]::-moz-range-track{height:24px;background:#303033}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:24px;background:var(--blue)}
+input[type=range]::-moz-range-thumb{width:12px;height:24px;border:0;border-radius:0;background:var(--blue)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;color:#fff;background:var(--teal);border:0;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{background:#009494}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#play{min-width:84px}
+#clock{font:17px "Courier Prime",monospace;margin-left:auto}
+p{color:var(--dim);max-width:70ch;margin:18px 0 0;font-size:15px}
+</style>
+<main>
+<h1>Break countdown in the Preview</h1>
+<div id="stage">
+  <video id="v" muted playsinline preload="auto"></video>
+  <svg viewBox="0 0 1280 714" aria-hidden="true">
+    <defs><radialGradient id="sh"><stop offset=".7" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>
+    <g id="cd" transform="translate(640 458)">
+      <circle r="50" fill="url(#sh)"/>
+      <circle r="33" fill="#000"/>
+      <circle id="rim" r="35" fill="none" stroke="#505050" stroke-width="5"/>
+      <circle id="arc" r="35" fill="none" stroke="#fff" stroke-width="5" pathLength="1" transform="rotate(-90)"/>
+      <text id="num" class="num" y="1"></text>
+    </g>
+  </svg>
+</div>
+<div class="track">
+  <div class="zone"><div id="zone">16-second break</div></div>
+  <input id="seek" type="range" min="149" max="169.5" step="0.01" aria-label="Position in the song">
+</div>
+<div class="row">
+  <button id="play">Play</button>
+  <button data-to="150.4">Before the break</button>
+  <button data-to="151.45">Break starts</button>
+  <button data-to="162.5">5 seconds left</button>
+  <button data-to="164.3">Fade out</button>
+  <span id="clock"></span>
+</div>
+<p>This is Hydra's real Preview playing Lunaris by Moonlight Haze. Only the countdown is drawn on top. There is no sound. Space plays and pauses; the arrow keys move one second.</p>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id), v=$('v');
+// The video starts at 149 s into the song. Lunaris: 84 BPM, 4/4, 192 ticks a beat.
+const T0=149, FPS=30, TPS=192*84/60;
+const START=40704/TPS, END=45024/TPS;      // last note before the break, first note after it
+const t=()=>T0+v.currentTime;
+const lerp=(a,b,f)=>Math.round(a+(b-a)*f);
+$('zone').style.left=(START-T0)/20.5*100+'%';
+$('zone').style.width=(END-START)/20.5*100+'%';
+
+function countdown(now){
+  if(now<START||now>=END) return null;
+  const left=END-now, tick=now*TPS;
+  return {n:Math.round(left), ring:left/(END-START), alpha:left>3?1:Math.max(left-2,0), beat:(tick/192)%1, fading:left<=3};
+}
+function draw(){
+  const now=t(), c=countdown(now), g=$('cd');
+  g.setAttribute('opacity',c?c.alpha:0);
+  if(c){
+    $('num').textContent=Math.max(0,c.n);
+    $('arc').setAttribute('stroke-dasharray',c.ring+' 2');
+    $('arc').setAttribute('stroke-dashoffset',-(1-c.ring));
+    const k=c.fading?80:lerp(80,63,c.beat);       // rim: bright on the beat, dims until the next
+    $('rim').setAttribute('stroke',`rgb(${k},${k},${k})`);
+  }
+  if(document.activeElement!==$('seek')||!v.paused) $('seek').value=now;
+  const m=Math.floor(now/60), s=now-60*m;
+  $('clock').textContent=`${m}:${s.toFixed(3).padStart(6,'0')}`;
+  $('play').textContent=v.paused?'Play':'Pause';
+}
+function go(to){ v.currentTime=Math.min(20.5,Math.max(0,to-T0+.5/FPS)); }
+function toggle(){ if(v.paused){ if(v.ended||v.currentTime>=20.4) v.currentTime=0; v.play().catch(()=>{}); } else v.pause(); }
+(function loop(){ draw(); requestAnimationFrame(loop); })();
+$('play').onclick=toggle;
+$('stage').onclick=toggle;
+$('seek').oninput=e=>go(+e.target.value);
+document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{ go(+b.dataset.to); v.play().catch(()=>{}); });
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='BUTTON'&&e.code==='Space') return;
+  if(e.code==='Space'){ e.preventDefault(); toggle(); }
+  else if(e.code==='ArrowLeft'||e.code==='ArrowRight'){ e.preventDefault(); go(t()+(e.code==='ArrowLeft'?-1:1)); }
+});
+v.addEventListener('loadedmetadata',()=>go(156),{once:true});
+// Load it whole so every jump is instant; fall back to plain streaming.
+fetch('break.mp4').then(r=>r.ok?r.blob():Promise.reject()).then(b=>{v.src=URL.createObjectURL(new Blob([b],{type:'video/mp4'}));}).catch(()=>{v.src='break.mp4';});
+v.addEventListener('error',()=>{ if(v.src.startsWith('blob:')) v.src='break.mp4'; });
+}
+</script>

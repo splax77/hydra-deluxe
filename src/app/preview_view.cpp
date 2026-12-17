@@ -427,6 +427,18 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
                 timing, last->tick + 2 * mi.length_at(mi.span_at(last->tick)));
         }
     }
+    scene.breaks = find_breaks(song.sequence);
+    if (!song.sequence.empty()) {
+        // The next measure line after a tick is at most one measure of the
+        // meter in force there away: a meter change only brings one sooner.
+        const MeasureIndex& mi = timing.measure_index();
+        const int64_t last_tick = song.sequence.back().timecode.ticks();
+        mi.walk(last_tick + mi.length_at(mi.span_at(last_tick)),
+                [&](int64_t tick, MeasureIndex::Line line) {
+                    if (line != MeasureIndex::Line::WeakBeat)
+                        scene.strong_beat_ms.push_back(timing.ms_index().at(tick));
+                });
+    }
     for (const auto& kv : song.bpm_changes) {
         PreviewTempo t;
         t.tick = kv.first;
@@ -674,6 +686,31 @@ PreviewTimeBox build_time_box(const PreviewScene& scene, double now_ms,
     if (section != sections.end() && !section->name.empty())
         box.section_line = "Section " + section->name;
     return box;
+}
+
+PreviewCountdown build_countdown(const PreviewScene& scene, double now_ms, double length_ms) {
+    PreviewCountdown out;
+    const double now = shown_ms(now_ms, length_ms);
+    const auto in = last_at_or_before(scene.breaks.begin(), scene.breaks.end(), now,
+                                      [](const SongBreak& b) { return b.start_ms; });
+    if (in == scene.breaks.end()) return out;
+    const double left_ms = in->end_ms - now;
+    const double left_s = left_ms / 1000.0;
+    if (left_s <= kCountdownGoneS) return out;
+
+    out.shown = true;
+    out.seconds = static_cast<int>(std::lround(left_s));
+    out.ring_share = left_ms / (in->end_ms - in->start_ms);
+    out.opacity =
+        std::min(1.0, (left_s - kCountdownGoneS) / (kCountdownFadeFromS - kCountdownGoneS));
+
+    // The game stops the pulse once the fade starts (IN-125).
+    if (left_s <= kCountdownFadeFromS) return out;
+    const std::vector<double>& lines = scene.strong_beat_ms;
+    const auto line = last_at_or_before(lines.begin(), lines.end(), now, [](double ms) { return ms; });
+    if (line != lines.end() && line + 1 != lines.end())
+        out.beat_share = (now - *line) / (*(line + 1) - *line);
+    return out;
 }
 
 PreviewScoreBox build_score_box(const PreviewScene& scene, double now_ms, double length_ms) {

@@ -1,7 +1,8 @@
-// The mono font handle and the UI scale. setup_imgui (ui/imgui_setup.cpp) loads
-// the font into g_mono_font. Which text draws in which font is decided by
-// font_for in ui/text_role.h; draw code names a role there instead of reading
-// this handle.
+// The handles of the fonts loaded beside the default one, and the UI scale.
+// setup_imgui (ui/imgui_setup.cpp) loads the mono font into g_mono_font and the
+// break countdown's into g_countdown_font. Which text draws in which font is
+// decided by font_for in ui/text_role.h; draw code names a role there instead
+// of reading these handles.
 
 #ifndef HYDRA_UI_FONTS_H
 #define HYDRA_UI_FONTS_H
@@ -11,6 +12,7 @@
 namespace hydra::ui {
 
 inline ImFont* g_mono_font = nullptr;
+inline ImFont* g_countdown_font = nullptr;
 
 // The UI scale: the DPI scale of the monitor the window is on. set_ui_scale
 // (ui/imgui_setup.h) sets it at start-up and again when the window moves to a

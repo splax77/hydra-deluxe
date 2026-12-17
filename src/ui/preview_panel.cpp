@@ -193,6 +193,98 @@ void draw_text_box(ImDrawList* dl, ImFont* font, const render::TextBox& box, ImV
     }
 }
 
+// One circle of a radial_mesh: the colour at radius `r`.
+struct RadialStop {
+    float r;
+    ImU32 color;
+};
+
+// Fills the circles `stops` names, inner to outer, round `center`, blending
+// from each colour to the next. It covers `from` to `to` of a turn, measured
+// clockwise from the top.
+void radial_mesh(ImDrawList* dl, ImVec2 center, double from, double to,
+                 const std::vector<RadialStop>& stops) {
+    constexpr int kSegmentsPerTurn = 128;
+    constexpr double kTurn = 6.283185307179586;  // radians
+    const int segments =
+        std::max(1, static_cast<int>(std::ceil((to - from) * kSegmentsPerTurn)));
+    const int n = static_cast<int>(stops.size());
+    dl->PrimReserve(segments * (n - 1) * 6, (segments + 1) * n);
+    const unsigned int first = dl->_VtxCurrentIdx;
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    for (int s = 0; s <= segments; ++s) {
+        const double angle = (from + (to - from) * s / segments) * kTurn;
+        const float dx = static_cast<float>(std::sin(angle));
+        const float dy = static_cast<float>(-std::cos(angle));
+        for (const RadialStop& stop : stops)
+            dl->PrimWriteVtx(ImVec2(center.x + dx * stop.r, center.y + dy * stop.r), uv,
+                             stop.color);
+    }
+    for (int s = 0; s < segments; ++s)
+        for (int b = 0; b + 1 < n; ++b) {
+            const int near_in = s * n + b;
+            const int far_in = near_in + n;
+            for (int v : {near_in, near_in + 1, far_in + 1, near_in, far_in + 1, far_in})
+                dl->PrimWriteIdx(static_cast<ImDrawIdx>(first + static_cast<unsigned int>(v)));
+        }
+}
+
+// The break countdown, centred on the highway image at `origin`: a black disc
+// with a shaded grey rim and a soft shadow, a white ring over the rim that
+// empties clockwise from the top, and the number. Its values are
+// build_countdown's and its sizes render::countdown_ring's; the colours are
+// Clone Hero's (IN-126 on docs/clone-hero/07-internals.md).
+void draw_countdown(ImDrawList* dl, const hydra::app::PreviewCountdown& c, ImVec2 origin, int w,
+                    int h) {
+    const render::CountdownRing ring = render::countdown_ring(w, h);
+    const ImVec2 center(origin.x + ring.center.x, origin.y + ring.center.y);
+    auto grey = [&](double level, double alpha) {
+        const int v = static_cast<int>(std::lround(level));
+        return IM_COL32(v, v, v, static_cast<int>(std::lround(255.0 * alpha * c.opacity)));
+    };
+
+    // Half a pixel either side of each edge, so the edges are smooth.
+    const float soft = 0.5f;
+    const float in = std::max(soft, ring.rim_inner);
+    const float out = std::max(in + 2.0f * soft, ring.rim_outer);
+    // The rim's pulse: full on the beat, falling towards pulseColor until the
+    // next one.
+    constexpr double kPulseColor = 0.784;
+    const double tint = 1.0 - (1.0 - kPulseColor) * c.beat_share;
+    // The shadow as measured on the game's `coundown-bg` art: black at 140 of
+    // 255 beside the rim, then 67 and 23 at these shares of the way out.
+    auto shadow_r = [&](float share) { return out + soft + (ring.shadow_outer - out) * share; };
+    radial_mesh(dl, center, 0.0, 1.0,
+                {{0.0f, grey(0.0, 1.0)},
+                 {in - soft, grey(0.0, 1.0)},
+                 {in + soft, grey(85.0 * tint, 1.0)},
+                 {out - soft, grey(54.0 * tint, 1.0)},
+                 {out + soft, grey(0.0, 140.0 / 255.0)},
+                 {shadow_r(0.36f), grey(0.0, 67.0 / 255.0)},
+                 {shadow_r(0.64f), grey(0.0, 23.0 / 255.0)},
+                 {shadow_r(1.0f), grey(0.0, 0.0)}});
+    radial_mesh(dl, center, 1.0 - c.ring_share, 1.0,
+                {{in - soft, grey(255.0, 0.0)},
+                 {in + soft, grey(255.0, 1.0)},
+                 {out - soft, grey(165.0, 1.0)},
+                 {out + soft, grey(165.0, 0.0)}});
+
+    const std::string number = std::to_string(c.seconds);
+    const float size = render::countdown_number_size(
+        ring, measure_in_role(TextRole::Countdown, ring.number_size)(number));
+    const float width = measure_in_role(TextRole::Countdown, size)(number);
+    // Centred by the digits' own top and bottom, not the line's, which leaves
+    // room for letters that reach below it.
+    ImFont* const font = font_for(TextRole::Countdown).font;
+    ImFontBaked* const baked = font->GetFontBaked(size);
+    const ImFontGlyph* const digit = baked->FindGlyph(static_cast<ImWchar>('0'));
+    const float middle = (digit->Y0 + digit->Y1) * 0.5f * size / baked->Size;
+    dl->AddText(font, size, ImVec2(center.x - width * 0.5f, center.y - middle), grey(255.0, 1.0),
+                number.c_str());
+    name_box("##countdown", ImVec2(center.x - out, center.y - out),
+             ImVec2(center.x + out, center.y + out));
+}
+
 // One text line of a box, measured by `text_width(size, text)` in the
 // overlay font.
 template <class Measure>
@@ -626,6 +718,11 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
         // taller than this.
         const render::OverlayTops tops = tops_at(sz, fit.next_h * scale);
         const float corner = px(6.0f) * scale;
+
+        // The break countdown, before the boxes, so a box that overlaps it
+        // covers it.
+        if (const hydra::app::PreviewCountdown countdown = pc->countdown(); countdown.shown)
+            draw_countdown(dl, countdown, origin, w, h);
 
         // The time box, in the image's top-left corner: its bottom-right
         // corner rounded.

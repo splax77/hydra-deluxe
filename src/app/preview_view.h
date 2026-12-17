@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/break_list.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/song.h"  // FillDeadlineRule
@@ -312,6 +313,12 @@ struct PreviewScene {
     // (Path::trailing_skipped_fill_ticks). Empty without a path.
     std::vector<int64_t> trailing_skipped_fill_ticks;
     std::vector<PreviewBeat> beats;   // measure/beat/half lines, tick order
+    std::vector<SongBreak> breaks;    // the song's breaks (find_breaks), time order
+    // The onset in ms of every measure line and strong beat of the grid
+    // (MeasureIndex::walk), through the first measure line past the last note,
+    // which no break outlasts. The countdown's pulse reads it; `beats` cannot
+    // serve, because it draws a weak beat as a Beat.
+    std::vector<double> strong_beat_ms;
     std::vector<PreviewTempo> tempos;  // tempo changes, tick order
     std::vector<PreviewSection> sections;  // practice sections, tick order
     std::vector<PreviewMeasureSpan> measure_spans;  // one per time signature, tick order
@@ -379,6 +386,27 @@ struct PreviewTimeBox {
 
 PreviewTimeBox build_time_box(const PreviewScene& scene, double now_ms,
                               double length_ms);
+
+// The break countdown's two moments, in seconds left: solid until the first,
+// gone at the second (IN-125 on docs/clone-hero/07-internals.md).
+inline constexpr double kCountdownFadeFromS = 3.0;
+inline constexpr double kCountdownGoneS = 2.0;
+
+// The break countdown the Preview draws over the highway, at the moment the
+// time box shows for `now_ms` and `length_ms` (shown_ms). Hidden (`shown`
+// false, the rest at its defaults) outside PreviewScene::breaks and once it
+// has faded out.
+struct PreviewCountdown {
+    bool shown = false;
+    int seconds = 0;          // the time left, to the nearest whole second
+    double ring_share = 0.0;  // how much of the break is still to go, 0 to 1
+    double opacity = 0.0;     // 0 to 1
+    // How far the moment is from the last line of strong_beat_ms to the next,
+    // 0 to 1: 0 on a measure line or strong beat. The rim's pulse.
+    double beat_share = 0.0;
+};
+
+PreviewCountdown build_countdown(const PreviewScene& scene, double now_ms, double length_ms);
 
 // The score box the Preview draws under the time box, at the moment the time
 // box shows for `now_ms` and `length_ms` (shown_ms in preview_view.cpp). `score`
@@ -603,8 +631,8 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // apply_preview_overlay(build_preview_base(song), song, path, cap, rules).
 //
 // The base reads the song alone. It owns these fields: notes, sp_phrases,
-// solos, solo_notes, drum_lanes, beats, tempos, sections, measure_spans,
-// timing, song_length_ms and has_notes. It also places the fills, each
+// solos, solo_notes, drum_lanes, beats, breaks, strong_beat_ms, tempos,
+// sections, measure_spans, timing, song_length_ms and has_notes. It also places the fills, each
 // fills[i].span drawn from the chart alone. Every fill in a base reads
 // Hidden, the field's default.
 //

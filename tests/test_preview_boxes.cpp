@@ -446,6 +446,87 @@ TEST_CASE("build_time_box: the time signature in force, as the chart wrote it") 
     CHECK(six_eight_lines > 0);
 }
 
+namespace {
+
+// One note 30 seconds in, at 120 BPM in 6/8: the intro is a break from 0, and
+// the grid steps by the eighth note (250 ms), with strong beats every other
+// step and a measure line every sixth.
+constexpr double kIntroMs = 30000.0;
+PreviewScene intro_scene() {
+    const int64_t note_tick = 60 * 480;  // 60 quarters at 500 ms each
+    const Song song = meter_song({{0, 6, 8}}, note_tick);
+    REQUIRE(song.sequence.front().timecode.ms() == doctest::Approx(kIntroMs));
+    return build_preview_scene(song, nullptr);
+}
+
+// The countdown with `left_s` seconds of that intro still to go.
+PreviewCountdown countdown_with_left(const PreviewScene& scene, double left_s) {
+    return build_countdown(scene, kIntroMs - left_s * 1000.0, kNoPlaybackEnd);
+}
+
+}  // namespace
+
+TEST_CASE("build_countdown: the number is the seconds left, to the nearest") {
+    const PreviewScene scene = intro_scene();
+    CHECK(countdown_with_left(scene, 30.0).seconds == 30);
+    CHECK(countdown_with_left(scene, 5.51).seconds == 6);
+    CHECK(countdown_with_left(scene, 5.49).seconds == 5);
+}
+
+TEST_CASE("build_countdown: the ring holds the share of the break still to go") {
+    const PreviewScene scene = intro_scene();
+    CHECK(countdown_with_left(scene, 30.0).ring_share == doctest::Approx(1.0));
+    CHECK(countdown_with_left(scene, 15.0).ring_share == doctest::Approx(0.5));
+    CHECK(countdown_with_left(scene, 6.0).ring_share == doctest::Approx(0.2));
+}
+
+TEST_CASE("build_countdown: solid above 3 seconds left, fading to nothing at 2") {
+    const PreviewScene scene = intro_scene();
+    CHECK(countdown_with_left(scene, 3.5).opacity == doctest::Approx(1.0));
+    CHECK(countdown_with_left(scene, 2.75).opacity == doctest::Approx(0.75));
+    CHECK(countdown_with_left(scene, 2.25).opacity == doctest::Approx(0.25));
+    CHECK(countdown_with_left(scene, 2.25).shown);
+    for (double left_s : {1.9, 0.5, 0.0}) {
+        CAPTURE(left_s);
+        CHECK_FALSE(countdown_with_left(scene, left_s).shown);
+        CHECK(countdown_with_left(scene, left_s).opacity == 0.0);
+    }
+}
+
+TEST_CASE("build_countdown: the pulse stops when the fade starts") {
+    const PreviewScene scene = intro_scene();
+    // Both moments are halfway between two strong beats.
+    CHECK(countdown_with_left(scene, 3.25).beat_share == doctest::Approx(0.5));
+    CHECK(countdown_with_left(scene, 2.75).beat_share == 0.0);
+}
+
+TEST_CASE("build_countdown: the beat share runs over strong beats and measure lines only") {
+    const PreviewScene scene = intro_scene();
+    auto share_at = [&](double ms) {
+        return build_countdown(scene, ms, kNoPlaybackEnd).beat_share;
+    };
+    CHECK(share_at(3000.0) == doctest::Approx(0.0));   // a measure line (two 1500 ms measures)
+    CHECK(share_at(3125.0) == doctest::Approx(0.25));
+    CHECK(share_at(3250.0) == doctest::Approx(0.5));   // the weak beat between: no new pulse
+    CHECK(share_at(3375.0) == doctest::Approx(0.75));
+    CHECK(share_at(3500.0) == doctest::Approx(0.0));   // the next strong beat
+}
+
+TEST_CASE("build_countdown: only inside a break, at the moment the time box shows") {
+    // Lunaris' one break runs between the notes at ticks 40704 and 45024.
+    const Song& song = corpus_song("Moonlight Haze - Lunaris");
+    const PreviewScene scene = build_preview_scene(song, nullptr);
+    const double start = song.timecode(40704).ms();
+    const double end = song.timecode(45024).ms();
+    CHECK_FALSE(build_countdown(scene, start - 1.0, kNoPlaybackEnd).shown);
+    CHECK(build_countdown(scene, start, kNoPlaybackEnd).shown);
+    CHECK_FALSE(build_countdown(scene, end + 1.0, kNoPlaybackEnd).shown);
+    // A playhead past the end of playback reads the end.
+    CHECK(build_countdown(scene, end, /*length_ms=*/end - 8000.0).seconds == 8);
+    // A scene built from nothing has no break.
+    CHECK_FALSE(build_countdown(PreviewScene{}, 0.0, kNoPlaybackEnd).shown);
+}
+
 TEST_CASE("step_shown_ms: a step moves the shown moment by exactly its size") {
     // A real song's length and a real chord's moment, and the step the
     // Preview's buttons take.

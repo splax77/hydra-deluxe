@@ -675,6 +675,33 @@ TEST_CASE("right_room: from the highway's right edge to the box's, less the gap"
     CHECK(right_room(cfg, w, h, 700.0f, 300.0f, 6.0f) < room);
 }
 
+TEST_CASE("countdown_ring: centred, and sized by the image's height alone") {
+    // Clone Hero's art is 262.5 units wide on a view 1080 high, and the ring
+    // you see is 0.726 of that, measured apart from the radii (IN-126 on
+    // docs/clone-hero/07-internals.md).
+    const CountdownRing full = countdown_ring(1920, 1080);
+    CHECK(2.0f * full.rim_outer == doctest::Approx(0.726 * 262.5).epsilon(0.005));
+    CHECK(full.center.x == doctest::Approx(960.0));
+    CHECK(full.center.y == doctest::Approx(540.0));
+    CHECK(full.rim_inner < full.rim_outer);
+    CHECK(full.rim_outer < full.shadow_outer);
+
+    const CountdownRing half = countdown_ring(700, 540);
+    CHECK(half.center.x == doctest::Approx(350.0));
+    CHECK(half.rim_outer == doctest::Approx(full.rim_outer / 2.0f));
+    CHECK(half.number_size == doctest::Approx(full.number_size / 2.0f));
+}
+
+TEST_CASE("countdown_number_size: the largest size until the number's box leaves the disc") {
+    const CountdownRing ring = countdown_ring(1920, 1080);
+    CHECK(countdown_number_size(ring, ring.number_size * 0.5f) == ring.number_size);
+    // A number four times as wide as it is tall: shrunk until its box's
+    // corners sit on the disc's edge.
+    const float size = countdown_number_size(ring, ring.number_size * 4.0f);
+    CHECK(size < ring.number_size);
+    CHECK(std::hypot(size * 4.0f, size) == doctest::Approx(2.0f * ring.rim_inner));
+}
+
 TEST_CASE("wrap_right_box: one line a piece when it fits") {
     const PreviewConfig& cfg = shipped_preview_config();
     const PanelText p = panel_text(cfg);

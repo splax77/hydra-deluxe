@@ -8,4 +8,4 @@ Only lines 237 to 267 are annotated here: where each engine note's two times com
 - Lines 245 to 252: the end tick from `0x2109730`, through the same conversion; kept in xmm6.
 - Lines 253 to 267: a new engine note is made and its constructor called with the start time in xmm1 and the end time in xmm2; `note_ctor_214BF10.asm` stores the first at `+0x28` and the second at `+0x30` (its lines 27 and 15).
 
-So the note time that the hit window's half-gap reads (`half_gap_clamp_20F7210.md`, note+0x28) is the file's time divided by the song speed. What `0x2109730` returns (the end tick) was not read.
+So the note time that the hit window's half-gap reads (`half_gap_clamp_20F7210.md`, note+0x28) is the file's time divided by the song speed. `0x2109730` returns the chart note's tick plus its length (`track_drop_empty_5DB320.md` line 10), so the end is the start plus the written length.

@@ -143,6 +143,9 @@ The first column is the function start, read from the listing's own first line. 
 | 0x214BE70 | not named in the file name; see the folder notes | [docs/audit/note-shuffle/step0/open2-refute/f214BE70.asm](../../audit/note-shuffle/step0/open2-refute/f214BE70.asm) | 6142 | 2026-10-09 |
 | 0x214BE70 | not named in the file name; see the folder notes | [docs/audit/note-shuffle/step0/open2/f214be70.asm](../../audit/note-shuffle/step0/open2/f214be70.asm) | 6142 | 2026-10-09 |
 | 0x214BF10 | gamenote ctor | [docs/audit/note-shuffle/step0/open1-refute/gamenote_ctor_214BF10.asm](../../audit/note-shuffle/step0/open1-refute/gamenote_ctor_214BF10.asm) | 6142 | 2026-10-09 |
+| 0x20DC130 | share of the current beat passed | [code/6142/beat_share_20DC130.asm](6142/beat_share_20DC130.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DA860 | last line before an index, up to a kind | [code/6142/line_at_or_before_20DA860.asm](6142/line_at_or_before_20DA860.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DB6F0 | first line from an index, up to a kind | [code/6142/line_from_20DB6F0.asm](6142/line_from_20DB6F0.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x214BF10 | gamenote ctor | [docs/audit/note-shuffle/step0/open1/gamenote_ctor_214BF10.asm](../../audit/note-shuffle/step0/open1/gamenote_ctor_214BF10.asm) | 6142 | 2026-10-09 |
 | 0x214BF10 | not named in the file name; see the folder notes | [docs/audit/note-shuffle/step0/open2/f214bf10.asm](../../audit/note-shuffle/step0/open2/f214bf10.asm) | 6142 | 2026-10-09 |
 | 0x214C9E0 | not named in the file name; see the folder notes | [docs/audit/note-shuffle/step0/open2-refute/f214C9E0.asm](../../audit/note-shuffle/step0/open2-refute/f214C9E0.asm) | 6142 | 2026-10-09 |
@@ -418,6 +421,7 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | first block: lines 57420 to 57462 of the single-file ilspycmd output | what the 1.0 Disco flag does to a play note, and the Pro Drums gate on the red and yellow swap (NL-83) | [code/4045/disco_flip.cs](4045/disco_flip.cs) | 4045 | ilspycmd |
 | first block: lines 44669 to 44695 of the single-file ilspycmd output | how 1.0 cuts a .chart E line's text, and how a .chart marker's number meets its section's difficulty (NL-84) | [code/4045/chart_mix_text.cs](4045/chart_mix_text.cs) | 4045 | ilspycmd |
 | first block: lines 40240 to 40324 of the single-file ilspycmd output | where a 1.0 chart load catches a mix event that fails to parse, and what the song scan does then (NL-84) | [code/4045/mix_parse_failure.cs](4045/mix_parse_failure.cs) | 4045 | ilspycmd |
+| first block: lines 207 to 281 of `Countdown.cs` in the ilspycmd project output | when build 1.0 shows its countdown, and what it shows (IN-127) | [code/4045/countdown_routine.cs](4045/countdown_routine.cs) | 4045 | ilspycmd |
 | 0x2155A00 | disco apply, the November build's twin of 0x215CD50 (body from 0x2155AFA) | [code/6161/disco_apply_2155A00.asm](6161/disco_apply_2155A00.asm) | 6161 | a capstone script in session 2a1bdb5f's scratch folder, not kept |
 | 0x21554E0 | mix parser, the November build's twin of 0x215C750 | [code/6161/mix_parser_21554E0.asm](6161/mix_parser_21554E0.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
 | 0x20C6840 | mix digit map, the November build's twin of 0x210D990 | [code/6161/mix_digit_map_20C6840.asm](6161/mix_digit_map_20C6840.asm) | 6161 | `ch_facts dis` (build-cpp/Release/ch_facts.exe) |
@@ -477,3 +481,11 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x1CF270 | srb song info | [code/6142/srb_song_info_1CF270.asm](6142/srb_song_info_1CF270.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x214B9C0 | chord walk get | [code/6142/chord_walk_get_214B9C0.asm](6142/chord_walk_get_214B9C0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x2141DF0 | chord walk next | [code/6142/chord_walk_next_2141DF0.asm](6142/chord_walk_next_2141DF0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
+| 0x20D4440 | break list build | [code/6142/break_list_build_20D4440.asm](6142/break_list_build_20D4440.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20F32E0 | break trigger | [code/6142/break_trigger_20F32E0.asm](6142/break_trigger_20F32E0.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x196610 | countdown update | [code/6142/countdown_update_196610.asm](6142/countdown_update_196610.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x195100 | countdown show | [code/6142/countdown_show_195100.asm](6142/countdown_show_195100.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x196A90 | countdown constructor | [code/6142/countdown_ctor_196A90.asm](6142/countdown_ctor_196A90.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DA350 | measure lines up to a time | [code/6142/measure_lines_up_to_20DA350.asm](6142/measure_lines_up_to_20DA350.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x20DC060 | measure lines passed | [code/6142/measure_lines_passed_20DC060.asm](6142/measure_lines_passed_20DC060.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+| 0x214BF10 | note constructor | [code/6142/note_ctor_214BF10.asm](6142/note_ctor_214BF10.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
