@@ -21,7 +21,7 @@
 #include "app/config.h"    // Settings::batch_run: the default analysis
 #include "app/library_query.h"
 #include "core/model.h"   // engine_hardest_ms, shown_timing
-#include "core/stars.h"   // kMaxStars: the top of the stars: filter
+#include "core/stars.h"   // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"  // wide_to_utf8
 #include "corpus_util.h"  // chart_paths, analyzed: corpus charts and their analyses
 #include "store/record_store.h"
@@ -543,7 +543,7 @@ TEST_CASE("library query: stars:N keeps analyzed rows with exactly N stars") {
     CHECK(query_matches(q, c.row, c.facts));
     CHECK_FALSE(query_matches(q, c.row, RowFacts{}));  // not analyzed
     // Every other count the filter takes leaves the row out.
-    for (int n = 0; n <= hydra::kMaxStars; ++n) {
+    for (int n = 0; n <= hydra::kCloneHeroRules.star_icons; ++n) {
         if (n == stars) continue;
         CAPTURE(n);
         CHECK_FALSE(matches("stars:" + std::to_string(n), c.row, c.facts));
@@ -709,16 +709,16 @@ TEST_CASE("library query: an unknown squeeze operator gives a plain error and fi
 }
 
 TEST_CASE("library query: bad filter values give a plain error and filter nothing") {
-    // A count past the top of the stars: filter (kMaxStars) is refused, and
+    // A count past the top of the stars: filter (kCloneHeroRules.star_icons) is refused, and
     // the rest of the query still works.
-    const std::string too_many = "stars:" + std::to_string(hydra::kMaxStars + 1);
+    const std::string too_many = "stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1);
     const LibraryQuery stars = parse_library_query("burnout " + too_many);
     CHECK_FALSE(stars.stars.has_value());
     REQUIRE(stars.errors.size() == 1);
     // The sentence names the filter and the top of its range.
     const std::string stars_sentence = stars.errors[0];
     CHECK(stars_sentence.find("stars:") == 0);
-    CHECK(stars_sentence.find(std::to_string(hydra::kMaxStars)) != std::string::npos);
+    CHECK(stars_sentence.find(std::to_string(hydra::kCloneHeroRules.star_icons)) != std::string::npos);
     REQUIRE(stars.terms.size() == 1);
     CHECK(stars.terms[0].folded == "burnout");
     CHECK(query_matches(stars, scanned_burnout(), RowFacts{}));
@@ -755,6 +755,42 @@ TEST_CASE("library query: bad filter values give a plain error and filter nothin
 
     // The same mistake twice is reported once.
     CHECK(parse_library_query(too_many + " " + too_many).errors.size() == 1);
+}
+
+TEST_CASE("library query: stars:gold finds Stage Tour's gold songs, and stars:6 is refused there") {
+    const hydra::GameRules& st = hydra::kStageTourRules;
+    const SearchableRow row = scanned_burnout();
+    const RowFacts gold{st.star_count, std::nullopt};
+    const RowFacts five{st.star_icons, std::nullopt};
+    for (const char* text : {"stars:gold", "STARS:Gold", "stars:\"gold\""}) {
+        CAPTURE(text);
+        const LibraryQuery q = parse_library_query(text, st);
+        CHECK(q.errors.empty());
+        CHECK(query_matches(q, row, gold));
+        CHECK_FALSE(query_matches(q, row, five));
+        CHECK_FALSE(query_matches(q, row, RowFacts{}));  // not analyzed
+    }
+    // Five stars is its own count: a gold song is not one of them.
+    const LibraryQuery q = parse_library_query("stars:" + std::to_string(st.star_icons), st);
+    CHECK(q.errors.empty());
+    CHECK(query_matches(q, row, five));
+    CHECK_FALSE(query_matches(q, row, gold));
+    // The stored count behind gold is not a number the filter takes.
+    for (const char* text : {"stars:6", "stars:7", "stars:golden", "stars:"}) {
+        CAPTURE(text);
+        const LibraryQuery bad = parse_library_query(text, st);
+        CHECK(bad.errors ==
+              std::vector<std::string>{"stars: needs a number from 0 to 5, or gold"});
+        CHECK_FALSE(bad.stars.has_value());
+        CHECK(query_matches(bad, row, RowFacts{}));
+    }
+}
+
+TEST_CASE("library query: Clone Hero has no gold stars to search for") {
+    const LibraryQuery q = parse_library_query("stars:gold");
+    CHECK(q.errors == std::vector<std::string>{"stars: needs a number from 0 to 7"});
+    CHECK_FALSE(q.stars.has_value());
+    CHECK(q.terms.empty());
 }
 
 TEST_CASE("library query: an empty query matches every row") {

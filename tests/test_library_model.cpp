@@ -26,7 +26,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // shown_timing, timing_within_limit: what the squeeze filter reads
 #include "core/rules.h"
-#include "core/stars.h"   // kMaxStars: the top of the stars: filter
+#include "core/stars.h"   // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"  // parent_folder, join_folder: a chart's song folder
 #include "corpus_util.h"      // charts_with_paths, scanned_entry: corpus charts and their results
 #include "display_fixtures.h"  // kTagOnlyTitle, add_stale_records, empty_analysis_under
@@ -896,7 +896,7 @@ TEST_CASE("library model: the search narrows the rows and the chip counts follow
     REQUIRE(stars.has_value());
     m.set_query("stars:" + std::to_string(*stars));
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
-    m.set_query("stars:" + std::to_string(hydra::kMaxStars + 1));
+    m.set_query("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1));
     CHECK_FALSE(m.query().errors.empty());
     m.set_query("");
     CHECK(m.order().size() == 6);
@@ -932,7 +932,7 @@ TEST_CASE("library model: the search or a chip narrows the table, and nothing el
     CHECK(m.narrowed());                          // the chip alone
     CHECK(m.order().size() == 4);
     m.set_chip(StatusChip::All);
-    m.set_query("stars:" + std::to_string(hydra::kMaxStars + 1));  // a filter that does not parse
+    m.set_query("stars:" + std::to_string(hydra::kCloneHeroRules.star_icons + 1));  // a filter that does not parse
     CHECK_FALSE(m.query().errors.empty());
     CHECK_FALSE(m.narrowed());
     CHECK(m.order().size() == 6);

@@ -40,9 +40,13 @@ TEST_CASE("game rules: Clone Hero's instance holds today's values") {
         CHECK(ch.same_colour_notes == SameColourNotes::Refused);
     }
 
-    SUBCASE("stars: the same multiplier table, not a copy of it") {
-        CHECK(ch.star_multipliers == kStarMultipliers.data());
-        CHECK(ch.star_count == kMaxStars);
+    SUBCASE("stars: an icon for every star, and no gold tier") {
+        CHECK(ch.star_icons == ch.star_count);
+        CHECK_FALSE(has_gold_stars(ch));
+        for (int stars = 0; stars <= ch.star_count; ++stars) {
+            CAPTURE(stars);
+            CHECK_FALSE(is_gold_star_count(stars, ch));
+        }
     }
 
     SUBCASE("song speed limits") {
@@ -65,6 +69,17 @@ TEST_CASE("game rules: Clone Hero's instance holds today's values") {
         // is no fixed side.
         CHECK_FALSE(ch.fixed_window_side_ms.has_value());
         CHECK(ch.window_speed_scale == WindowSpeedScale::None);
+    }
+}
+
+TEST_CASE("game rules: Stage Tour's highest star count is its gold tier, not a sixth star") {
+    const GameRules& st = kStageTourRules;
+    CHECK(has_gold_stars(st));
+    CHECK(is_gold_star_count(st.star_count, st));
+    // Every count below it is a plain one, so the row fills before it turns.
+    for (int stars = 0; stars < st.star_count; ++stars) {
+        CAPTURE(stars);
+        CHECK_FALSE(is_gold_star_count(stars, st));
     }
 }
 

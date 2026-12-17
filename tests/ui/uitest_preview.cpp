@@ -258,7 +258,10 @@ void test_preview_controls(ImGuiTestContext* ctx) {
     // And the stars the details header shows for that path (path_stars), with
     // the next-star line gone only at the most there are.
     IM_CHECK_EQ_NO_RET(end.stars, hydra::path_stars(*shown));
-    IM_CHECK_EQ_NO_RET(end.next_star.empty(), end.stars == hydra::kMaxStars);
+    IM_CHECK_EQ_NO_RET(end.next_star.empty(), end.stars == hydra::kCloneHeroRules.star_count);
+    // Clone Hero's row has a star for each, and never turns gold.
+    IM_CHECK_EQ_NO_RET(end.star_icons, hydra::kCloneHeroRules.star_count);
+    IM_CHECK_NO_RET(!end.gold_stars);
 
     // Jumps of the panel's size (kJumpMs), clamped to 0 and to where playback
     // stops (playback_end_ms, the song's length). The audio's own length

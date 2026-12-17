@@ -215,7 +215,8 @@ Searching ignores case and accents, so `ALLISTER` finds Allister and `beyonce` f
 | `charter:` | the charter only | `charter:onyxite` finds 8 songs |
 | `folder:` | the folder only | `folder:"tier 4"` finds the 5 songs in Tier 4 |
 | `title:` | the title only | `title:everlong` finds Everlong |
-| `stars:N` | songs whose best path earns exactly N stars (0 to 7) | `stars:7` finds Burnout once it is analyzed |
+| `stars:N` | songs whose best path earns exactly N stars (0 to 7, or 0 to 5 in Stage Tour) | `stars:7` finds Burnout once it is analyzed |
+| `stars:gold` | songs whose best path earns gold stars | works in Stage Tour only, since Clone Hero has no gold stars |
 | `squeeze<=N` | songs whose best path's hardest squeeze or required early fill is N ms or less | `squeeze<=200` keeps Burnout (163.0 ms); `squeeze<=20` drops it |
 | `squeeze<N` | songs whose best path's hardest squeeze or required early fill is less than N ms | `squeeze<200` keeps Burnout (163.0 ms); `squeeze<163` drops it |
 | `squeeze>N` | songs whose best path's hardest squeeze or required early fill is more than N ms | `squeeze>20` keeps Burnout (163.0 ms); `squeeze>163` drops it |
@@ -237,7 +238,7 @@ Click a song to open its panel beside the library. Opening a song analyzes it un
 
 `Open in Path Builder`, left of `Hide library`, opens the song in the [Path Builder](#path-builder).
 
-Below the header is the headline: the best score, its path, and one line like `Optimal path · 7 stars`. When the chart has 2x kicks, that line also says how many there are and what share of the chart's kick notes they make up, like `Optimal path · 7 stars · 37 2x kicks (8%)` for Acid Romance. The count is the same with 2x Bass on or off. A chart with no 2x kicks shows no such part. Under it are four tabs: `Paths`, `Preview`, `Dynamics` and `Stars`.
+Below the header is the headline: the best score, its path, and one line like `Optimal path · 7 stars`. In Stage Tour, a path that turns all five stars gold reads `Optimal path · gold stars`. When the chart has 2x kicks, that line also says how many there are and what share of the chart's kick notes they make up, like `Optimal path · 7 stars · 37 2x kicks (8%)` for Acid Romance. The count is the same with 2x Bass on or off. A chart with no 2x kicks shows no such part. Under it are four tabs: `Paths`, `Preview`, `Dynamics` and `Stars`.
 
 Most songs take a few milliseconds to analyze, so the paths appear at once. A song that takes longer than 0.15 seconds shows `Analyzing chart...` with a progress bar and a `Cancel` button. Cancelling shows `Analysis cancelled.` with a `Try again` button, and nothing is saved for that song. Closing the panel or clicking another song cancels it the same way.
 
@@ -362,7 +363,7 @@ The time box, at the top left, shows the measure you're at and the measure where
 
 A position reads like `m27.2.450`: measure 27, beat 2, and 450 ticks into that beat. A tick is the chart's own smallest step of time, and the chart's resolution sets how many ticks make a quarter note. The beat number counts the beat lines on the highway, so a beat is a quarter note in 4/4 and an eighth note in 6/8 or 7/8. The Paths tab writes positions the same way.
 
-The score box, under it, shows the running score in large type, then a row of seven stars, then the multiplier and combo, like `x4 · combo 212`. The stars you have earned so far are filled in gold. A last line says which star comes next and how many points it still needs, like `star 3 in 595`; once you have all seven, that line goes away. Stars count your score without the solo bonus, as Clone Hero does, so a solo's bonus raises the score but never the stars. The box appears once the song is analyzed. It reads `Score unavailable` when the path can't be replayed to its stored score.
+The score box, under it, shows the running score in large type, then a row of stars (seven in Clone Hero, five in Stage Tour), then the multiplier and combo, like `x4 · combo 212`. The stars you have earned so far are filled in white. A last line says which star comes next and how many points it still needs, like `star 3 in 595`. In Clone Hero that line goes away once you have all seven. In Stage Tour, with five stars earned, it counts down to gold, like `gold stars in 4,880`. When you reach that score, all five stars turn gold together and the line goes away. Stars count your score without the solo bonus, as Clone Hero does, so a solo's bonus raises the score but never the stars. The box appears once the song is analyzed. It reads `Score unavailable` when the path can't be replayed to its stored score.
 
 The SP meter, at the right edge, is a gauge of banked Star Power, one line per bar, with the bars shown under it. It rises one bar at each phrase you collect and drains through each activation, reaching empty where the path's SP ends. When a squeeze-out ends SP early, on the squeezed note, the gauge stops there and drops what is left. It holds as many bars as the result's SP cap. Before the song is analyzed, it uses the SP cap from the Analysis settings, the one the next analysis will run at. A chart with no Star Power still shows the meter, empty, and the drain box.
 
@@ -404,12 +405,12 @@ This tab shows the score you need for each star. A star counts once your score, 
 
 Above the table, `Base score` is every note hit once at 1x, with no Star Power. When the chart has a solo, `Solo bonus` is its full solo bonus. Hydra leaves the solo bonus out when it counts stars. Whether Clone Hero does the same has not been checked in the game.
 
-The table has one row for each of stars 1 to 7:
+In Clone Hero the table has one row for each of stars 1 to 7. In Stage Tour it has one for each of stars 1 to 5, then a `Gold` row: the score that turns all five stars gold.
 
 | Column | What it shows |
 |---|---|
-| `Stars` | the star |
-| `Average Multiplier` | the average multiplier a path needs for that star; the cutoff is the base score times this factor: 0.1<!-- default: kStarMultipliers[1] -->, 0.5<!-- default: kStarMultipliers[2] -->, 1.0<!-- default: kStarMultipliers[3] -->, 2.0<!-- default: kStarMultipliers[4] -->, 2.8<!-- default: kStarMultipliers[5] -->, 3.6<!-- default: kStarMultipliers[6] --> and 4.4<!-- default: kStarMultipliers[7] --> |
+| `Stars` | the star, or `Gold` |
+| `Average Multiplier` | the average multiplier a path needs for that star; the cutoff is the base score times this factor. Stage Tour's factors are 0.5, 1.0, 1.75, 2.5, 3.4 and, for gold, 4.2. Clone Hero's are 0.1<!-- default: kStarMultipliers[1] -->, 0.5<!-- default: kStarMultipliers[2] -->, 1.0<!-- default: kStarMultipliers[3] -->, 2.0<!-- default: kStarMultipliers[4] -->, 2.8<!-- default: kStarMultipliers[5] -->, 3.6<!-- default: kStarMultipliers[6] --> and 4.4<!-- default: kStarMultipliers[7] --> |
 | `Cutoff` | the score that earns the star. Hydra rounds it up to a whole point; how Clone Hero rounds it has not been checked in the game. |
 | `With full solo bonus` | the cutoff plus the whole solo bonus: what the results screen shows at that cutoff if you also collect every solo bonus. This column shows only when the chart has a solo. |
 

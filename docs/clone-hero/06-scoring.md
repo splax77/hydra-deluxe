@@ -302,7 +302,7 @@ Rule: The game's star table holds nine 32-bit floats: 0.1, 0.5, 1.0, 2.0, 2.8, 3
 Label: Proven in the game's code
 Evidence: The constructor builds an array of 9 and fills it at lines 12 to 22. dump.cs line 541526 names the data's metadata offset 0x891AC0, and the nine floats occur once in the game's `global-metadata.dat` (under `Clone Hero_Data\il2cpp_data\Metadata\` in the 1.1 install), at that offset (a byte search, 2026-10-31).
 Game code (6142): RVA `0x214C320` (class #8611 static constructor), `code/6142/star_table_cctor_214C320.asm` lines 12 to 22
-Hydra: `kStarMultipliers` in src/core/stars.h line 25 (the first seven)
+Hydra: `kStarMultipliers` in src/core/game_rules.cpp line 16 (the first seven)
 Ruling: none needed: same values
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -312,7 +312,7 @@ Rule: The star count is the number of table slots 0 to 6 whose cutoff the score 
 Label: Proven in the game's code
 Evidence: Lines 15 (count starts at 0), 30 (table load), 35 to 37 (float multiply), 46 to 48 (rounding call and cut), 49 and 50 (stop at the first miss), 51 to 53 (stop at 7), 55 (return). Whether the rounding helper 0x183031130 rounds up is SC-26.
 Game code (6142): RVA `0x210DD00` (class #8351), `code/6142/star_count_210DD00.asm` lines 15 to 55
-Hydra: `star_cutoff`, `kMaxStars` and `stars_for_score` in src/core/stars.h lines 29, 21 and 47
+Hydra: `star_cutoff` and `stars_for_score` in src/core/stars.h lines 25 and 50; the 7 is `kCloneHeroRules.star_count` in src/core/game_rules.cpp line 34
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 

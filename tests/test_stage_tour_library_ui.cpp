@@ -58,12 +58,23 @@ TEST_CASE("stage tour library: the search tips name early fills only in a game t
     for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
         const std::vector<app::SearchTip>& tips = app::search_tips(game);
         const bool early_fills = hydra::has_early_fill(app::game_rules(game));
-        // Every game has the same keys, with the same examples, in the same order.
+        // Every game has the same keys in the same order, with the same
+        // examples but for stars:, which asks for the game's highest count.
         CHECK(tips.size() == clone_hero.size());
         if (tips.size() != clone_hero.size()) continue;
         bool names_early_fill = false;
         for (size_t i = 0; i < tips.size(); ++i) {
             INFO(tips[i].example << ": " << tips[i].meaning);
+            if (clone_hero[i].example.substr(0, 6) == "stars:") {
+                const app::LibraryQuery q =
+                    app::parse_library_query(tips[i].example, app::game_rules(game));
+                CHECK(q.errors.empty());
+                CHECK(q.stars == std::optional<int>(app::game_rules(game).star_count));
+                // Only a game with gold stars words the tip with them.
+                CHECK(mentions(std::string(tips[i].meaning), "gold stars") ==
+                      hydra::has_gold_stars(app::game_rules(game)));
+                continue;
+            }
             CHECK(tips[i].example == clone_hero[i].example);
             const bool names_it = mentions(std::string(tips[i].meaning), kEarlyFillWords);
             names_early_fill = names_early_fill || names_it;

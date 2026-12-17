@@ -15,7 +15,7 @@
 #include "app/analysis.h"       // read_chart_timing_meta
 #include "app/library_query.h"  // parse_library_query, make_searchable, query_matches, search_tips
 #include "app/preview_source.h" // is_song_stem
-#include "core/stars.h"         // kMaxStars: the top of the stars: filter
+#include "core/stars.h"         // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"        // list_dir, join_folder
 #include "parse/chart_files.h"  // pick_notes_file, is_song_ini
 #include "replay_find.h"
@@ -138,7 +138,7 @@ TEST_CASE("replay find: a hash returns every row carrying it") {
 }
 
 TEST_CASE("replay find: a search with a bad filter value is refused with the search box's sentence") {
-    const std::string text = "stars:" + std::to_string(kMaxStars + 1);
+    const std::string text = "stars:" + std::to_string(kCloneHeroRules.star_icons + 1);
     const app::LibraryQuery q = app::parse_library_query(text);
     REQUIRE_FALSE(q.errors.empty());
     CHECK_THROWS_WITH_AS(find_rows(find_corpus_library(), FindRequest{text, ""}),
