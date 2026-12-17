@@ -594,6 +594,10 @@ void test_batch_done_strip(ImGuiTestContext* ctx) {
 void test_status_line(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
+    // The open's own scan puts its news on the same line when it ends.
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 60));
+    if (ctx->IsError()) return;
+    h.app->dismiss_status();
     ctx->SetRef("//Hydra");
     h.app->set_status("Saved the thing.");
     ctx->Yield(2);
@@ -676,7 +680,7 @@ void test_compare_disabled(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!disabled());
 }
 
-// Escape closes Song folders; Enter continues a finished scan.
+// Escape closes Song folders.
 void test_dialog_keys(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -691,17 +695,6 @@ void test_dialog_keys(ImGuiTestContext* ctx) {
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
     IM_CHECK_NO_RET(!ImGui::IsPopupOpen(folders_popup, ImGuiPopupFlags_AnyPopupLevel));
-
-    if (ctx->IsError()) return;
-    ctx->ItemClick("Scan library");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->scan_job && h.app->scan_job->snapshot().finished;
-    }, 60));
-    if (ctx->IsError()) return;
-    ctx->KeyPress(ImGuiKey_Enter);
-    ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
-    IM_CHECK_NO_RET(!h.app->library.rows().empty());
 }
 
 // After a whole-library batch, the finished strip's analyzed count and the

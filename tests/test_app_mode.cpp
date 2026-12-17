@@ -668,6 +668,92 @@ TEST_CASE("app mode: a switch keeps the old mode's store, settings and library u
     CHECK(app.library.rows().empty());
 }
 
+namespace {
+
+// Writes Clone Hero settings whose one chart folder is a new empty folder in
+// `paths`, so a scan is allowed and finds nothing to read.
+void save_settings_with_empty_chart_folder(const ModePaths& paths) {
+    const std::string folder = hydra::join_folder(paths.folder.path, "Charts");
+    std::filesystem::create_directories(hydra::os_path(folder));
+    hydra::app::Settings s;
+    s.chartfolders = {folder};
+    REQUIRE(s.save());
+}
+
+}  // namespace
+
+// Every open of a library scans it, the one a mode switch opens included.
+// The swap drops the old mode's request, so each one seen here is the new
+// open's own.
+TEST_CASE("app mode: a switch's open asks for a scan, as a start's does") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_switch_scans");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    save_settings_with_empty_chart_folder(paths);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    CHECK(app.request_scan);
+
+    for (const GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
+        app.request_scan = false;
+        app.scan_started_by_open = false;
+        switch_and_wait(app, mode);
+        REQUIRE(app.store_ready());
+        REQUIRE(app.game_mode() == mode);
+        CHECK(app.request_scan);
+        CHECK(app.scan_started_by_open);
+        CHECK_FALSE(app.scan_for_older_version);
+    }
+}
+
+// "just dont allow the switch between clone hero and stage tour while scan is
+// running" (session 93a6503e-0e41-4a8e-b603-67b5c62faad5). The scan runs on.
+TEST_CASE("app mode: no switch starts while a scan runs, and the scan is not cancelled") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_switch_during_scan");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    save_settings_with_empty_chart_folder(paths);
+    std::atomic<bool> let_go{false};
+    const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&let_go] {
+        testwait::wait_until([&let_go] { return let_go.load(); }, "the test to let the scan go on");
+    });
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.can_switch_mode());
+    app.start_scan();
+    REQUIRE(app.scan_running());
+
+    CHECK_FALSE(app.can_switch_mode());
+    CHECK_FALSE(app.set_game_mode(GameMode::StageTour));
+    CHECK(app.status_message == AppState::kScanRunningStatus);
+    CHECK_FALSE(app.status_is_problem);
+    for (int i = 0; i < kHeldTicks; ++i) {
+        app.tick(0.0);
+        app.tick_library(0.0);
+        CHECK_FALSE(app.mode_switch_pending());
+        CHECK(app.store_open_job == nullptr);
+        CHECK(app.game_mode() == GameMode::CloneHero);
+        CHECK(app.scan_running());
+    }
+
+    let_go = true;
+    testwait::wait_until([&] { return !app.scan_running(); }, "the scan to finish");
+    app.tick_library(0.0);
+    REQUIRE(app.scan_job == nullptr);
+    REQUIRE(app.last_scan.has_value());
+    CHECK_FALSE(app.last_scan->cancelled);
+    switch_and_wait(app, GameMode::StageTour);
+    CHECK(app.game_mode() == GameMode::StageTour);
+    // The old mode's scan says nothing about the new mode's library.
+    CHECK_FALSE(app.last_scan.has_value());
+}
+
 TEST_CASE("app mode: a Stage Tour open that fails on a switch leaves Clone Hero's store and library in place") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_switch_fails_keeps_old");

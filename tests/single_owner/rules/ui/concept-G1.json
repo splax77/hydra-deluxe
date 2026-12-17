@@ -55,26 +55,22 @@
       "note": "The greyed Scan and Analyze buttons' tooltip and the status line both read kBatchRunningStatus, so they say one sentence. The ui.json row on that sentence catches a copy of it, and this row catches the wording 'Busy: a batch is running.' on the tooltip."
     },
     {
-      "question": "What id do the scan and folder modals open by?",
-      "owner": "scan_modal_id (over kScanModalId and kStageTourScanModalId) and kFoldersModalId in src/ui/library_parts.h",
+      "question": "What id does the folder modal open by?",
+      "owner": "kFoldersModalId in src/ui/library_parts.h",
       "owner_file": "src/ui/library_parts.h",
-      "owner_symbol": "scan_modal_id",
+      "owner_symbol": "kFoldersModalId",
       "date": "2026-10-11",
-      "decision": "concept audit M84 (code-only); Stage Tour's own scan modal id, task W2a",
+      "decision": "concept audit M84 (code-only)",
       "added_by": "concept-audit-G1",
-      "pattern": "\"(Scanning charts|Scanning songs|Song folders)\"",
+      "pattern": "\"Song folders\"",
       "owner_files": ["src/ui/library_parts.h"],
       "must_match": [
-        "        ImGui::OpenPopup(\"Scanning charts\");",
-        "        ImGui::OpenPopup(\"Scanning songs\");",
         "    if (!ImGui::BeginPopupModal(\"Song folders\", nullptr,"
       ],
       "must_not_match": [
-        "        if (app.scan_job) ImGui::OpenPopup(detail::scan_modal_id(app.game_mode()));",
-        "    if (!ImGui::BeginPopupModal(scan_modal_id(app.game_mode()), nullptr,",
         "    if (!ImGui::BeginPopupModal(kFoldersModalId, nullptr,"
       ],
-      "note": "These modal ids cross a file boundary: the toolbar and the library view open them, library_dialogs.cpp owns them. The scan modal's id depends on the game, so every opener and the owner ask scan_modal_id with the app's mode. A one-sided rename means the modal never opens, with no error. The uitests name the same labels on purpose and are outside this row's scope. Found by: concept audit M84."
+      "note": "This modal id crosses a file boundary: the toolbar opens it, library_dialogs.cpp owns it. A one-sided rename means the modal never opens, with no error. The uitests name the same label on purpose and are outside this row's scope. Found by: concept audit M84."
     },
     {
       "question": "May a batch start now (rules file good, no batch running)?",

@@ -26,6 +26,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // GetCurrentWindow, for the window's draw list
 #include "render/overlay_layout.h"  // ellipsize
+#include "ui/fonts.h"  // px
 #include "ui/report_state.h"  // AnalysisOffLine
 #include "ui/theme.h"
 
@@ -110,6 +111,17 @@ inline void progress_bar_percent(float fraction) {
     char overlay[16];
     std::snprintf(overlay, sizeof(overlay), "%.0f%%", fraction * 100.0f);
     ImGui::ProgressBar(fraction, ImVec2(-1.0f, 0.0f), overlay);
+}
+
+// The thin teal bar of a strip under the toolbar, filled to `fraction` (0 to
+// 1), with no words on it: the strip's own line has the counts. The batch
+// strip and the scan strip both draw it.
+inline void strip_progress_bar(float fraction) {
+    const ImVec4 track{11 / 255.0f, 35 / 255.0f, 36 / 255.0f, 1.0f};
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, track);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, kAccentColor);
+    ImGui::ProgressBar(fraction, ImVec2(-1.0f, px(6.0f)), "");
+    ImGui::PopStyleColor(2);
 }
 
 // ---- Fixed slots: stop live numbers from moving their neighbours ----------

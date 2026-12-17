@@ -7,6 +7,7 @@
 // builds the label, never a typed copy of what the screen says.
 
 #include <algorithm>  // find
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -160,15 +161,29 @@ std::vector<std::optional<std::vector<uint8_t>>> database_files(const Harness& h
 // The longest a test waits for a switch's open, in seconds.
 constexpr double kSwitchWaitSeconds = 30;
 
+// Waits out the scan every open asks for, a switch's included: the mode
+// buttons are greyed until it ends. Its news leaves the status line, which
+// would fade on its own clock and move what is under it.
+void wait_open_scan(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    IM_CHECK(wait_until(ctx, [&] { return !h.app->request_scan && h.app->scan_job == nullptr; },
+                        kSwitchWaitSeconds));
+    if (!h.app->status_is_problem) h.app->dismiss_status();
+    ctx->Yield(2);
+}
+
 // Clicks the toolbar's mode segment `label` and waits until the app is in
-// `mode` with that mode's store open.
+// `mode` with that mode's store open and scanned.
 void switch_mode(ImGuiTestContext* ctx, const char* label, GameMode mode) {
     Harness& h = harness(ctx);
+    wait_open_scan(ctx);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(label);
-    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+    IM_CHECK(wait_until(ctx, [&] {
         return h.app->game_mode() == mode && !h.app->mode_switch_pending() && h.app->store_ready();
     }, kSwitchWaitSeconds));
+    wait_open_scan(ctx);
 }
 
 // Whether the open settings panel's checkbox `ref` is ticked.
@@ -672,6 +687,42 @@ void test_stage_tour_scan_fills_store(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(songs->decryptor_opens(), opens);
 }
 
+// ---- The scan strip in Stage Tour ----
+
+// Scan library in Stage Tour starts a scan, and its strip counts no folders,
+// because Stage Tour's songs sit in none. The scan is held before it reads
+// anything, so it has no count to show yet: the strip draws its time and
+// Cancel. It fails if the strip shows Clone Hero's folders line, or if the
+// click starts no scan.
+void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"strip_song", "Scan Strip Song"};
+    const OneSongStageTour stage_tour(ctx, write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}));
+    if (ctx->IsError()) return;
+    const auto let_go = std::make_shared<std::atomic<bool>>(false);
+    // Lets the held scan go on every way out of this test.
+    const std::shared_ptr<void> at_end(nullptr, [let_go](void*) { *let_go = true; });
+    const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [let_go] {
+        testwait::wait_until([&] { return let_go->load(); }, "the test to release the held scan");
+    });
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Scan library");
+    ctx->Yield(3);
+    IM_CHECK_RETV(h.app->scan_running(), );
+    const hydra::ui::ScanProgress p = h.app->scan_job->snapshot();
+    IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
+    ImGuiWindow* strip = ctx->WindowInfo("//Hydra/##scanstrip").Window;
+    IM_CHECK_RETV(strip != nullptr && strip->WasActive, );
+    IM_CHECK_NO_RET(on_screen(h, " elapsed"));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
+    IM_CHECK_STR_EQ_NO_RET(
+        hydra::ui::detail::scan_strip_line(p, hydra::app::game_rules(GameMode::StageTour)).c_str(), "");
+    *let_go = true;
+    wait_open_scan(ctx);
+    IM_CHECK_NO_RET(h.app->last_scan.has_value() && h.app->last_scan->charts_found == 1);
+}
+
 // ---- The library's Album and Charter columns ----
 
 // Stage Tour's library table draws Album and Charter, filled from the game's
@@ -1038,6 +1089,8 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     }
 
     // ---- Let go at once: no box on any frame drawn before the delay ----
+    wait_open_scan(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(h.app->set_game_mode(GameMode::CloneHero), );
     const auto fast_from = std::chrono::steady_clock::now();
     int frames = 0;
@@ -1298,6 +1351,8 @@ void expect_toolbar_stays(ImGuiTestContext* ctx, const char* label, GameMode to,
     ctx->Yield(3);
     ImGuiWindow* panel = ctx->WindowInfo("//Hydra/##songpanel", ImGuiTestOpFlags_NoError).Window;
     IM_CHECK_NO_RET(!h.app->details_open() && (panel == nullptr || !panel->WasActive));
+    if (ctx->IsError()) return;
+    wait_open_scan(ctx);  // the next switch's buttons are on again
 }
 
 // While a switch waits on its held open, in each direction, every control the
@@ -1552,6 +1607,8 @@ std::vector<std::string> titles_absent_from(const std::vector<std::string>& titl
 // ctx->IsError() after it.
 std::vector<RecordedFrame> record_switch(ImGuiTestContext* ctx, const char* label, GameMode mode, bool hold) {
     Harness& h = harness(ctx);
+    wait_open_scan(ctx);
+    if (ctx->IsError()) return {};
     std::optional<OpenGate> gate;
     if (hold) gate.emplace(OpenHold::LibraryRead);
     FrameRecorder recorder(h);
@@ -1759,6 +1816,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
         {"stage-tour-scan-fills-store", test_stage_tour_scan_fills_store},
+        {"stage-tour-scan-strip", test_stage_tour_scan_strip},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
