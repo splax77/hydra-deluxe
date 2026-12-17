@@ -233,6 +233,154 @@ TEST_CASE("precheck definitions: a namespace head is found only within the look-
     CHECK(found[0].tokens >= kBodyTokenFloor);
 }
 
+namespace {
+
+// A file with one of each named place, a comment and blank lines between
+// them, and an if block whose "}" sits alone at the start of a line inside
+// Box::outside.
+const char* const kPlacesText =
+    "#include <vector>\n"
+    "\n"
+    "namespace {\n"
+    "\n"
+    "int free_fn(int a) {\n"
+    "    auto twice = [](int b) {\n"
+    "        return b * 2;\n"
+    "    };\n"
+    "    return twice(a) + 1;\n"
+    "}\n"
+    "\n"
+    "// Between two places.\n"
+    "struct Box {\n"
+    "    static constexpr int kLimit = 4;\n"
+    "    int inside(int a) const {\n"
+    "        return a * kLimit;\n"
+    "    }\n"
+    "    int outside(int a);\n"
+    "};\n"
+    "\n"
+    "int Box::outside(int a) {\n"
+    "    if (a > 0) {\n"
+    "        a = 1;\n"
+    "}\n"
+    "    return a - 1;\n"
+    "}\n"
+    "\n"
+    "const int kTable[] = {\n"
+    "    1, 2,\n"
+    "    3,\n"
+    "};\n"
+    "\n"
+    "constexpr double kScale =\n"
+    "    2.0;\n"
+    "\n"
+    "}  // namespace\n"
+    "\n"
+    "TEST_CASE(\"boxes add up\") {\n"
+    "    const auto check_one = [](int v) {\n"
+    "        CHECK(free_fn(v) > 0);\n"
+    "    };\n"
+    "    check_one(1);\n"
+    "}\n";
+
+// The line (1-based) of kPlacesText whose text starts with `start`, so the
+// checks below name a line by what it holds.
+int places_line(const std::string& start) {
+    const std::string text = kPlacesText;
+    int n = 1;
+    for (size_t at = 0; at < text.size(); ++n) {
+        if (text.compare(at, start.size(), start) == 0) return n;
+        const size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) break;
+        at = nl + 1;
+    }
+    CHECK_MESSAGE(false, "no line of kPlacesText starts with " << start);
+    return 0;
+}
+
+// The name of the place place_at reports for the line starting `start`, or
+// "(none)".
+std::string place_name(const std::vector<NamedPlace>& places, const std::string& start) {
+    const NamedPlace* p = place_at(places, places_line(start));
+    return p ? p->name : "(none)";
+}
+
+}  // namespace
+
+TEST_CASE("precheck named places: a line is reported under the function, member, constant or test case holding it") {
+    const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
+    // A free function, a member defined in its class and one defined outside
+    // it, each member named Class::name.
+    CHECK(place_name(places, "    return twice(a) + 1;") == "free_fn");
+    CHECK(place_name(places, "        return a * kLimit;") == "Box::inside");
+    CHECK(place_name(places, "    return a - 1;") == "Box::outside");
+    // Named constants: a class member, a table's initialiser, and one whose
+    // initialiser runs to a ";" on a later line.
+    CHECK(place_name(places, "    static constexpr int kLimit") == "Box::kLimit");
+    CHECK(place_name(places, "    3,") == "kTable");
+    CHECK(place_name(places, "    2.0;") == "kScale");
+    // A test case, named by its title, and told apart from a function by its
+    // kind.
+    const NamedPlace* test = place_at(places, places_line("    check_one(1);"));
+    REQUIRE(test != nullptr);
+    CHECK(test->name == "boxes add up");
+    CHECK(test->kind == PlaceKind::TestCase);
+    const NamedPlace* fn = place_at(places, places_line("    return twice(a) + 1;"));
+    REQUIRE(fn != nullptr);
+    CHECK(fn->kind == PlaceKind::Function);
+    const NamedPlace* table = place_at(places, places_line("    3,"));
+    REQUIRE(table != nullptr);
+    CHECK(table->kind == PlaceKind::Constant);
+}
+
+TEST_CASE("precheck named places: a line in a named lambda is in the lambda, and still in the place around it by kind") {
+    const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
+    const int in_twice = places_line("        return b * 2;");
+    const NamedPlace* lambda = place_at(places, in_twice);
+    REQUIRE(lambda != nullptr);
+    CHECK(lambda->name == "twice");
+    CHECK(lambda->kind == PlaceKind::Lambda);
+    const NamedPlace* around = place_at(places, in_twice, PlaceKind::Function);
+    REQUIRE(around != nullptr);
+    CHECK(around->name == "free_fn");
+    const int in_check_one = places_line("        CHECK(free_fn(v) > 0);");
+    CHECK(place_name(places, "        CHECK(free_fn(v) > 0);") == "check_one");
+    const NamedPlace* test = place_at(places, in_check_one, PlaceKind::TestCase);
+    REQUIRE(test != nullptr);
+    CHECK(test->name == "boxes add up");
+}
+
+TEST_CASE("precheck named places: a line between two named places is in none") {
+    const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
+    CHECK(place_name(places, "// Between two places.") == "(none)");
+    CHECK(place_at(places, places_line("// Between two places.") - 1) == nullptr);  // the blank line above it
+    CHECK(place_name(places, "}  // namespace") == "(none)");
+    // A member declared but not defined in its class is no place.
+    CHECK(place_name(places, "    int outside(int a);") == "(none)");
+}
+
+TEST_CASE("precheck named places: a lone closing brace inside a function does not end it") {
+    const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
+    // The if block's "}" is the line after "a = 1;", alone at the line start.
+    const int lone_brace = places_line("        a = 1;") + 1;
+    const NamedPlace* at_brace = place_at(places, lone_brace);
+    REQUIRE(at_brace != nullptr);
+    CHECK(at_brace->name == "Box::outside");
+    // The function ends at its own "}", the line after its return.
+    const NamedPlace* fn = place_at(places, places_line("    return a - 1;"));
+    REQUIRE(fn != nullptr);
+    CHECK(fn->name == "Box::outside");
+    CHECK(fn->line == places_line("int Box::outside(int a) {"));
+    CHECK(fn->last_line == places_line("    return a - 1;") + 1);
+}
+
+TEST_CASE("precheck named places: definitions() still lists only free functions and named lambdas") {
+    // named_places finds members, constants and test cases too; definitions()
+    // reads none of them.
+    const std::vector<Definition> defs = definitions(make_view(kPlacesText, codelex::Lang::Cpp), "tests/x.cpp");
+    CHECK(names_of(defs) == std::vector<std::string>{"free_fn", "twice", "check_one"});
+}
+
 TEST_CASE("precheck check 1: a helper copied under new names prints C, the near misses do not") {
     Check1Fixture fx;
     const std::vector<std::string> lines = exe_item_lines(fx.dir, "2,3,4,5");
