@@ -415,7 +415,7 @@ TEST_CASE("jobs: time left leaves a pause out of its window") {
     wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
 }
 
-// The batch driven the way it really runs: 8 workers, and save groups of
+// The batch driven as it runs on a PC with 8 processor threads: 8 workers, and save groups of
 // store::kSaveGroupSize whose charts are reported together once the group
 // commits. The batch thread is held at its lookup after each group's last
 // chart, for a little over the time-left step, so each reading is a fresh one
