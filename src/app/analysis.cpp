@@ -760,6 +760,9 @@ void save_result(store::RecordStore& store, WorkResult& wr) {
     }
 }
 
+// Sets `completed` after `analyzed` or `failed` changed.
+void total_up(BatchProgress& progress) { progress.completed = progress.analyzed + progress.failed; }
+
 }  // namespace
 
 SettledCharts charts_with_result(store::StoreReads& store, const BatchRun& run, bool redo) {
@@ -820,6 +823,20 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
     progress.total = plan.todo_rows();
     progress.skipped = plan.skipped;
     if (callbacks.on_progress) callbacks.on_progress(progress);
+
+    // The running count (BatchCallbacks::on_running_count). The workers and
+    // this thread all change it, and the caller is told under the same lock,
+    // so it never hears an older count after a newer one.
+    std::mutex running_mu;
+    BatchProgress running = progress;  // guarded by running_mu
+    if (callbacks.on_running_count) callbacks.on_running_count(running);
+    const auto change_running = [&](int analyzed_rows, int failed_rows) {
+        std::lock_guard<std::mutex> lock(running_mu);
+        running.analyzed += analyzed_rows;
+        running.failed += failed_rows;
+        total_up(running);
+        if (callbacks.on_running_count) callbacks.on_running_count(running);
+    };
     if (todo.empty()) return;
 
     // A running search checks for cancel in its progress callback, and stops
@@ -842,7 +859,7 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
         for (int r = 0; r < wr.rows; ++r) {
             if (wr.failed) ++progress.failed;
             else ++progress.analyzed;
-            progress.completed = progress.analyzed + progress.failed;
+            total_up(progress);
             if (callbacks.on_progress) callbacks.on_progress(progress);
             if (wr.failed) {
                 if (callbacks.on_error) callbacks.on_error(wr.item.title, wr.sentence, wr.error);
@@ -853,6 +870,14 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
                 if (callbacks.on_result) callbacks.on_result(wr.item, *wr.row);
             }
         }
+    };
+
+    // save_result, keeping the running count right: a result it turned into a
+    // failure was counted as analyzed when its analysis ended.
+    const auto save = [&](WorkResult& wr) {
+        const bool was_failed = wr.failed;
+        save_result(store, wr);
+        if (wr.failed && !was_failed) change_running(-wr.rows, wr.rows);
     };
 
     // Charts are saved in groups of up to kSaveGroupSize, one transaction
@@ -871,7 +896,7 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
             // saved again in a transaction of its own, so only a chart whose
             // own save fails is failed (D86 item 1).
             for (WorkResult& wr : deferred)
-                if (wr.row) save_result(store, wr);
+                if (wr.row) save(wr);
         }
         std::vector<WorkResult> done = std::move(deferred);
         deferred.clear();
@@ -903,15 +928,21 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
                         // Nothing to store; the chart stays failed as above.
                     }
                 }
+                // Counted before the pool takes it, so a chart is always
+                // counted by the time the consumer below sees it.
+                if (!wr.cancelled) {
+                    if (wr.failed) change_running(0, wr.rows);
+                    else change_running(wr.rows, 0);
+                }
                 return wr;
             },
             [&](WorkResult&& wr) {
-                // Once cancel is seen nothing more is written or reported, as
-                // before. A search stopped part-way is not a failure, and a
-                // result that finished alongside the cancel is dropped. The
-                // group already open is still committed and reported, by the
-                // pool's last idle call.
-                if (wr.cancelled || (cancel && cancel->load())) return;
+                // Only a search the cancel stopped part-way has nothing to
+                // save. A chart whose analysis finished is saved and reported
+                // whether or not cancel is set by now: the pool still hands
+                // over every chart that was started, and its last idle call
+                // commits the group they leave open.
+                if (wr.cancelled) return;
 
                 // A result, or a failure the store remembers.
                 if (wr.row) {
@@ -923,7 +954,7 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
                         } catch (const std::exception&) {
                         }
                     }
-                    save_result(store, wr);
+                    save(wr);
                 }
                 if (!store.save_group_open()) {
                     report(wr);

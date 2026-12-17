@@ -276,12 +276,15 @@ store::SongLength analysis_song_length(const std::optional<store::ChartTimingMet
 // here; a reader copies them rather than counting its own callbacks. Every
 // count is in library rows, each copy of a chart counted (D76), so a finished
 // run's analyzed, failed and skipped add up to the rows it was given.
+// run_batch keeps two of these, which differ only in when a row is counted:
+// BatchCallbacks::on_progress and on_running_count say when. They agree once
+// run_batch has returned.
 struct BatchProgress {
     int completed = 0;  // analyzed + failed
     int total = 0;      // rows to run: plan_batch's to-do rows
-    int analyzed = 0;   // rows whose chart was stored
+    int analyzed = 0;   // rows whose chart has a result
     int skipped = 0;    // plan_batch's skipped rows, known before the first chart
-    int failed = 0;
+    int failed = 0;     // rows whose chart failed, in its analysis or its save
 };
 
 // A batch's three counts as the app's strip and hydra_batch's closing line
@@ -368,13 +371,24 @@ struct BatchPlan {
 // plan the run then takes.
 BatchPlan plan_batch(const std::vector<ScanItem>& items, const SettledCharts& already);
 
-// Progress, result and cancel hooks for run_batch. The callbacks fire on the
-// calling thread only (never a worker), so they may touch UI state.
+// Progress, result and cancel hooks for run_batch. Every callback but
+// on_running_count and the analyzers fires on the calling thread only (never
+// a worker), so it may touch UI state.
 struct BatchCallbacks {
-    // Fires once per library row, after that row is counted and before the
-    // row's own on_error or on_result, so a caller numbering its lines reads
-    // the number here.
+    // The count of reported rows: a row is counted once its chart's save group
+    // is on disk. Fires once per library row, after that row is counted and
+    // before the row's own on_error or on_result, so a caller numbering its
+    // lines reads the number here.
     std::function<void(const BatchProgress&)> on_progress;
+    // The running count: a chart's rows are counted the moment its analysis
+    // ends, as analyzed or failed, so it moves while a group is still being
+    // saved. A search stopped by the cancel is counted as neither. When a
+    // counted result's save then fails, its rows move from analyzed to failed
+    // and `completed` stays. Fires once before the first chart, then at each
+    // change, on a worker or on the calling thread, one call at a time and in
+    // the order the counts changed. It must not throw, and it holds up the
+    // workers while it runs, so it should only copy the counts.
+    std::function<void(const BatchProgress&)> on_running_count;
     // A chart that failed, in its analysis or its save: the sentence
     // app::plain_error gives for the exception, and its details line
     // (app::plain_error_detail, empty when the sentence already quotes it).
@@ -392,7 +406,8 @@ struct BatchCallbacks {
     std::function<void(const ScanItem&, const store::PreparedRecord&)> on_failure_saved;
     // Setting *cancel stops the run. No new chart starts, and a running search
     // stops at its next progress tick. A stopped chart is neither a result nor
-    // a failure, and nothing more is written once the cancel is seen.
+    // a failure. Every chart whose analysis finished, before the cancel or
+    // after it, is still saved and reported before run_batch returns.
     const std::atomic<bool>* cancel = nullptr;
     // What analyzes one chart file. Empty means analyze_chart_file. Ignored
     // when analyze_item is set.
@@ -407,7 +422,7 @@ struct BatchCallbacks {
 // `store` from the calling thread only. Which charts run and which are
 // skipped is the plan's answer (plan_batch); the run reads nothing from the
 // store before its first chart. Every BatchProgress count comes from here,
-// all in one callback. A chart whose failure the store remembers
+// all five numbers in one call. A chart whose failure the store remembers
 // (prepare_failed_chart) has that failure saved like a result, in the same
 // save group, and is still counted and reported as failed in this run.
 // `from` says where the plan's items came from; each chart file is analyzed

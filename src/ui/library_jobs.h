@@ -347,10 +347,11 @@ public:
     // start(); neither does anything once the run has finished.
     void pause();
     void resume();
-    // Ends the run. Results already stored stay stored. A chart in the middle
-    // of its analysis stops at its next progress tick and is neither stored
-    // nor counted as failed. Works while paused, which JobBase::cancel does
-    // not: it wakes no paused worker.
+    // Ends the run. Every chart whose analysis has finished is stored before
+    // the run ends, the ones still waiting to be saved included. A chart in
+    // the middle of its analysis stops at its next progress tick and is
+    // neither stored nor counted as failed. Works while paused, which
+    // JobBase::cancel does not: it wakes no paused worker.
     void stop();
 
     // The batch's settings: what its results are filed under, for the report
@@ -359,8 +360,9 @@ public:
 
     struct Snapshot {
         bool preparing = true;  // BatchJob::run has not reached its first chart yet
-        // The batch's counts, copied from app::BatchProgress (run_batch is
-        // their owner; see its fields for what each one counts).
+        // The batch's counts, copied from run_batch's running count
+        // (app::BatchCallbacks::on_running_count; app::BatchProgress says
+        // what each one counts).
         int total = 0;
         int completed = 0;
         int analyzed = 0;
@@ -376,8 +378,9 @@ public:
         // The chart a worker started most recently. Empty once finished.
         std::string current_title;
         std::string current_artist;
-        // One line per failed library row, `failed` long (run_batch's
-        // on_error).
+        // One line per failed library row (run_batch's on_error). A row's line
+        // comes when its group is saved, after `failed` counted it, so the
+        // list is `failed` long once the batch has finished.
         std::vector<std::string> failures;         // "Title: plain message"
         // "Title: details line", same order; empty when the message already
         // quotes it (app::plain_error_detail).
@@ -407,8 +410,9 @@ public:
     // store: a lookup runs without the job's own lock.
     SavedRows take_saved_rows();
     // How many charts' answers the job has made so far, taken or not. A
-    // snapshot's `completed` can count a chart before its answer is made
-    // (run_batch's on_progress fires first), so tests wait on this instead.
+    // snapshot's `completed` counts a chart before its answer is made (it is
+    // counted when its analysis ends, and answered once it is saved), so tests
+    // wait on this instead.
     // Reads only the job's own count.
     int answered_count() const;
 

@@ -749,7 +749,25 @@ TEST_CASE("run_batch reports analyzed, skipped and failed itself") {
 
     BatchProgress last;
     callbacks.on_progress = [&last](const BatchProgress& p) { last = p; };
+    // The running count's calls, one at a time (run_batch's promise), so this
+    // needs no lock of its own.
+    std::vector<BatchProgress> running;
+    callbacks.on_running_count = [&running](const BatchProgress& p) { running.push_back(p); };
     run_planned(items, run, store, /*redo=*/false, 1, callbacks);
+
+    // One call before the first chart, then one for chart A and one for chart
+    // B, each counting all of its chart's rows at once.
+    REQUIRE(running.size() == 3);
+    CHECK(running[0].completed == 0);
+    CHECK(running[1].analyzed == 2);  // chart A and its copy
+    CHECK(running[1].failed == 0);
+    CHECK(running[2].analyzed == 2);
+    CHECK(running[2].failed == 1);  // chart B
+    for (const BatchProgress& p : running) {
+        CHECK(p.total == 3);
+        CHECK(p.skipped == 1);
+        CHECK(p.completed == p.analyzed + p.failed);
+    }
 
     // Chart A runs once for both its rows (D51 call 10), and both count (D76).
     CHECK(runs.load() == 3);
@@ -1666,7 +1684,8 @@ TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, 
     CHECK(std::filesystem::file_size(std::filesystem::u8path(file.path + "-wal")) == 0);
 }
 
-TEST_CASE("run_batch: cancel during a group writes nothing more and leaves no transaction open") {
+TEST_CASE("run_batch: cancel during a group starts no new chart, reports every chart it saved and "
+          "leaves no transaction open") {
     const AnalysisResult real = analyze_chart_file(corpus::first_chart_with_notes(), {});
     BatchCallbacks callbacks = real_result_callbacks(real);
     std::atomic<bool> cancel{false};
@@ -1678,8 +1697,9 @@ TEST_CASE("run_batch: cancel during a group writes nothing more and leaves no tr
         if (++results == 5) cancel = true;
     };
 
-    // The group open when cancel is seen is still reported, so only charts
-    // past one full group can show that cancel stopped the rest.
+    // The group being reported when cancel is pressed is still reported whole,
+    // and so are the few charts the workers had already started, so only
+    // charts well past one full group can show that cancel stopped the rest.
     constexpr int kCharts = 2 * hydra::store::kSaveGroupSize;
     BatchRun run;
     run.profile.chartmode = "group-cancel-test";
