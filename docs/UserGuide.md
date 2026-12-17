@@ -80,7 +80,7 @@ Hydra Deluxe reads `notes.mid` or `notes.chart` folders with a `song.ini`, `.sng
 
 Hydra Deluxe also starts this scan by itself every time you open it, so songs you added, removed or edited while it was closed are picked up. Songs stay in the list as they were until the next scan, even if you changed their files. If you add, remove or edit songs while Hydra Deluxe is open, click `Scan library`.
 
-A scan runs in the background, and you can keep browsing and open songs while it does. A strip under the toolbar shows its progress with a bar, the time so far and an estimate of the time left. The list changes once, when the scan ends. To stop a scan part-way, click `Cancel` in the strip. The old library stays as it was, and the next scan starts when you click `Scan library` or open Hydra Deluxe again. When an older version scanned your library, the strip's first line says `An older version of Hydra scanned this library. Scanning again to read what this version adds.`
+A scan runs in the background, and you can keep browsing and open songs while it does. A strip under the toolbar shows its progress with a bar, the time so far and an estimate of the time left. The list changes once, when the scan ends. To stop a scan part-way, click `Cancel` in the strip. The old library stays as it was, and the next scan starts when you click `Scan library` or open Hydra Deluxe again.
 
 When a scan ends with no problems, the strip goes away, and the line under the toolbar says `Done: N songs found.` for a moment. When there were problems, a strip stays with that sentence and a list headed `N problems during the scan:`. After you cancel, the strip says `Scan cancelled. The library was left unchanged.` Click its `X` to close either one.
 

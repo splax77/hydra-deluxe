@@ -361,8 +361,8 @@ void render_folder_manager(AppState& app) {
     ImGui::EndPopup();
 }
 
-// The running scan, in a strip under the toolbar: why Hydra started it when an
-// older version is why, what it's doing, how far, how long, and Cancel.
+// The running scan, in a strip under the toolbar: what it's doing, how far,
+// how long, and Cancel. Every scan shows the same strip, whatever started it.
 void render_scan_strip(AppState& app) {
     if (!app.scan_job) return;
     const ScanProgress p = app.scan_job->snapshot();
@@ -381,7 +381,6 @@ void render_scan_strip(AppState& app) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
-    if (app.scan_for_older_version) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
     const std::string line = scan_strip_line(p, app::game_rules(app.game_mode()));
     if (!line.empty()) text_ellipsized(line.c_str());
     strip_progress_bar(app::progress_fraction(p.charts_done, p.charts_total));

@@ -909,9 +909,8 @@ public:
     // True with scan_started_by_open when an older version of Hydra is why
     // the library needs that scan: its scan is out of date
     // (StoreOpenJob::rescan_needed), or the file was set aside
-    // (startup_notice_closed). app::library_rescan_notice is true of that
-    // scan only, and its refusal is worded for app::ScanAsker::Open. Cleared
-    // with scan_started_by_open.
+    // (startup_notice_closed). Such a scan's refusal is worded for
+    // app::ScanAsker::Open. Cleared with scan_started_by_open.
     bool scan_for_older_version = false;
 
     // The status line under the toolbar. set_status is news ("Path report

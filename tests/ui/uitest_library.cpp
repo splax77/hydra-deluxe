@@ -27,8 +27,7 @@
 #include "app/dm_report.h"  // why_not_comparable
 #include "app/html_page.h"  // kNothingMatches
 #include "app/report.h"  // timing_step_text
-#include "app/user_messages.h"  // old_library_set_aside_notice, library_rescan_notice,
-                                // library_scan_blocked_notice
+#include "app/user_messages.h"  // old_library_set_aside_notice, library_scan_blocked_notice
 #include "core/error_kind.h"
 #include "imgui_internal.h"
 #include "parse/song.h"  // strip_rich_tags
@@ -2316,38 +2315,24 @@ const std::vector<const char*> kScanGreys = {"Analyze library...", "Scan library
 constexpr const char* kReadingLead = "Reading songs...";
 
 // A library an older Hydra scanned scans itself on open, with no click, and
-// the strip's first line says why. The scan reads the albums the old rows
-// lacked. Its sentence goes with the scan. It fails if the strip drops the
-// sentence, or if the next scan shows it again.
+// the scan reads the albums the old rows lacked. It fails if the open starts
+// no scan, if the strip does not say what the scan is doing, or if the scan
+// leaves the library out of date or without its albums.
 void test_rescan_on_open(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     std::optional<ScanHold> hold;
     const size_t rows = restart_on_out_of_date_library(ctx, h, [&] { hold.emplace(); });
     if (rows == 0 || !wait_scan_held(ctx, h, *hold)) return;
-    const std::string& all = h.frame_text.text;
-    const size_t notice_at = all.find(hydra::app::library_rescan_notice());
-    const size_t line_at = all.find(hydra::ui::detail::scan_folders_found_text(
-        h.app->scan_job->snapshot().folders_seen));
-    IM_CHECK_NO_RET(notice_at != std::string::npos);
-    IM_CHECK_NO_RET(line_at != std::string::npos && notice_at < line_at);
+    IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_folders_found_text(
+                                      h.app->scan_job->snapshot().folders_seen)));
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
-    IM_CHECK_NO_RET(!on_screen(h, hydra::app::library_rescan_notice()));
     IM_CHECK_NO_RET(!h.app->scan_started_by_open);
     IM_CHECK_NO_RET(!h.app->store->chart_library_out_of_date());
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
     bool any_album = false;
     for (const auto& r : h.app->library.rows()) any_album = any_album || !r.album.empty();
     IM_CHECK_NO_RET(any_album);
-
-    // A scan the user starts says nothing about an older version.
-    if (ctx->IsError()) return;
-    hold.emplace();
-    ctx->ItemClick("Scan library");
-    if (!wait_scan_held(ctx, h, *hold)) return;
-    IM_CHECK_NO_RET(!on_screen(h, hydra::app::library_rescan_notice()));
-    hold->release();
-    wait_scan_collected(ctx, h);
 }
 
 // While a scan is held, nothing covers the window, the strip says what the
@@ -2355,8 +2340,7 @@ void test_rescan_on_open(ImGuiTestContext* ctx) {
 // the scan's sentence on hover, and a click on a row opens its song panel.
 // The scan ended, the three are on again. Run for the scan a current
 // library's open starts and for a clicked one. It fails if a modal covers the
-// window, if either scan leaves a button on, or if a current library's open
-// shows the older-version sentence.
+// window, or if either scan leaves a button on.
 void test_scan_strip(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     for (const bool by_open : {true, false}) {
@@ -2377,7 +2361,6 @@ void test_scan_strip(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
         IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
         IM_CHECK_NO_RET(!on_screen(h, kReadingLead));
-        IM_CHECK_NO_RET(!on_screen(h, hydra::app::library_rescan_notice()));
         for (const char* ref : kScanGreys) {
             if (ctx->IsError()) return;
             if (!item_disabled(ctx, ref)) IM_ERRORF("\"%s\" is on while a scan runs", ref);
@@ -2621,7 +2604,7 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     std::optional<ScanHold> hold;
     if (restart_on_out_of_date_library(ctx, h, [&] { hold.emplace(); }) == 0) return;
     if (!wait_scan_held(ctx, h, *hold)) return;
-    print_shown("open, older version", hydra::app::library_rescan_notice());
+    print_shown("open, older version", hydra::ui::detail::scan_strip_line(h.app->scan_job->snapshot(), game));
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
 
