@@ -1165,6 +1165,7 @@ TEST_CASE("the startup open runs on its own thread and tick collects the store a
     CHECK_FALSE(app.store_ready());
     CHECK_FALSE(app.store_open_failed());
     CHECK(app.any_job_running());
+    CHECK_FALSE(app.store_in_use());  // the open builds a store of its own
     app.tick(0.0);
     CHECK_FALSE(app.store_ready());
 

@@ -777,14 +777,44 @@ void AppState::begin_mode_switch(app::GameMode mode) {
     pending_mode_ = mode;
 }
 
-bool AppState::store_in_use() const {
-    const auto unfinished = [](const auto& jobs) {
+std::vector<AppState::BackgroundJob> AppState::background_jobs() const {
+    using Store = BackgroundJob::Store;
+    using Place = BackgroundJob::Place;
+    const auto any_unfinished = [](const auto& jobs) {
         return std::any_of(jobs.begin(), jobs.end(), [](const auto& j) { return !j->finished(); });
     };
-    return (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||
-           view_thread_alive() || (report_job && !report_job->finished()) ||
-           (dm_report_job && !dm_report_job->finished()) || unfinished(parked_reports) ||
-           unfinished(parked_dm_reports);
+    return {
+        // Opens a store of its own, never the one in `store`.
+        {store_open_job && !store_open_job->finished(), Store::Unused, Place::Current},
+        {scan_job && !scan_job->snapshot().finished, Store::Held, Place::Current},
+        {batch_running(), Store::Held, Place::Current},
+        // The click's job works until it exits, even when cancelled: tick()
+        // still has to collect it, and start a request that waits for it.
+        {view_pending || view_thread_alive(), Store::Held, Place::Current},
+        {report_job && !report_job->finished(), Store::Held, Place::Current},
+        {dm_fetch_job && !dm_fetch_job->finished(), Store::Unused, Place::Current},
+        {dm_report_job && !dm_report_job->finished(), Store::Held, Place::Current},
+        {preview && preview->busy(), Store::Unused, Place::Current},
+        {update_check_job && !update_check_job->finished(), Store::Unused, Place::Current},
+        {update_download_job && !update_download_job->finished(), Store::Unused, Place::Current},
+        {any_unfinished(parked_reports), Store::Held, Place::Parked},
+        {any_unfinished(parked_dm_reports), Store::Held, Place::Parked},
+        {any_unfinished(parked_dm_fetches), Store::Unused, Place::Parked},
+    };
+}
+
+bool AppState::store_in_use() const {
+    const std::vector<BackgroundJob> jobs = background_jobs();
+    return std::any_of(jobs.begin(), jobs.end(), [](const BackgroundJob& j) {
+        return j.working && j.store == BackgroundJob::Store::Held;
+    });
+}
+
+bool AppState::any_job_running() const {
+    const std::vector<BackgroundJob> jobs = background_jobs();
+    return std::any_of(jobs.begin(), jobs.end(), [](const BackgroundJob& j) {
+        return j.working && j.place == BackgroundJob::Place::Current;
+    });
 }
 
 void AppState::start_mode_switch_open() {
@@ -859,18 +889,6 @@ std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
 bool AppState::can_analyze() const {
     return !analysis_blocked() && !batch_running() && !pending_mode_ &&
            !stage_tour_without_install();
-}
-
-bool AppState::any_job_running() const {
-    // view_job counts while it runs even when cancelled: tick() still has to
-    // collect it (and start a waiting request).
-    return (store_open_job && !store_open_job->finished()) ||
-           (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||
-           view_thread_alive() || (report_job && !report_job->finished()) ||
-           (dm_fetch_job && !dm_fetch_job->finished()) ||
-           (dm_report_job && !dm_report_job->finished()) || (preview && preview->busy()) ||
-           (update_check_job && !update_check_job->finished()) ||
-           (update_download_job && !update_download_job->finished());
 }
 
 void AppState::tick(double now) {
