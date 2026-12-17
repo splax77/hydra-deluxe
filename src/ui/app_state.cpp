@@ -378,14 +378,17 @@ namespace {
 // app/dm_report.cpp). Neither shows a chart's file, folder, album or length.
 using ReportedChart = std::array<std::string, 4>;
 
-// Every row's ReportedChart, sorted, so two libraries that differ only in
-// order compare equal.
+// Every row's ReportedChart, grouped by chart. The copies of one chart keep
+// their scan order, because the first of them names the chart on both reports
+// (store::ChartIndex::from_rows); two libraries that list the charts in a
+// different order otherwise compare equal.
 std::vector<ReportedChart> reported_charts(const LibraryModel& library) {
     std::vector<ReportedChart> out;
     out.reserve(library.rows().size());
     for (const LibraryRow& r : library.rows())
         out.push_back({r.entry.md5, r.title, r.artist, r.charter});
-    std::sort(out.begin(), out.end());
+    std::stable_sort(out.begin(), out.end(),
+                     [](const ReportedChart& a, const ReportedChart& b) { return a[0] < b[0]; });
     return out;
 }
 
