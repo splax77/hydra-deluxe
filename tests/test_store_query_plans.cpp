@@ -11,6 +11,9 @@
 // (sqlite3_stmt_status), and saving one chart into two stores that differ only
 // in how many records they hold must count the same operations in both.
 //
+// The last case reads the recorded SQL itself: which deletes a batch's save
+// runs.
+//
 // The next per-chart write gets its own case here, reusing the recorder and
 // check_no_full_reads.
 #include "doctest.h"
@@ -27,6 +30,7 @@
 
 #include <sqlite3.h>
 
+#include "display_fixtures.h"  // kOldBuildStamp
 #include "store/record_store.h"
 #include "store_fixtures.h"  // fixture, at_cap, at4
 #include "temp_util.h"
@@ -366,4 +370,50 @@ TEST_CASE("store query plans: a chart's save does the same work however many rec
     INFO("operations the whole save ran: " << steps_smaller << " in the smaller store, "
                                            << steps_larger << " in the larger");
     REQUIRE(steps_smaller == steps_larger);
+}
+
+TEST_CASE("store query plans: a batch's save runs the unreadable purge only when the store holds "
+          "a profile this build cannot read") {
+    FileStore file("store_batch_purge");
+    std::string path;
+    SUBCASE("in a store with a file") { path = file.path; }
+    SUBCASE("in a store with no file") { path = ":memory:"; }
+
+    StatementRecorder recorder;
+    RecordStore store(path);
+    // Every profile save_two_charts files under is here already, so the batch
+    // has no new profile to ask about while it saves.
+    fill_profiles(store);
+
+    // The statements save_two_charts runs in a batch's save group that hold
+    // the query the purge picks its profiles by.
+    const auto purges_in_a_batch = [&] {
+        const RecordStore::BatchWrites batch(store);
+        recorder.clear();
+        store.begin_save_group();
+        save_two_charts(store);
+        store.commit_save_group();
+        const std::vector<std::string> statements = recorder.statements();
+        // The saves were recorded, so an empty answer means no purge ran.
+        REQUIRE_FALSE(statements.empty());
+        std::vector<std::string> purges;
+        for (const std::string& sql : statements)
+            if (sql.find(unreadable_profiles_sql()) != std::string::npos) purges.push_back(sql);
+        return purges;
+    };
+
+    for (const std::string& sql : purges_in_a_batch())
+        FAIL_CHECK("this statement looks for records the store has none of: " << sql);
+
+    // A chart the batch does not save holds another build's record.
+    store.save_under_build_for_test(prepare_record("old", at4("guitar"), fixture().record),
+                                    hydra::test::kOldBuildStamp);
+    const std::vector<std::string> purges = purges_in_a_batch();
+    for (const std::string& table : kLargeTables) {
+        INFO("the purge of " << table);
+        bool ran = false;
+        for (const std::string& sql : purges)
+            if (sql.rfind("DELETE FROM " + table + " ", 0) == 0) ran = true;
+        CHECK(ran);
+    }
 }
