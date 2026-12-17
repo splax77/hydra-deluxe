@@ -193,6 +193,10 @@ public:
     // build still finishing. False means every Preview thread is done
     // (finding 109).
     bool busy() const;
+    // Any Preview job's thread is still working. Unlike busy(), a finished job
+    // that waits for poll() does not count: poll() runs only while the
+    // Preview is drawn, so with its tab hidden busy() can stay true for good.
+    bool threads_running() const;
     // Only meaningful while loading(); the load's current step and how far
     // through the audio it is.
     struct LoadProgress {

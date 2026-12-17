@@ -813,9 +813,49 @@ void test_rules_reach_the_builder(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!on_screen(h, wide_best));
 }
 
+// The builder's frame loop (ui/frame_pacing.h): a frame every time while a
+// chart opens and its searches run, and on the frame after, then a wait for a
+// message alone. It fails if an idle builder keeps asking for frames, or if
+// the loop waits while something runs.
+void test_pacing(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    h.chart_arg.clear();
+    reset_app(h);
+    const auto waits = [&] { return !h.decision.draw && !h.decision.deadline; };
+    IM_CHECK(uitest::wait_until(ctx, waits, 60));
+
+    struct Seen {
+        bool busy = false;
+        bool draw = false;
+    };
+    std::vector<Seen> seen;
+    h.hooks.frame_paced = [&](const hydra::ui::FrameDecision& d) {
+        seen.push_back({h.app->busy(), d.draw});
+    };
+    h.app->open(corpus::burnout_notes());
+    const bool idle = wait_idle(ctx);
+    h.hooks.frame_paced = nullptr;
+    IM_CHECK(idle);
+    IM_CHECK(h.app->state.chart() != nullptr);
+    size_t busy_frames = 0;
+    for (size_t i = 0; i < seen.size(); ++i) {
+        if (seen[i].busy) ++busy_frames;
+        if (seen[i].busy || (i > 0 && seen[i - 1].busy)) IM_CHECK(seen[i].draw);
+    }
+    IM_CHECK_GT(busy_frames, (size_t)0);
+
+    move_off_timeline(ctx);
+    IM_CHECK(uitest::wait_until(ctx, waits, 60));
+    for (int frame = 0; frame < 60; ++frame) {
+        ctx->Yield();
+        IM_CHECK(waits());
+    }
+}
+
 }  // namespace
 
 void register_tests(Harness& h) {
+    uitest::register_test(h, "pacing", test_pacing);
     uitest::register_test(h, "open-starts-empty", test_open_starts_empty);
     uitest::register_test(h, "head-row-wraps", test_head_row_wraps);
     uitest::register_test(h, "scroll-the-timeline", test_scroll_the_timeline);

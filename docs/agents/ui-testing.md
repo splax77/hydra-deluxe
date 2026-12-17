@@ -78,7 +78,7 @@ screenshot stars.png
 | `open <title>` | open a song: type the title into `**/##search`, then open the row whose title is exactly `<title>` (`open_titled_reason` in `tests/ui/uitest_harness.cpp`). When no shown row has that title, it refuses and says what the search shows. It waits for the song's tabs to settle for at most the timeout in force (the `timeout` verb); past that it refuses with `opened "<title>", but its analysis was still running after N s; use wait-idle`, and the song stays open. The ref goes back to `//Hydra` afterwards |
 | `key <keys>` | press a key or a chord, such as `Escape`, `Enter`, `Down`, `Ctrl+W` or `Ctrl+Shift+Tab`. The names it knows are in `key_named` and `parse_chord` in `tests/ui/uitest_commands.cpp`; an unknown name fails |
 | `wait <seconds>` | let frames run |
-| `wait-idle` | wait until every background job has finished; the list is `AppState::any_job_running` |
+| `wait-idle` | wait until every background job has finished; `AppState::any_job_running` says which ones count |
 | `wait-text <substring>` | wait until the text appears on screen |
 | `expect-text <substring>` / `expect-not-text <substring>` | assert on screen text now |
 | `text [\| <substring>]` | print everything on screen as text. After a bar, only the lines holding the substring, or a line saying none did |

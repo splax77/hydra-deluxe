@@ -661,13 +661,16 @@ public:
     // "is there anything to analyze?" on top, because they count different
     // things (matched rows, rows still to do).
     bool can_analyze() const;
-    // Whether any background job is still working: the startup open, scan, batch, the click's
-    // job (a waiting request included), path report, the two leaderboard jobs, and
-    // the Preview's jobs. A finished job waiting to be collected counts as
-    // done. The parked leaderboard jobs are left out: they were cancelled,
-    // and nothing on screen waits on them. The GUI tests' wait-idle waits on
-    // this.
+    // Whether any job in background_jobs is still working, parked ones left
+    // out: they were cancelled, and nothing on screen waits on them. A
+    // finished job waiting to be collected counts as done, except the
+    // Preview's (BackgroundJob::uncollected). The GUI tests' wait-idle waits
+    // on this.
     bool any_job_running() const;
+    // Whether any job in background_jobs still holds a reference to `store`,
+    // parked ones included. Finished ones that wait to be collected count as
+    // done.
+    bool store_in_use() const;
 
     // When each timed thing drawn this frame next changes by itself. Whatever
     // draws one adds its time beside the test that ends it; tick() clears the
@@ -1065,10 +1068,26 @@ private:
     // Whether the open mode is Stage Tour, whose songs live in the game's
     // package and not in chart files.
     bool stage_tour_mode() const { return game_mode() == app::GameMode::StageTour; }
-    // Whether any job still holds a reference to `store`: the scan, the
-    // batch, the click's job, the path report and the comparison, parked
-    // ones included. Finished ones that wait to be collected count as done.
-    bool store_in_use() const;
+    // One kind of background job, as background_jobs lists it.
+    struct BackgroundJob {
+        // Whether the job holds a reference to `store`.
+        enum class Store { Held, Unused };
+        // Whether the app still waits for the job's result, or cancelled or
+        // replaced it and keeps it only until its thread ends (parked_reports
+        // and its neighbours).
+        enum class Place { Current, Parked };
+        bool working;  // not finished; a finished one waiting to be collected is not working
+        Store store;
+        Place place;
+        // The job counts for any_job_running until it is collected, not only
+        // while it works. Only the Preview's do: a drawn Preview tab is what
+        // collects them (PreviewController::busy).
+        bool uncollected = false;
+    };
+    // Every background job the app can hold, one entry per kind: the one list
+    // that any_job_running, store_in_use and frame_signals all read. A new kind of job is
+    // added here.
+    std::vector<BackgroundJob> background_jobs() const;
     // True, after saying why in the status line, when the open mode has no
     // store (stage_tour_without_install): the scan and the analysis start
     // through it.

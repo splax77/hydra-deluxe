@@ -1456,6 +1456,51 @@ void test_mode_switch_preview_plays(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!pc.has_audio_device());
 }
 
+// A switch clicked while a path report still builds cancels and parks that
+// build, and the new mode's store opens only once its thread has ended. The
+// frame loop draws on every frame until the switch has moved the store in. It
+// fails if the loop waits while only a parked job works, which would leave the
+// switch standing until the mouse moves.
+void test_mode_switch_keeps_drawing(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const StageTourInstalled install(h);
+    ReportHold report;
+    // A threshold of 0 makes the report ask before it analyzes; its Cancel
+    // builds from what is stored, so no batch runs.
+    h.app->report_confirm_above = 0;
+    h.app->request_path_report();
+    if (h.app->path_report_awaits_confirm()) h.app->cancel_path_report();
+    h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
+    IM_CHECK(h.app->report_job != nullptr && !h.app->report_job->finished());
+
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK(h.app->mode_switch_pending());
+    IM_CHECK_EQ(h.app->parked_reports.size(), (size_t)1);
+    IM_CHECK(!h.app->any_job_running());  // the case: only the parked build works
+
+    // Each decision made while the switch waits, read as it is made.
+    size_t waiting = 0, held_back = 0;
+    h.hooks.frame_paced = [&](const hydra::ui::FrameDecision& d) {
+        if (!h.app->mode_switch_pending()) return;
+        ++waiting;
+        if (!d.draw) ++held_back;
+    };
+    ctx->Yield(30);
+    const bool still_waiting = h.app->mode_switch_pending();
+    report.release();
+    const bool moved =
+        wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, kSwitchWaitSeconds);
+    h.hooks.frame_paced = nullptr;
+    IM_CHECK(still_waiting);
+    IM_CHECK(moved);
+    IM_CHECK_GT(waiting, (size_t)0);
+    IM_CHECK_EQ(held_back, (size_t)0);
+}
+
 // ---- Every frame of a switch between Clone Hero and Stage Tour ----
 
 // The toolbar's scan button label (render_actions_row). The startup screen
@@ -1767,6 +1812,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-lock-look", test_mode_switch_lock_look},
         {"mode-switch-toolbar-stays", test_mode_switch_toolbar_stays},
         {"mode-switch-preview-plays", test_mode_switch_preview_plays},
+        {"mode-switch-keeps-drawing", test_mode_switch_keeps_drawing},
         {"mode-switch-every-frame", test_mode_switch_every_frame},
         {"stage-tour-safe-paths-switch", test_stage_tour_safe_paths_switch},
     };

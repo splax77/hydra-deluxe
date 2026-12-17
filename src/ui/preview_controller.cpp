@@ -62,6 +62,16 @@ bool PreviewController::busy() const {
            !retired_base_jobs_.empty() || !retired_notes_jobs_.empty() || base_due();
 }
 
+bool PreviewController::threads_running() const {
+    const auto running = [](const auto& job) { return job && !job->finished(); };
+    const auto any_running = [&](const auto& jobs) {
+        return std::any_of(jobs.begin(), jobs.end(), running);
+    };
+    return running(job_) || running(notes_job_) || running(base_job_) || running(scene_job_) ||
+           any_running(retired_scene_jobs_) || any_running(retired_base_jobs_) ||
+           any_running(retired_notes_jobs_);
+}
+
 namespace {
 
 // Moves a running job to `retired` after cancelling it, so poll() drops it

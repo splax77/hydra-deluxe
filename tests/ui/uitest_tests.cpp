@@ -13,6 +13,7 @@ void register_paths_tests(Harness& h);  // uitest_paths.cpp
 void register_report_window_tests(Harness& h);  // uitest_report_windows.cpp
 const std::vector<TestEntry>& report_window_flow_tests();  // uitest_report_windows.cpp
 const std::vector<TestEntry>& command_tests();  // uitest_live.cpp
+const std::vector<TestEntry>& pacing_tests();  // uitest_pacing.cpp
 
 void register_tests(Harness& h) {
     // Order does not matter: every run of more than one test gives each test
@@ -33,6 +34,8 @@ void register_tests(Harness& h) {
     // these have no GUI function of their own.
     register_entries(report_window_flow_tests());
     register_entries(command_tests());
+    // The frame loop's draw-or-wait decision: no GUI function of its own.
+    register_entries(pacing_tests());
 }
 
 }  // namespace uitest
