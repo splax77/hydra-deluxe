@@ -91,7 +91,7 @@ TEST_CASE("replay find: a search returns the rows the library search box matches
     int searched = 0;
     for (const app::SearchTip& tip : app::search_tips()) {
         const std::string text(tip.example);
-        const app::LibraryQuery q = app::parse_library_query(text);
+        const app::LibraryQuery q = app::parse_library_query(text, kCloneHeroRules);
         // The number filters read the best path's facts, which find never has.
         if (q.stars || q.squeeze_max_ms || q.squeeze_min_ms) continue;
         CAPTURE(text);
@@ -139,7 +139,7 @@ TEST_CASE("replay find: a hash returns every row carrying it") {
 
 TEST_CASE("replay find: a search with a bad filter value is refused with the search box's sentence") {
     const std::string text = "stars:" + std::to_string(kCloneHeroRules.star_icons + 1);
-    const app::LibraryQuery q = app::parse_library_query(text);
+    const app::LibraryQuery q = app::parse_library_query(text, kCloneHeroRules);
     REQUIRE_FALSE(q.errors.empty());
     CHECK_THROWS_WITH_AS(find_rows(find_corpus_library(), FindRequest{text, ""}),
                          q.errors.front().c_str(), std::runtime_error);

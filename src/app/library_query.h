@@ -83,9 +83,8 @@ struct LibraryQuery {
 // appears twice, the last one counts; for squeeze, each side counts apart.
 // stars:N takes a number up to the stars `game` draws
 // (GameRules::star_icons), and stars:gold its gold tier when it has one
-// (has_gold_stars). A caller that names no game gets Clone Hero's, as
-// search_tips does.
-LibraryQuery parse_library_query(std::string_view text, const GameRules& game = kCloneHeroRules);
+// (has_gold_stars). The game is never defaulted: a caller names it.
+LibraryQuery parse_library_query(std::string_view text, const GameRules& game);
 
 // The fields one library row offers to a query, already folded.
 struct SearchableRow {

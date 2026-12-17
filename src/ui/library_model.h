@@ -211,7 +211,7 @@ public:
     // Reads the typed text under `game`'s rules (app::parse_library_query).
     // AppState names the open game each time, and gives a fresh model the text
     // already typed, so a switch of games reads it again.
-    void set_query(std::string_view text, const GameRules& game = kCloneHeroRules);
+    void set_query(std::string_view text, const GameRules& game);
     void set_chip(StatusChip chip);
     void set_sort(LibrarySort column, bool ascending);
     // Re-sorts when a new summary left the order out of date. True when it
