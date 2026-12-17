@@ -91,13 +91,13 @@ public:
     // The time now on ImGui::GetTime()'s clock, which itself stands still
     // between frames.
     double now() const;
-    // Draw now, or wait? Call it once per pass of the loop. `now` is now(), or
+    // Draw now, or wait? Call it once per pass of the loop. `at` is now(), or
     // ImGui::GetTime() where frames run on a made-up clock.
     //
     // A frame drawn for any reason but the picture is followed by one more:
     // what a click, a finished job or a passed deadline changed part way
     // through a frame shows in the next one.
-    FrameDecision decide(const FrameSignals& signals, double now);
+    FrameDecision decide(const FrameSignals& signals, double at);
 
 private:
     // Each frame's drawing data, flattened, so two frames compare whole.

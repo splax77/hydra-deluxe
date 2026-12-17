@@ -163,7 +163,7 @@ double FramePacer::now() const {
            std::chrono::duration<double>(std::chrono::steady_clock::now() - frame_at_).count();
 }
 
-FrameDecision FramePacer::decide(const FrameSignals& signals, double now) {
+FrameDecision FramePacer::decide(const FrameSignals& signals, double at) {
     FrameDeadlines all = imgui_deadlines_;
     if (signals.deadline) all.add(*signals.deadline);
 
@@ -173,14 +173,14 @@ FrameDecision FramePacer::decide(const FrameSignals& signals, double now) {
     const bool busy = signals.working || signals.playing || signals.switching || signals.installing;
     const bool job_started = signals.jobs_started != jobs_seen_;
     const bool uncovered = was_hidden_ && !signals.main_hidden;
-    const bool due = d.deadline && *d.deadline <= now;
+    const bool due = d.deadline && *d.deadline <= at;
     // A job's own flag says finished before any frame has collected it, so the
     // frame after a busy decision is drawn for the job too.
     const bool woken = signals.message || busy || was_busy_ || job_started || uncovered || due ||
                        imgui_pending_;
     d.draw = woken || was_woken_ || picture_changed_;
     if (!d.draw && d.deadline) {
-        const double left_ms = std::ceil((*d.deadline - now) * 1000.0);
+        const double left_ms = std::ceil((*d.deadline - at) * 1000.0);
         // A signed 32-bit count of milliseconds is 24 days, past any deadline
         // here, and stays clear of Windows' "forever" (INFINITE).
         d.wait_ms = static_cast<uint32_t>(

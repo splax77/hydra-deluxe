@@ -15,12 +15,12 @@ namespace {
 // One frame with two windows, the second one's bar filled to `fill`.
 void draw_two_windows(FramePacer& pacer, float fill = 0.5f) {
     ImGui::NewFrame();
-    ImGui::SetNextWindowSize(ImVec2(200.0f, 100.0f));
+    ImGui::SetNextWindowSize(ImVec2(240.0f, 90.0f));
     ImGui::Begin("first", nullptr, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextUnformatted("still");
     ImGui::End();
     ImGui::SetNextWindowPos(ImVec2(300.0f, 300.0f));
-    ImGui::SetNextWindowSize(ImVec2(200.0f, 100.0f));
+    ImGui::SetNextWindowSize(ImVec2(240.0f, 90.0f));
     ImGui::Begin("second", nullptr, ImGuiWindowFlags_NoSavedSettings);
     ImGui::ProgressBar(fill, ImVec2(-1.0f, 0.0f), "");
     ImGui::End();

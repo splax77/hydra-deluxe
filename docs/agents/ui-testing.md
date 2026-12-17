@@ -362,6 +362,7 @@ Rules of thumb:
 - `tests/ui/uitest_tests.cpp` — `register_tests`.
 - `tests/ui/uitest_library.cpp`, `tests/ui/uitest_details.cpp`, `tests/ui/uitest_preview.cpp`, `tests/ui/uitest_batch_reports.cpp` — the checked-in tests by area, each with its entry table.
 - `tests/ui/uitest_paths.cpp` — the Paths tab tests.
+- `tests/ui/uitest_pacing.cpp` — when the frame loop draws and when it waits (`src/ui/frame_pacing.h`).
 - `tests/ui/uitest_report_windows.cpp` — the report windows' tests, on the real report a corpus batch builds.
 - `tests/ui/uitest_main.cpp` — the CLI. A run of several tests goes to `run_in_processes` in the engine.
 - `tests/ui/uitest_processes.cpp` — the `process-report` test, of the report `run_in_processes` prints. It is compiled into `hydra_uitest` only.
