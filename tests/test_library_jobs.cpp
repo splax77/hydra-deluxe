@@ -240,6 +240,30 @@ TEST_CASE("jobs: a scan that throws finishes with its error as a problem") {
     }
 }
 
+// A running scan says how long it has run, and no time left before its clock
+// has a rate to go by.
+TEST_CASE("jobs: a held scan's progress has time elapsed and no time left") {
+    RecordStore store(":memory:");
+    std::atomic<bool> open{false};
+    const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&open] {
+        wait_until([&open] { return open.load(); }, "the test to let the scan go on");
+    });
+    hydra::ui::ScanJob job(std::vector<std::string>{empty_dir("jobs_held_scan")}, store);
+    CHECK(job.snapshot().elapsed_s == 0.0);  // not started
+    job.start();
+    wait_until([&] { return job.snapshot().elapsed_s > 0.0; }, "the scan's clock to move");
+    const hydra::ui::ScanProgress first = job.snapshot();
+    std::this_thread::sleep_for(2ms);
+    const hydra::ui::ScanProgress later = job.snapshot();
+    open = true;
+    wait_until([&] { return job.snapshot().finished; }, "the scan to finish");
+    CHECK_FALSE(later.finished);
+    CHECK(first.elapsed_s > 0.0);
+    CHECK(later.elapsed_s > first.elapsed_s);
+    CHECK_FALSE(first.time_left_s.has_value());
+    CHECK_FALSE(later.time_left_s.has_value());
+}
+
 // Elapsed is the end less the start less the time spent paused. The end is
 // the reading's time while running, the pause's start while paused, and the
 // finish once finished.

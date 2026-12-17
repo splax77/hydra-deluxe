@@ -764,17 +764,6 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(late_checked);
 }
 
-// Sets the harness display width for one test and puts it back however the
-// test ends, so a failed check cannot leave later tests on a narrow display.
-struct DisplayWidth {
-    Harness& h;
-    int saved;
-    DisplayWidth(Harness& harness_, int width) : h(harness_), saved(harness_.width) {
-        h.width = width;
-    }
-    ~DisplayWidth() { h.width = saved; }
-};
-
 // The Preview's text boxes shrink to sit beside the highway in a narrow
 // panel and keep their size in a wide one. The song panel shares the window
 // with the library, so at the harness's 1280 px the default split already

@@ -197,24 +197,34 @@ void AppState::take_opened_store(StoreOpenJob& job) {
     store = job.take_store();
     library = job.take_library();
     library.set_query(search, app::game_rules(game_mode()));
-    // The library read failed after the store opened: the same problem line
-    // a failed reload shows, over an empty library.
-    if (!job.library_problem().empty()) set_problem(job.library_problem());
     startup_notice_ = job.startup_notice();
-    // A set-aside file asks for its scan when its box closes
-    // (startup_notice_closed), so it never asks here too.
-    if (job.rescan_needed() && startup_notice_.empty()) request_rescan_on_open();
+    // Every open asks for a scan, a mode switch's included. A set-aside file
+    // asks for its scan when its box closes (startup_notice_closed), so it
+    // never asks here too.
+    if (startup_notice_.empty()) request_rescan_on_open(job.rescan_needed());
+    // The library read failed after the store opened: the same problem line
+    // a failed reload shows, over an empty library. Set after the scan's ask,
+    // so a missing chart folder's line does not replace it.
+    if (!job.library_problem().empty()) set_problem(job.library_problem());
 }
 
-void AppState::request_rescan_on_open() {
-    // When start_scan would refuse, ask for nothing: the dialog's notice
-    // would otherwise wait for a later scan the app did not start.
+void AppState::request_rescan_on_open(bool older_version) {
+    // When start_scan would refuse, ask for nothing: the open's marks would
+    // otherwise wait for a later scan the app did not start.
     if (!can_scan()) return;
     // Checked here as well as in start_scan, so the open asks for no scan and
-    // its dialog line never waits for one.
-    if (scan_blocked_by_missing_folder(app::ScanAsker::Open)) return;
+    // its marks never wait for one.
+    if (scan_blocked_by_missing_folder(older_version ? app::ScanAsker::Open
+                                                     : app::ScanAsker::User))
+        return;
     request_scan = true;
     scan_started_by_open = true;
+    scan_for_older_version = older_version;
+}
+
+void AppState::clear_open_scan_marks() {
+    scan_started_by_open = false;
+    scan_for_older_version = false;
 }
 
 bool AppState::scan_blocked_by_missing_folder(app::ScanAsker asker) {
@@ -231,9 +241,9 @@ void AppState::startup_notice_closed() {
     if (startup_notice_.empty()) return;
     startup_notice_.clear();
     // The fresh library is empty; the chart folders came from the ini, so
-    // the scan finds the same songs. Hydra starts this scan on its own, as it
-    // does for an out-of-date library, so it asks the same way (D268).
-    request_rescan_on_open();
+    // the scan finds the same songs. An older Hydra made the file set aside,
+    // so this scan asks as an out-of-date library's does (D268).
+    request_rescan_on_open(/*older_version=*/true);
 }
 
 void AppState::set_render_device(ID3D11Device* device, ID3D11DeviceContext* context) {
@@ -366,8 +376,36 @@ bool AppState::reload_after_scan() {
     return true;
 }
 
+void AppState::collect_scan() {
+    // Not before the rows are read: a scan that ends between
+    // reload_after_scan's look and this one waits for the next frame.
+    if (!scan_job || !scan_reloaded_) return;
+    ScanProgress done = scan_job->snapshot();
+    if (!done.finished) return;
+    last_scan = std::move(done);
+    scan_job.reset();
+    clear_open_scan_marks();
+    // Written once: every open scans now, and a second write would only
+    // repeat the file's warning when it cannot be written.
+    if (!last_scan->cancelled && !settings.is_rescan) {
+        settings.is_rescan = true;
+        commit_settings();
+    }
+    // The path report's question was planned over the rows before the scan.
+    // It ends as close_path_report ends it and is asked again, planned over
+    // the rows the scan wrote. The job is gone by here, so a question small
+    // enough to run unasked can start its batch.
+    if (path_report_awaits_confirm()) {
+        const PathReportCause cause = report_wait_cause_;
+        close_batch_confirm();
+        report_wait_ = ReportWait::None;
+        request_path_report(cause);
+    }
+}
+
 void AppState::tick_library(double now) {
     reload_after_scan();
+    collect_scan();
     // A batch stores results on its own threads and leaves the store's
     // answer for each chart it saved in its tray (BatchJob::take_saved_rows),
     // so a tick never reads the store and never waits on the batch's saves.
@@ -694,6 +732,8 @@ bool AppState::selected_file_ok(double now) {
 
 bool AppState::batch_running() const { return batch_job && !batch_job->snapshot().finished; }
 
+bool AppState::scan_running() const { return scan_job && !scan_job->snapshot().finished; }
+
 AppState::SettingsLock AppState::settings_lock() const {
     return batch_running() ? SettingsLock::Batch : SettingsLock::None;
 }
@@ -716,7 +756,7 @@ bool AppState::can_scan() const {
 
 bool AppState::can_switch_mode() const {
     return (store_ready() || stage_tour_without_install()) &&
-           settings_lock() == SettingsLock::None && !pending_mode_;
+           settings_lock() == SettingsLock::None && !scan_running() && !pending_mode_;
 }
 
 bool AppState::stage_tour_without_install() const {
@@ -735,6 +775,7 @@ bool AppState::set_game_mode(app::GameMode mode) {
     if (mode == game_mode() && !pending_mode_) return true;
     if (!can_switch_mode()) {
         if (batch_running()) set_status(kBatchRunningStatus);
+        else if (scan_running()) set_status(kScanRunningStatus);
         return false;
     }
     // A switch to Stage Tour goes through with no install found: the mode
@@ -781,7 +822,7 @@ bool AppState::store_in_use() const {
     const auto unfinished = [](const auto& jobs) {
         return std::any_of(jobs.begin(), jobs.end(), [](const auto& j) { return !j->finished(); });
     };
-    return (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||
+    return scan_running() || batch_running() || view_pending ||
            view_thread_alive() || (report_job && !report_job->finished()) ||
            (dm_report_job && !dm_report_job->finished()) || unfinished(parked_reports) ||
            unfinished(parked_dm_reports);
@@ -825,7 +866,8 @@ void AppState::finish_mode_switch() {
     report_started = false;
     batch_end_sort_due_ = false;
     request_scan = false;
-    scan_started_by_open = false;
+    clear_open_scan_marks();
+    last_scan.reset();  // the old mode's library
     scan_reloaded_ = true;
     store.reset();
     library = LibraryModel{};
@@ -857,7 +899,10 @@ std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
 }
 
 bool AppState::can_analyze() const {
-    return !analysis_blocked() && !batch_running() && !pending_mode_ &&
+    // No scan job at all, not only none running: a scan that ended this frame
+    // has not had its rows read yet (collect_scan), and a plan made before it
+    // must not start.
+    return !analysis_blocked() && !batch_running() && !scan_job && !pending_mode_ &&
            !stage_tour_without_install();
 }
 
@@ -865,7 +910,7 @@ bool AppState::any_job_running() const {
     // view_job counts while it runs even when cancelled: tick() still has to
     // collect it (and start a waiting request).
     return (store_open_job && !store_open_job->finished()) ||
-           (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||
+           scan_running() || batch_running() || view_pending ||
            view_thread_alive() || (report_job && !report_job->finished()) ||
            (dm_fetch_job && !dm_fetch_job->finished()) ||
            (dm_report_job && !dm_report_job->finished()) || (preview && preview->busy()) ||
@@ -919,24 +964,26 @@ void AppState::select_chart(const std::string& hyhash) {
 void AppState::start_scan() {
     if (refuse_for_missing_install()) return;
     if (!can_scan()) {
-        // The toolbar's button is off during a batch, but "Scan now" and the
-        // panel's "Rescan library" ask from here: say why nothing happened.
+        // The toolbar's button is off during a batch or a scan, but "Scan now"
+        // and the panel's "Rescan library" ask from here: say why nothing
+        // happened.
         if (batch_running()) set_status(kBatchRunningStatus);
-        // The scan the app asked for on open never started, so its dialog
-        // line must not wait for a later scan the user starts. A scan already
-        // running keeps its line.
-        if (!scan_job) scan_started_by_open = false;
+        else if (scan_running()) set_status(kScanRunningStatus);
+        // The scan the app asked for on open never started, so its marks must
+        // not wait for a later scan the user starts. A scan already running
+        // keeps its own.
+        if (!scan_job) clear_open_scan_marks();
         return;
     }
     // Every scan, the button's included, stops here, so the toolbar's button
-    // stays on and the click shows the notice instead (D266).
-    // The open's own scan keeps the open's sentence (D268). Every other scan,
-    // the one after the set-aside box included, gets the other one.
-    if (scan_blocked_by_missing_folder(scan_started_by_open ? app::ScanAsker::Open
-                                                            : app::ScanAsker::User)) {
-        scan_started_by_open = false;
+    // stays on and the click shows the notice instead (D266). ScanAsker says
+    // which scan gets which sentence (D268).
+    if (scan_blocked_by_missing_folder(scan_for_older_version ? app::ScanAsker::Open
+                                                              : app::ScanAsker::User)) {
+        clear_open_scan_marks();
         return;
     }
+    last_scan.reset();
     if (stage_tour_mode())
         scan_job = std::make_unique<ScanJob>(stage_tour_place(), *store);
     else

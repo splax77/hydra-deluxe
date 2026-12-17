@@ -1,5 +1,5 @@
-// The main window: the version bar, the toolbar, the batch strips, the library
-// beside the song panel, and the scan, batch confirm and DM picker modals. It
+// The main window: the version bar, the toolbar, the scan and batch strips, the
+// library beside the song panel, and the batch confirm and DM picker modals. It
 // also draws the report windows, each its own OS window. While a mode switch
 // opens the new mode's store, it draws the startup screen's box over the old
 // mode's library, at the moment the startup screen would
@@ -20,8 +20,8 @@ void render_main_window(AppState& app);
 // name and flags as the main window, so its saved settings carry over.
 void render_startup_screen(AppState& app);
 
-// How wide the progress boxes are, before px(): the scan modal and the
-// startup screen (D100 item 3). Fixed so live counts never resize them.
+// How wide the startup screen's progress box is, before px() (D100 item 3).
+// Fixed so live counts never resize it.
 inline constexpr float kProgressBoxWidth = 460.0f;
 
 // The library's narrowest and widest widths with the song panel open, in

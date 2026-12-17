@@ -1,6 +1,6 @@
 // Tests for the library screen's Stage Tour words that Clone Hero shares: the
-// scan dialog's title (scan_modal_id), the Search tips' squeeze meanings
-// (app::search_tips), and the batch confirm's and settings button's fill
+// Search tips' squeeze meanings (app::search_tips), and the batch confirm's
+// and settings button's fill
 // lines (batch_settings_summary, settings_changes_summary), the cap's name and
 // value (app::cap_name, app::cap_value_text), and the Album and Charter
 // cells. Each Stage Tour answer is checked through its owner, and each Clone
@@ -8,7 +8,6 @@
 
 #include "doctest.h"
 
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -41,17 +40,6 @@ bool mentions(const std::string& text, const std::string& part) {
 constexpr const char* kEarlyFillWords = "early fill";
 
 }  // namespace
-
-TEST_CASE("stage tour library: the scan dialog has its own id in Stage Tour, and Clone Hero keeps its own") {
-    // Clone Hero's id is the one the GUI tests and the MCP notes drive.
-    CHECK(std::strcmp(detail::scan_modal_id(GameMode::CloneHero), detail::kScanModalId) == 0);
-    // Stage Tour's is another window, so it never opens or closes Clone Hero's.
-    const std::string stage_tour = detail::scan_modal_id(GameMode::StageTour);
-    CHECK(stage_tour == detail::kStageTourScanModalId);
-    CHECK(stage_tour != detail::kScanModalId);
-    // Its title names songs: Stage Tour has no chart folders.
-    CHECK_FALSE(mentions(stage_tour, "chart"));
-}
 
 TEST_CASE("stage tour library: the search tips name early fills only in a game that has them") {
     const std::vector<app::SearchTip>& clone_hero = app::search_tips();

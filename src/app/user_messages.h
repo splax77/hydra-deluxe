@@ -135,18 +135,19 @@ std::string stale_text(bool build, bool rules);
 // path; the name shown is the one store::set_aside_path gave the file.
 std::string old_library_set_aside_notice(const std::string& db_path);
 
-// The first line of the Scanning charts dialog when the app started the scan
-// itself, because the library's scan is out of date
-// (store::RecordStore::chart_library_out_of_date).
+// The first line shown over a running scan the app started itself because an
+// older version of Hydra made the library (AppState::scan_for_older_version
+// in ui/app_state.h says which scans those are).
 std::string library_rescan_notice();
 
 // Which scan a missing chart folder stopped (D268).
 enum class ScanAsker {
-    // The scan the app starts by itself when it opens a library whose scan is
-    // out of date (store::RecordStore::chart_library_out_of_date).
+    // The scan the app starts by itself at open when the library needs one
+    // because an older version of Hydra made it
+    // (AppState::scan_for_older_version in ui/app_state.h).
     Open,
-    // Every other scan: one the user asked for in the app, and hydra_batch's
-    // whole-library run.
+    // Every other scan: the app's own at the open of a current library, one
+    // the user asked for in the app, and hydra_batch's whole-library run.
     User,
 };
 
