@@ -7,7 +7,6 @@
 // builds the label, never a typed copy of what the screen says.
 
 #include <algorithm>  // find
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -700,12 +699,7 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
     const MadeUpSong song{"strip_song", "Scan Strip Song"};
     const OneSongStageTour stage_tour(ctx, write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}));
     if (ctx->IsError()) return;
-    const auto let_go = std::make_shared<std::atomic<bool>>(false);
-    // Lets the held scan go on every way out of this test.
-    const std::shared_ptr<void> at_end(nullptr, [let_go](void*) { *let_go = true; });
-    const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [let_go] {
-        testwait::wait_until([&] { return let_go->load(); }, "the test to release the held scan");
-    });
+    ScanHold hold;
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Scan library");
     ctx->Yield(3);
@@ -714,11 +708,11 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
     ImGuiWindow* strip = ctx->WindowInfo("//Hydra/##scanstrip").Window;
     IM_CHECK_RETV(strip != nullptr && strip->WasActive, );
-    IM_CHECK_NO_RET(on_screen(h, " elapsed"));
+    IM_CHECK_NO_RET(text_drawn(h, " elapsed"));
     IM_CHECK_NO_RET(!on_screen(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
     IM_CHECK_STR_EQ_NO_RET(
         hydra::ui::detail::scan_strip_line(p, hydra::app::game_rules(GameMode::StageTour)).c_str(), "");
-    *let_go = true;
+    hold.release();
     wait_open_scan(ctx);
     IM_CHECK_NO_RET(h.app->last_scan.has_value() && h.app->last_scan->charts_found == 1);
 }
@@ -1639,8 +1633,8 @@ std::vector<RecordedFrame> record_switch(ImGuiTestContext* ctx, const char* labe
 //
 // The checker is first shown to catch both bad kinds of frame on real code
 // that draws them: a start with its open held draws the startup screen (rule
-// 1), and a start on an empty Clone Hero library draws the empty-library
-// sentence (rule 2). Without them a checker that never fails would pass.
+// 1), and a start on an empty Clone Hero library, its own scan held, draws the
+// empty-library sentence (rule 2). Without them a checker that never fails would pass.
 //
 // It fails if a click finishes the switch inside its own frame (that frame
 // draws the empty library), or if any frame of a switch draws the startup
@@ -1653,6 +1647,9 @@ void test_mode_switch_every_frame(ImGuiTestContext* ctx) {
     std::vector<RecordedFrame> empty_start;
     {
         OpenGate gate(OpenHold::LibraryRead);  // before reset_app: the open starts in AppState's constructor
+        // The open's own scan would fill the library, so it waits until the
+        // empty one's frame is recorded.
+        ScanHold scan;
         reset_app(h, "", /*wait_store=*/false);
         {
             FrameRecorder recorder(h);
@@ -1668,6 +1665,7 @@ void test_mode_switch_every_frame(ImGuiTestContext* ctx) {
         FrameRecorder recorder(h);
         ctx->Yield();
         empty_start = recorder.frames();
+        scan.release();
     }
 
     // ---- Clone Hero's library, scanned from the test charts ----

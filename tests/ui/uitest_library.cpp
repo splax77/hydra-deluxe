@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iterator>  // std::size
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@
 
 #include "../db_file_sql.h"          // tests/ is not on the runner's include path
 #include "../old_layout_fixture.h"
+#include "../scratch_settings.h"
 #include "../testdata_dirs.h"  // root
 #include "../text_split.h"      // split_on
 #include "../wait_util.h"       // kWaitCap
@@ -36,7 +38,7 @@
 #include "ui/column_widths.h"
 #include "ui/details_view.h"  // kMinLibraryW
 #include "ui/fonts.h"  // px()
-#include "ui/library_jobs.h"  // set_scan_hold_for_test
+#include "ui/library_jobs.h"  // ScanProgress, StoreOpenProgress
 #include "ui/library_model.h"
 #include "ui/library_parts.h"  // analyze_shown_label
 #include "ui/preview_controller.h"
@@ -402,9 +404,12 @@ void test_engine_wildcard_patches(ImGuiTestContext* ctx) {
 
 // "Reset to defaults" in the settings panel: greyed out at the defaults; after
 // three changes one click puts all three back, saves the INI, keeps the folders, and
-// leaves the panel open with the button greyed again.
+// leaves the panel open with the button greyed again. The button cuts a label
+// longer than the room beside "Open path report" (render_settings_button), so
+// the window is as wide as a full HD screen, where all three changes fit.
 void test_settings_reset(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
+    const DisplayWidth full_hd(h, 1920);
     reset_app_at_default_settings(ctx, h);
     auto reset_off = [&] {
         return (ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0;
@@ -1966,29 +1971,73 @@ int64_t number_in_file(const std::string& path, const std::string& sql) {
     return hydra::test::first_int_on_file(path, sql).value_or(-1);
 }
 
-// The titles the startup test's library file holds.
+// Waits until a scan is held by `hold` and the strip has drawn it, then sets
+// the ref on the main window. False, with the test failed, when none is.
+bool wait_scan_held(ImGuiTestContext* ctx, Harness& h, const ScanHold& hold) {
+    IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() > 0; }, 10), false);
+    IM_CHECK_RETV(hold.held() == 1 && h.app->scan_running(), false);
+    ctx->Yield(3);
+    ctx->SetRef("//Hydra");
+    return true;
+}
+
+// Waits until the scan is collected (AppState::last_scan), then a few frames
+// for what it leaves on screen.
+bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
+    }, 60), false);
+    ctx->Yield(2);
+    ctx->SetRef("//Hydra");
+    return true;
+}
+
+// The titles of the startup test's songs.
 constexpr const char* kStartupTitles[] = {"Startup Song One", "Startup Song Two"};
 
-// Writes a library file in the layout Hydra 2.2.0 to 2.7.0 wrote: two charts
-// and three results. One result is from before the stars column (a score and
-// no stars), which the conversion leaves behind. Returns the file's path, or
-// "" if a step failed.
-std::string write_v220_library(Harness& h) {
+// Writes the startup test's two songs into a fresh scratch folder: the notes
+// of two corpus charts, each beside a song.ini that gives it one of
+// kStartupTitles. Returns the folder, or "" if a step failed.
+std::string write_startup_songs(Harness& h) {
+    const fs::path tier = fs::u8path(corpus::root()) / "common" / "IB24" / "T1";
+    const fs::path songs = fs::u8path(h.temp_dir) / "startup_songs";
+    constexpr const char* kCharts[] = {"Allister - Overrated", "Hawthorne Heights - Saying Sorry"};
+    static_assert(std::size(kCharts) == std::size(kStartupTitles));
+    std::error_code ec;
+    fs::remove_all(songs, ec);
+    for (size_t i = 0; i < std::size(kCharts); ++i) {
+        const fs::path folder = songs / kStartupTitles[i];
+        if (!fs::create_directories(folder, ec)) return "";
+        if (!fs::copy_file(tier / kCharts[i] / "notes.mid", folder / "notes.mid", ec)) return "";
+        std::ofstream ini(folder / "song.ini");
+        ini << "[song]\nname = " << kStartupTitles[i]
+            << "\nartist = Startup Artist\ncharter = Startup Charter\n";
+        ini.close();
+        if (!ini) return "";
+    }
+    return songs.u8string();
+}
+
+// Writes a library file in the layout Hydra 2.2.0 to 2.7.0 wrote: the two
+// charts in `songs` (write_startup_songs) and three results. One result is
+// from before the stars column (a score and no stars), which the conversion
+// leaves behind. Returns the file's path, or "" if a step failed.
+std::string write_v220_library(Harness& h, const std::string& songs) {
     const std::string path = h.temp_dir + "\\v220_seed.db";
     if (!hydra::store::remove_with_side_files(path)) return "";
+    // The ids are the scan's own, so the open's scan knows both charts again.
+    std::vector<hydra::store::ChartLibraryEntry> charts =
+        hydra::app::discover_charts(std::vector<std::string>{songs}).first;
+    if (charts.size() != std::size(kStartupTitles) || charts[0].md5 == charts[1].md5) return "";
+    // No fingerprint: the open's scan reads both files instead of taking
+    // these rows' word for them.
+    for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig.clear();
     {
         hydra::store::RecordStore seed(path);
-        std::vector<hydra::store::ChartLibraryEntry> charts(2);
-        for (size_t i = 0; i < charts.size(); ++i) {
-            charts[i].md5 = std::string(32, static_cast<char>('a' + i));
-            charts[i].title = kStartupTitles[i];
-            charts[i].artist = "Startup Artist";
-            charts[i].charter = "Startup Charter";
-            charts[i].notespath = h.temp_dir + "\\startup" + std::to_string(i) + "\\notes.chart";
-            charts[i].rootfolder = h.temp_dir;
-        }
         seed.rebuild_chart_library(charts);
     }
+    const std::string first = "'" + charts[0].md5 + "'";
+    const std::string second = "'" + charts[1].md5 + "'";
     // The record tables go and the results table comes in as 2.2.0 made it,
     // with literal rows.
     const std::string sql =
@@ -1997,10 +2046,9 @@ std::string write_v220_library(Harness& h) {
         ";INSERT INTO results (result_id, hyhash, chartmode, hyversion, sp_cap, ms_enabled,"
         " ms_value, depth_mode, depth_value, legacy_fills, bestpath, score, stars, rules_fp)"
         " VALUES"
-        " (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'mode', 'v', 8, 0, 0, 0, 2, 0, '1', 1000, 5, x''),"
-        " (2, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'mode', 'v', 8, 0, 0, 0, 2, 0, '1', 2000, 6, x''),"
-        " (3, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'other', 'v', 8, 0, 0, 0, 2, 0, '1', 3000, NULL,"
-        " x'');";
+        " (1, " + first + ", 'mode', 'v', 8, 0, 0, 0, 2, 0, '1', 1000, 5, x''),"
+        " (2, " + second + ", 'mode', 'v', 8, 0, 0, 0, 2, 0, '1', 2000, 6, x''),"
+        " (3, " + second + ", 'other', 'v', 8, 0, 0, 0, 2, 0, '1', 3000, NULL, x'');";
     if (!hydra::test::run_sql_on_file(path, sql)) return "";
     return path;
 }
@@ -2009,17 +2057,29 @@ std::string write_v220_library(Harness& h) {
 // 2.2.0 library file makes the open convert its results to records; an
 // OpenGate holds that open on its worker thread, and the frames still come
 // with the upgrade's screen on them, in the words the user chose for it. Once
-// the gate opens, the library lists the file's charts and nothing was set
-// aside.
+// the gate opens, the library lists the file's charts with their results and
+// nothing was set aside. The scan that open asks for is held until those are
+// checked, and they are checked again once it has ended.
 void test_startup_screen(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    const std::string seed = write_v220_library(h);
+    const std::string songs = write_startup_songs(h);
+    IM_CHECK(!songs.empty());
+    const std::string seed = write_v220_library(h, songs);
     IM_CHECK(!seed.empty());
+    // The app's one song folder is the one that holds the library's charts.
+    hydra::app::Settings settings = scratch_settings();
+    settings.chartfolders = {songs};
+    const std::string ini = h.temp_dir + "\\v220_settings.ini";
+    IM_CHECK(settings.save_file(ini));
     const std::string seed_before = h.seed_db;
+    const std::string ini_before = h.seed_ini;
     h.seed_db = seed;
+    h.seed_ini = ini;
     OpenGate gate;  // before reset_app: the open starts in AppState's constructor
+    ScanHold scan;
     reset_app(h, "", /*wait_store=*/false);
     h.seed_db = seed_before;
+    h.seed_ini = ini_before;
 
     const int frame_before = ImGui::GetFrameCount();
     const bool upgrade_screen_drawn = wait_until(ctx, [&] {
@@ -2046,19 +2106,28 @@ void test_startup_screen(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store_ready(); }, 30));
     IM_CHECK_NO_RET(!h.app->store_open_failed());
-    IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
-    for (const char* title : kStartupTitles) {
-        if (ctx->IsError()) return;
-        IM_CHECK_NO_RET(
-            wait_until(ctx, [&] { return visible_text(h).find(title) != std::string::npos; }, 5));
-    }
+    // Both songs are listed and drawn. The two results with stars became
+    // records; the one without did not.
+    const auto check_songs_and_records = [&] {
+        IM_CHECK_EQ_NO_RET(h.app->library.rows().size(), size_t{2});
+        for (const char* title : kStartupTitles) {
+            if (ctx->IsError()) return;
+            IM_CHECK_NO_RET(wait_until(ctx, [&] { return text_drawn(h, title); }, 5));
+        }
+        IM_CHECK_EQ_NO_RET(number_in_file(h.db_path, hydra::test::kResultsRowCountSql), int64_t{2});
+    };
+    check_songs_and_records();
+    if (ctx->IsError() || !wait_scan_held(ctx, h, scan)) return;
+    scan.release();
+    if (!wait_scan_collected(ctx, h)) return;
+    IM_CHECK_NO_RET(!h.app->last_scan->cancelled && h.app->last_scan->errors.empty());
+    IM_CHECK_EQ_NO_RET(h.app->last_scan->charts_found, 2);
+    check_songs_and_records();
     // A file that converts is never set aside.
     for (const std::string& file :
          hydra::store::with_side_files(hydra::store::set_aside_path(h.db_path)))
         IM_CHECK_NO_RET(!fs::exists(fs::u8path(file)));
-    // The two results with stars became records; the one without did not.
     // The results table is gone.
-    IM_CHECK_EQ_NO_RET(number_in_file(h.db_path, hydra::test::kResultsRowCountSql), int64_t{2});
     IM_CHECK_EQ_NO_RET(number_in_file(h.db_path,
                                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'results'"),
                 int64_t{0});
@@ -2224,58 +2293,6 @@ size_t restart_on_out_of_date_library(ImGuiTestContext* ctx, Harness& h,
     return rows;
 }
 
-// Holds every scan job built while it lives on its own thread, before the
-// scan reads anything, until release(). The job copies the hold when it is
-// made; the destructor lets a held scan go and removes the seam, so a check
-// that fails early leaves nothing stuck.
-std::atomic<bool> g_scan_released{true};
-std::atomic<int> g_scans_held{0};
-class ScanHold {
-public:
-    ScanHold() {
-        g_scan_released = false;
-        g_scans_held = 0;
-        seam_.emplace(hydra::ui::set_scan_hold_for_test, [] {
-            ++g_scans_held;
-            testwait::wait_until([] { return g_scan_released.load(); },
-                                 "the test to release the held scan");
-        });
-    }
-    ~ScanHold() { release(); }
-    ScanHold(const ScanHold&) = delete;
-    ScanHold& operator=(const ScanHold&) = delete;
-    void release() {
-        g_scan_released = true;
-        seam_.reset();
-    }
-    // Scans that have reached the hold (1 = the first is held there).
-    int held() const { return g_scans_held.load(); }
-
-private:
-    std::optional<ScopedHook> seam_;
-};
-
-// Waits until a scan is held by `hold` and the strip has drawn it, then sets
-// the ref on the main window. False, with the test failed, when none is.
-bool wait_scan_held(ImGuiTestContext* ctx, Harness& h, const ScanHold& hold) {
-    IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() > 0; }, 10), false);
-    IM_CHECK_RETV(hold.held() == 1 && h.app->scan_running(), false);
-    ctx->Yield(3);
-    ctx->SetRef("//Hydra");
-    return true;
-}
-
-// Waits until the scan is collected (AppState::last_scan), then a few frames
-// for what it leaves on screen.
-bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
-    IM_CHECK_RETV(wait_until(ctx, [&] {
-        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
-    }, 60), false);
-    ctx->Yield(2);
-    ctx->SetRef("//Hydra");
-    return true;
-}
-
 // Clicks `button` in the main window's child `strip` ("##scanstrip" or
 // "##scandone"). By window, because the song panel has a Cancel of its own.
 void click_in_strip(ImGuiTestContext* ctx, const char* strip, const char* button) {
@@ -2307,7 +2324,7 @@ void test_rescan_on_open(ImGuiTestContext* ctx) {
     std::optional<ScanHold> hold;
     const size_t rows = restart_on_out_of_date_library(ctx, h, [&] { hold.emplace(); });
     if (rows == 0 || !wait_scan_held(ctx, h, *hold)) return;
-    const std::string all = visible_text(h);
+    const std::string& all = h.frame_text.text;
     const size_t notice_at = all.find(hydra::app::library_rescan_notice());
     const size_t line_at = all.find(hydra::ui::detail::scan_folders_found_text(
         h.app->scan_job->snapshot().folders_seen));
@@ -2358,7 +2375,7 @@ void test_scan_strip(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
         const hydra::ui::ScanProgress p = h.app->scan_job->snapshot();
         IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
-        IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
+        IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
         IM_CHECK_NO_RET(!on_screen(h, kReadingLead));
         IM_CHECK_NO_RET(!on_screen(h, hydra::app::library_rescan_notice()));
         for (const char* ref : kScanGreys) {
@@ -2370,7 +2387,7 @@ void test_scan_strip(ImGuiTestContext* ctx) {
                 ctx, [&] { return !on_screen(h, hydra::ui::AppState::kScanRunningStatus); }, 5));
             ctx->MouseMove(ref, ImGuiTestOpFlags_NoCheckHoveredId);
             IM_CHECK_NO_RET(wait_until(
-                ctx, [&] { return on_screen(h, hydra::ui::AppState::kScanRunningStatus); }, 5));
+                ctx, [&] { return text_drawn(h, hydra::ui::AppState::kScanRunningStatus); }, 5));
         }
         if (ctx->IsError()) return;
         open_details(ctx, 0);  // checks the panel opened on the row clicked
@@ -2452,7 +2469,7 @@ void test_rescan_on_open_cancel(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(shown_paths_sorted(h) == before);
     IM_CHECK_NO_RET(!h.app->scan_started_by_open);
     IM_CHECK_NO_RET(h.app->store->chart_library_out_of_date());
-    IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kScanCancelledText));
+    IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::kScanCancelledText));
     if (ctx->IsError()) return;
     click_in_strip(ctx, "##scandone", "X##dismissscan");
     ctx->Yield(2);
@@ -2483,9 +2500,9 @@ void test_scan_finished(ImGuiTestContext* ctx) {
             _wfsopen((songs / "locked" / "notes.mid").c_str(), L"rb", _SH_DENYRW), &std::fclose);
         IM_CHECK_RETV(lock != nullptr, );
         h.app->settings.chartfolders = {songs.u8string()};
-        // The scratch app opens with no folders, so no scan has run yet: this
-        // click starts the first one, over the locked chart.
-        ctx->SetRef("//Hydra");
+        // The open's own scan greys the button until it ends. It reads this
+        // folder too, as no frame has started it yet.
+        if (!wait_scan_collected(ctx, h)) return;
         ctx->ItemClick("Scan library");
         if (!wait_scan_collected(ctx, h)) return;
         const hydra::ui::ScanProgress done = *h.app->last_scan;
@@ -2493,10 +2510,10 @@ void test_scan_finished(ImGuiTestContext* ctx) {
         IM_CHECK_EQ_NO_RET(static_cast<size_t>(done.charts_found), h.app->library.rows().size());
         IM_CHECK_NO_RET(done.charts_found > 0);
         ctx->Yield(fade_frames);
-        IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::scan_done_text(done.charts_found, game)));
-        IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::scan_problems_text(
-                                         static_cast<int64_t>(done.errors.size()))));
-        for (const std::string& e : done.errors) IM_CHECK_NO_RET(on_screen(h, e));
+        IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_done_text(done.charts_found, game)));
+        IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_problems_text(
+                                          static_cast<int64_t>(done.errors.size()))));
+        for (const std::string& e : done.errors) IM_CHECK_NO_RET(text_drawn(h, e));
         if (ctx->IsError()) return;
         click_in_strip(ctx, "##scandone", "X##dismissscan");
         ctx->Yield(2);
@@ -2511,10 +2528,12 @@ void test_scan_finished(ImGuiTestContext* ctx) {
     IM_CHECK_EQ_NO_RET(static_cast<size_t>(h.app->last_scan->charts_found), h.app->library.rows().size());
     const std::string news = hydra::ui::detail::scan_done_text(h.app->last_scan->charts_found, game);
     IM_CHECK_NO_RET(h.app->status_message == news && !h.app->status_is_problem);
-    IM_CHECK_NO_RET(on_screen(h, news));
+    IM_CHECK_NO_RET(text_drawn(h, news));
     IM_CHECK_NO_RET(!ctx->ItemExists("**/X##dismissscan"));
     ctx->Yield(fade_frames);
-    IM_CHECK_NO_RET(!on_screen(h, news));
+    // The app keeps the message after it fades, so only the drawn text says
+    // that it went.
+    IM_CHECK_NO_RET(!text_drawn(h, news));
 
     if (ctx->IsError()) return;
     open_details(ctx, 0);
@@ -2540,7 +2559,7 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     };
     const auto print_shown = [&](const char* when, const std::string& text) {
         print(when, text);
-        IM_CHECK_NO_RET(on_screen(h, text));
+        IM_CHECK_NO_RET(text_drawn(h, text));
     };
     const auto print_greyed = [&](const char* ref) {
         print(ref, item_disabled(ctx, ref) ? "greyed" : "on");
@@ -2563,7 +2582,7 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     for (const char* ref : kScanGreys) print_greyed(ref);
     ctx->MouseMove("Scan library", ImGuiTestOpFlags_NoCheckHoveredId);
     IM_CHECK_NO_RET(wait_until(
-        ctx, [&] { return on_screen(h, hydra::ui::AppState::kScanRunningStatus); }, 5));
+        ctx, [&] { return text_drawn(h, hydra::ui::AppState::kScanRunningStatus); }, 5));
     print_shown("hover on a greyed button", hydra::ui::AppState::kScanRunningStatus);
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
@@ -2648,7 +2667,7 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     const std::string notice =
         hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User);
     IM_CHECK_NO_RET(h.app->status_message == notice);
-    IM_CHECK_NO_RET(on_screen(h, notice));
+    IM_CHECK_NO_RET(text_drawn(h, notice));
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
     IM_CHECK_NO_RET(h.app->store->record_count() == records);
 }

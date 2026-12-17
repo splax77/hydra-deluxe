@@ -444,6 +444,32 @@ void ReportHold::release() {
 }
 
 namespace {
+// Statics, like the other gates': a scan's job keeps its copy of the hold and
+// can outlive the ScanHold.
+std::atomic<bool> g_scan_released{true};
+std::atomic<int> g_scans_held{0};
+}  // namespace
+
+ScanHold::ScanHold() {
+    g_scan_released = false;
+    g_scans_held = 0;
+    seam_.emplace(hydra::ui::set_scan_hold_for_test, [] {
+        ++g_scans_held;
+        testwait::wait_until([] { return g_scan_released.load(); },
+                             "the test to release the held scan");
+    });
+}
+
+ScanHold::~ScanHold() { release(); }
+
+void ScanHold::release() {
+    g_scan_released = true;
+    seam_.reset();
+}
+
+int ScanHold::held() const { return g_scans_held.load(); }
+
+namespace {
 // Statics, like the other gates': the open's job keeps its copy of the gate
 // and can outlive the OpenGate.
 std::atomic<bool> g_open_gate_open{true};

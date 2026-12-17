@@ -1622,6 +1622,22 @@ TEST_CASE("a running scan turns away the library analysis and a second scan") {
     CHECK(app->can_scan());
 }
 
+namespace {
+
+// Waits for the running scan to end and ticks the library until it is
+// collected: the job is gone, a new scan may start, and last_scan says how
+// the old one ended.
+void collect_ended_scan(AppState& app) {
+    wait_scan_finished(app);
+    app.tick_library(0.0);
+    app.tick_library(0.0);
+    CHECK(app.scan_job == nullptr);
+    CHECK(app.can_scan());
+    REQUIRE(app.last_scan.has_value());
+}
+
+}  // namespace
+
 // Nothing on screen has to be clicked for a finished scan to be let go.
 TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
     ScratchPaths paths("appstate_scancollect");
@@ -1632,12 +1648,7 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
     SUBCASE("a scan that found its chart") {
         app->start_scan();
         REQUIRE(app->scan_job != nullptr);
-        wait_scan_finished(*app);
-        app->tick_library(0.0);
-        app->tick_library(0.0);
-        CHECK(app->scan_job == nullptr);
-        CHECK(app->can_scan());
-        REQUIRE(app->last_scan.has_value());
+        collect_ended_scan(*app);
         CHECK(app->last_scan->finished);
         CHECK_FALSE(app->last_scan->cancelled);
         CHECK(app->last_scan->charts_found == 1);
@@ -1653,12 +1664,7 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
         const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&broke] { throw broke; });
         app->start_scan();
         REQUIRE(app->scan_job != nullptr);
-        wait_scan_finished(*app);
-        app->tick_library(0.0);
-        app->tick_library(0.0);
-        CHECK(app->scan_job == nullptr);
-        CHECK(app->can_scan());
-        REQUIRE(app->last_scan.has_value());
+        collect_ended_scan(*app);
         REQUIRE(app->last_scan->errors.size() == 1);
         CHECK(app->last_scan->errors[0] == hydra::app::plain_error_line(broke));
         CHECK(app->settings.is_rescan);
@@ -1669,12 +1675,7 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
         REQUIRE(app->scan_job != nullptr);
         app->scan_job->cancel();
         held.release();
-        wait_scan_finished(*app);
-        app->tick_library(0.0);
-        app->tick_library(0.0);
-        CHECK(app->scan_job == nullptr);
-        CHECK(app->can_scan());
-        REQUIRE(app->last_scan.has_value());
+        collect_ended_scan(*app);
         CHECK(app->last_scan->cancelled);
         CHECK_FALSE(app->settings.is_rescan);
     }
