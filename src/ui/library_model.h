@@ -203,11 +203,15 @@ public:
     // summary changes a row's text but not which rows there are. With
     // query_version, the table's reset key for dragged column widths.
     std::uint64_t rows_version() const { return rows_version_; }
-    // Changes each time set_query takes a different search, and at no other
-    // time. The table lets a dragged column go when this or rows_version moves.
+    // Changes each time set_query takes a different search, or the same one
+    // under another game, and at no other time. The table lets a dragged
+    // column go when this or rows_version moves.
     std::uint64_t query_version() const { return query_version_; }
 
-    void set_query(std::string_view text);
+    // Reads the typed text under `game`'s rules (app::parse_library_query).
+    // AppState names the open game each time, and gives a fresh model the text
+    // already typed, so a switch of games reads it again.
+    void set_query(std::string_view text, const GameRules& game = kCloneHeroRules);
     void set_chip(StatusChip chip);
     void set_sort(LibrarySort column, bool ascending);
     // Re-sorts when a new summary left the order out of date. True when it

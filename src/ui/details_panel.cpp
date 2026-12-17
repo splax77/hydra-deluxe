@@ -160,7 +160,9 @@ void render_headline(AppState& app) {
         // headline doesn't repeat the optimal one's.
         const store::PathSummary& summary = app.viewed.summary;
         std::string facts = "Optimal path";
-        if (summary.stars) facts += app::kFactSeparator + counted(*summary.stars, "star", "stars");
+        if (summary.stars)
+            facts += app::kFactSeparator +
+                     app::star_count_text(*summary.stars, app::game_rules(app.game_mode()));
         // The 2x kick fact is drawn only in a game where dynamics change
         // what a note pays (dynamics_change_pay).
         const std::string kick2x = dynamics_change_pay(app::game_rules(app.game_mode())) &&

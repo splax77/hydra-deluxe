@@ -35,6 +35,20 @@ inline constexpr char kAverageMultiplierLabel[] = "Average Multiplier";
 // bonus.
 std::string star_factor_hint(const GameRules& game, int64_t solo_bonus);
 
+// A star count in words, the one owner of that wording for every screen: "1
+// star", "5 stars", or "gold stars" for the game's gold tier
+// (is_gold_star_count, core/game_rules.h).
+std::string star_count_text(int stars, const GameRules& game);
+
+// The same count as the Stars tab's first column names its row: "5", or
+// "Gold" for the gold tier.
+std::string star_row_text(int stars, const GameRules& game);
+
+// What the Preview says about the next star count, `stars`, and the points it
+// still needs, with thousands separators: "star 3 in 595", or "gold stars in
+// 4,880" for the gold tier.
+std::string next_star_text(int stars, int64_t points, const GameRules& game);
+
 // A timing in ms is written by format_ms in core/model.h, which the copied
 // path shares; a whole-ms limit by format_ms_whole beside it.
 

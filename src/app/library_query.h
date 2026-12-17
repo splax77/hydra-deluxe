@@ -60,8 +60,9 @@ struct QueryTerm {
 };
 
 struct LibraryQuery {
+    const GameRules* game = &kCloneHeroRules;  // whose rules the text was read under
     std::vector<QueryTerm> terms;         // every term must match
-    std::optional<int> stars;             // stars:N, N in 0..kMaxStars
+    std::optional<int> stars;             // the star count stars: names, gold's own included
     std::optional<double> squeeze_max_ms; // squeeze<=N or squeeze<N
     bool squeeze_max_strict = false;      // true for squeeze<N, false for squeeze<=N
     std::optional<double> squeeze_min_ms; // squeeze>=N or squeeze>N
@@ -80,7 +81,11 @@ struct LibraryQuery {
 // is dropped. A bad filter value, or squeeze followed by an operator it does
 // not take, adds one sentence to `errors` and filters nothing. When a filter
 // appears twice, the last one counts; for squeeze, each side counts apart.
-LibraryQuery parse_library_query(std::string_view text);
+// stars:N takes a number up to the stars `game` draws
+// (GameRules::star_icons), and stars:gold its gold tier when it has one
+// (has_gold_stars). A caller that names no game gets Clone Hero's, as
+// search_tips does.
+LibraryQuery parse_library_query(std::string_view text, const GameRules& game = kCloneHeroRules);
 
 // The fields one library row offers to a query, already folded.
 struct SearchableRow {
@@ -151,8 +156,9 @@ enum class GameMode;  // app/config.h
 
 // Every key of the query language parse_library_query reads, in the order the
 // popup lists them, in `game`'s words. The popup draws these and writes no key
-// of its own. Every game has the same keys and examples; a meaning that names
-// something the game does not have, such as an early fill, leaves it out.
+// of its own. Every game has the same keys. The stars: example asks for the
+// game's highest star count, and a meaning that names something the game does
+// not have, such as an early fill, leaves it out.
 const std::vector<SearchTip>& search_tips(GameMode game);
 // Clone Hero's list.
 const std::vector<SearchTip>& search_tips();

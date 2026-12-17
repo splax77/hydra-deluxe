@@ -747,9 +747,11 @@ PreviewScoreBox build_score_box(const PreviewScene& scene, double now_ms, double
     // The star counter, on the score stars count (core/stars.h).
     const StarCutoffs& cut = scene.score.cutoffs;
     box.stars = stars_for_score(cut, at.score_without_solo);
-    if (box.stars < kMaxStars)
-        box.next_star = "star " + std::to_string(box.stars + 1) + " in " +
-                        group_thousands(cut.cutoffs[box.stars] - at.score_without_solo);
+    box.star_icons = cut.game->star_icons;
+    box.gold_stars = is_gold_star_count(box.stars, *cut.game);
+    if (box.stars < cut.star_count)
+        box.next_star = next_star_text(box.stars + 1, cut.cutoffs[box.stars] - at.score_without_solo,
+                                       *cut.game);
     return box;
 }
 
