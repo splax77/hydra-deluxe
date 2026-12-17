@@ -237,9 +237,18 @@ public:
         std::string time_left_text() const;
     };
     Progress progress() const;
+    // Every label the load has reported so far, oldest first, each with the
+    // progress it came from (no time left: that is progress()'s own). The
+    // workers add to it as they go, so it is whole however fast the load ran.
+    std::vector<Progress> reported() const;
 
 private:
     void run();
+    // Where the load is now, without the time left.
+    Progress progress_now() const;
+    // Adds progress_now() to reported_ when its label is a new one. A worker
+    // calls it after each change to the fields progress_now reads.
+    void report();
     // A Clone Hero chart: the two branches above, side by side.
     void run_chart_file();
     // A Stage Tour song: the held install (app::open_stage_tour_songs), the
@@ -269,6 +278,11 @@ private:
     std::atomic<uint64_t> bytes_done_{0};
     std::atomic<uint64_t> bytes_total_{0};
     std::chrono::steady_clock::time_point started_{};  // set in start(), then read-only
+
+    // report() reads and adds under the one lock, so no entry is older than
+    // the one before it.
+    mutable std::mutex reported_mutex_;
+    std::vector<Progress> reported_;
 
     // The time-left clock, fed from progress() on the render thread.
     mutable std::mutex clock_mutex_;

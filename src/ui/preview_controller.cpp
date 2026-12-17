@@ -244,11 +244,19 @@ void PreviewController::start_scene_job() {
     scene_job_->start();
 }
 
+namespace {
+
+// The loading bar's words and length for one moment of a load.
+PreviewController::LoadProgress shown_progress(const PreviewLoadJob::Progress& p) {
+    return {p.fraction(), p.label(), p.time_left_text()};
+}
+
+}  // namespace
+
 PreviewController::LoadProgress PreviewController::load_progress() const {
     if (held_progress_) return *held_progress_;
     if (!job_) return {};
-    PreviewLoadJob::Progress p = job_->progress();
-    return {p.fraction(), p.label(), p.time_left_text()};
+    return shown_progress(job_->progress());
 }
 
 void PreviewController::hold_load_progress() {
@@ -267,6 +275,7 @@ void PreviewController::close() {
     base_started_ = false;
     first_load_done_ = false;
     held_progress_.reset();
+    finished_load_progress_.clear();
     retired_scene_jobs_.clear();
     retired_base_jobs_.clear();
     retired_notes_jobs_.clear();
@@ -351,6 +360,9 @@ void PreviewController::poll() {
 
     if (!job_ || !job_->finished()) return;
 
+    finished_load_progress_.clear();
+    for (const PreviewLoadJob::Progress& p : job_->reported())
+        finished_load_progress_.push_back(shown_progress(p));
     const bool ok = job_->ok();
     if (ok) {
         PreviewLoadJob::Result result = job_->take_result();
