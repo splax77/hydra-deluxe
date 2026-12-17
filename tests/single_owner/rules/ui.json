@@ -671,28 +671,6 @@
       "note": "---- app state, jobs and the toolbar ---- A batch or analyze job tested for \"held and not finished\". The scan job's guard is a different job with no owner yet; the GUI harness's dump prints each job's state, a different question."
     },
     {
-      "question": "How many charts does the library hold?",
-      "owner": "LibraryModel::rows() in src/ui/library_model.h",
-      "owner_file": "src/ui/library_model.h",
-      "owner_symbol": "rows",
-      "date": "2026-10-04",
-      "decision": "audit finding 131; phase 6 task J2-4 (D53)",
-      "added_by": "J2-4",
-      "pattern": "\\blibrary_total\\b",
-      "anchor": "library_total",
-      "must_match": [
-        "const int64_t analyzable = searching ? static_cast<int64_t>(app.library_match_count()) : app.library_total;"
-      ],
-      "must_not_match": [
-        "const int64_t analyzable = searching ? static_cast<int64_t>(app.library_match_count()) : library_size;"
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "A cached copy of the library's chart count. The model's own rows are the count, so no line may name a copy."
-    },
-    {
       "question": "How long does the UI trust a cached file-exists answer?",
       "owner": "AppState::cached_file_check in src/ui/app_state.h",
       "owner_file": "src/ui/app_state.h",

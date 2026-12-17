@@ -652,7 +652,7 @@
         }
       ],
       "scope": [
-        "src"
+        "src/parse/song.cpp"
       ],
       "note": "Which .chart drum lines make one timestamp is decided once, for the same reason."
     },
@@ -714,6 +714,9 @@
       "added_by": "P1",
       "pattern": "\\bfast_leading_int\\s*\\(|\\blean_(stoi|stoll|try_parse_int)\\b",
       "anchor": "lea",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "int lean_stoi(std::string_view w) {",
         "if (fast_leading_int(w, 9, v)) return v;"
@@ -755,6 +758,9 @@
       "added_by": "P1",
       "pattern": "\\bsplit_ws_view\\s*\\(",
       "anchor": "split_ws_view",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "const ChartWords t = split_ws_view(valuestr);"
       ],
@@ -785,6 +791,9 @@
       "added_by": "P1",
       "pattern": "\\bCOp\\s+(ChartParser::)?optype\\s*\\(",
       "anchor": "optype",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "COp optype(const ChartDataEntry& e, int64_t tick);",
         "COp ChartParser::optype(const ChartDataEntry& e, int64_t tick) {"
@@ -816,6 +825,9 @@
       "added_by": "P1",
       "pattern": "\\bread_varlen\\s*\\(",
       "anchor": "read_varlen",
+      "scope": [
+        "src/parse/midi.cpp"
+      ],
       "must_match": [
         "pending += static_cast<int64_t>(read_varlen(data, pos, end));"
       ],

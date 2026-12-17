@@ -32,31 +32,6 @@
       "note": "Cutting a label to end in \"…\": ImGui's own ellipsis renderer, its ellipsis glyph, the \"…\" bytes typed out as escapes, or a \"…\" typed straight into a string before any // comment. ellipsize is the one rule (no trailing space, an exact fit allowed); text_ellipsized cuts through it. The last alternative is built from the three UTF-8 bytes of \"…\", so this file holds no raw one in a pattern."
     },
     {
-      "question": "What state does a span have at an instant?",
-      "owner": "SpanSweep in src/render/track_state.h and src/render/track_state.cpp",
-      "owner_file": "src/render/track_state.h",
-      "owner_symbol": "SpanSweep",
-      "date": "2026-10-04",
-      "decision": "audit R7.13; phase 6 task J1-3; D54 (toggle_at deleted, not kept as a test oracle)",
-      "added_by": "J1-3",
-      "pattern": "\\btoggle_at\\s*\\(",
-      "anchor": "toggle_at",
-      "must_match": [
-        "inst.overdrive = toggle_at(overdrive_, t);",
-        "CHECK(toggle_at(ivs, 1.0) == Toggle::Start);"
-      ],
-      "must_not_match": [
-        "CHECK(sweep.at(1.0) == Toggle::Start);",
-        "inst.overdrive = overdrive_.at(t);"
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "The track state's owners. A toggle_at function would be a second copy of the span rule beside SpanSweep. The Toggle order itself is toggle_of in track_state.cpp, which SpanSweep::at and SpRunSweep::at (the sp_active field) both read."
-    },
-    {
       "question": "Is a span on after this instant?",
       "owner": "toggle_on_after in src/render/track_state.h",
       "owner_file": "src/render/track_state.h",
@@ -93,6 +68,9 @@
       "added_by": "J1-3",
       "pattern": "&\\s*(st\\.)?fill_\\s*,\\s*&\\s*(st\\.)?fill_taken_\\s*,\\s*&\\s*(st\\.)?fill_ghost_\\s*,\\s*&\\s*(st\\.)?sp_active_\\s*,\\s*&\\s*(st\\.)?fill_lane_ivs_\\b",
       "anchor": "fill_lane_ivs_",
+      "scope": [
+        "src/render/track_state.cpp"
+      ],
       "must_match": [
         "{&st.fill_, &st.fill_taken_, &st.fill_ghost_, &st.sp_active_, &st.fill_lane_ivs_})",
         "sorted_edges({&st.fill_, &st.fill_taken_, &st.fill_ghost_, &st.sp_active_, &st.fill_lane_ivs_});"

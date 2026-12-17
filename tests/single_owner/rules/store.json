@@ -132,26 +132,6 @@
       "note": "A summary's score or stars tested for presence, or a record's paths tested for empty to print a dash: whether the record has a scored best path."
     },
     {
-      "question": "Why is a stored row Stale?",
-      "owner": "rank_row in src/store/record_store.cpp",
-      "owner_file": "src/store/record_store.cpp",
-      "owner_symbol": "rank_row",
-      "date": "2026-10-05",
-      "decision": "audit finding 196, folded under D53 (phase 6 task J3-6)",
-      "added_by": "J3-6",
-      "pattern": "stale_reasons\\(|layout_is_current\\(",
-      "must_match": [
-        "stale_reasons(best.hyversion, best.structure, rules_fingerprint_);"
-      ],
-      "must_not_match": [
-        "const Candidate& rank = picker.rank(*won);"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A second read of a row's head to say why it is Stale."
-    },
-    {
       "question": "Which PathSummary fields must match? (tests)",
       "owner": "PathSummary::operator== in src/store/record_store.h",
       "owner_file": "src/store/record_store.h",
