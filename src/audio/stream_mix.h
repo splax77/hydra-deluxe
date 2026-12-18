@@ -22,14 +22,15 @@
 
 #include "audio/decode.h"
 #include "audio/stem_reader.h"
+#include "core/audio_time.h"  // AudioOffsetMs
 
 namespace hydra::audio {
 
 // The song's one mixing step, defined in audio/song_audio.cpp. It is declared
-// here, with the two types it names, so StreamMix can name it as its friend.
+// here, with the two structs it names, so StreamMix can name it as its friend.
 struct OpenedStems;
 struct SongMix;
-SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ratio);
+SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms, double speed_ratio);
 
 // A seekable source of interleaved float frames at one rate and channel count.
 class MixSource {
@@ -110,7 +111,8 @@ public:
     static constexpr int64_t kBlockFrames = 4096;
 
 private:
-    friend SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ratio);
+    friend SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms,
+                                      double speed_ratio);
     friend struct StreamMixTestDoor;
 
     // `front_pad_frames` of silence come before every stem (a negative chart

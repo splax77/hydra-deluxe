@@ -1689,10 +1689,12 @@ TEST_CASE("store: a stored record has a scored best path exactly when it kept pa
     RecordStore store = RecordStoreTestDoor::open(":memory:");
     // The fixture's real 4-bar analysis, which keeps paths, and the same
     // analysis with every path taken out: "analyzed, and nothing survived".
-    store.save(prepare_record("paths", at4(), fixture().record));
-    store.save(prepare_record("none", at4(), no_paths_at_cap(4)));
+    const ChartHash paths_id = ChartHash::from_digest_hex("paths");
+    const ChartHash none_id = ChartHash::from_digest_hex("none");
+    store.save(prepare_record(paths_id, at4(), fixture().record));
+    store.save(prepare_record(none_id, at4(), no_paths_at_cap(4)));
 
-    const RecordLookup with_paths = store.lookup_one("paths", at4());
+    const RecordLookup with_paths = store.lookup_one(paths_id, at4());
     REQUIRE(with_paths.status == RecordStatus::Ready);
     REQUIRE_FALSE(with_paths.record.paths.empty());
     CHECK(with_paths.record.has_scored_best_path());
@@ -1700,7 +1702,7 @@ TEST_CASE("store: a stored record has a scored best path exactly when it kept pa
     REQUIRE(scored.score.has_value());
     CHECK(*scored.score == with_paths.record.paths.front().score);
 
-    const RecordLookup without = store.lookup_one("none", at4());
+    const RecordLookup without = store.lookup_one(none_id, at4());
     REQUIRE(without.status == RecordStatus::Ready);
     REQUIRE(without.record.paths.empty());
     CHECK_FALSE(without.record.has_scored_best_path());
