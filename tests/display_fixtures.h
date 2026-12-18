@@ -56,7 +56,7 @@ inline HydraRecord empty_analysis_under(const store::Profile& profile) {
     HydraRecord record;
     record.sp_cap = profile.cap.exact;
     if (profile.lens.ms_enabled) record.ms_limit = profile.lens.ms_value;
-    record.legacy_fills = profile.lens.legacy_fills != 0;
+    record.fill_rule = profile.lens.fill_rule;
     record.safe_paths = profile.lens.safe_paths != 0;
     return record;
 }

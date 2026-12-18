@@ -23,16 +23,17 @@
 namespace hydra::test {
 
 // The search settings fixture() runs under, at `cap` bars, with ms limit
-// `ms`, Clone Hero 1.0's fill rule when `legacy_fills`, and `rules`.
+// `ms`, the fill rule `fill_rule`, and `rules`.
 inline app::AnalysisSettings store_fixture_settings(
-    int cap = 4, std::optional<double> ms = std::nullopt, bool legacy_fills = false,
+    int cap = 4, std::optional<double> ms = std::nullopt,
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11,
     const core::Rules& rules = core::default_rules()) {
     app::AnalysisSettings settings;
     settings.sp_cap = cap;
     settings.depth_mode = DepthMode::Scores;
     settings.depth_value = 0;
     settings.ms_filter = ms;
-    settings.legacy_fills = legacy_fills;
+    settings.fill_rule = fill_rule;
     settings.rules = rules;
     return settings;
 }

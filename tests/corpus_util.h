@@ -229,7 +229,7 @@ inline std::string settings_key(const hydra::SearchSettings& s) {
     if (s.ms_filter) k << *s.ms_filter;
     else k << "none";
     k << '|';
-    k << s.legacy_fills << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
+    k << static_cast<int>(s.fill_rule) << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
     k << s.safe_paths << '|';
     return k.str();
 }
