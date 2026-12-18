@@ -31,6 +31,7 @@
 #include <sqlite3.h>
 
 #include "display_fixtures.h"  // kOldBuildStamp
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/record_store.h"
 #include "store_fixtures.h"  // fixture, at_cap, at4
 #include "temp_util.h"
@@ -293,9 +294,9 @@ void save_two_charts(RecordStore& store) {
 std::map<std::string, StatementWork> work_of_save(StatementRecorder& recorder, RecordStore& store,
                                                   bool grouped) {
     recorder.clear();
-    if (grouped) store.begin_save_group();
+    if (grouped) RecordStoreTestDoor::begin_save_group(store);
     save_two_charts(store);
-    if (grouped) store.commit_save_group();
+    if (grouped) RecordStoreTestDoor::commit_save_group(store);
     return recorder.work();
 }
 
@@ -313,9 +314,9 @@ TEST_CASE("store query plans: a chart's save reads records and record_paths only
     }
     SUBCASE("saved inside a save group, as run_batch saves") {
         recorder.clear();
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         save_two_charts(store);
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
     }
 
     const std::vector<std::string> statements = recorder.statements();
@@ -390,9 +391,9 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
     const auto purges_in_a_batch = [&] {
         const RecordStore::BatchWrites batch(store);
         recorder.clear();
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         save_two_charts(store);
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
         const std::vector<std::string> statements = recorder.statements();
         // The saves were recorded, so an empty answer means no purge ran.
         REQUIRE_FALSE(statements.empty());
