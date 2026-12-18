@@ -249,9 +249,10 @@ PathReportInput path_report_input(AppState& app) {
     PathReportInput in = input_from_slot(slot, app.path_report_build());
     in.analysis_off = app.analysis_off_lines();
     in.keep_filters = slot.built_on_open;
-    if (const BatchJob* batch = app.path_report_batch()) {
-        const BatchJob::Snapshot s = batch->snapshot();
-        in.batch = PathReportInput::WaitedBatch{s.preparing, s.completed, s.total};
+    if (app.path_report_waits_on_batch()) {
+        // Read once: the batch finishes on its own thread.
+        if (const std::optional<BatchJob::Snapshot> s = app.batch_progress())
+            in.batch = PathReportInput::WaitedBatch{s->preparing, s->completed, s->total};
     }
     // The report's own plan, never redone: the popup's question with its
     // redo box clear, and the batch start_batch(false) runs.

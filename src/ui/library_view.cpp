@@ -185,8 +185,7 @@ void render_main_window(AppState& app) {
 
     // Reap a ladder fetch left running when the picker was dismissed: it has
     // nothing left to show, and its thread should be joined.
-    if (!app.dm_picker_open && app.dm_fetch_job && app.dm_fetch_job->finished())
-        app.dm_fetch_job.reset();
+    if (!app.dm_picker_open && app.dm_fetch_finished()) app.dismiss_dm_fetch();
 
     // Every scan but the toolbar button's lands here (AppState::request_scan).
     // start_scan may refuse, and says why itself.
@@ -206,9 +205,9 @@ void render_main_window(AppState& app) {
     detail::render_batch_done(app);
     // The library pane's tick collects a finished scan (AppState::collect_scan),
     // so a job that goes inside this call is one that just ended.
-    const bool had_scan = app.scan_job != nullptr;
+    const bool had_scan = app.scan_held();
     render_library_and_panel(app);
-    if (had_scan && !app.scan_job) detail::announce_finished_scan(app);
+    if (had_scan && !app.scan_held()) detail::announce_finished_scan(app);
     render_store_open_box(app, box_top, box_room);
 
     detail::render_batch_confirm(app);

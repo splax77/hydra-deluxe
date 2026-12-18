@@ -59,7 +59,8 @@ const ImVec4 kModeOffTextColor{0xd0 / 255.0f, 0xd0 / 255.0f, 0xd0 / 255.0f, 1.0f
 // The tooltip of the button just drawn while a batch or a scan keeps it
 // greyed: the status line's own sentence for that (D114 item 12).
 void busy_tooltip(const AppState& app) {
-    const char* busy = app.batch_running()  ? AppState::kBatchRunningStatus
+    const char* busy = app.settings_lock() == AppState::SettingsLock::Batch
+                           ? AppState::kBatchRunningStatus
                        : app.scan_running() ? AppState::kScanRunningStatus
                                             : nullptr;
     if (busy &&

@@ -82,8 +82,9 @@ struct ReportWindowInput {
     // its search, timing, Optimal paths only and sort when the rows arrive.
     bool keep_filters = false;
     // The path report only: the batch its build waits on (AppState::
-    // path_report_batch), as that batch's snapshot gives it, so the window's
-    // numbers are the strip's. Unset when it waits on no batch.
+    // path_report_waits_on_batch), as that batch's snapshot gives it
+    // (AppState::batch_progress), so the window's numbers are the strip's.
+    // Unset when it waits on no batch.
     struct WaitedBatch {
         bool preparing = true;  // BatchJob::Snapshot::preparing
         int completed = 0;      // BatchJob::Snapshot::completed
