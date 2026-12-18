@@ -9,7 +9,8 @@
 // (see PreviewController::open).
 //
 // Only PreviewController builds a key from its parts, out of what open() got.
-// Tests build one through PreviewSongKeyTestDoor (tests/doors/).
+// Tests build one through the test door its second friend line names, which
+// only a header under tests/doors/ defines.
 
 #ifndef HYDRA_UI_PREVIEW_SONG_KEY_H
 #define HYDRA_UI_PREVIEW_SONG_KEY_H
@@ -24,7 +25,6 @@
 namespace hydra::ui {
 
 class PreviewController;
-struct PreviewSongKeyTestDoor;
 
 class PreviewSongKey {
 public:
