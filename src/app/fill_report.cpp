@@ -403,13 +403,13 @@ GeneratedFillReport generate_fill_report(store::RecordStore& store,
     // Both sides were read under this profile's chart mode and cap; only the
     // fill rule differs.
     const store::Profile profile = settings.profile_with_fills(FillDeadlineRule::Ch11);
-    const std::string& chartmode = profile.chartmode;
+    const std::string& chartmode = profile.chart_mode();
     if (rows.empty()) {
         // Same sentence whether the database is empty or holds results under
         // other settings (finding 105, D50 item 3). No fill rule in it: the
         // page compares both. The sentence is in the words of the game the
         // run reads, the open mode, as the path report's is (ReportOptions).
-        out.reason = report::nothing_under_settings(chartmode, profile.cap.exact, std::string(),
+        out.reason = report::nothing_under_settings(chartmode, profile.cap_query().exact, std::string(),
                                                     game_mode());
         return out;
     }

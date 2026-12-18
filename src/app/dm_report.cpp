@@ -42,6 +42,10 @@ const StatusWords& status_words(const std::string& status) {
     return status_words(kStatusNotInLibrary);  // in the table, so this returns
 }
 
+namespace {
+
+// The gate on its four inputs. Callers outside this file ask the Profile or
+// Settings form (dm_report.h), so no caller can hand it a literal difficulty.
 std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fills,
                                bool note_shuffle) {
     if (difficulty != Difficulty::Expert)
@@ -61,6 +65,8 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
                "compared with a shuffled path. Untick Note Shuffle to compare.";
     return std::string();
 }
+
+}  // namespace
 
 std::string why_not_comparable(const store::Profile& profile) {
     const Settings mode = Settings{}.with_known_chartmode(profile.chart_mode());

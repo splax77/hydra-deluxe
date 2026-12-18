@@ -1202,9 +1202,9 @@ void RecordStore::add_early_fill_column() {
             rebuild_profiles(kProfilesBeforeEarlyFillTable, kLensColumnsBeforeEarlyFill,
                              std::string(kEarlyFillWindowColumn) + ", " + kSpeedColumn + ", " +
                                  kSafePathsColumn,
-                             std::to_string(Lens{}.efill_window_ms) + ", " +
-                                 std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.early_fill_window_ms()) + ", " +
+                                 std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1224,8 +1224,8 @@ void RecordStore::add_speed_column() {
             // those rows ran.
             rebuild_profiles(kProfilesBeforeSpeedTable, kLensColumnsBeforeSpeed,
                              std::string(kSpeedColumn) + ", " + kSafePathsColumn,
-                             std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1243,7 +1243,7 @@ void RecordStore::add_safe_paths_column() {
             // Every old row is filed under Safe paths off: no older file
             // recorded the option, and off is the search those rows ran.
             rebuild_profiles(kProfilesBeforeSafePathsTable, kLensColumnsBeforeSafePaths,
-                             kSafePathsColumn, std::to_string(Lens{}.safe_paths));
+                             kSafePathsColumn, std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1317,14 +1317,17 @@ void RecordStore::convert_results() {
                                     " FROM results WHERE " + kept + " ORDER BY result_id";
             Stmt s = prepare_read(writer_.db, sql.c_str());
             while (step_row(s)) {
-                Profile profile;
-                profile.chartmode = column_text(s, 1);
-                profile.cap = CapQuery::at(sqlite3_column_int(s, 2));
-                profile.lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
-                profile.lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
-                profile.lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
-                profile.lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
-                profile.lens.legacy_fills = sqlite3_column_int(s, kFirstLens + 4);
+                // The row's own lens, as it holds it: Lens::from would
+                // rewrite it into canonical form, and the row must keep
+                // the profile it was filed under.
+                Lens lens;
+                lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
+                lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
+                lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
+                lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
+                lens.legacy_fills = sqlite3_column_int(s, kFirstLens + 4);
+                const Profile profile(column_text(s, 1), CapQuery::at(sqlite3_column_int(s, 2)),
+                                      lens);
                 const int64_t profile_id =
                     profile_id_for(profile, column_text(s, 3), column_blob(s, 4));
                 write_record(profile_id, record_from_summary(column_text(s, 0), column_text(s, 5),
