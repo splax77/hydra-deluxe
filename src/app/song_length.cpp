@@ -23,6 +23,12 @@ std::optional<double> stated_length_ms_of_text(std::string_view text) {
 
 namespace {
 
+// Whether `song`'s game ends it by its stated audio (song_length_ms, in the
+// header): the one reading of that rule here.
+bool ends_by_stated_audio(const Song& song) {
+    return song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay;
+}
+
 // Stage Tour's end (song_length_ms, in the header).
 std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
     const std::optional<double> audio_ms = stated_length_ms(meta.length_ms);
@@ -36,8 +42,7 @@ std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& me
 }  // namespace
 
 std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
-    if (song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay)
-        return stage_tour_song_length_ms(meta, song);
+    if (ends_by_stated_audio(song)) return stage_tour_song_length_ms(meta, song);
     const std::optional<double> last_note = song.last_note_end_ms();
     const std::optional<double> end_event = song.counted_end_event_ms();
 
@@ -70,7 +75,7 @@ std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const S
 
 double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scanned,
                               const std::string& notespath, const Song& song) {
-    const bool stage_tour = song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay;
+    const bool stage_tour = ends_by_stated_audio(song);
     if (stage_tour && !scanned) {
         // A row read with no timing is one whose scan stamp this build does
         // not read timing from (store::RecordStore::list_chart_library).

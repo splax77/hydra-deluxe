@@ -229,7 +229,7 @@ struct Shown {
     std::string detail;
 };
 
-Shown preview_of(const std::string& folder, const hydra::store::ChartLibraryEntry& entry) {
+Shown stagetour_preview_shown(const std::string& folder, const hydra::store::ChartLibraryEntry& entry) {
     const ScopedGameMode mode(app::GameMode::StageTour);
     hydra::ui::PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([folder] { return hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough}; });
@@ -240,7 +240,7 @@ Shown preview_of(const std::string& folder, const hydra::store::ChartLibraryEntr
 
 // The owner's refusal for a song read from `song_file` with the row timing
 // `scanned`: the sentence and details line the Preview must show.
-Shown refusal_of(const std::vector<uint8_t>& song_file, const std::optional<hydra::store::ChartTimingMeta>& scanned) {
+Shown no_length_refusal(const std::vector<uint8_t>& song_file, const std::optional<hydra::store::ChartTimingMeta>& scanned) {
     const app::PreviewSong ps = app::resolve_stagetour_preview_song(song_file, expert(), hydra::core::default_rules(),
                                                                     hydra::kTestFillRule);
     try {
@@ -266,7 +266,7 @@ TEST_CASE("preview stagetour: a Stage Tour song whose library row holds no lengt
         app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "")->scan().entries;
     REQUIRE(listed.size() == 1);
     REQUIRE(listed[0].timing.has_value());
-    CHECK_FALSE(preview_of(folder, listed[0]).error);
+    CHECK_FALSE(stagetour_preview_shown(folder, listed[0]).error);
 
     // Each way a row reaches the Preview with no length: a row read with no
     // timing at all, and a row whose timing holds no length.
@@ -276,18 +276,18 @@ TEST_CASE("preview stagetour: a Stage Tour song whose library row holds no lengt
         CAPTURE(timing.has_value());
         hydra::store::ChartLibraryEntry row = listed[0];
         row.timing = timing;
-        const Shown want = refusal_of(song_file, timing);
+        const Shown want = no_length_refusal(song_file, timing);
         REQUIRE(want.error);
         // The reason is its own details line, under the kind's sentence.
         CHECK_FALSE(want.detail.empty());
         CHECK(want.sentence != want.detail);
-        const Shown shown = preview_of(folder, row);
+        const Shown shown = stagetour_preview_shown(folder, row);
         CHECK(shown.error);
         CHECK(shown.sentence == want.sentence);
         CHECK(shown.detail == want.detail);
     }
     // The two causes read as two different reasons.
-    CHECK(refusal_of(song_file, std::nullopt).detail != refusal_of(song_file, hydra::store::ChartTimingMeta{}).detail);
+    CHECK(no_length_refusal(song_file, std::nullopt).detail != no_length_refusal(song_file, hydra::store::ChartTimingMeta{}).detail);
 }
 
 TEST_CASE("preview stagetour: a controller with no finder set fails a Stage Tour song with a plain error") {
