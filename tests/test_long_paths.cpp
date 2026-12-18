@@ -33,6 +33,7 @@
 #include "audio/mapped_file.h"
 #include "audio/stem_reader.h"
 #include "core/winstr.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "load_util.h"  // kTestFillRule
 #include "store/record_store.h"
 #include "temp_util.h"
@@ -206,8 +207,8 @@ TEST_CASE("settings, reports, and the database work past 260 characters") {
     // (the store opens in WAL mode), so those go through the same long path too.
     const std::string db = dir.deep + "\\hydra.db";
     {
-        hydra::store::RecordStore store(db);
-        CHECK(store.record_count() == 0);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
         CHECK(hydra::file_exists_utf8(db + "-wal"));
         CHECK(hydra::file_exists_utf8(db + "-shm"));
         store.close();

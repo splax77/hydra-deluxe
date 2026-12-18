@@ -15,6 +15,7 @@
 #include "core/rules.h"  // default_stamp
 #include "core/winstr.h"  // join_folder
 #include "db_file_util.h"  // scalar_on_file
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "scoped_game_mode.h"
 #include "stagetour/song_file.h"  // find_user_install
 #include "stagetour_install_folder.h"  // write_placeholder_install, write_game_assembly
@@ -120,7 +121,7 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
 
 TEST_CASE("stage tour: a store opened with no game named holds Clone Hero's results") {
     // Every opener that names no game keeps Clone Hero's stamp.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     store.save_under_build_for_test(prepare_record(kSt, at4(), fixture().record),
                                     std::string(kStageTourResultsStamp.written));
     CHECK(store.lookup_one(kSt, at4()).status == RecordStatus::Stale);
@@ -231,7 +232,7 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
     remove_db_files(path);
     const std::string stage_tour_stamp = std::string(kStageTourResultsStamp.written);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         store.save_under_build_for_test(prepare_record(kSong, at4(), fixture().record),
                                         stage_tour_stamp);
         CHECK(store.lookup_one(kSong, at4()).status == RecordStatus::Stale);

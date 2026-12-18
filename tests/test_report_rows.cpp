@@ -34,6 +34,7 @@
 #include "corpus_util.h"
 #include "parse/song.h"  // NoNotesError
 #include "dm_fixture.h"  // testdm::save
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "record_fixtures.h"
 #include "report_samples.h"
 #include "search/graph.h"
@@ -122,7 +123,7 @@ std::vector<std::string> fill_store(store::RecordStore& store,
         library.push_back(std::move(entry));
         files.push_back(c.chart);
     }
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     const BatchRun run = settings.batch_run();
     for (size_t i = 0; i < files.size(); ++i)
         testdm::save(store, ids[i], settings, analyze_chart_file(files[i], run.settings).record);
@@ -148,7 +149,7 @@ std::vector<store::ChartLibraryEntry> fill_store_with_copies(store::RecordStore&
             library.push_back(e);
         }
     }
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     return library;
 }
 
@@ -186,7 +187,7 @@ std::map<store::ChartHash, std::vector<std::pair<int64_t, int>>> ranks_by_chart(
 // lists paths best first, so that path sits among the kPathsPerRecord a record
 // keeps.
 TEST_CASE("report rows: a tied top-score variant is optimal too") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings settings;
     const BatchRun run = settings.batch_run();
     std::vector<store::ChartLibraryEntry> library;
@@ -204,7 +205,7 @@ TEST_CASE("report rows: a tied top-score variant is optimal too") {
         records.push_back(&record);
     }
     REQUIRE(library.size() > 1);
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     for (size_t i = 0; i < library.size(); ++i)
         testdm::save(store, library[i].md5, settings, *records[i]);
 
@@ -243,7 +244,7 @@ TEST_CASE("report rows: a tied top-score variant is optimal too") {
 // hands that same list over (D282): five charts at one path each, then at
 // every path.
 TEST_CASE("collect_rows: the row list is sized to its rows") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store, 4, 5) == 5);
     for (const int64_t max_paths : {int64_t{1}, report::kEveryPathSentinel}) {
         INFO("max_paths " << max_paths);
@@ -261,7 +262,7 @@ TEST_CASE("collect_rows: the row list is sized to its rows") {
 // charts, the report reads them back, and every row matches the row a fresh
 // analysis of the same chart under the same settings gives.
 TEST_CASE("path report: a batch's records read back as a fresh analysis's rows") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings settings = fixture_settings(4);
     const BatchRun run = settings.batch_run();
 
@@ -272,7 +273,7 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
     }
     REQUIRE(library.size() == 5);
     library.push_back(library_entry_for_file("tied", "Tied", kTiedFile));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     BatchCallbacks callbacks;
     int errors = 0;
@@ -360,11 +361,11 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
 // checked: a saved figure below 0 shows no timing and the none tier, and any
 // other saved figure shows as shown_timing gives it.
 TEST_CASE("path report: a saved figure below 0 shows no timing and the none tier") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::string chart = corpus::chart_named("Foo Fighters - Everlong");
     REQUIRE_FALSE(chart.empty());
     const store::ChartLibraryEntry entry = corpus::scanned_entry(chart, "Everlong");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     const Settings settings;
     const BatchRun run = settings.batch_run();
     testdm::save(store, entry.md5, settings, analyze_chart_file(chart, run.settings).record);
@@ -426,7 +427,7 @@ TEST_CASE("report counts every library copy of a chart, and leaves out a chart t
     // real copy's, so it counts twice, like the library counts it. D87 item
     // 4: the second chart has a result but no library row, so the page leaves
     // it out.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings settings = fixture_settings(4);
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(settings.batch_run().settings, 2);
@@ -436,7 +437,7 @@ TEST_CASE("report counts every library copy of a chart, and leaves out a chart t
     const store::ChartHash dropped = app::hash_chart_file(charts[1].chart);
     REQUIRE_FALSE(dropped.empty());
     REQUIRE(dropped != first.md5);
-    store.rebuild_chart_library({first, copy});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {first, copy});
     testdm::save(store, first.md5, settings, charts[0].result.record);
     testdm::save(store, dropped, settings, charts[1].result.record);
 
@@ -464,7 +465,7 @@ TEST_CASE("report counts every library copy of a chart, and leaves out a chart t
 // store::count_charts, so with every row shown the two totals agree, and the
 // tile's "of" reads the library count generate_report hands over.
 TEST_CASE("path report: the Charts shown tile counts what generate_report counts") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = fill_store_with_copies(store);
     // Every library row is a copy of a chart with a result, so each counts.
     const int64_t copies = static_cast<int64_t>(library.size());
@@ -492,7 +493,7 @@ TEST_CASE("path report: the Charts shown tile counts what generate_report counts
 // seam frames the report for every entry point", the tile in "path report:
 // the Charts shown tile counts what generate_report counts".
 TEST_CASE("generate_report hands over collect_rows' rows in their order") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     fill_store_with_copies(store);
 
     const report::ReportOptions options = fixture_options(4);
@@ -515,7 +516,7 @@ TEST_CASE("path report coverage: shown + can't analyze + no result is the librar
     // the way a batch analyzes it; a remembered failure is stored as the
     // chart's result, and every seventh chart is left unanalyzed. Hard, where
     // many corpus charts have no charting, so some charts can't be analyzed.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     Settings settings = fixture_settings(4);
     settings.view_difficulty = "Hard";
     const BatchRun run = settings.batch_run();
@@ -526,7 +527,7 @@ TEST_CASE("path report coverage: shown + can't analyze + no result is the librar
     store::ChartLibraryEntry copy = library[0];
     copy.rootfolder = "C:\\other";
     library.push_back(copy);
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     for (size_t i = 0; i + 1 < library.size(); ++i) {
         if (i % 7 == 6) continue;
@@ -612,7 +613,7 @@ store::ChartLibraryEntry store_hard_failure(store::RecordStore& store,
                                             const HardFailure& failure,
                                             const std::string& title) {
     library.push_back(corpus::scanned_entry(failure.chart, title));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     store.save(store::failure_record(library.back().md5, hard_settings().profile(), failure.kind,
                                      failure.text));
     return library.back();
@@ -627,7 +628,7 @@ store::ChartLibraryEntry store_hard_ready(store::RecordStore& store,
         corpus::charts_with_paths(settings.batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     library.push_back(corpus::scanned_entry(charts[0].chart, "Ready"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     testdm::save(store, library.back().md5, settings, charts[0].result.record);
     return library.back();
 }
@@ -652,7 +653,7 @@ std::string no_part_words(const std::string& text) {
 TEST_CASE("path report coverage: a chart with a stored failure gets no row and one list entry") {
     const std::vector<HardFailure> failures = hard_failures(1);
     REQUIRE(failures.size() == 1);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<store::ChartLibraryEntry> library;
     const store::ChartLibraryEntry ok = store_hard_ready(store, library);
     const store::ChartLibraryEntry bad =
@@ -690,7 +691,7 @@ TEST_CASE("path report coverage: the lines' words") {
     // Hard failure is a missing part, so all three share one reason.
     const std::vector<HardFailure> failures = hard_failures(3);
     REQUIRE(failures.size() == 3);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<store::ChartLibraryEntry> library;
     store_hard_ready(store, library);
 
@@ -720,7 +721,7 @@ TEST_CASE("path report coverage: the lines' words") {
     // The junk file's library row: a scan lists no unreadable file by its
     // md5, so the row is built here.
     library.push_back(library_entry_for_file("junk", "U1", junk));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     store.save(store::failure_record(library.back().md5, hard_settings().profile(),
                                      unreadable->kind(), unreadable->what()));
     const store::ChartLibraryEntry third = store_hard_failure(store, library, failures[2], "N3");
@@ -752,11 +753,11 @@ TEST_CASE("path report coverage: the lines' words") {
     CHECK(junk_group.charts[0].song_id.text() == "junk");
 
     // One reason with no short form: the generic words, singular for 1.
-    store::RecordStore lone(":memory:");
+    store::RecordStore lone = store::RecordStoreTestDoor::open(":memory:");
     std::vector<store::ChartLibraryEntry> lone_library;
     store_hard_ready(lone, lone_library);
     lone_library.push_back(library_entry_for_file("junk", "U1", junk));
-    lone.rebuild_chart_library(lone_library);
+    store::RecordStoreTestDoor::rebuild_chart_library(lone, lone_library);
     lone.save(store::failure_record(lone_library.back().md5, hard_settings().profile(),
                                     unreadable->kind(), unreadable->what()));
     CHECK(report::generate_report(lone, hard_options()).cant_analyze_line ==
@@ -776,12 +777,12 @@ TEST_CASE("path report coverage: the lines' words") {
     }
     REQUIRE(unlisted.size() == 2);
     library.push_back(corpus::scanned_entry(unlisted[0], "None 1"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     page = report::generate_report(store, hard_options());
     CHECK(page.no_result_charts == 1);
     CHECK(page.no_result_line.rfind(counted(1, "chart has", "charts have"), 0) == 0);
     library.push_back(corpus::scanned_entry(unlisted[1], "None 2"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     page = report::generate_report(store, hard_options());
     CHECK(page.no_result_charts == 2);
     CHECK(page.no_result_line.rfind(counted(2, "chart has", "charts have"), 0) == 0);
@@ -807,7 +808,7 @@ TEST_CASE("path report coverage: the lines' words") {
 TEST_CASE("path report coverage: no Ready chart but a stored failure reads Nothing to show") {
     const std::vector<HardFailure> failures = hard_failures(1);
     REQUIRE(failures.size() == 1);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<store::ChartLibraryEntry> library;
     store_hard_failure(store, library, failures[0], "Bad");
     // A second corpus chart, listed with no result.
@@ -821,7 +822,7 @@ TEST_CASE("path report coverage: no Ready chart but a stored failure reads Nothi
     }
     REQUIRE_FALSE(unlisted.empty());
     library.push_back(corpus::scanned_entry(unlisted, "None"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     const report::GeneratedReport page = report::generate_report(store, hard_options());
     CHECK(page.paths.empty());
@@ -835,12 +836,12 @@ TEST_CASE("path report coverage: no Ready chart but a stored failure reads Nothi
 }
 
 TEST_CASE("report lists only the wanted cap and names it") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(fixture_settings(4).batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     const store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "Title 0");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
     // The same chart analyzed again under fixture_settings(cap, fill_rule).
     const auto save_at = [&store, &entry](int cap, FillDeadlineRule fill_rule) {
@@ -889,13 +890,13 @@ TEST_CASE("report lists only the wanted cap and names it") {
 // one, reports its chart under the 1.0 rule when the report is asked for 1.0
 // fills, and lists nothing under the 1.1 rule.
 TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings legacy = fixture_settings(4, FillDeadlineRule::Ch10);
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(legacy.batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     const store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "Title 0");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, legacy, charts[0].result.record);
 
     const report::GeneratedReport ch10 =
@@ -928,14 +929,14 @@ TEST_CASE("collect_rows: the library names go through display_title, display_art
     // page calls them: one tagged name each, on a corpus chart's scanned row
     // over its real record. The page names a chart by its library row
     // (ChartIndex::naming).
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(fixture_settings(4).batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "<b>Bold Title</b>");
     entry.artist = test::kTagOnlyTitle;
     entry.charter = " <b>Bob</b> ";
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
 
     const std::vector<report::ReportRow> rows =
@@ -954,7 +955,7 @@ TEST_CASE("collect_rows: the library names go through display_title, display_art
 }
 
 TEST_CASE("the report names a chart the scan found twice by its first copy") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings settings = fixture_settings(4);
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(settings.batch_run().settings, 1);
@@ -965,7 +966,7 @@ TEST_CASE("the report names a chart the scan found twice by its first copy") {
     const store::ChartLibraryEntry zed = corpus::scanned_entry(charts[0].chart, "Zed");
     const store::ChartLibraryEntry alpha =
         scanned_copy(charts[0].chart, "report_rows_first_copy", "Alpha");
-    store.rebuild_chart_library({zed, alpha});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {zed, alpha});
     testdm::save(store, zed.md5, settings, charts[0].result.record);
 
     const report::GeneratedReport page = report::generate_report(store, fixture_options(4));
@@ -1030,14 +1031,14 @@ TEST_CASE("tier_for walks the timing_tiers table edge by edge") {
 // each row's search text is already folded and holds no tag, and a search for
 // any shown name or the path finds the row.
 TEST_CASE("path report: a row's search text is folded and tag-free") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(fixture_settings(4).batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "<i>Halo</i>");
     entry.artist = "Beyonc\xc3\xa9";  // Beyoncé
     entry.charter = "<b>Bob</b>";
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
 
     const std::vector<report::ReportRow> rows =
@@ -1060,7 +1061,7 @@ TEST_CASE("path report: a row's search text is folded and tag-free") {
 }
 
 TEST_CASE("generate_report: one seam frames the report for every entry point") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int added = fill_store(store, 4, 2);
     REQUIRE(added > 0);
 
@@ -1105,7 +1106,7 @@ TEST_CASE("generate_report: one seam frames the report for every entry point") {
           std::string::npos);
 
     // An empty store yields no rows, and says nothing is stored.
-    store::RecordStore empty(":memory:");
+    store::RecordStore empty = store::RecordStoreTestDoor::open(":memory:");
     report::GeneratedReport none = report::generate_report(empty, options);
     CHECK(none.rows == 0);
     CHECK(none.paths.empty());
@@ -1133,7 +1134,7 @@ TEST_CASE("generate_report: one seam frames the report for every entry point") {
 
 // Finding 86.
 TEST_CASE("generate_report: \"every path\" is the sentinel's, a huge --paths stays a count") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store, 4, 1) > 0);
 
     // Only the sentinel reads "every path".
@@ -1201,7 +1202,7 @@ TEST_CASE("nothing_under_settings frames the chart mode, the cap and the fills")
 
 TEST_CASE("generate_report hands back nothing when its cancel flag is set") {
     // Closing Hydra while the report builds: no page is framed.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store, 4, 2) > 0);
 
     std::atomic<bool> cancel{true};
@@ -1217,7 +1218,7 @@ TEST_CASE("generate_report hands back nothing when its cancel flag is set") {
 }
 
 TEST_CASE("a report with no analysis settings is refused") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     std::vector<store::ChartLibraryEntry> library;
     REQUIRE(fill_store(store, library, 4, 1).size() == 1);
     // Its run is what picks the records it lists.
@@ -1233,7 +1234,7 @@ TEST_CASE("a report on results with no chart library says the library is missing
     // results too, D87 item 4.)
     // The result is a corpus chart's own analysis, saved under the hash a
     // scan gives its file.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const Settings settings = fixture_settings(4);
     const corpus::ChartWithPaths chart =
         corpus::first_chart_with_paths(settings.batch_run().settings);
@@ -1248,7 +1249,7 @@ TEST_CASE("a report on results with no chart library says the library is missing
 
     // Only the missing library says it: once a scan lists the chart, the same
     // result is shown and the sentence is gone.
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     const report::GeneratedReport listed = report::generate_report(store, fixture_options(4));
     CHECK(listed.empty_reason == report::EmptyReason::None);
     CHECK_FALSE(listed.paths.empty());

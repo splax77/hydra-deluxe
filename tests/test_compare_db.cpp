@@ -31,6 +31,7 @@
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "db_file_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "temp_util.h"
 #include "testdata_dirs.h"
 
@@ -236,7 +237,7 @@ std::string save_library(const std::string& path, const std::vector<hydra::app::
                          const hydra::store::ChartHash& md5) {
     std::string naming;
     {
-        hydra::store::RecordStore store(path);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path);
         REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
         const hydra::store::ChartIndex index = store.chart_index();
         const hydra::store::ChartLibraryEntry* row = index.naming(md5);

@@ -24,6 +24,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"     // scalar_on_file
 #include "display_fixtures.h"  // save_old_build_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "search/graph.h"      // ScoreGraph
 #include "search/pathstring_read.h"
 #include "store/record_store.h"
@@ -34,6 +35,7 @@ using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::PreparedRecord;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 
 namespace {
 
@@ -101,7 +103,7 @@ PreparedRecord fresh_record(const FigureChart& chart) {
 // analysis holds: the store's own row (engine_hardest_ms, set where the store
 // builds the row), and so the figure the fill must write back.
 std::vector<std::optional<double>> fresh_figures(const FigureChart& chart) {
-    RecordStore fresh(":memory:");
+    RecordStore fresh = RecordStoreTestDoor::open(":memory:");
     save_old(fresh, chart, {});
     return figures_of(fresh, chart.entry.md5);
 }
@@ -109,7 +111,7 @@ std::vector<std::optional<double>> fresh_figures(const FigureChart& chart) {
 // The ranks of `chart`, in rank order, that the fill reads once every figure
 // is emptied: the store's own answer (RecordStore::rows_missing_hardest).
 std::vector<int> fill_ranks(const FigureChart& chart) {
-    RecordStore probe(":memory:");
+    RecordStore probe = RecordStoreTestDoor::open(":memory:");
     save_old(probe, chart, {}, empty_every_figure);
     std::vector<int> out;
     for (const hydra::store::MissingHardestRow& row :
@@ -150,7 +152,7 @@ struct Counter {
 // Every row the fill reads gets back the figure a fresh save of its path
 // holds, and every other row keeps the figure it was saved with.
 TEST_CASE("a saved path with a squeeze-in gets back the figure a fresh save holds") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     const std::vector<int> emptied = fill_ranks(chart);
@@ -180,7 +182,7 @@ TEST_CASE("a saved path with a squeeze-in gets back the figure a fresh save hold
 }
 
 TEST_CASE("a saved path whose chart is gone keeps its empty figure") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     FigureChart chart = named_chart(kSmashMouth);
     ChartLibraryEntry& entry = chart.entry;
     entry.notespath = entry.rootfolder + "\\no such folder\\notes.chart";
@@ -192,7 +194,7 @@ TEST_CASE("a saved path whose chart is gone keeps its empty figure") {
 }
 
 TEST_CASE("a row that disagrees with its replay keeps its empty figure") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     // The first two rows the fill reads: the first one's score is changed, so
@@ -215,7 +217,7 @@ TEST_CASE("a row that disagrees with its replay keeps its empty figure") {
 }
 
 TEST_CASE("a stop leaves the marker unset") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     const std::vector<int> read = fill_ranks(chart);
@@ -243,7 +245,7 @@ TEST_CASE("a chart whose replay throws keeps its rows empty, and the fill goes o
     // Two charts in one library, so save_as_old_build (which lists one chart
     // as the whole library) is not used: every row the fill reads on either
     // chart is saved with an empty figure.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const hydra::store::Profile profile = fill_settings().profile();
     const FigureChart throws = named_chart(kEverlong);
     const FigureChart kept = named_chart(kSmashMouth);
@@ -251,7 +253,7 @@ TEST_CASE("a chart whose replay throws keeps its rows empty, and the fill goes o
     const std::vector<int> kept_ranks = fill_ranks(kept);
     REQUIRE_FALSE(throws_ranks.empty());
     REQUIRE_FALSE(kept_ranks.empty());
-    store.rebuild_chart_library({throws.entry, kept.entry});
+    RecordStoreTestDoor::rebuild_chart_library(store, {throws.entry, kept.entry});
     const auto save = [&](const FigureChart& chart, const std::vector<int>& emptied) {
         PreparedRecord prepared = fresh_record(chart);
         empty_ranks(prepared, emptied);
@@ -334,8 +336,8 @@ TEST_CASE("the fill on several workers writes the same figures as on one") {
     // threads of a fresh store holding the charts above. `stopped`, when set,
     // runs first on the same store and answers stop part-way.
     const auto filled_on = [&](int workers, Counter& counter, Counter* stopped = nullptr) {
-        RecordStore store(":memory:");
-        store.rebuild_chart_library(entries);
+        RecordStore store = RecordStoreTestDoor::open(":memory:");
+        RecordStoreTestDoor::rebuild_chart_library(store, entries);
         for (const PreparedRecord& p : saved) store.save(p);
         if (stopped) {
             CHECK_FALSE(hydra::app::fill_saved_hardest(store, fill_settings(), stopped->fn(),
@@ -408,7 +410,7 @@ TEST_CASE("an inside-Star-Power squeeze-in fills a negative figure that shows as
     CAPTURE(found_rank);
     const std::vector<std::optional<double>> fresh = fresh_figures(chart);
 
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     save_old(store, chart, {found_rank});
     REQUIRE_FALSE(figures_of(store, chart.entry.md5).at(rank_index(found_rank)).has_value());
     CHECK(hydra::app::fill_saved_hardest(store, fill_settings(), {}));
@@ -425,7 +427,7 @@ TEST_CASE("an inside-Star-Power squeeze-in fills a negative figure that shows as
 // chart. Every row the fill reads on Smash Mouth is emptied, and it takes two
 // rows at least to compare.
 TEST_CASE("the fill hands every row of one chart a graph at one address") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const FigureChart chart = named_chart(kSmashMouth);
     const std::vector<int> emptied = fill_ranks(chart);
     REQUIRE(emptied.size() >= 2);
@@ -459,10 +461,10 @@ TEST_CASE("the fill hands every row of one chart a graph at one address") {
 // (store::PathRow::hardest_ms, set where the store builds the row), and the
 // store's own question for the fill (rows_missing_hardest) finds none.
 TEST_CASE("a result this build saves holds a saved figure on every path with a squeeze-in") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const FigureChart smash = named_chart(kSmashMouth);
     const FigureChart everlong = named_chart(kEverlong);
-    store.rebuild_chart_library({smash.entry, everlong.entry});
+    RecordStoreTestDoor::rebuild_chart_library(store, {smash.entry, everlong.entry});
     const hydra::store::Profile profile = fill_settings().profile();
     int squeezed = 0;
     for (const FigureChart* chart : {&smash, &everlong}) {
@@ -505,8 +507,8 @@ TEST_CASE("a row under an older stamp is left alone by the fill") {
     int replays = 0;
     Counter counter;
     {
-        RecordStore store(db.path);
-        store.rebuild_chart_library({chart.entry});
+        RecordStore store = RecordStoreTestDoor::open(db.path);
+        RecordStoreTestDoor::rebuild_chart_library(store, {chart.entry});
         PreparedRecord prepared = fresh_record(chart);
         empty_ranks(prepared, emptied);
         hydra::test::save_old_build_record(store, prepared);

@@ -30,6 +30,7 @@
 #include "core/winstr.h"  // parent_folder, join_folder: a chart's song folder
 #include "corpus_util.h"      // charts_with_paths, scanned_entry: corpus charts and their results
 #include "display_fixtures.h"  // kTagOnlyTitle, add_stale_records, empty_analysis_under
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "temp_util.h"         // temp_dir, remove_dir: the scan's scratch root
 #include "store/chart_hash.h"
 #include "store/record_store.h"
@@ -78,7 +79,7 @@ std::vector<hydra::ui::LibraryRow> stale_rows() {
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
     const std::vector<corpus::ChartWithPaths> charts = corpus::charts_with_paths(run.settings, 3);
     REQUIRE_MESSAGE(charts.size() == 3, "the corpus needs three charts with paths");
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::vector<ChartLibraryEntry> entries;
     for (const corpus::ChartWithPaths& c : charts) entries.push_back(corpus::scanned_entry(c.chart));
     hydra::test::save_old_build_record(
@@ -185,7 +186,7 @@ std::vector<hydra::app::ScanItem> scan_song_folders(const std::string& tag,
 // (save_scan_as_library) and listed back from the store.
 std::vector<ChartLibraryEntry> scanned_entries(const std::string& tag,
                                                const std::vector<ModelSongFolder>& folders) {
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const std::optional<std::string> error =
         hydra::app::save_scan_as_library(store, scan_song_folders(tag, folders));
     REQUIRE_MESSAGE(!error, "saving the scan failed: " << *error);
@@ -274,7 +275,7 @@ ScannedSample build_scanned_sample() {
         {"Other\\halo", "name = Halo\nartist = Beyoncé\ncharter = Someone\n"},
         {"IB24\\T4\\other",
          "name = Other\nartist = Thrice\ncharter = Someone\nalbum = The Illusion of Safety\n"}};
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const std::optional<std::string> error =
         hydra::app::save_scan_as_library(store, scan_song_folders("lm_sample", folders));
     REQUIRE_MESSAGE(!error, "saving the scan failed: " << *error);
@@ -359,7 +360,7 @@ CopiedChart build_copied_chart() {
     REQUIRE(row_in(out.model, "same_b").entry.md5 == out.md5);
     REQUIRE(row_in(out.model, "first").entry.md5 != out.md5);
     REQUIRE(row_in(out.model, "second").entry.md5 != out.md5);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     store.save(hydra::store::prepare_record(out.md5, run.profile, c.result.record));
     out.ready = store.lookup_one(out.md5, run.profile);
     REQUIRE(out.ready.status == RecordStatus::Ready);
@@ -458,7 +459,7 @@ TEST_CASE("library model: a Stale row whose cause changes takes the new cause") 
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
     const corpus::ChartWithPaths c = corpus::first_chart_with_paths(run.settings);
     const ChartLibraryEntry entry = corpus::scanned_entry(c.chart);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::test::save_old_build_record(
         store, hydra::store::prepare_record(entry.md5, run.profile, c.result.record));
 
@@ -491,7 +492,7 @@ TEST_CASE("library model: a row keeps its chart's hash, file and folder, and a c
     // The one folder's song.ini states a length and delay and the other's does
     // not, so the two copies' timings differ as their files do.
     REQUIRE_FALSE(one.timing == two.timing);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, scanned).has_value());
 
     LibraryModel m;
@@ -669,7 +670,7 @@ TEST_CASE("library model: a lookup that differs only in a field the library neve
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
     const corpus::ChartWithPaths c = corpus::first_chart_with_paths(run.settings);
     const ChartLibraryEntry entry = corpus::scanned_entry(c.chart);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     store.save(hydra::store::prepare_record(entry.md5, run.profile, c.result.record));
     const RecordLookup found = store.lookup_one(entry.md5, run.profile);
     REQUIRE(found.status == RecordStatus::Ready);
@@ -693,7 +694,7 @@ TEST_CASE("library model: a lookup that differs only in a field the library neve
     CHECK_FALSE(row.shows_same_as(more_stars));
 
     // The same result saved as another Hydra version's reads Stale.
-    hydra::store::RecordStore old_store(":memory:");
+    hydra::store::RecordStore old_store = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::test::save_old_build_record(
         old_store, hydra::store::prepare_record(entry.md5, run.profile, c.result.record));
     const RecordLookup stale_found = old_store.lookup_one(entry.md5, run.profile);
@@ -748,7 +749,7 @@ TEST_CASE("library model: every status has its own chip, and All counts them all
     entries.push_back(corpus::scanned_entry(cant_path, "Cant"));
     const ChartHash cant_md5 = entries[3].md5;
 
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     store.save(hydra::store::prepare_record(entries[0].md5, run.profile, charts[0].result.record));
     hydra::test::save_old_build_record(
         store, hydra::store::prepare_record(entries[1].md5, run.profile, charts[1].result.record));
@@ -808,7 +809,7 @@ TEST_CASE("library model: a stored failure's hover reads as the live failure doe
     // the store into their rows: one with no drum notes, one whose .chart text
     // has no [section] header. The hover is worded from the row's kind and
     // text (stored_failure_text), as library_table.cpp words it.
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const FailedChart no_notes =
         kept_failure(store, "lm_hover_none", "notes.chart", guitar_only_chart());
     const FailedChart unreadable =
@@ -848,7 +849,7 @@ TEST_CASE("library model: a new failure text or kind changes the row") {
     // through the store: a .chart and a .mid that are unreadable for their
     // own reasons, and a chart with no drum notes. Each variant below changes
     // the first chart's real answer in one field, to another chart's value.
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const FailedChart bad_chart =
         kept_failure(store, "lm_fail_chart", "notes.chart", "this is not a chart\n");
     const FailedChart bad_mid =
@@ -1083,7 +1084,7 @@ TEST_CASE("library model: Best path sorts a Can't analyze row after Not analyzed
     // back through the store. Its title, lm_sort_cant, sorts between Halo and
     // Other by name, so only its status puts it last.
     const ScannedSample& lib = scanned_sample();
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const FailedChart cant = kept_failure(store, "lm_sort_cant", "notes.chart", guitar_only_chart());
     std::vector<ChartLibraryEntry> entries = lib.entries;
     entries.push_back(cant.entry);
@@ -1113,7 +1114,7 @@ TEST_CASE("library model: a Ready row with no paths is Analyzed but has no facts
     LibraryModel m = lib.model;
     const hydra::store::Profile profile = hydra::app::Settings{}.batch_run().profile;
     const ChartHash empty_md5 = row_in(m, "first").entry.md5;
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::test::save_batch_record(store, empty_md5, profile);
     const RecordLookup no_paths = store.lookup_one(empty_md5, profile);
     REQUIRE(no_paths.status == RecordStatus::Ready);
@@ -1166,7 +1167,7 @@ TEST_CASE("library model: the squeeze filters read the saved figure as shown") {
     const ChartLibraryEntry inside_entry = corpus::scanned_entry(inside_chart, "Inside");
     const ChartLibraryEntry on_end_entry = corpus::scanned_entry(on_end_chart, "On End");
     REQUIRE(inside_entry.md5 != on_end_entry.md5);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     store.save(hydra::store::prepare_record(inside_entry.md5, run.profile, *inside));
     store.save(hydra::store::prepare_record(on_end_entry.md5, run.profile, *on_end));
     const RecordLookup inside_answer = store.lookup_one(inside_entry.md5, run.profile);
@@ -1214,7 +1215,7 @@ TEST_CASE("library model: set_summaries_for gives every row the answer it was gi
     // another Hydra version's (Stale), the failure the batch kept (Can't
     // analyze) and nothing saved for the other three (Not analyzed).
     const ScannedSample& lib = scanned_sample();
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const FailedChart failed =
         kept_failure(store, "lm_bulk_failure", "notes.chart", guitar_only_chart());
     std::vector<ChartLibraryEntry> entries = lib.entries;
@@ -1621,7 +1622,7 @@ TEST_CASE("library model: filtering 20,000 charts gives each search the rows it 
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
     const std::vector<corpus::ChartWithPaths> analysed = corpus::charts_with_paths(run.settings, 3);
     REQUIRE_MESSAGE(analysed.size() == 3, "the corpus needs three charts with paths");
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::vector<RecordLookup> results;
     for (size_t k = 0; k < analysed.size(); ++k) {
         // A made-up id standing in for a chart file's hash: a digest.

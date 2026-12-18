@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/record_store.h"
 #include "temp_util.h"
 #include "wait_util.h"  // wait_until, WaitTimeout, kWaitCap
@@ -40,7 +41,7 @@ public:
     explicit HeldSaveGroup(store::RecordStore& store)
         : helper_([this, &store] {
               try {
-                  store.begin_save_group();
+                  store::RecordStoreTestDoor::begin_save_group(store);
               } catch (...) {
                   return;  // never held: the constructor's wait gives up
               }
@@ -52,7 +53,7 @@ public:
               }
               held_ = false;
               try {
-                  store.commit_save_group();
+                  store::RecordStoreTestDoor::commit_save_group(store);
               } catch (...) {
               }
           }) {

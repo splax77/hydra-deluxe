@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "corpus_util.h"
 #include "doctest.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "net/dmbot_client.h"
 #include "report_samples.h"  // every_row
 #include "store/chart_fingerprint.h"
@@ -89,7 +90,7 @@ inline int64_t fill_store(hydra::store::RecordStore& store,
                           const std::string& name = "Stored Title") {
     using namespace hydra;
     const app::AnalysisResult& result = sample_chart();
-    store.rebuild_chart_library({store::ChartLibraryEntry{
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {store::ChartLibraryEntry{
         store::ChartHash::from_digest_hex(kHash), name, "Stored Artist", "Stored Charter",
         "C:\\charts\\stored\\notes.chart", "C:\\charts",
         store::ChartFingerprint::from_text("sig-stored")}});

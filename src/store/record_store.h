@@ -643,14 +643,24 @@ public:
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) = 0;
     virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) = 0;
-    virtual int64_t record_count() = 0;
+    // Whether the store holds any record, the one thing code outside the
+    // store asks of record_count (app::holds_results).
+    bool holds_any_record() { return record_count() > 0; }
     virtual int64_t chart_library_count() = 0;
     virtual ChartIndex chart_index() = 0;
+
+    // Tests read the raw count through this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
 
 protected:
     StoreReads() = default;
     StoreReads(const StoreReads&) = default;
     StoreReads& operator=(const StoreReads&) = default;
+
+private:
+    // The raw count holds_any_record asks. Code outside the store asks only
+    // holds_any_record; tests read the count through RecordStoreTestDoor.
+    virtual int64_t record_count() = 0;
 };
 
 class RecordStore;
@@ -679,13 +689,14 @@ public:
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) override;
     std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) override;
-    int64_t record_count() override;
     int64_t chart_library_count() override;
     ChartIndex chart_index() override;
     // Closes the connection; a later read opens it again.
     void close();
 
 private:
+    // Private as StoreReads' is (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
     // Opens it at once, and gives its hold (OwnReader::Hold).
     friend class OwnReader;
     RecordStore& store_;
@@ -753,8 +764,37 @@ private:
     static void end_hold(StoreReader& reader);
 };
 
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct BatchPlan;
+struct BatchRun;
+enum class BatchItems;
+struct BatchCallbacks;
+// The one function that saves a scan as the library and the one that opens
+// and commits save groups, defined in app/analysis.cpp. They are declared
+// here so RecordStore can name them as its friends.
+std::optional<std::string> save_scan_as_library(store::RecordStore&,
+                                                const std::vector<store::ChartLibraryEntry>& items);
+void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 class RecordStore : public StoreReads {
 public:
+    // The library's rebuild is save_scan_as_library's, and the save groups
+    // are run_batch's.
+    friend std::optional<std::string> app::save_scan_as_library(
+        RecordStore& store, const std::vector<ChartLibraryEntry>& items);
+    friend void app::run_batch(const app::BatchPlan& plan, const app::BatchRun& run,
+                               RecordStore& store, int worker_count, app::BatchItems from,
+                               const app::BatchCallbacks& callbacks);
+    // Tests reach the rebuild, the save groups and the tests' open through
+    // this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
+
     // dbpath may be ":memory:" for an ephemeral store (used by tests).
     // old_files: what to do with a file too old to convert (OldFilePolicy,
     // store/library_file.h). rules_fingerprint: core::RulesStamp::of() the
@@ -775,12 +815,6 @@ public:
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
                 StoreResults results = {});
-    // The tests' open, which never renames a file: Refuse. Shipped code names
-    // its policy with the constructor above.
-    explicit RecordStore(const std::string& dbpath,
-                         core::RulesStamp rules_fingerprint = core::default_stamp(),
-                         OpenProgressFn progress = {},
-                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -827,17 +861,8 @@ public:
     // a thread other than the one being checked.
     bool writer_lock_held_by_other_thread_for_test();
 
-    // A save group (D86 item 1, and its addendum for the size): one
-    // transaction around up to kSaveGroupSize save calls, which the batch's
-    // writer opens so it commits once per group instead of once per chart.
-    // begin_save_group takes the store lock and keeps it until
-    // commit_save_group, so whatever else needs the lock waits at most one
-    // group. Inside a group each save is its own SAVEPOINT, so a
-    // save that fails still undoes only its own chart.
-    // commit_save_group drops the lock whether or not it throws; when it
-    // throws, the whole group was rolled back and none of it was kept.
-    void begin_save_group();
-    void commit_save_group();
+    // Whether a save group is open. Opening and committing one is
+    // app::run_batch's alone (begin_save_group, private below).
     bool save_group_open() const { return group_open_; }
     // True once a save inside the open group failed in a way that made SQLite
     // roll back the whole transaction (which failures do: see transaction_open
@@ -944,9 +969,6 @@ public:
     void set_between_lookup_reads_for_test(std::function<void()> fn) {
         between_lookup_reads_for_test_ = std::move(fn);
     }
-    // How many real records the file holds, under any profile. A failure
-    // record is not counted.
-    int64_t record_count() override;
 
     // ---- the saved hardest figure (PathRow::hardest_ms) -----------------
     //
@@ -979,12 +1001,8 @@ public:
 
     // ---- chart library (scan results) ----------------------------------
 
-    // Replaces the whole library with `items`: a scan always fully
-    // supersedes the previous one. All or nothing: a failure keeps the
-    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
-    // same transaction it deletes the results of every chart the library no
-    // longer lists (D87 item 4; purge_charts_not_in_library).
-    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+    // Replacing the whole library with a scan's rows is
+    // app::save_scan_as_library's alone (rebuild_chart_library, private below).
 
     // One chart's files changed since the scan (D87 item 3): the library row
     // at `notespath` takes the hash and fingerprint the files now give, its
@@ -1042,6 +1060,47 @@ public:
     ChartIndex chart_index() override;
 
 private:
+    // ---- members each with one owner outside the store ------------------
+    //
+    // Each is reached only by its owner, a friend named at the top of the
+    // class, and by tests through RecordStoreTestDoor.
+
+    // The tests' open: the public constructor, with the OldFilePolicy this
+    // one's definition in record_store.cpp passes it. Only RecordStoreTestDoor
+    // reaches it, through its open and open_unique; shipped code opens a
+    // store with the public constructor and names its own policy.
+    // Owner: RecordStoreTestDoor (tests/doors/record_store_door.h).
+    explicit RecordStore(const std::string& dbpath,
+                         core::RulesStamp rules_fingerprint = core::default_stamp(),
+                         OpenProgressFn progress = {},
+                         StoreResults results = {});
+
+    // Replaces the whole library with `items`: a scan always fully
+    // supersedes the previous one. All or nothing: a failure keeps the
+    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
+    // same transaction it deletes the results of every chart the library no
+    // longer lists (D87 item 4; purge_charts_not_in_library).
+    // Owner: app::save_scan_as_library.
+    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+
+    // A save group (D86 item 1, and its addendum for the size): one
+    // transaction around up to kSaveGroupSize save calls, which the batch's
+    // writer opens so it commits once per group instead of once per chart.
+    // begin_save_group takes the store lock and keeps it until
+    // commit_save_group, so whatever else needs the lock waits at most one
+    // group. Inside a group each save is its own SAVEPOINT, so a
+    // save that fails still undoes only its own chart.
+    // commit_save_group drops the lock whether or not it throws; when it
+    // throws, the whole group was rolled back and none of it was kept.
+    // Owner: app::run_batch.
+    void begin_save_group();
+    void commit_save_group();
+
+    // How many real records the file holds, under any profile. A failure
+    // record is not counted. Private as StoreReads' is
+    // (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
+
     // Reads the rules fingerprint and the two reader seams.
     friend class StoreReader;
     // The connection every write and every RecordStore read goes through.

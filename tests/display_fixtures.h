@@ -17,6 +17,7 @@
 #include "app/preview_view.h"  // last_note_ms, for the audio-tail sanity case
 #include "core/model.h"
 #include "core/rules.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_row
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -160,7 +161,7 @@ inline void name_chart(store::RecordStore& store, const store::ChartHash& md5,
                               [&](const store::ChartLibraryEntry& e) { return e.md5 == md5; }),
                rows.end());
     rows.push_back(library_row(md5, title, artist, charter));
-    store.rebuild_chart_library(rows);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, rows);
 }
 
 // The same for a chart id given as text, made as a digest as library_row
@@ -186,7 +187,7 @@ TEST_CASE("fixtures: audio runs 5 s past the last note") {
 }
 
 TEST_CASE("fixtures: a batch record saved for one chart") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = save_batch_record(db, "fixture-chart", app::Settings{}.sp_cap);
     CHECK(profile == app::Settings{}.profile());
     CHECK(db.lookup_one(store::ChartHash::from_digest_hex("fixture-chart"), profile).status ==
@@ -196,7 +197,7 @@ TEST_CASE("fixtures: a batch record saved for one chart") {
 }
 
 TEST_CASE("fixtures: a Stale record for each cause") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = batch_profile(app::Settings{}.sp_cap);
     const HydraRecord record = empty_analysis_under(profile);
     add_stale_records(db, record, profile, "build", "rules", "both");
