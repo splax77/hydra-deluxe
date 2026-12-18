@@ -122,7 +122,7 @@ PreviewConfig load_preview_config(const std::string& json_text) {
     c.track.z_past = get_f(time, "z_past");
     c.track.z_now = get_f(time, "z_now");
     c.track.z_future = get_f(time, "z_future");
-    c.track.secs_future = get_f(time, "secs_future");
+    c.track.far_end = FarEnd(get_f(time, "secs_future"));
     const Node color = sub(track, "color");
     c.track.color_normal = get_color(color, "normal");
     c.track.color_solo = get_color(color, "solo");

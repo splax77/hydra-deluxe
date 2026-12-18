@@ -80,8 +80,14 @@ struct TrackInstant {
     Toggle fill_ghost = Toggle::Empty;  // Hydra: a fill the ghost path activates on
     Toggle sp_active = Toggle::Empty;   // Hydra: the path's active SP window
     Toggle fill_lane = Toggle::Empty;   // Hydra: the activated fill's lit lane
-    std::optional<Pad> fill_lane_pad;  // which lane, while fill_lane != Empty
     std::optional<app::PreviewBeatKind> beat;
+
+private:
+    // TrackState writes the lit lane's pad and make_lane_bounds reads it;
+    // tests read it through a door (tests/doors/track_instant_door.h).
+    friend class TrackState;
+    friend struct TrackInstantTestDoor;
+    std::optional<Pad> fill_lane_pad;  // which lane, while fill_lane != Empty
 };
 
 // The span field holding `pad`'s drum lane, for make_toggle_bounds.

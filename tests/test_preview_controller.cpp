@@ -39,6 +39,7 @@
 #include "corpus_util.h"
 #include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/track_instant_door.h"  // TrackInstantTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -211,7 +212,8 @@ void check_same_track(const hydra::render::TrackState& got,
         CHECK(g[i].fill_ghost == w[i].fill_ghost);
         CHECK(g[i].sp_active == w[i].sp_active);
         CHECK(g[i].fill_lane == w[i].fill_lane);
-        CHECK(g[i].fill_lane_pad == w[i].fill_lane_pad);
+        CHECK(hydra::render::TrackInstantTestDoor::lane_pad(g[i]) ==
+              hydra::render::TrackInstantTestDoor::lane_pad(w[i]));
         CHECK(g[i].beat == w[i].beat);
     }
 }

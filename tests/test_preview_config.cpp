@@ -9,6 +9,7 @@
 #include "core/error_kind.h"
 #include "json.hpp"
 #include "render/preview_config.h"
+#include "doors/far_end_door.h"  // FarEndTestDoor
 #include "preview_config_util.h"
 
 using namespace hydra::render;
@@ -76,7 +77,8 @@ TEST_CASE("the shipped 3d-config.json loads each key into its field") {
     CHECK(c.track.z_past == doctest::Approx(num_at(j, "/track/time/z_past")));
     CHECK(c.track.z_now == doctest::Approx(num_at(j, "/track/time/z_now")));
     CHECK(c.track.z_future == doctest::Approx(num_at(j, "/track/time/z_future")));
-    CHECK(c.track.secs_future == doctest::Approx(num_at(j, "/track/time/secs_future")));
+    CHECK(FarEndTestDoor::secs_future(c.track.far_end) ==
+          doctest::Approx(num_at(j, "/track/time/secs_future")));
     check_color_at(c.track.color_normal, j, "/track/color/normal");
     check_color_at(c.track.color_solo, j, "/track/color/solo");
     check_color_at(c.track.railing_color, j, "/track/railings/color");
