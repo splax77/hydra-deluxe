@@ -1792,7 +1792,7 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // Paused at kParkMs, then twice as fast.
     pc.pause();
     pc.seek_ms(kParkMs);
-    const double place = pc.file_position_ms();
+    const hydra::audio::AudioFileMs place = pc.file_position_ms();
     change_speed(2 * hydra::kNormalSpeedPercent, pc.scene().timing->speed_ratio());
     if (ctx->IsError()) return;
     const double fast_ratio = pc.scene().timing->speed_ratio();
@@ -1803,14 +1803,14 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // preview-mode-reload checks its spot.
     IM_CHECK_NO_RET(!pc.playing());
     IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - fast_ms), 1.0);
-    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms() - place), 1.0);
+    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms().ms() - place.ms()), 1.0);
 
     // Playing, then back to normal speed, as the other tests expect: it plays
     // on, and the clock runs only forward from the place it left.
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
     IM_CHECK_NO_RET(pc.playing());
-    const double left = pc.file_position_ms();
+    const hydra::audio::AudioFileMs left = pc.file_position_ms();
     if (ctx->IsError()) return;
     change_speed(hydra::kNormalSpeedPercent, fast_ratio);
     if (ctx->IsError()) return;

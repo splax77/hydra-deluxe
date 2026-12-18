@@ -315,11 +315,11 @@ std::optional<double> ini_delay_ms(const std::map<std::string, std::string>& ini
 // Lunaris (Offset = 0.25) moved by 496 ms at the game. The original Lunaris
 // (delay = 0) still moved by 248 ms, so a delay of 0 counts as unset
 // (docs/clone-hero/03-timing.md).
-double preview_audio_offset_ms(std::optional<double> ini_delay_ms,
-                               std::optional<double> chart_offset_s) {
+audio::AudioOffsetMs preview_audio_offset_ms(std::optional<double> ini_delay_ms,
+                                             std::optional<double> chart_offset_s) {
     const bool delay_wins = ini_delay_ms.has_value() && *ini_delay_ms != 0.0;
     const double ms = delay_wins ? *ini_delay_ms : chart_offset_s.value_or(0.0) * 1000.0;
-    return kOffsetDirection * ms;
+    return audio::AudioOffsetMs{kOffsetDirection * ms};
 }
 
 PreviewSource resolve_preview_source(const std::string& notespath, const ChartReading& reading,
@@ -362,8 +362,8 @@ PreviewSong resolve_preview_song(const std::string& notespath, const SharedBytes
     return out;
 }
 
-double chart_audio_offset_ms(const std::string& notespath, const SharedBytes& container,
-                             std::optional<double> chart_offset_s) {
+audio::AudioOffsetMs chart_audio_offset_ms(const std::string& notespath, const SharedBytes& container,
+                                           std::optional<double> chart_offset_s) {
     std::optional<double> delay;
     if (!container) {
         const std::string ini = hydra::find_song_ini(parent_folder(notespath));
