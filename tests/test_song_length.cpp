@@ -99,7 +99,8 @@ double stated_chart_ms(const ChartTimingMeta& meta, const hydra::Song& song) {
     const std::optional<double> raw = hydra::app::stated_length_ms(meta.length_ms);
     REQUIRE(raw.has_value());
     return hydra::app::chart_ms_of_audio_ms(
-        *raw, hydra::app::preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s),
+        hydra::audio::AudioFileMs{*raw},
+        hydra::app::preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s),
         song.timing().speed_ratio());
 }
 
@@ -540,23 +541,25 @@ TEST_CASE("song length: the end event's margin is the working resolution cut to 
 TEST_CASE("chart sync rule: song_length_ms's audio-to-chart step runs both ways at 50%, 100% and 200%") {
     // TM-05: the game's clock is (audio position - delay) / speed. The delay
     // is in the file's time and is never scaled.
-    const double offset_ms = 250.0;
+    const hydra::audio::AudioOffsetMs offset_ms{250.0};
     for (const double ratio : {0.5, 1.0, 2.0}) {
         CAPTURE(ratio);
         for (const double chart_ms : {0.0, 1234.5, 200000.0}) {
             CAPTURE(chart_ms);
-            const double audio_ms = hydra::app::audio_ms_of_chart_ms(chart_ms, offset_ms, ratio);
+            const hydra::audio::AudioFileMs audio_ms =
+                hydra::app::audio_ms_of_chart_ms(chart_ms, offset_ms, ratio);
             CHECK(hydra::app::chart_ms_of_audio_ms(audio_ms, offset_ms, ratio) ==
                   doctest::Approx(chart_ms));
         }
         // Chart time 0 is the delay's place in the audio at every speed.
-        CHECK(hydra::app::audio_ms_of_chart_ms(0.0, offset_ms, ratio) == offset_ms);
+        CHECK(hydra::app::audio_ms_of_chart_ms(0.0, offset_ms, ratio).ms() == offset_ms.ms());
     }
     // At 200% one chart second covers two seconds of the file.
-    CHECK(hydra::app::audio_ms_of_chart_ms(1000.0, offset_ms, 2.0) == 2000.0 + offset_ms);
+    CHECK(hydra::app::audio_ms_of_chart_ms(1000.0, offset_ms, 2.0).ms() == 2000.0 + offset_ms.ms());
     // At 100% both are the one-offset rule.
-    CHECK(hydra::app::audio_ms_of_chart_ms(1234.5, offset_ms, 1.0) == 1234.5 + offset_ms);
-    CHECK(hydra::app::chart_ms_of_audio_ms(1234.5, offset_ms, 1.0) == 1234.5 - offset_ms);
+    CHECK(hydra::app::audio_ms_of_chart_ms(1234.5, offset_ms, 1.0).ms() == 1234.5 + offset_ms.ms());
+    CHECK(hydra::app::chart_ms_of_audio_ms(hydra::audio::AudioFileMs{1234.5}, offset_ms, 1.0) ==
+          1234.5 - offset_ms.ms());
 }
 
 TEST_CASE("song length: the library keeps what the scan read, so a stored row gives the same length") {

@@ -142,17 +142,17 @@ TEST_CASE("mix_song_stems pads a negative offset in front") {
     // The same stem mixed with no offset gives the plain length.
     std::vector<std::unique_ptr<StemReader>> plain_readers;
     plain_readers.push_back(sine_reader());
-    const SongMix plain = mix_song_stems(std::move(plain_readers), 0.0, 1.0);
+    const SongMix plain = mix_song_stems(std::move(plain_readers), AudioOffsetMs{0.0}, 1.0);
     REQUIRE(plain.mix != nullptr);
 
     // A -250 ms offset pads 250 ms of silence at the mix's output rate.
-    const double offset_ms = -250.0;
-    const int64_t pad_frames = frames_of_ms(-offset_ms, kOutRate);
+    const AudioOffsetMs offset_ms{-250.0};
+    const int64_t pad_frames = frames_of_ms(AudioOffsetMs{-offset_ms.ms()}, kOutRate).count();
     REQUIRE(pad_frames > 0);
     std::vector<std::unique_ptr<StemReader>> one;
     one.push_back(sine_reader());
     const SongMix padded = mix_song_stems(std::move(one), offset_ms, 1.0);
-    CHECK(padded.audio_offset_ms == 0.0);
+    CHECK(padded.audio_offset_ms.ms() == 0.0);
     REQUIRE(padded.mix != nullptr);
     CHECK(padded.mix->length_frames() == plain.mix->length_frames() + pad_frames);
 
@@ -160,7 +160,7 @@ TEST_CASE("mix_song_stems pads a negative offset in front") {
     const SongMix none = mix_song_stems({}, offset_ms, 1.0);
     REQUIRE(none.mix != nullptr);
     CHECK(none.mix->length_frames() == pad_frames);
-    const SongMix none_unpadded = mix_song_stems({}, 0.0, 1.0);
+    const SongMix none_unpadded = mix_song_stems({}, AudioOffsetMs{0.0}, 1.0);
     REQUIRE(none_unpadded.mix != nullptr);
     CHECK(none_unpadded.mix->length_frames() == 0);
 }
@@ -171,16 +171,16 @@ TEST_CASE("mix_song_stems pads a negative offset in front") {
 TEST_CASE("mix_song_stems plays the plain mix at 100% and the stretched mix at another speed") {
     std::vector<std::unique_ptr<StemReader>> plain_readers;
     plain_readers.push_back(sine_reader());
-    const SongMix plain = mix_song_stems(std::move(plain_readers), 250.0, 1.0);
+    const SongMix plain = mix_song_stems(std::move(plain_readers), AudioOffsetMs{250.0}, 1.0);
     REQUIRE(plain.mix != nullptr);
     CHECK(dynamic_cast<const StreamMix*>(plain.mix.get()) != nullptr);
-    CHECK(plain.audio_offset_ms == 250.0);
+    CHECK(plain.audio_offset_ms.ms() == 250.0);
 
     for (const double ratio : {2.0, 0.5}) {
         CAPTURE(ratio);
         std::vector<std::unique_ptr<StemReader>> readers;
         readers.push_back(sine_reader());
-        const SongMix fast = mix_song_stems(std::move(readers), 250.0, ratio);
+        const SongMix fast = mix_song_stems(std::move(readers), AudioOffsetMs{250.0}, ratio);
         CHECK(fast.mix != nullptr);
         const auto* stretched = dynamic_cast<const StretchSource*>(fast.mix.get());
         CHECK(stretched != nullptr);
@@ -188,7 +188,7 @@ TEST_CASE("mix_song_stems plays the plain mix at 100% and the stretched mix at a
         CHECK(stretched->speed_ratio() == ratio);
         // The offset stays in the file's own time: the speed never scales it
         // (app::audio_ms_of_chart_ms).
-        CHECK(fast.audio_offset_ms == 250.0);
+        CHECK(fast.audio_offset_ms.ms() == 250.0);
         // The end of its played frames is the plain mix's end.
         CHECK(stretched->file_frame_of(stretched->length_frames()) ==
               plain.mix->length_frames());
@@ -251,7 +251,7 @@ TEST_CASE("mix_labelled_stems keeps each reader's label beside its stopped-early
     REQUIRE(opened.readers.size() == 2);
     REQUIRE(opened.skipped.empty());
 
-    SongMix m = mix_labelled_stems(std::move(opened), 0.0, 1.0);
+    SongMix m = mix_labelled_stems(std::move(opened), AudioOffsetMs{0.0}, 1.0);
     REQUIRE(m.mix != nullptr);
     REQUIRE(m.stopped != nullptr);
     CHECK(m.stopped->size() == 2);
