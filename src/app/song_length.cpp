@@ -75,8 +75,9 @@ std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const S
 
 double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scanned,
                               const std::string& notespath, const Song& song) {
-    const bool stage_tour = ends_by_stated_audio(song);
-    if (stage_tour && !scanned) {
+    // A song that ends by its stated audio has no chart files to read it from.
+    const bool by_stated_audio = ends_by_stated_audio(song);
+    if (by_stated_audio && !scanned) {
         // A row read with no timing is one whose scan stamp this build does
         // not read timing from (store::RecordStore::list_chart_library).
         throw KindedError(ErrorKind::NoSongLength,
@@ -86,14 +87,14 @@ double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scann
     }
     const store::ChartTimingMeta meta = chart_timing_meta(scanned, notespath);
     if (const std::optional<double> length = song_length_ms(meta, song)) return *length;
-    if (stage_tour && !stated_length_ms(meta.length_ms))
+    if (by_stated_audio && !stated_length_ms(meta.length_ms))
         // The scan stores the game's SongLength through stated_length_ms
         // (app::stage_tour_library_entries), so a row with none is a song the
         // game's song list gave no length Hydra can use.
         throw KindedError(ErrorKind::NoSongLength,
                           "The library's saved song list has no length for this song: the game's song "
                           "list states none Hydra can use.");
-    if (stage_tour)
+    if (by_stated_audio)
         throw KindedError(ErrorKind::NoSongLength,
                           "The song's stated length, plus the game's end delay, ends before the song "
                           "starts.");
