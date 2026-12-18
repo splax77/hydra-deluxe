@@ -47,7 +47,11 @@
         "if (ready && found.front().summary == row.summary && found.front().bestpath == row.bestpath)",
         "PathSummary summary; summary.actcount = 3;"
       ],
-      "note": "The library decides whether a refreshed lookup changed a row by comparing only the fields it reads (shows_same_as). A line that reads one of the summary fields the library ignores means a new shown field: add it to shows_same_as first, then retire it from this pattern. A line that compares two summaries field by field is a second list of the fields the library reads; apply_summary asks shows_same_as. The scope is all of src/ because a row's scope names a top folder or one file; nothing outside the library reads these fields through a .summary member today, and a reader that legitimately does gets an exempt entry."
+      "scope": [
+        "src/ui/library_model.h",
+        "src/ui/library_model.cpp"
+      ],
+      "note": "The library decides whether a refreshed lookup changed a row by comparing only the fields it reads (shows_same_as). A line that reads one of the summary fields the library ignores means a new shown field: add it to shows_same_as first, then retire it from this pattern. A line that compares two summaries field by field is a second list of the fields the library reads; apply_summary asks shows_same_as. The rule reads only library_model.h and library_model.cpp: a library row's summary is private to LibraryRow, so only code in those two files can still read its fields."
     }
   ]
 }

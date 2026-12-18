@@ -163,38 +163,6 @@
       "note": "\"Is the typed search narrowing the library?\" asked of the query, from outside the model or inside it. LibraryModel::searching answers it, from the model's own query_."
     },
     {
-      "question": "How does a song-panel row keep its place while the panel holds?",
-      "owner": "detail::draw_held_row in src/ui/details_panel.cpp",
-      "owner_file": "src/ui/details_panel.cpp",
-      "owner_symbol": "detail::draw_held_row",
-      "date": "2026-10-09",
-      "decision": "the user's approval in chat 2026-10-09 (the headline and the Showing row hold their space during a re-analysis); derive-once review of headline-holds-space (55928d3c), finding 1",
-      "added_by": "headline-holds-space",
-      "pattern": "(\\.|->)keep\\(|\\.height\\s*=\\s*ImGui::GetItemRectSize\\(\\)|ImGui::Dummy\\(ImVec2\\(0(\\.0f?)?,\\s*\\*",
-      "must_match": [
-        "if (const std::optional<float> held = row.keep(app.view_holds_space()))",
-        "if (auto h = app.details_ui.headline.keep(hold)) ImGui::Dummy(ImVec2(0, *h));",
-        "ImGui::Dummy(ImVec2(0.0f, *held));",
-        "if (drew) row.height = ImGui::GetItemRectSize().y;",
-        "row.height = ImGui::GetItemRectSize().y;"
-      ],
-      "must_not_match": [
-        "const float h = ImGui::GetItemRectSize().y;",
-        "ImGui::Dummy(ImVec2(w, h));",
-        "draw_held_row(app, row);",
-        "if (keep(v)) {",
-        "w.view->set_keep(view_rules::dm_keep(w.choices[0].status));"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/details_panel.cpp",
-          "name": "draw_held_row",
-          "why": "draw_held_row, the owner"
-        }
-      ],
-      "note": "A song-panel row's hold-and-measure step, any of its three parts: asking a HeldRow for its kept height, filling that height with an empty Dummy, or storing the drawn group's height. draw_held_row does all three for every held row."
-    },
-    {
       "question": "Which word names a record's status?",
       "owner": "status_label in src/ui/library_model.cpp",
       "owner_file": "src/ui/library_model.cpp",
@@ -581,30 +549,6 @@
       "note": "Reading the yes/no back out of the summary's wording: a new wording would leave the reset button never greyed. The owner asks the list of changed settings directly."
     },
     {
-      "question": "How long does the UI trust a cached file-exists answer?",
-      "owner": "AppState::cached_file_check in src/ui/app_state.h",
-      "owner_file": "src/ui/app_state.h",
-      "owner_symbol": "cached_file_check",
-      "date": "2026-10-04",
-      "decision": "audit finding 207; D54 (one interval, one caching helper)",
-      "added_by": "J2-4",
-      "pattern": "\\bkReportCheckSeconds\\b|_checked_at\\s*(<|>=)",
-      "anchor": "heck",
-      "owner_files": [
-        "src/ui/app_state.h"
-      ],
-      "must_match": [
-        "now - details_ui.file_checked_at >= kFileCheckSeconds) {",
-        "now - library_ui.report_checked_at >= kReportCheckSeconds) {",
-        "if (library_ui.report_checked_at < 0.0 ||"
-      ],
-      "must_not_match": [
-        "details_ui.file_checked_at = -1.0;",
-        "library_ui.report_checked_at = -1.0;  // a new report: look at once"
-      ],
-      "note": "---- app state, jobs and the toolbar ---- A \"checked at\" time tested against an interval, or a separate interval for the report check. kFileCheckSeconds is the one interval."
-    },
-    {
       "question": "What does the batch button say while the search or a chip narrows the table?",
       "owner": "analyze_shown_label in src/ui/library_toolbar.cpp",
       "owner_file": "src/ui/library_toolbar.cpp",
@@ -630,7 +574,7 @@
         "src",
         "tests"
       ],
-      "note": "The batch button's narrowed label typed as text."
+      "note": "---- app state, jobs and the toolbar ---- The batch button's narrowed label typed as text."
     },
     {
       "question": "How does a library entry become a scan row?",
@@ -898,73 +842,6 @@
       "note": "These factors belong to the Preview's overlay boxes, so only the Preview panel, its layout header and the tab are scanned. The row flags a factor typed in again and a second definition of one of the header's names. It has no anchor, because a definition need not hold the typed factor's text; the scope is three files, so the regex on every line costs nothing."
     },
     {
-      "question": "When a Preview scene lands or is dropped, what moves with it?",
-      "owner": "PreviewController::show_scene in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::show_scene",
-      "date": "2026-10-09",
-      "decision": "derive-once review of preview-keeps-place (finding 1)",
-      "added_by": "preview-keeps-place",
-      "pattern": "\\b(scene_|pending_track_|pending_track_opts_|scene_path_key_)\\s*=(?!=)",
-      "must_match": [
-        "scene_ = std::move(out.scene);",
-        "pending_track_ = std::move(result.track_state);",
-        "pending_track_opts_ = out.track_opts;",
-        "scene_path_key_ = job_path_key_;"
-      ],
-      "must_not_match": [
-        "if (pending_track_ && pending_track_opts_ == opts)",
-        "pending_track_.reset();",
-        "scene_path_key_.clear();",
-        "show_scene(std::move(out.scene), std::move(out.track_state), out.track_opts,"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "name": "PreviewController::show_scene",
-          "why": "show_scene, the owner"
-        }
-      ],
-      "scope": [
-        "src/ui/preview_controller.cpp"
-      ],
-      "note": "The first load, a notes reload and an overlay build all swap their scene in through show_scene; close() and a failed notes reload drop it the same way."
-    },
-    {
-      "question": "What does the Preview controller remember when open() is asked for a path?",
-      "owner": "PreviewController::record_request in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::record_request",
-      "date": "2026-10-09",
-      "decision": "derive-once review of preview-keeps-place (finding 3)",
-      "added_by": "preview-keeps-place",
-      "pattern": "\\b(path_|requested_path_key_|path_key_)\\s*=(?!=)|\\bsp_cap_\\s*=\\s*sp_cap\\b",
-      "must_match": [
-        "path_ = path ? std::optional<Path>(*path) : std::nullopt;",
-        "requested_path_key_ = path_key;",
-        "path_key_ = overlay_key(path_key, sp_cap, ghost_key_);",
-        "sp_cap_ = sp_cap;"
-      ],
-      "must_not_match": [
-        "requested_path_key_.clear();",
-        "if (sp_cap == sp_cap_ && path_key == requested_path_key_) return;",
-        "job_path_key_ = path_key_;",
-        "sp_cap_ = kCloneHeroSpCap;",
-        "scene_path_key_ = std::move(path_key);"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "name": "PreviewController::record_request",
-          "why": "record_request, the owner"
-        }
-      ],
-      "scope": [
-        "src/ui/preview_controller.cpp"
-      ],
-      "note": "open()'s three branches and set_ghost_path all write these through record_request. close() only forgets them (clear, reset, the default cap), so it is not a copy."
-    },
-    {
       "question": "Which path does a Preview build the controller starts draw?",
       "owner": "PreviewController::path_to_draw in src/ui/preview_controller.cpp",
       "owner_file": "src/ui/preview_controller.cpp",
@@ -1022,42 +899,6 @@
         }
       ],
       "note": "The first load and the notes reload both build their scene and its highway here. The path-free base has its own owner, build_scene_base, and calls app::build_preview_base instead."
-    },
-    {
-      "question": "Is the drawn overlay the selected path's?",
-      "owner": "PreviewController::shows_path in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::shows_path",
-      "date": "2026-10-05",
-      "decision": "audit finding 340; phase 6 task J3-5 (D53, D54)",
-      "added_by": "J3-5",
-      "pattern": "overlay_path_key\\(\\)\\.rfind\\(|rfind\\(\\w*overlay_key\\w*, 0\\)|\\boverlay_key_path_part\\(",
-      "anchor": "overlay_",
-      "must_match": [
-        "if (jump && pc->overlay_path_key().rfind(ui.overlay_key, 0) == 0) {",
-        "return h.app->preview->overlay_path_key().rfind(first_key, 0) == 0;"
-      ],
-      "must_not_match": [
-        "if (jump && pc->shows_path(ui.overlay_key)) {",
-        "IM_CHECK(h.app->preview->overlay_path_key() != first_overlay);"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "name": "overlay_key_path_part",
-          "why": "the one reader of an overlay key's path part, beside overlay_key"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "name": "PreviewController::shows_path",
-          "why": "shows_path, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "A prefix test on a drawn overlay key, or a read of the key's path part (overlay_key_path_part) anywhere but shows_path. Tests may still compare two keys whole."
     },
     {
       "question": "Which highway options does the Preview draw with?",
@@ -1297,39 +1138,6 @@
       "note": "Time left is the work still to go over the job's own rate: the charts done over the batch time so far for the batch strip (D352), the last second of bytes for the Preview (D271 item 4). The pattern looks for what is left (a total minus what is done) on the same line as a division. A left-over worked out on one line and divided on the next is not caught, because a line scan cannot join the two. A count of what is left with no division is not a time and passes."
     },
     {
-      "question": "Has a job run long enough for its progress to show?",
-      "owner": "AppState::progress_delay_passed in src/ui/app_state.h",
-      "owner_file": "src/ui/app_state.h",
-      "owner_symbol": "progress_delay_passed",
-      "date": "2026-10-07",
-      "decision": "D87 item 6 (the 0.15 s delay), DBUP answer 2 (the startup screen follows it); derive-once review of the DBUP join (F2)",
-      "added_by": "DBUP-B",
-      "pattern": "(>=|<)\\s*kViewProgressDelaySeconds\\b|\\bkViewProgressDelaySeconds\\s*(<=|>)",
-      "anchor": "kViewProgressDelaySeconds",
-      "must_match": [
-        ".count() >= kViewProgressDelaySeconds;",
-        "store_open_job->elapsed_s() >= kViewProgressDelaySeconds;",
-        "if (elapsed < kViewProgressDelaySeconds) return false;",
-        "return kViewProgressDelaySeconds <= waited;"
-      ],
-      "must_not_match": [
-        "progress_delay_passed(store_open_job->elapsed_s());",
-        "static constexpr double kViewProgressDelaySeconds = 0.15;",
-        "const double delay = hydra::ui::AppState::kViewProgressDelaySeconds;"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/app_state.h",
-          "name": "AppState::progress_delay_passed",
-          "why": "AppState::progress_delay_passed, the owner: view_progress_shown and store_open_shown call it"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The click's progress box and the startup screen both wait out the same delay; each works out its own elapsed time and asks the owner."
-    },
-    {
       "question": "Who keeps a table's columns in their set-up order (imgui#9519)?",
       "owner": "keep_table_column_order in src/ui/widgets.h",
       "owner_file": "src/ui/widgets.h",
@@ -1461,34 +1269,6 @@
       "note": "Each report window rebuilds its view when AppState hands it a new result; both ask the one template whether the result changed."
     },
     {
-      "question": "Which slot fields feed a report window's input?",
-      "owner": "input_from_slot in src/ui/report_window.h",
-      "owner_file": "src/ui/report_window.h",
-      "owner_symbol": "input_from_slot",
-      "date": "2026-10-08",
-      "decision": "derive-once review of RW-T6 (finding 4)",
-      "added_by": "RW-J3",
-      "pattern": "= slot\\.batch_finished",
-      "anchor": "= slot.batch_finished",
-      "must_match": [
-        "in.batch_finished = slot.batch_finished;"
-      ],
-      "must_not_match": [
-        "slot.batch_finished = batch_finished;"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/report_window.h",
-          "name": "input_from_slot",
-          "why": "input_from_slot, the owner: path_report_input and dm_report_input call it"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "Both window inputs start from one copy of a report slot's fields. A window file that read a slot field itself would be a second copy. AppState writes the slot, which this pattern leaves alone."
-    },
-    {
       "question": "Where does a right-aligned item start?",
       "owner": "place_control_at_right_edge in src/ui/widgets.h",
       "owner_file": "src/ui/widgets.h",
@@ -1579,9 +1359,9 @@
     },
     {
       "question": "How tall is a small table that shows its header and every row?",
-      "owner": "table_outer_height in src/ui/column_widths.cpp",
+      "owner": "begin_small_table in src/ui/column_widths.cpp",
       "owner_file": "src/ui/column_widths.cpp",
-      "owner_symbol": "table_outer_height",
+      "owner_symbol": "begin_small_table",
       "date": "2026-10-10",
       "decision": "derive-once review of cw-t5 (the height was worked out once per tab file)",
       "added_by": "cw-t5-review",
@@ -1601,32 +1381,6 @@
         "src"
       ],
       "note": "The row height of a table is a line plus the cell padding above and below. A table that sizes itself to its rows asks the owner."
-    },
-    {
-      "question": "How does a small table that shows all its rows begin?",
-      "owner": "begin_small_table in src/ui/column_widths.cpp",
-      "owner_file": "src/ui/column_widths.cpp",
-      "owner_symbol": "begin_small_table",
-      "date": "2026-10-10",
-      "decision": "derive-once review of cw-w2 (the Paths, Dynamics and Stars tables each ran the frame)",
-      "added_by": "cw-w2-review",
-      "pattern": "\\btable_outer_height\\(",
-      "anchor": "table_outer_height(",
-      "owner_files": [
-        "src/ui/column_widths.cpp",
-        "src/ui/column_widths.h"
-      ],
-      "must_match": [
-        "ImVec2(0.0f, table_outer_height(rows.size(), layout, room)),",
-        "ImVec2(0.0f, table_outer_height(a.backends.size(), layout, room, heights)),"
-      ],
-      "must_not_match": [
-        "if (!begin_small_table(id, ImGuiTableFlags_RowBg, specs, rows.size(),"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A small table whose rows are all at hand runs the same frame every time: measure, read the room, place, open at its height, set the columns up, apply. Only begin_small_table asks for the height; a table that does it by hand is running that frame a second time. The Library and the report tables keep a cache and size themselves."
     },
     {
       "question": "How much room does ImGui add around each column?",
@@ -1652,37 +1406,6 @@
         "src"
       ],
       "note": "ImGui adds its cell padding on both sides of every column. The rule adds it for the whole table (table_room's spacing) and for a few columns (first_columns_min_width); a window that adds it itself is working out the same sum from the same style number."
-    },
-    {
-      "question": "What text does a backend table cell show?",
-      "owner": "backend_cell in src/ui/paths_tab.cpp",
-      "owner_file": "src/ui/paths_tab.cpp",
-      "owner_symbol": "backend_cell",
-      "date": "2026-10-10",
-      "decision": "derive-once review of cw-w2 (the cell text was read in two places)",
-      "added_by": "cw-w2-review",
-      "pattern": "\\brow\\.(timing|chord|points|rating)\\b",
-      "anchor": "row.",
-      "must_match": [
-        "ImGui::TextUnformatted(row.timing.c_str());",
-        "ImGui::TextUnformatted(row.rating.c_str());",
-        "ImGui::CalcTextSize(row.rating.c_str(), nullptr, false, layout.widths[kRatingColumn]).y);"
-      ],
-      "must_not_match": [
-        "ImGui::TextUnformatted(backend_cell(row, 0).c_str());",
-        "ImGui::TextUnformatted(backend_cell(row, kRatingColumn).c_str());"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/paths_tab.cpp",
-          "name": "backend_cell",
-          "why": "backend_cell, the owner: the cells and the width measure call it"
-        }
-      ],
-      "scope": [
-        "src/ui/paths_tab.cpp"
-      ],
-      "note": "The backend table's cells and its column widths both read a row's text for a column, so a cell draws backend_cell and never the row's fields. Only the tab's file is scanned: path_view.cpp builds the rows and sets those fields."
     },
     {
       "question": "Who turns a library file the startup open set aside into the sentence the app shows?",
@@ -1978,8 +1701,8 @@
           "why": "P4: finder_for, a Stage Tour song is read from the install"
         },
         {
-          "file": "src/ui/preview_controller.h",
-          "name": "PreviewSongKey::game",
+          "file": "src/ui/preview_song_key.h",
+          "name": "PreviewSongKey::game_",
           "why": "P4: the Preview song key's game, which finder_for reads"
         }
       ],
