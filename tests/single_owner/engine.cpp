@@ -1,6 +1,7 @@
 // The single-owner row scan's engine; engine.h says what each part answers.
 // The walk's folders come from tests/source_tree.h (walk_visits); nothing
-// here reads the repo root.
+// here reads the repo root. Which named place holds a line is the precheck's
+// finder (tools/precheck/definitions.h).
 #include "engine.h"
 
 #include <algorithm>
@@ -13,6 +14,8 @@
 
 #include "../source_tree.h"
 #include "core/strutil.h"
+#include "precheck/definitions.h"
+#include "precheck/views.h"
 
 namespace fs = std::filesystem;
 
@@ -90,10 +93,15 @@ OwnerRule parse_rule(const json& row, const std::string& rules_file, size_t inde
         OwnerRule r;
         r.question = required_string(row, "question", where);
         where = rules_file + ": \"" + r.question + "\"";
+        // A row names its owner's places, never copies of their lines.
+        if (row.contains("owner_lines"))
+            throw std::runtime_error(where +
+                                     ": \"owner_lines\" is no longer read: name the places that may answer "
+                                     "in \"owner_names\" (file, name, why)");
         check_keys(row,
                    {"question", "owner", "owner_file", "owner_symbol", "date", "decision",
                     "added_by", "pattern", "calls_owner", "owner_files", "exempt", "must_match",
-                    "must_not_match", "owner_lines", "scope", "function_file", "function",
+                    "must_not_match", "owner_names", "scope", "function_file", "function",
                     "scan_comments", "note", "language", "anchor"},
                    where);
         r.owner = required_string(row, "owner", where);
@@ -114,12 +122,11 @@ OwnerRule parse_rule(const json& row, const std::string& rules_file, size_t inde
             }
         r.must_match = optional_strings(row, "must_match");
         r.must_not_match = optional_strings(row, "must_not_match");
-        if (row.contains("owner_lines"))
-            for (const json& o : row.at("owner_lines")) {
-                const std::string w = where + ": owner_lines";
-                check_keys(o, {"file", "line_text", "why"}, w);
-                r.owner_lines.push_back({required_string(o, "file", w),
-                                         required_string(o, "line_text", w),
+        if (row.contains("owner_names"))
+            for (const json& o : row.at("owner_names")) {
+                const std::string w = where + ": owner_names";
+                check_keys(o, {"file", "name", "why"}, w);
+                r.owner_names.push_back({required_string(o, "file", w), required_string(o, "name", w),
                                          required_string(o, "why", w)});
             }
         r.scope = optional_strings(row, "scope");
@@ -322,15 +329,8 @@ bool walk_reads_for(const OwnerRule& r, const std::string& rel) {
     return lang && (*lang == codelex::Lang::Python) == (r.language == "py");
 }
 
-// Owner lines first, so an owner line is used before a baseline entry with
-// the same text.
-std::vector<ListedLine> listed_lines(const std::vector<OwnerRule>& rules,
-                                     const std::vector<KnownCopy>& copies) {
+std::vector<ListedLine> listed_lines(const std::vector<KnownCopy>& copies) {
     std::vector<ListedLine> out;
-    for (const OwnerRule& r : rules)
-        for (const OwnerLine& o : r.owner_lines)
-            out.push_back({r.question, o.file, o.line_text,
-                           "owner line no longer matches (update it)", r.rules_file});
     for (const KnownCopy& k : copies)
         out.push_back({k.question, k.file, k.line_text,
                        "baseline entry no longer matches (remove it)"});
@@ -338,17 +338,85 @@ std::vector<ListedLine> listed_lines(const std::vector<OwnerRule>& rules,
 }
 
 ScanState start_scan(const std::vector<CompiledRule>& compiled, const std::vector<ListedLine>& listed) {
-    return {compiled, listed, std::vector<bool>(listed.size(), false),
-            std::vector<int>(compiled.size(), 0)};
+    ScanState s{compiled, listed, std::vector<bool>(listed.size(), false),
+                std::vector<int>(compiled.size(), 0), {}};
+    for (const CompiledRule& c : compiled) s.names_found.push_back(std::vector<int>(c.rule->owner_names.size(), 0));
+    return s;
 }
+
+std::vector<std::string> missing_names(const ScanState& s) {
+    std::vector<std::string> out;
+    for (size_t ci = 0; ci < s.compiled.size(); ++ci) {
+        const OwnerRule& r = *s.compiled[ci].rule;
+        for (size_t k = 0; k < r.owner_names.size(); ++k)
+            if (s.names_found[ci][k] == 0)
+                out.push_back(r.rules_file + ": \"" + r.question + "\": owner name \"" + r.owner_names[k].name +
+                              "\" is not a named place in " + r.owner_names[k].file +
+                              ": name the place that answers now");
+    }
+    return out;
+}
+
+namespace {
+
+// The owner name, into r.owner_names, whose place in `rel` holds line `line`,
+// or nothing. A place holds every line from its head to its end, so a line in
+// a lambda inside a named function sits in that function too, so each name is
+// asked on its own (place_named_at) rather than through the innermost place.
+std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places, const OwnerRule& r,
+                                    const std::string& rel, int line) {
+    for (size_t k = 0; k < r.owner_names.size(); ++k)
+        if (r.owner_names[k].file == rel && precheck::place_named_at(places, r.owner_names[k].name, line))
+            return k;
+    return std::nullopt;
+}
+
+}  // namespace
 
 void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, const HitSink& sink) {
     const std::string sub = rel.substr(0, rel.find('/'));  // the top folder
-    std::string line;
-    int lineno = 0;
-    std::vector<bool> in_function(s.compiled.size(), false);
-    while (std::getline(in, line)) {
-        ++lineno;
+    std::vector<std::string> lines;
+    std::string text;
+    for (std::string line; std::getline(in, line);) {
+        text += line + "\n";
+        lines.push_back(std::move(line));
+    }
+
+    // The file's named places, found only when a row names a place in it or
+    // is limited to a function in it.
+    bool wants_places = false;
+    for (const CompiledRule& c : s.compiled) {
+        wants_places = wants_places || (!c.rule->function.empty() && c.rule->function_file == rel);
+        for (const OwnerName& n : c.rule->owner_names) wants_places = wants_places || n.file == rel;
+    }
+    std::vector<precheck::NamedPlace> places;
+    if (wants_places && !py) places = precheck::named_places(precheck::make_view(text, precheck::view_lang(rel)));
+
+    // Which owner names this file holds, and the lines of each function a
+    // function-limited row covers here: every function that holds a line
+    // naming it.
+    std::vector<std::vector<std::pair<int, int>>> function_spans(s.compiled.size());
+    for (size_t ci = 0; ci < s.compiled.size(); ++ci) {
+        const OwnerRule& rule = *s.compiled[ci].rule;
+        for (size_t k = 0; k < rule.owner_names.size(); ++k)
+            if (rule.owner_names[k].file == rel)
+                for (const precheck::NamedPlace& p : places)
+                    if (p.name == rule.owner_names[k].name) ++s.names_found[ci][k];
+        if (rule.function.empty() || rule.function_file != rel) continue;
+        std::vector<const precheck::NamedPlace*> held;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (lines[i].find(rule.function) == std::string::npos) continue;
+            const precheck::NamedPlace* p =
+                precheck::place_at(places, static_cast<int>(i) + 1, precheck::PlaceKind::Function);
+            if (p && std::find(held.begin(), held.end(), p) == held.end()) held.push_back(p);
+        }
+        for (const precheck::NamedPlace* p : held) function_spans[ci].push_back({p->line, p->last_line});
+        s.functions_found[ci] += static_cast<int>(held.size());
+    }
+
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const int lineno = static_cast<int>(i) + 1;
+        const std::string& line = lines[i];
         const std::string t = hydra::trim(line);
         if (t.empty()) continue;
         const bool comment = skipped_comment_line(t, py ? codelex::Lang::Python : codelex::Lang::Cpp);
@@ -360,21 +428,21 @@ void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, 
             if (comment && !rule.scan_comments) continue;
             if (!rule.function.empty()) {
                 if (rel != rule.function_file) continue;
-                if (!in_function[ci] && line.find(rule.function) != std::string::npos) {
-                    in_function[ci] = true;
-                    ++s.functions_found[ci];
-                }
-                if (!in_function[ci]) continue;
-                if (line == "}") in_function[ci] = false;
+                bool inside = false;
+                for (const auto& [first, last] : function_spans[ci])
+                    inside = inside || (first <= lineno && lineno <= last);
+                if (!inside) continue;
             }
             bool skip = false;
             for (const std::string& o : rule.owner_files) skip = skip || rel == o;
             for (const Exempt& x : rule.exempt) skip = skip || rel == x.file;
             if (skip || !flags_line(c, line)) continue;
-            size_t taken_index = 0;
-            const Take take = take_listed_line(s.listed, s.used, rule.question, rel, t, &taken_index);
-            RowHit hit{ci, lineno, t, take, std::nullopt};
-            if (take == Take::taken) hit.listed_index = taken_index;
+            RowHit hit{ci, lineno, t, owner_name_at(places, rule, rel, lineno), Take::unlisted, std::nullopt};
+            if (!hit.owner_name) {
+                size_t taken_index = 0;
+                hit.take = take_listed_line(s.listed, s.used, rule.question, rel, t, &taken_index);
+                if (hit.take == Take::taken) hit.listed_index = taken_index;
+            }
             sink(hit);
         }
     }

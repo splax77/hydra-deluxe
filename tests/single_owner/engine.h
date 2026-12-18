@@ -127,27 +127,37 @@ bool walk_reads_for(const OwnerRule& r, const std::string& rel);
 
 // ---- Scanning a file ----
 
-// The lines a scan accepts by their exact text: every row's owner lines,
-// then every baseline copy.
-std::vector<ListedLine> listed_lines(const std::vector<OwnerRule>& rules,
-                                     const std::vector<KnownCopy>& copies);
+// The lines a scan accepts by their exact text: every baseline copy.
+std::vector<ListedLine> listed_lines(const std::vector<KnownCopy>& copies);
 
 // What the row scan carries from one file to the next.
 struct ScanState {
     const std::vector<CompiledRule>& compiled;
     const std::vector<ListedLine>& listed;
     std::vector<bool> used;            // which listed entries a line took
-    std::vector<int> functions_found;  // per compiled row
+    std::vector<int> functions_found;  // per compiled row: the functions its `function` line sits in
+    // Per compiled row, per owner name: how many places of that name the
+    // scanned files held in the name's file.
+    std::vector<std::vector<int>> names_found;
 };
 
 ScanState start_scan(const std::vector<CompiledRule>& compiled, const std::vector<ListedLine>& listed);
 
+// One failure per owner name of a compiled row that no file the scan read
+// held: a renamed or deleted place, or one whose file moved or is gone. Each
+// names the row's rules file. Read it after every file is scanned.
+std::vector<std::string> missing_names(const ScanState& s);
+
 // One flagged line: a line that answers a row's question without calling its
-// owner, and what the listed lines said about it.
+// owner, and what the row's owner names and the listed lines said about it.
 struct RowHit {
     size_t rule_index;  // into ScanState::compiled
     int line;           // 1-based
     std::string text;   // the line, trimmed
+    // The owner name, into the row's owner_names, whose place holds the line.
+    // Set means the line passes, and no listed line is used up for it.
+    std::optional<size_t> owner_name;
+    // What the listed lines said; unlisted when owner_name is set.
     Take take;
     // The listed entry it took, into ScanState::listed, when take is taken.
     std::optional<size_t> listed_index;
@@ -156,8 +166,9 @@ struct RowHit {
 using HitSink = std::function<void(const RowHit&)>;
 
 // The row scan of one file: `rel` is its repo-relative path, `py` says it is
-// Python, `in` reads its text. Every flagged line goes to `sink`, taken or
-// not.
+// Python, `in` reads its text. Every flagged line goes to `sink`, passing or
+// not. Where a line sits is precheck::named_places's answer on C++ text; a
+// Python file holds no named places.
 void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, const HitSink& sink);
 
 }  // namespace single_owner

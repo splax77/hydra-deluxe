@@ -52,30 +52,34 @@ struct RowFixture {
     void git(const std::vector<std::string>& args) const { precheck_fixture::fixture_git(dir, args); }
     void commit(const std::string& message) const { precheck_fixture::commit_all(dir, message); }
 
-    // main: three rows, one owner line for a line nobody has written yet.
-    // feature: a new owner line, a new row, a baseline entry, and the
-    // planted lines.
+    // main: three rows, one owner name for the function old_place.
+    // feature: a new owner name, a new row, a baseline entry, and the
+    // planted lines, with old_place's line reformatted.
     RowFixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         git({"init", "-q", "-b", "main"});
         json a = planted_row(kQA, "src/core/ticks.h", "ticks_between\\(");
         a["calls_owner"] = "chart_ticks::";
-        a["owner_lines"] = json::array(
-            {{{"file", "src/feature.cpp"}, {"line_text", "int q = ticks_between(x, y);"}, {"why", "old"}}});
+        a["owner_names"] = json::array({{{"file", "src/feature.cpp"}, {"name", "old_place"}, {"why", "old"}}});
         json b = planted_row(kQB, "src/core/planted.h", "planted_value\\(");
         b["scope"] = json::array({"tests"});
         json e = planted_row(kQE, "tests/source_tree.h", "walk_planted_tree\\(");
         e["scope"] = json::array({"tests"});
         json rules = {{"rules", json::array({a, b, e})}};
         put("tests/single_owner/rules/planted.json", rules.dump(2) + "\n");
-        put("src/feature.cpp", "int base_line = 0;\n");
+        put("src/feature.cpp",
+            "int base_line = 0;\n"
+            "int old_place(int x, int y) {\n"
+            "    int q = ticks_between(x, y);\n"
+            "    return q;\n"
+            "}\n");
         put("tests/test_x.cpp", "int z = planted_value(9);\n");
         commit("main1");
 
         git({"checkout", "-q", "-b", "feature"});
-        rules["rules"][0]["owner_lines"].push_back(
-            {{"file", "src/feature.cpp"}, {"line_text", "int k = ticks_between(c, d);"}, {"why", "the planted owner"}});
+        rules["rules"][0]["owner_names"].push_back(
+            {{"file", "src/feature.cpp"}, {"name", "new_place"}, {"why", "the planted owner"}});
         json c = planted_row(kQC, "tests/fixture_util.h", "make_planted_chart\\(");
         c["scope"] = json::array({"tests"});
         rules["rules"].push_back(c);
@@ -86,13 +90,22 @@ struct RowFixture {
                      {"date", "2026-10-24"},     {"added_by", "PCX-2"},
                      {"remove_by", "2026-10-24"}};
         put("tests/single_owner/baseline.json", json{{"known_copies", json::array({copy})}}.dump(2) + "\n");
+        // Line 6 sits in new_place, which this range names; lines 10 and
+        // 11 are old_place's line, reformatted over two lines.
         put("src/feature.cpp",
             "int base_line = 0;\n"
             "int g = ticks_between(a, b);\n"
             "int h = chart_ticks::ticks_between(a, b);\n"
             "// int c = ticks_between(a, b);\n"
-            "int k = ticks_between(c, d);\n"
-            "int q = ticks_between(x, y);\n");
+            "int new_place(int c, int d) {\n"
+            "    int k = ticks_between(c, d);\n"
+            "    return k;\n"
+            "}\n"
+            "int old_place(int x, int y) {\n"
+            "    int q = ticks_between(x,\n"
+            "                          y);\n"
+            "    return q;\n"
+            "}\n");
         put("tests/test_x.cpp",
             "int z = planted_value(9);\n"
             "int v = planted_value(3);\n"
@@ -117,8 +130,8 @@ struct RowRun {
     std::vector<std::vector<std::string>> per_check;
 };
 
-RowRun rows_of(const RowFixture& fx, const std::string& spelling, bool whole, const std::string& rules_at) {
-    Repo repo(fx.dir);
+RowRun rows_of(const std::string& dir, const std::string& spelling, bool whole, const std::string& rules_at) {
+    Repo repo(dir);
     const Range range = resolve_range(repo, spelling, whole, rules_at);
     const std::vector<std::string> files = all_files(repo, range.tip);
     const AddedLines added = whole ? AddedLines::whole(files) : AddedLines::from_diff(repo, range.base, range.tip);
@@ -142,6 +155,10 @@ RowRun rows_of(const RowFixture& fx, const std::string& spelling, bool whole, co
     print_rule_warnings(ctx);
     r.printed = out.str();
     return r;
+}
+
+RowRun rows_of(const RowFixture& fx, const std::string& spelling, bool whole, const std::string& rules_at) {
+    return rows_of(fx.dir, spelling, whole, rules_at);
 }
 
 std::vector<std::string> lines_of(const std::vector<RowItem>& items) {
@@ -184,10 +201,12 @@ TEST_CASE("precheck rows: the kinds and the notes on a range") {
     RowFixture fx;
     const RowRun r = rows_of(fx, "main...feature", false, "");
     CHECK(r.printed.empty());
+    // Promise M6: the line in the place this range named is reported with
+    // the name's reason; old_place's reformatted line reports nothing.
     CHECK(lines_of(r.items) == std::vector<std::string>{
               "A src/feature.cpp:2 " + kWhyA,
-              "A src/feature.cpp:5 " + kWhyA +
-                  " (this range lists it as an owner line: \"the planted owner\"; check that reason)",
+              "A src/feature.cpp:6 " + kWhyA +
+                  " (this range names new_place as an owner place: \"the planted owner\"; check that reason)",
               "B tests/test_x.cpp:2 " + kWhyB,
               "B tests/test_x.cpp:4 " + kWhyB + " (" + known_copy_note("FIX-1") + "; this range added that entry)",
               "B tests/test_x.cpp:5 " + kWhyB + " (a second copy of a listed line; each entry covers one line)",
@@ -211,11 +230,12 @@ TEST_CASE("precheck rows: the kinds and the notes on a range") {
 TEST_CASE("precheck rows: the rows read at another commit add nothing") {
     RowFixture fx;
     const RowRun r = rows_of(fx, "main...feature", false, "main");
-    // main's rows have no new owner line, no baseline and no chart row, so
-    // the owner line reads as a plain hit and the copies as plain hits.
+    // main's rows have no new owner name, no baseline and no chart row, so
+    // the line in new_place reads as a plain hit and the copies as plain
+    // hits; old_place's line still passes.
     CHECK(lines_of(r.items) == std::vector<std::string>{
               "A src/feature.cpp:2 " + kWhyA,
-              "A src/feature.cpp:5 " + kWhyA,
+              "A src/feature.cpp:6 " + kWhyA,
               "B tests/test_x.cpp:2 " + kWhyB,
               "B tests/test_x.cpp:4 " + kWhyB,
               "B tests/test_x.cpp:5 " + kWhyB,
@@ -229,10 +249,11 @@ TEST_CASE("precheck rows: the whole tree counts every line and every entry as ad
     const RowRun r = rows_of(fx, "feature", true, "");
     const std::vector<std::string> got = lines_of(r.items);
     CHECK(std::count(got.begin(), got.end(), "B tests/test_x.cpp:1 " + kWhyB) == 1);
-    // main's owner line counts as written too, so its line prints with the note.
+    // main's owner name counts as written too, so its place's line prints
+    // with the note.
     CHECK(std::count(got.begin(), got.end(),
-                     "A src/feature.cpp:6 " + kWhyA +
-                         " (this range lists it as an owner line: \"old\"; check that reason)") == 1);
+                     "A src/feature.cpp:10 " + kWhyA +
+                         " (this range names old_place as an owner place: \"old\"; check that reason)") == 1);
     // Every row the fixture wrote is added, each once.
     std::vector<std::string> questions;
     for (const AddedRow& a : r.added) questions.push_back(a.rule.question);
@@ -280,13 +301,44 @@ TEST_CASE("precheck rows: each hit reaches the check its file and the row's owne
     CHECK(r.per_check[0] == std::vector<std::string>{"tests/test_x.cpp:6"});
     // Check 2: production code's hits, and a test file's hits on rows
     // production code owns.
-    CHECK(r.per_check[1] == std::vector<std::string>{"src/feature.cpp:2", "src/feature.cpp:5", "tests/test_x.cpp:2",
+    CHECK(r.per_check[1] == std::vector<std::string>{"src/feature.cpp:2", "src/feature.cpp:6", "tests/test_x.cpp:2",
                                                      "tests/test_x.cpp:4", "tests/test_x.cpp:5"});
     // Check 4: a test file's hit on a row the source-tree reader owns.
     CHECK(r.per_check[3] == std::vector<std::string>{"tests/test_x.cpp:3"});
     // No other check takes a row hit.
     for (size_t n = 0; n < r.per_check.size(); ++n)
         if (n != 0 && n != 1 && n != 3) CHECK(r.per_check[n].empty());
+}
+
+// A check run from a worktree, not the main checkout, is normal work: the
+// rows, the owner names and the files all come from git at the range's
+// revisions, so the answer is the same from either folder.
+TEST_CASE("precheck rows: a worktree of the repo gives the main checkout's answer") {
+    RowFixture fx;
+    const std::string wt = testtemp::empty_dir("precheck_rows_wt");
+    fx.git({"worktree", "add", "-q", "--detach", wt, "feature"});
+    for (const bool whole : {false, true}) {
+        INFO((whole ? "whole tree" : "main...feature"));
+        const std::string spelling = whole ? "feature" : "main...feature";
+        const RowRun main_run = rows_of(fx.dir, spelling, whole, "");
+        const RowRun wt_run = rows_of(wt, spelling, whole, "");
+        // The main checkout's answer holds the owner-name note, so the
+        // comparison covers a line that passes by name.
+        const std::vector<std::string> main_lines = lines_of(main_run.items);
+        CHECK(std::any_of(main_lines.begin(), main_lines.end(), [](const std::string& l) {
+            return l.find("as an owner place") != std::string::npos;
+        }));
+        CHECK(lines_of(wt_run.items) == main_lines);
+        CHECK(wt_run.per_check == main_run.per_check);
+        CHECK(wt_run.printed == main_run.printed);
+        REQUIRE(wt_run.added.size() == main_run.added.size());
+        for (size_t i = 0; i < wt_run.added.size(); ++i) {
+            CHECK(wt_run.added[i].rule.question == main_run.added[i].rule.question);
+            CHECK(wt_run.added[i].file == main_run.added[i].file);
+            CHECK(wt_run.added[i].line == main_run.added[i].line);
+        }
+    }
+    testtemp::remove_dir(wt);
 }
 
 TEST_CASE("precheck rows: the owner's spelling and where tests sit do not change the kind") {

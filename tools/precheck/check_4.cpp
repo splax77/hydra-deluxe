@@ -87,8 +87,8 @@ void run_check_4_spellings(Context& ctx, const Check4Rows& rows) {
             ctx.items.add("E", r.file, r.line,
                           "scan row \"" + r.rule.question + "\" exempts variable names inside its pattern (" +
                               m.str(0) + "...)",
-                          "an exemption in the pattern applies in every file; list the allowed lines as owner lines "
-                          "with their reason");
+                          "an exemption in the pattern applies in every file; name the places that may answer as "
+                          "owner names with their reason");
     }
 }
 

@@ -149,6 +149,31 @@ const std::regex& namespace_head() {
 
 size_t first_of_braces(const std::string& code, size_t from) { return code.find_first_of(";{}", from); }
 
+// Calls found(start, open, name, params) for each named lambda in `code`:
+// `start` is where its match begins, `open` its "{". The one lambda reader;
+// definitions() and named_places() both take their lambdas from it.
+template <class Found>
+void each_named_lambda(const std::string& code, Found found) {
+    size_t next = 0;
+    for (size_t i = 0; i < code.size(); ++i) {
+        if (i < next || (code[i] != 'a' && code[i] != 'c')) continue;
+        if (i > 0 && word_char(code[i - 1])) continue;
+        if (code.compare(i, 4, "auto") != 0 && code.compare(i, 5, "const") != 0) continue;
+        const size_t lb = code.find_first_of("[;{}", i);
+        if (lb == std::string::npos || code[lb] != '[') continue;
+        const size_t rb = code.find(']', lb + 1);
+        if (rb == std::string::npos) continue;
+        const size_t q = first_of_braces(code, rb + 1);
+        if (q == std::string::npos || code[q] != '{') continue;
+        std::smatch m;
+        const auto b = code.begin() + static_cast<std::ptrdiff_t>(i);
+        const auto e = code.begin() + static_cast<std::ptrdiff_t>(q + 1);
+        if (!std::regex_match(b, e, m, lambda_head())) continue;
+        found(i, q, m[1].str(), m[2].str());
+        next = q + 1;
+    }
+}
+
 }  // namespace
 
 const char* const kDoctestAssertPattern =
@@ -251,29 +276,470 @@ std::vector<Definition> definitions(const View& view, const Braces& braces, cons
     }
 
     // Named lambdas: a match starts at a word "auto" or "const" anywhere.
-    next = 0;
-    for (size_t i = 0; i < code.size(); ++i) {
-        if (i < next || (code[i] != 'a' && code[i] != 'c')) continue;
-        if (i > 0 && word_char(code[i - 1])) continue;
-        if (code.compare(i, 4, "auto") != 0 && code.compare(i, 5, "const") != 0) continue;
-        const size_t lb = code.find_first_of("[;{}", i);
-        if (lb == std::string::npos || code[lb] != '[') continue;
-        const size_t rb = code.find(']', lb + 1);
-        if (rb == std::string::npos) continue;
-        const size_t q = first_of_braces(code, rb + 1);
-        if (q == std::string::npos || code[q] != '{') continue;
-        std::smatch m;
-        const auto b = code.begin() + static_cast<std::ptrdiff_t>(i);
-        const auto e = code.begin() + static_cast<std::ptrdiff_t>(q + 1);
-        if (!std::regex_match(b, e, m, lambda_head())) continue;
-        add(i, q, "", m[1].str(), m[2].str(), true);
-        next = q + 1;
-    }
+    each_named_lambda(code, [&](size_t start, size_t open, const std::string& name, const std::string& params) {
+        add(start, open, "", name, params, true);
+    });
     return defs;
 }
 
 std::vector<Definition> definitions(const View& view, const std::string& file, bool names_only) {
     return definitions(view, Braces(view.code), file, names_only);
+}
+
+std::vector<std::string> head_tokens(const std::string& t) {
+    static const char* const kPairs[] = {"::", "->", "&&", "==", "!=", "<=", ">="};
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (i < t.size()) {
+        if (is_ascii_space(t[i])) {
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        if (word_char(t[i])) {
+            while (j < t.size() && word_char(t[j])) ++j;
+        } else {
+            for (const char* p : kPairs)
+                if (t.compare(i, 2, p) == 0) j = i + 2;
+        }
+        out.push_back(t.substr(i, j - i));
+        i = j;
+    }
+    return out;
+}
+
+bool is_ident(const std::string& tok) { return !tok.empty() && ident_start(tok[0]) && !is_cpp_keyword(tok); }
+
+namespace {
+
+using hydra::trim;
+
+// The text before a "{" or ";" with what never names it removed:
+// preprocessor lines, access labels, attributes and any leading
+// template<...> heads.
+std::string strip_head(const std::string& raw) {
+    std::string t;
+    size_t i = 0;
+    while (i <= raw.size()) {
+        size_t nl = raw.find('\n', i);
+        if (nl == std::string::npos) nl = raw.size();
+        const std::string line = raw.substr(i, nl - i);
+        if (trim(line).rfind('#', 0) != 0) t += line + ' ';
+        i = nl + 1;
+    }
+    static const std::regex labels(R"(\b(?:public|private|protected)\s*:(?!:))");
+    t = std::regex_replace(t, labels, " ");
+    for (size_t a = t.find("[["); a != std::string::npos; a = t.find("[[")) {
+        const size_t z = t.find("]]", a + 2);
+        if (z == std::string::npos) break;
+        t.erase(a, z + 2 - a);
+    }
+    t = trim(t);
+    while (t.rfind("template", 0) == 0 && (t.size() == 8 || !word_char(t[8]))) {
+        const size_t lt = t.find('<');
+        if (lt == std::string::npos) break;
+        int depth = 0;
+        size_t k = lt;
+        for (; k < t.size(); ++k) {
+            if (t[k] == '<') ++depth;
+            if (t[k] == '>' && --depth == 0) break;
+        }
+        if (k >= t.size()) break;
+        t = trim(t.substr(k + 1));
+    }
+    return t;
+}
+
+// The index of the ")" that closes the "(" at `open`, or npos.
+size_t close_paren(const std::vector<std::string>& toks, size_t open) {
+    int depth = 0;
+    for (size_t k = open; k < toks.size(); ++k) {
+        if (toks[k] == "(") ++depth;
+        if (toks[k] == ")" && --depth == 0) return k;
+    }
+    return std::string::npos;
+}
+
+// class/struct/union/enum, then the type's name: the last word before a
+// base list's ":" (or the end), skipping template arguments, alignas(...)
+// and "final". A "(" outside those means a function returning the type.
+bool read_type(const std::vector<std::string>& toks, Head& h) {
+    size_t k = 0;
+    while (k < toks.size() && (toks[k] == "typedef" || toks[k] == "friend")) ++k;
+    if (k >= toks.size()) return false;
+    const std::string& kw = toks[k];
+    if (kw != "class" && kw != "struct" && kw != "union" && kw != "enum") return false;
+    h.kind = kw == "enum" ? HeadKind::Enum : HeadKind::Type;
+    ++k;
+    if (h.kind == HeadKind::Enum && k < toks.size() && (toks[k] == "class" || toks[k] == "struct")) ++k;
+    std::string name;
+    for (; k < toks.size(); ++k) {
+        const std::string& t = toks[k];
+        if (t == ":") break;
+        if (t == "alignas" && k + 1 < toks.size() && toks[k + 1] == "(") {
+            k = close_paren(toks, k + 1);
+            if (k == std::string::npos) return false;
+            continue;
+        }
+        if (t == "<") {
+            int depth = 0;
+            for (; k < toks.size(); ++k) {
+                if (toks[k] == "<") ++depth;
+                if (toks[k] == ">" && --depth == 0) break;
+            }
+            continue;
+        }
+        if (t == "(") return false;
+        if (t != "final" && is_ident(t)) name = t;
+    }
+    h.name = name;
+    return true;
+}
+
+// A constant: const, constexpr or static before a name followed by "=" (a
+// declaration) or by the head's "{". Nothing before the name holds a "(".
+bool read_constant(const std::vector<std::string>& toks, bool head, Head& h) {
+    size_t end = toks.size();
+    int depth = 0;
+    for (size_t k = 0; k < toks.size(); ++k) {
+        if (toks[k] == "(" || toks[k] == "[") ++depth;
+        if (toks[k] == ")" || toks[k] == "]") --depth;
+        if (depth == 0 && toks[k] == "=") {
+            end = k;
+            break;
+        }
+    }
+    if (end == toks.size() && !head) return false;
+    if (end != toks.size() && head && end + 1 != toks.size()) return false;
+    bool marked = false;
+    for (size_t k = 0; k < end; ++k) {
+        if (toks[k] == "(") return false;
+        if (toks[k] == "const" || toks[k] == "constexpr" || toks[k] == "static") marked = true;
+    }
+    if (!marked) return false;
+    // A trailing array bound ("kTable[]", "kTable[3]") belongs to the name.
+    size_t last = end;
+    while (last > 0 && toks[last - 1] == "]") {
+        while (last > 0 && toks[last - 1] != "[") --last;
+        if (last > 0) --last;
+    }
+    if (last == 0 || !is_ident(toks[last - 1])) return false;
+    h.kind = HeadKind::Constant;
+    h.name = toks[last - 1];
+    return true;
+}
+
+// A function: a name, its "(...)", then only what may follow a signature
+// (cv and ref qualifiers, noexcept, override, final, a trailing return
+// type, a constructor's initialiser list, or a "= ..." specifier). The name
+// is the word before the first "(", so any Class:: before it is dropped;
+// a keyword there (if, for, while, switch, catch) is a statement's block.
+bool read_function(const std::vector<std::string>& toks, Head& h) {
+    size_t open = 0;
+    for (; open < toks.size(); ++open) {
+        const std::string& t = toks[open];
+        if (t == "(") break;
+        if (t == "=" || t == "." || t == "->") return false;
+    }
+    if (open == 0 || open >= toks.size() || !is_ident(toks[open - 1])) return false;
+    const size_t close = close_paren(toks, open);
+    if (close == std::string::npos) return false;
+    for (size_t k = close + 1; k < toks.size(); ++k) {
+        const std::string& t = toks[k];
+        // A trailing return type, an initialiser list, or a pure, defaulted
+        // or deleted function's "= ...": the rest is not read.
+        if (t == "->" || t == ":" || t == "=") break;
+        if (t == "noexcept" && k + 1 < toks.size() && toks[k + 1] == "(") {
+            k = close_paren(toks, k + 1);
+            if (k == std::string::npos) return false;
+            continue;
+        }
+        if (t != "const" && t != "volatile" && t != "noexcept" && t != "override" && t != "final" && t != "&" &&
+            t != "&&" && t != "mutable")
+            return false;
+    }
+    h.kind = HeadKind::Function;
+    h.name = toks[open - 1];
+    // The name as written: walk back over a destructor's "~" and each
+    // "Class::" (or "Class<...>::") before it.
+    h.qualified = h.name;
+    size_t j = open - 1;
+    if (j >= 1 && toks[j - 1] == "~") {
+        h.qualified = "~" + h.qualified;
+        --j;
+    }
+    while (j >= 2 && toks[j - 1] == "::") {
+        size_t k = j - 2;
+        if (toks[k] == ">") {
+            int depth = 0;
+            for (;; --k) {
+                if (toks[k] == ">") ++depth;
+                if (toks[k] == "<" && --depth == 0) break;
+                if (k == 0) return true;
+            }
+            if (k == 0) return true;
+            --k;
+        }
+        if (!is_ident(toks[k])) break;
+        h.qualified = toks[k] + "::" + h.qualified;
+        j = k;
+    }
+    return true;
+}
+
+}  // namespace
+
+Head classify(const std::string& raw, bool head) {
+    const std::string t = strip_head(raw);
+    Head h;
+    if (is_namespace_head(t)) {
+        h.kind = HeadKind::Namespace;
+        return h;
+    }
+    const std::vector<std::string> toks = head_tokens(t);
+    if (read_type(toks, h) || read_constant(toks, head, h) || read_function(toks, h)) return h;
+    return Head{};
+}
+
+size_t head_start(const std::string& code, const Braces& braces, size_t at) {
+    size_t end = at;
+    for (;;) {
+        const size_t prev = end == 0 ? std::string::npos : code.find_last_of(";{}", end - 1);
+        if (prev == std::string::npos) return 0;
+        if (code[prev] == '}') {
+            const std::string after = trim(code.substr(prev + 1, end - prev - 1));
+            const size_t open = braces.innermost(prev);
+            if (open != Braces::kTop && (after.empty() || after[0] == ',' || after[0] == ')')) {
+                end = open;
+                continue;
+            }
+        }
+        return prev + 1;
+    }
+}
+
+bool is_test_case_macro(const std::string& name) {
+    static const std::unordered_set<std::string> set = {"TEST_CASE", "TEST_CASE_FIXTURE", "DOCTEST_TEST_CASE",
+                                                        "SCENARIO"};
+    return set.count(name) != 0;
+}
+
+namespace {
+
+// The doctest macro whose block holds test cases the way a namespace holds
+// functions.
+constexpr const char* kTestSuiteMacro = "TEST_SUITE";
+
+// The first byte of a place's head at or after `s` and before `limit`:
+// blanks, preprocessor lines and access labels skipped.
+size_t place_start(const std::string& code, size_t s, size_t limit) {
+    static const std::regex label(R"(^(?:public|private|protected)\s*:(?!:))");
+    for (;;) {
+        while (s < limit && is_ascii_space(code[s])) ++s;
+        if (s >= limit) return limit;
+        const size_t eol = std::min(code.find('\n', s), limit);
+        if (code[s] == '#') {
+            s = eol;
+            continue;
+        }
+        const std::string rest = code.substr(s, eol - s);
+        std::smatch m;
+        if (std::regex_search(rest, m, label)) {
+            s += static_cast<size_t>(m.length(0));
+            continue;
+        }
+        return s;
+    }
+}
+
+// A test case's title: the raw text inside the first string literal of its
+// head, which runs from `from` to `to`. Empty when the head holds none.
+std::string test_case_title(const View& view, size_t from, size_t to) {
+    const size_t q1 = view.code.find('"', from);
+    if (q1 == std::string::npos || q1 >= to) return "";
+    // The code view blanks a literal's inside, so the next quote closes it.
+    const size_t q2 = view.code.find('"', q1 + 1);
+    if (q2 == std::string::npos || q2 >= to) return "";
+    return view.raw.substr(q1 + 1, q2 - q1 - 1);
+}
+
+std::string member_name(const std::string& scope, const std::string& name) {
+    return scope.empty() ? name : scope + "::" + name;
+}
+
+class PlaceFinder {
+public:
+    PlaceFinder(const View& view, const Braces& braces) : view_(view), code_(view.code), braces_(braces) {}
+
+    std::vector<NamedPlace> run() {
+        declaring_[Braces::kTop] = "";
+        walk(Braces::kTop, "");
+        std::vector<NamedPlace> lambdas;
+        each_named_lambda(code_, [&](size_t start, size_t open, const std::string& name, const std::string&) {
+            lambda_opens_.insert(open);
+            if (is_cpp_keyword(name) || not_function_name(name)) return;
+            const std::optional<size_t> end = braces_.close(open, code_.size());
+            if (!end) return;
+            lambdas.push_back(place(PlaceKind::Lambda, name, place_start(code_, start, open), *end));
+        });
+        constants_ended_by_semicolon();
+        std::stable_sort(out_.begin(), out_.end(),
+                         [](const Found& a, const Found& b) { return a.order < b.order; });
+        std::vector<NamedPlace> places;
+        places.reserve(out_.size() + lambdas.size());
+        for (Found& f : out_) places.push_back(std::move(f.place));
+        for (NamedPlace& l : lambdas) places.push_back(std::move(l));
+        return places;
+    }
+
+private:
+    struct Found {
+        size_t order;  // the offset of the head's "{" or ";"
+        NamedPlace place;
+    };
+
+    const View& view_;
+    const std::string& code_;
+    const Braces& braces_;
+    std::vector<Found> out_;
+    // The blocks whose direct contents are declarations (the file's top
+    // level, namespaces, classes and test suites), each with the class scope
+    // its members are named in.
+    std::unordered_map<size_t, std::string> declaring_;
+    std::unordered_set<size_t> constant_starts_;
+    // The "{" of each block walk() read, with what its head declares, and
+    // of each named lambda.
+    std::unordered_map<size_t, HeadKind> walked_;
+    std::unordered_set<size_t> lambda_opens_;
+
+    // The first byte after `p` that is not a blank, or npos.
+    size_t next_code(size_t p) const {
+        while (p < code_.size() && is_ascii_space(code_[p])) ++p;
+        return p < code_.size() ? p : std::string::npos;
+    }
+
+    NamedPlace place(PlaceKind kind, const std::string& name, size_t first, size_t last) const {
+        NamedPlace p;
+        p.kind = kind;
+        p.name = name;
+        p.line = view_.line_of(first);
+        p.last_line = view_.line_of(last);
+        return p;
+    }
+
+    void walk(size_t parent, const std::string& scope) {
+        for (size_t open : braces_.children(parent)) {
+            const std::optional<size_t> end = braces_.close(open, code_.size());
+            // A braced group a later head reads through (head_start) is part
+            // of that head, not a block of its own.
+            if (end) {
+                const size_t after = next_code(*end + 1);
+                if (after != std::string::npos && (code_[after] == ',' || code_[after] == ')' || code_[after] == '{'))
+                    continue;
+            }
+            const size_t start = head_start(code_, braces_, open);
+            const Head h = classify(code_.substr(start, open - start), true);
+            const size_t first = place_start(code_, start, open);
+            walked_[open] = h.kind;
+            switch (h.kind) {
+            case HeadKind::Namespace:
+                declaring_[open] = scope;
+                walk(open, scope);
+                break;
+            case HeadKind::Type: {
+                const std::string inner = h.name.empty() ? scope : member_name(scope, h.name);
+                declaring_[open] = inner;
+                walk(open, inner);
+                break;
+            }
+            case HeadKind::Function:
+                if (h.name == kTestSuiteMacro) {
+                    declaring_[open] = scope;
+                    walk(open, scope);
+                } else if (!end) {
+                    break;
+                } else if (is_test_case_macro(h.name)) {
+                    const std::string title = test_case_title(view_, first, open);
+                    out_.push_back({open, place(PlaceKind::TestCase, title.empty() ? h.name : title, first, *end)});
+                } else {
+                    out_.push_back({open, place(PlaceKind::Function, member_name(scope, h.qualified), first, *end)});
+                }
+                break;
+            case HeadKind::Constant:
+                if (!end) break;
+                constant_starts_.insert(start);
+                out_.push_back({open, place(PlaceKind::Constant, member_name(scope, h.name), first, *end)});
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    // Constants whose declaration ends at a ";" in a declaring block; one
+    // already found by its "{" is not found again. A ";" just after the "}"
+    // of a namespace, class, enum, function or named lambda ends that block,
+    // not a constant.
+    void constants_ended_by_semicolon() {
+        for (size_t at = code_.find(';'); at != std::string::npos; at = code_.find(';', at + 1)) {
+            const auto ctx = declaring_.find(braces_.innermost(at));
+            if (ctx == declaring_.end()) continue;
+            size_t before = at;
+            while (before > 0 && is_ascii_space(code_[before - 1])) --before;
+            if (before > 0 && code_[--before] == '}') {
+                const size_t o = braces_.innermost(before);
+                const auto w = walked_.find(o);
+                if (lambda_opens_.count(o) ||
+                    (w != walked_.end() && w->second != HeadKind::Constant && w->second != HeadKind::Other))
+                    continue;
+            }
+            const size_t start = head_start(code_, braces_, at);
+            if (constant_starts_.count(start)) continue;
+            const Head h = classify(code_.substr(start, at - start), false);
+            if (h.kind != HeadKind::Constant) continue;
+            constant_starts_.insert(start);
+            out_.push_back({at, place(PlaceKind::Constant, member_name(ctx->second, h.name),
+                                      place_start(code_, start, at), at)});
+        }
+    }
+};
+
+}  // namespace
+
+std::vector<NamedPlace> named_places(const View& view, const Braces& braces) {
+    return PlaceFinder(view, braces).run();
+}
+
+std::vector<NamedPlace> named_places(const View& view) { return named_places(view, Braces(view.code)); }
+
+namespace {
+
+// The one span test behind place_at and place_named_at: the innermost place
+// holding `line`, of `kind` when given and called `name` when given.
+const NamedPlace* innermost_place(const std::vector<NamedPlace>& places, int line, const PlaceKind* kind,
+                                  const std::string* name) {
+    const NamedPlace* best = nullptr;
+    for (const NamedPlace& p : places) {
+        if (line < p.line || line > p.last_line) continue;
+        if (kind && p.kind != *kind) continue;
+        if (name && p.name != *name) continue;
+        if (!best || p.last_line - p.line < best->last_line - best->line) best = &p;
+    }
+    return best;
+}
+
+}  // namespace
+
+const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line) {
+    return innermost_place(places, line, nullptr, nullptr);
+}
+
+const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line, PlaceKind kind) {
+    return innermost_place(places, line, &kind, nullptr);
+}
+
+const NamedPlace* place_named_at(const std::vector<NamedPlace>& places, const std::string& name, int line) {
+    return innermost_place(places, line, nullptr, &name);
 }
 
 }  // namespace precheck
