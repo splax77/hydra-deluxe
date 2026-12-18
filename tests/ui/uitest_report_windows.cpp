@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../doors/background_jobs_door.h"
+#include "../doors/report_slot_door.h"
 #include "../scoped_hook.h"
 #include "../wait_util.h"
 #include "imgui_internal.h"
@@ -1615,7 +1616,9 @@ void test_row_click(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const std::string title = quoted_title(h, 0);
     const hydra::store::ChartHash md5 = h.app->library_row_at(0).entry.md5;
-    auto selected_md5 = [&] { return h.app->selected ? h.app->selected->md5.text() : std::string(); };
+    auto selected_md5 = [&] {
+        return h.app->open_song_entry() ? h.app->open_song_entry()->md5.text() : std::string();
+    };
 
     // The chart stored under two chart modes; the report lists the second.
     const std::string mode_a = h.app->settings.chartmode_key();
@@ -1869,7 +1872,7 @@ void test_fresh_state(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->dm_window_ui != first_dm);
     // The report the first AppState held, landed as a build lands it.
     h.app->path_report.result = report;
-    h.app->path_report.last = ReportBuild::Ready;
+    h.app->path_report.mark_ready();
     h.app->show_path_report();
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1896,7 +1899,7 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(batch_search(ctx, quoted_title(h, 0)));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
-    IM_CHECK_NO_RET(!h.app->path_report.batch_finished.has_value());
+    IM_CHECK_NO_RET(!hydra::ui::ReportSlotTestDoor::batch_finished(h.app->path_report).has_value());
 
     // A batch that is stopped builds no report, so the one in memory stays,
     // out of date. The batch is stopped while its first chart is held at the
@@ -1915,7 +1918,7 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     }
     ctx->Yield(3);
     IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
-    IM_CHECK_RETV(h.app->path_report.batch_finished.has_value(), );
+    IM_CHECK_RETV(hydra::ui::ReportSlotTestDoor::batch_finished(h.app->path_report).has_value(), );
     if (ctx->IsError()) return;
     dismiss_done(ctx);
     if (ctx->IsError()) return;
@@ -1923,7 +1926,8 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     // Each strip sentence as its owner writes it for this report.
     namespace frame = hydra::ui::report_frame;
     const std::string library_line =
-        frame::out_of_date_text(ReportOutOfDate::Library, h.app->path_report.batch_finished);
+        frame::out_of_date_text(ReportOutOfDate::Library,
+                                hydra::ui::ReportSlotTestDoor::batch_finished(h.app->path_report));
     const std::string settings_line =
         frame::out_of_date_text(ReportOutOfDate::Settings, std::nullopt);
     h.app->show_path_report();

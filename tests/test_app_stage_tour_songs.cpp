@@ -232,7 +232,7 @@ TEST_CASE("app stage tour: Stage Tour's open reads the same library whichever mo
         CHECK(got.entry.md5 == want.entry.md5);
         CHECK(got.status == want.status);
         CHECK(got.bestpath == want.bestpath);
-        CHECK(got.summary == want.summary);
+        CHECK(got.same_summary(want));
     }
 }
 

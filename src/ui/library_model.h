@@ -109,7 +109,6 @@ struct LibraryRow {
     bool stale_build = false;             // why a Stale row is Stale (the store's
     bool stale_rules = false;             // RecordLookup); the tooltip names it
     std::string bestpath;                 // set when Ready
-    store::PathSummary summary;           // set when Ready
     // Set when CantAnalyze: the stored failure's kind and raw text
     // (store::RecordLookup). The Best path cell's hover words them through
     // app::stored_failure_text.
@@ -120,6 +119,21 @@ struct LibraryRow {
     // Whether `lookup` changes nothing the library shows, filters or sorts on:
     // the one list of the lookup's fields the library reads.
     bool shows_same_as(const store::RecordLookup& lookup) const;
+    // Whether this row and `other` hold the same stored summary.
+    bool same_summary(const LibraryRow& other) const;
+    // The Best path column's order between this row and `other`, before any
+    // tie-break: negative when this row sorts first, positive when `other`
+    // does, 0 when the column ties them. `ascending` is the column's
+    // direction (LibraryModel::set_sort).
+    int best_path_order(const LibraryRow& other, bool ascending) const;
+
+private:
+    // The stored best path's summary, set when Ready. Read through the
+    // members above and the two library_model.cpp functions named here.
+    store::PathSummary summary;
+    friend app::RowFacts facts_of(const LibraryRow& row);
+    friend bool apply_summary(LibraryRow& row, const store::RecordLookup& lookup);
+    friend struct LibraryRowTestDoor;
 };
 
 // The word for a record's status, such as "Analyzed". The status chips, the
@@ -164,14 +178,18 @@ const std::string& library_search_hint(bool songs_from_install);
 
 // Rows the current query matches, by status. The chips show these; the
 // selected chip never changes them. Every row counts under exactly one status
-// chip, so `all` is the sum of the others.
+// chip, so the All count is the sum of the others. Read the All count
+// through of(StatusChip::All); only LibraryModel's refilter counts it.
 struct ChipCounts {
-    size_t all = 0;
     size_t not_analyzed = 0;
     size_t stale = 0;
     size_t analyzed = 0;
     size_t cant_analyze = 0;
     size_t of(StatusChip chip) const;
+
+private:
+    friend class LibraryModel;
+    size_t all = 0;
 };
 
 class LibraryModel {

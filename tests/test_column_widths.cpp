@@ -16,6 +16,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // ImGuiTable, for the apply_column_widths tests
 
+#include "doors/column_spec_door.h"
 #include "headless_imgui_fixture.h"
 #include "app/dm_report_view.h"
 #include "app/path_report_view.h"
@@ -44,6 +45,9 @@ ColumnSpec text_spec(const std::string& header, int share) {
     return spec(header, true, 0.0f, share);
 }
 
+// The share a spec above was given.
+int share_in(const ColumnSpec& s) { return hydra::ui::ColumnSpecTestDoor::share(s); }
+
 // A table given as rows of cells.
 using Rows = std::vector<std::vector<std::string>>;
 CellText cells(const Rows& rows) {
@@ -70,13 +74,13 @@ constexpr std::size_t kBestPath = 4;
 
 // A kLibrarySpecs column's header in the pretend font, and its share.
 float header_px(std::size_t c) { return ten_px(kLibrarySpecs[c].header); }
-int share_of(std::size_t c) { return kLibrarySpecs[c].share; }
+int share_of(std::size_t c) { return share_in(kLibrarySpecs[c]); }
 
 // The shares of the kLibrarySpecs columns `shown` keeps (all when empty).
 int shown_shares(const std::vector<bool>& shown) {
     int total = 0;
     for (std::size_t c = 0; c < kLibrarySpecs.size(); ++c)
-        if (shown.empty() || shown[c]) total += kLibrarySpecs[c].share;
+        if (shown.empty() || shown[c]) total += share_in(kLibrarySpecs[c]);
     return total;
 }
 
@@ -126,9 +130,9 @@ std::vector<std::optional<float>> dragged(std::size_t count, std::size_t c, floa
 // header. The pixels lost to rounding go to Artist, the last text column.
 std::vector<float> kspecs_split(float available, float spacing, float num) {
     const float leftover = available - spacing - num;
-    const int total = kSpecs[1].share + kSpecs[2].share;
-    const float song = split_px(leftover, kSpecs[1].share, total);
-    const float artist = split_px(leftover, kSpecs[2].share, total);
+    const int total = share_in(kSpecs[1]) + share_in(kSpecs[2]);
+    const float song = split_px(leftover, share_in(kSpecs[1]), total);
+    const float artist = split_px(leftover, share_in(kSpecs[2]), total);
     REQUIRE(song >= ten_px(kSpecs[1].header));
     REQUIRE(artist >= ten_px(kSpecs[2].header));
     return {num, song, artist + (leftover - (song + artist))};
@@ -268,9 +272,9 @@ TEST_CASE("column_widths: a number column takes its widest and the text columns 
     const float spacing = 10.0f;
     const float num = ten_px(kRows[0][0]);  // "12345", Num's widest cell
     const float leftover = available - spacing - num;
-    const int total = kSpecs[1].share + kSpecs[2].share;
-    const float song = split_px(leftover, kSpecs[1].share, total);
-    const float artist = split_px(leftover, kSpecs[2].share, total);
+    const int total = share_in(kSpecs[1]) + share_in(kSpecs[2]);
+    const float song = split_px(leftover, share_in(kSpecs[1]), total);
+    const float artist = split_px(leftover, share_in(kSpecs[2]), total);
     REQUIRE(song + artist == leftover);  // no pixels lost to rounding here
     const ColumnLayout l = hydra::ui::place_columns(m, kSpecs, TableRoom{available, spacing, {}});
     CHECK(l.widths == std::vector<float>{num, song, artist});
@@ -374,9 +378,9 @@ TEST_CASE("column_widths: when the headers don't fit, the inner width is their s
     const float artist_header = ten_px(kSpecs[2].header);
     // Both text columns' splits of the leftover fall below their headers.
     const float leftover = available - spacing - num;
-    const int total = kSpecs[1].share + kSpecs[2].share;
-    REQUIRE(split_px(leftover, kSpecs[1].share, total) < song_header);
-    REQUIRE(split_px(leftover, kSpecs[2].share, total) < artist_header);
+    const int total = share_in(kSpecs[1]) + share_in(kSpecs[2]);
+    REQUIRE(split_px(leftover, share_in(kSpecs[1]), total) < song_header);
+    REQUIRE(split_px(leftover, share_in(kSpecs[2]), total) < artist_header);
     const ColumnLayout l = hydra::ui::place_columns(m, kSpecs, TableRoom{available, spacing, {}});
     CHECK(l.widths == std::vector<float>{num, song_header, artist_header});
     CHECK(l.inner_width == num + song_header + artist_header + spacing);
@@ -395,8 +399,8 @@ TEST_CASE("column_widths: a header drawn wider than its text (the sort arrow) li
     // Artist's split clears its text but not its drawn header, so only the
     // drawn width stops it.
     const float leftover = available - spacing - num;
-    const int total = kSpecs[1].share + kSpecs[2].share;
-    const float artist_split = split_px(leftover, kSpecs[2].share, total);
+    const int total = share_in(kSpecs[1]) + share_in(kSpecs[2]);
+    const float artist_split = split_px(leftover, share_in(kSpecs[2]), total);
     REQUIRE(artist_split >= artist_header);
     REQUIRE(artist_split < artist_drawn);
     // Artist sits at its drawn header, and Song, the one text column left,

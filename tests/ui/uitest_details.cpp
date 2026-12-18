@@ -14,6 +14,9 @@
 #include "uitest_harness.h"
 
 #include "../doors/background_jobs_door.h"
+#include "../doors/file_check_cache_door.h"
+#include "../doors/open_song_entry_door.h"
+#include "../doors/progress_delay_door.h"
 #include "../doors/record_store_door.h"  // RecordStoreTestDoor
 #include "../scoped_hook.h"
 #include "../testdata_dirs.h"  // corpus::root
@@ -518,7 +521,7 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
     hydra::ChartReading expert = h.app->settings.reading();
     expert.difficulty = hydra::Difficulty::Expert;
     const hydra::app::DynamicsBreakdown at_expert = hydra::app::count_dynamics(hydra::app::load_dynamics_song(
-        h.app->selected->notespath, expert, h.app->settings.fill_rule));
+        h.app->open_song_entry()->notespath, expert, h.app->settings.fill_rule));
     IM_CHECK_NO_RET(at_expert.row(hydra::app::DynamicsRow::Kick2x).all() > 0);
     IM_CHECK_NO_RET(!hydra::app::dynamics_kick2x_fact(at_expert).empty());
     // None reached Hard: no 2x kick row, so no header fact.
@@ -706,7 +709,8 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
     // once if the panel closes, since the button can then never show.
     fs::remove(chart / "notes.mid");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return !h.app->details_open() || !h.app->details_ui.file_ok;
+        return !h.app->details_open() ||
+               !hydra::ui::FileCheckCacheTestDoor::answer(h.app->details_ui.file_check);
     }, hydra::ui::AppState::kFileCheckSeconds * 3));
     IM_CHECK(h.app->details_open());
     if (ctx->IsError()) return;
@@ -743,7 +747,7 @@ void test_panel_follows_rescan(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(h.app->selected->title == "Overrated");
+    IM_CHECK_NO_RET(h.app->open_song_entry()->title == "Overrated");
 
     // The same chart under a new name; the notes file is unchanged.
     std::string ini;
@@ -764,7 +768,7 @@ void test_panel_follows_rescan(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->details_open());
     IM_CHECK_EQ_NO_RET(h.app->library_row_at(0).title, std::string("Renamed By Rescan"));
-    IM_CHECK_EQ_NO_RET(h.app->selected->title, h.app->library_row_at(0).title);
+    IM_CHECK_EQ_NO_RET(h.app->open_song_entry()->title, h.app->library_row_at(0).title);
     if (ctx->IsError()) return;
     // What the user reads: the old name is gone from the panel header too.
     ctx->Yield(2);
@@ -956,10 +960,10 @@ void test_panel_hide_library(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     // Next song still works with the library hidden.
-    const std::string first = h.app->selected->notespath;
+    const std::string first = h.app->open_song_entry()->notespath;
     ctx->ItemClick("**/>##nextsong");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->selected->notespath != first);
+    IM_CHECK_NO_RET(h.app->open_song_entry()->notespath != first);
     if (ctx->IsError()) return;
     IM_CHECK_FLOAT_NEAR_EQ(panel()->Size.x, room, 1.0f);
 
@@ -1224,12 +1228,12 @@ void test_panel_prev_next(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick(">##nextsong");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(1).notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry()->notespath == h.app->view_row(1).notespath);
     IM_CHECK_NO_RET(h.app->details_open());
     if (ctx->IsError()) return;
     ctx->ItemClick("<##prevsong");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(0).notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry()->notespath == h.app->view_row(0).notespath);
 
     // The other end: at the last row ">" is greyed and "<" is not.
     const size_t rows = h.app->view_row_count();
@@ -1238,7 +1242,7 @@ void test_panel_prev_next(ImGuiTestContext* ctx) {
     h.app->select(h.app->view_row(rows - 1), hydra::ui::SelectionSource::Click);
     ctx->Yield(3);
     IM_CHECK_NO_RET(h.app->details_open());
-    IM_CHECK_NO_RET(h.app->selected->notespath == h.app->view_row(rows - 1).notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry()->notespath == h.app->view_row(rows - 1).notespath);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((ctx->ItemInfo(">##nextsong").ItemFlags & ImGuiItemFlags_Disabled) != 0);
     if (ctx->IsError()) return;
@@ -1267,23 +1271,23 @@ void test_panel_headline(ImGuiTestContext* ctx) {
         if (ctx->IsError()) return;
         // An artist made only of Clone Hero tags reads "(unknown)", as a
         // title does (D50 item 5).
-        h.app->selected->artist = "<color=#FF8000></color><b></b>";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->artist = "<color=#FF8000></color><b></b>";
         ctx->Yield(2);
         IM_CHECK_NO_RET(visible_text(h).find("(unknown) \xC2\xB7 charted by Hoph2o") !=
                  std::string::npos);
-        h.app->selected->artist = "Green Day";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->artist = "Green Day";
         if (ctx->IsError()) return;
         // A missing charter reads "(unknown)" and the line keeps its
         // "charted by" (D266 item 2), for the scan's placeholder and for
         // empty text alike.
         for (const char* missing : {"<unknown charter>", ""}) {
-            h.app->selected->charter = missing;
+            hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->charter = missing;
             ctx->Yield(2);
             IM_CHECK_NO_RET(visible_text(h).find("Green Day \xC2\xB7 charted by (unknown)") !=
                      std::string::npos);
             if (ctx->IsError()) return;
         }
-        h.app->selected->charter = "Hoph2o";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->charter = "Hoph2o";
         ctx->Yield(2);
     }
 
@@ -1475,7 +1479,7 @@ void test_no_analyze_button(ImGuiTestContext* ctx) {
 }
 
 // The progress box shows only once the click has run
-// kViewProgressDelaySeconds, so a chart that finishes sooner shows its paths
+// the progress delay (ProgressDelay), so a chart that finishes sooner shows its paths
 // with no box (D87 items 6 and 10). AppState::view_progress_shown owns that
 // rule, and its two legs are pinned apart here with held clicks, so no check
 // depends on how fast the machine is. The "no box before the delay" checks
@@ -1489,7 +1493,7 @@ void test_view_progress_delay(ImGuiTestContext* ctx) {
     scan_library(ctx);
     if (ctx->IsError()) return;
     using clock = std::chrono::steady_clock;
-    const double delay = hydra::ui::AppState::kViewProgressDelaySeconds;
+    const double delay = hydra::ui::ProgressDelayTestDoor::seconds();
     // The box's line, in the open game's word for a song (GameRules::
     // song_word).
     const std::string analyzing =

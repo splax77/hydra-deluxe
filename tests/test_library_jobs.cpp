@@ -1564,7 +1564,7 @@ TEST_CASE("jobs: Clone Hero's open reads the same library whichever mode is open
         CHECK(got.entry.md5 == want.entry.md5);
         CHECK(got.status == want.status);
         CHECK(got.bestpath == want.bestpath);
-        CHECK(got.summary == want.summary);
+        CHECK(got.same_summary(want));
     }
     testtemp::remove_dir(dir);
 }

@@ -294,11 +294,11 @@ void AppState::reload_library() {
 // again by row_key, the lookup select uses (D114 item 7). A chart the reload
 // dropped keeps the panel as it was.
 void AppState::follow_selected_row() {
-    if (!selected) return;
+    if (!open_song_entry()) return;
     for (const LibraryRow& r : library.rows()) {
         if (!is_selected_row(r.entry)) continue;
         if (std::optional<store::ChartLibraryEntry> entry = read_entry(row_key(r.entry), r.entry.md5))
-            selected = std::move(*entry);
+            open_song_.replace(std::move(*entry));
         return;
     }
 }
@@ -492,7 +492,7 @@ store::RecordStatus AppState::view_row_status(size_t i) const {
 }
 
 std::optional<size_t> AppState::relative_row(int delta) const {
-    if (!selected || delta == 0) return std::nullopt;
+    if (!open_song_entry() || delta == 0) return std::nullopt;
     const size_t n = view_row_count();
     for (size_t i = 0; i < n; ++i) {
         if (!is_selected_row(view_row(i))) continue;
@@ -514,7 +514,7 @@ void AppState::select(const store::ChartLibraryEntry& entry, SelectionSource sou
     // The previous chart's panel, torn down the one way: a row click or
     // previous / next swaps the song while the panel stays open.
     close_details();
-    selected = entry;
+    open_song_.replace(entry);
     last_selection_source = source;
     show_details = true;
     start_view();
@@ -552,7 +552,7 @@ void AppState::close_details() {
     details_ui.headline = {};
     details_ui.path_picker = {};
     // The next open looks at the chart file at once.
-    details_ui.file_checked_at = -1.0;
+    details_ui.file_check.forget();
 }
 
 void AppState::drop_view_job() {
@@ -568,7 +568,7 @@ void AppState::drop_view_job() {
 
 void AppState::release_open_song() {
     close_details();
-    selected.reset();
+    open_song_.clear();
     if (viewed.state != ViewedSong::State::None) {
         viewed = ViewedSong{};
         record_generation.bump();
@@ -588,12 +588,12 @@ void AppState::start_view() {
     if (std::optional<ViewResult> older = jobs_.take_view()) take_view_outcome(*older);
     jobs_.cancel(JobKind::View);
     view_pending = false;
-    if (!selected || !store) {
+    if (!open_song_entry() || !store) {
         view_reanalysis_ = false;
         return;
     }
     // A Stage Tour song has no chart file: it lives in the game's package.
-    if (!stage_tour_mode() && !file_exists_utf8(selected->notespath)) {
+    if (!stage_tour_mode() && !file_exists_utf8(open_song_entry()->notespath)) {
         viewed.state = ViewedSong::State::FileMissing;
         view_reanalysis_ = false;
         return;
@@ -609,7 +609,7 @@ void AppState::start_view() {
 void AppState::launch_view_job() {
     std::optional<StageTourPlace> stage_tour;
     if (stage_tour_mode()) stage_tour = stage_tour_place();
-    jobs_.start_view(*selected, settings.profile(), settings.to_analysis_settings(),
+    jobs_.start_view(*open_song_entry(), settings.profile(), settings.to_analysis_settings(),
                      analysis_blocked(), view_generation.n, *store, std::move(stage_tour));
 }
 
@@ -751,12 +751,12 @@ ViewOutcome AppState::take_view_outcome(ViewResult& result) {
 }
 
 bool AppState::selected_file_ok(double now) {
-    if (!selected) return false;
+    if (!open_song_entry()) return false;
     // A Stage Tour song has no chart file to go missing.
     if (stage_tour_mode()) return true;
-    const bool ok = cached_file_check(details_ui.file_checked_at, details_ui.file_ok, now,
-                                      [this] { return file_exists_utf8(selected->notespath); });
-    deadlines.add(details_ui.file_checked_at + kFileCheckSeconds);
+    const bool ok = details_ui.file_check.check(
+        now, [this] { return file_exists_utf8(open_song_entry()->notespath); });
+    deadlines.add(details_ui.file_check.next_due());
     return ok;
 }
 
@@ -792,7 +792,8 @@ AppState::SettingsLock AppState::settings_lock() const {
 
 template <class Row>
 bool AppState::is_selected_row(const Row& row) const {
-    return selected && row_key(row) == row_key(*selected);
+    const std::optional<store::ChartLibraryEntry>& open = open_song_entry();
+    return open && row_key(row) == row_key(*open);
 }
 template bool AppState::is_selected_row(const store::ChartLibraryEntry& row) const;
 template bool AppState::is_selected_row(const LibraryChart& row) const;
@@ -1304,7 +1305,7 @@ void AppState::launch_dm_report() {
 ReportBuild AppState::path_report_build() const {
     if (report_stopped_by_switch_) return ReportBuild::Building;
     if (jobs_.working(JobKind::Report)) return ReportBuild::Building;
-    return report_wait_ != ReportWait::None ? ReportBuild::Building : path_report.last;
+    return report_wait_ != ReportWait::None ? ReportBuild::Building : path_report.last_build();
 }
 
 bool AppState::path_report_waits_on_batch() const {
@@ -1335,7 +1336,7 @@ void AppState::settle_report_wait() {
 
 ReportBuild AppState::dm_report_build() const {
     if (dm_stopped_by_switch_) return ReportBuild::Building;
-    return jobs_.working(JobKind::DmReport) ? ReportBuild::Building : dm_report.last;
+    return jobs_.working(JobKind::DmReport) ? ReportBuild::Building : dm_report.last_build();
 }
 
 void AppState::request_path_report() { request_path_report(PathReportCause::Request); }
@@ -1468,9 +1469,7 @@ ReportBuild land_report(ReportSlot<Result>& slot, const ReportOutcome<Result>& j
             slot.result = job.result;
             slot.built_at = std::chrono::system_clock::now();
             slot.out_of_date = during;
-            slot.last = ReportBuild::Ready;
-            slot.message.clear();
-            slot.error.clear();
+            slot.mark_ready();
             // The line spoke of the rows just replaced.
             slot.export_note = {};
             break;
@@ -1478,12 +1477,10 @@ ReportBuild land_report(ReportSlot<Result>& slot, const ReportOutcome<Result>& j
             slot.mark_cancelled();
             break;
         case JobOutcome::Failed:
-            slot.last = ReportBuild::Failed;
-            slot.message = job.message;
-            slot.error = job.error;
+            slot.mark_failed(job.message, job.error);
             break;
     }
-    return slot.last;
+    return slot.last_build();
 }
 
 }  // namespace
@@ -1589,7 +1586,7 @@ void AppState::apply_settings() {
         // are read again, and the open song is analyzed again under the new
         // settings, as a click would (D90 item 1).
         refresh_library_summaries();
-        if (show_details && selected) start_view();
+        if (show_details && open_song_entry()) start_view();
     }
     // Each report's own settings_change_touches says whether the change
     // reaches what that report read (D103 item 22).

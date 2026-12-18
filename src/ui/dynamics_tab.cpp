@@ -166,7 +166,7 @@ std::string dynamics_enabled_text(const app::DynamicsBreakdown& bd) {
 }
 
 void render_dynamics_panel(AppState& app) {
-    if (!app.selected) return;
+    if (!app.open_song_entry()) return;
 
     // The count comes from the click's job (AppState::viewed), which the
     // song panel's tick() collects whichever tab shows.

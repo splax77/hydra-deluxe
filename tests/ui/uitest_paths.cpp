@@ -16,6 +16,8 @@
 #include "uitest_harness.h"
 
 #include "../doors/background_jobs_door.h"
+#include "../doors/backend_row_view_door.h"  // BackendRowViewTestDoor: a row's built texts
+
 #include "app/analysis.h"  // analysis_song_length
 #include "app/config.h"
 #include "app/display_format.h"  // kAverageMultiplierLabel
@@ -260,11 +262,13 @@ bool runs_drawn(const std::string& text, const std::vector<hydra::app::InkRun>& 
 // view's own string at the view's own span (TextLine::eff,
 // BackendRowView::rating_eff).
 std::vector<std::string> span_texts(const hydra::app::ActivationRowView& a) {
+    using hydra::app::BackendRowViewTestDoor;
     std::vector<std::string> out;
     for (const hydra::app::TextLine& s : a.squeeze_sentences)
         if (!s.eff.empty()) out.push_back(s.text.substr(s.eff.start, s.eff.length));
     for (const hydra::app::BackendRowView& r : a.backends)
-        if (!r.rating_eff.empty()) out.push_back(r.rating.substr(r.rating_eff.start, r.rating_eff.length));
+        if (!r.rating_eff.empty())
+            out.push_back(BackendRowViewTestDoor::rating(r).substr(r.rating_eff.start, r.rating_eff.length));
     return out;
 }
 
@@ -910,10 +914,11 @@ void test_paths_uncounted(ImGuiTestContext* ctx) {
             if (!br.squeezed_out) continue;
             const bool counted = hydra::core::counted_without_squeeze(br.row.offset(), leeway);
             const hydra::app::BackendRowView& row = av.backends[r];
+            const std::string& rating = hydra::app::BackendRowViewTestDoor::rating(row);
             const std::string word = br.row.summarystr(true, br.note.effective_ms, leeway);
             ctx->LogInfo("activation %d squeezed-out row: counted %d, rating \"%s\"", av.number,
-                         counted, row.rating.c_str());
-            IM_CHECK_EQ_NO_RET(row.rating.rfind(word, 0), static_cast<size_t>(0));
+                         counted, rating.c_str());
+            IM_CHECK_EQ_NO_RET(rating.rfind(word, 0), static_cast<size_t>(0));
             IM_CHECK_EQ_NO_RET(row.warn, counted);
             // With the switch off the Rating is drawn with its "(eff. ...)"
             // left out (rating_runs); the engine's word still starts it.
@@ -1101,26 +1106,28 @@ void check_backend_fit(ImGuiTestContext* ctx, bool on) {
     // and each is as wide as the width rule gives it for the rows the tab
     // drew, its header measured as a Label and its cells in the role the tab
     // draws them in (text_role.h).
+    using CellOf = const std::string& (*)(const hydra::app::BackendRowView&);
     struct FixedColumn {
         const char* header;
         hydra::ui::TextRole role;
-        std::string hydra::app::BackendRowView::*cell;
+        CellOf cell;
     };
+    using hydra::app::BackendRowViewTestDoor;
     const FixedColumn fixed[] = {
-        {"Timing", hydra::ui::TextRole::Figure, &hydra::app::BackendRowView::timing},
-        {"Chord", hydra::ui::TextRole::Notation, &hydra::app::BackendRowView::chord},
-        {"Points", hydra::ui::TextRole::Figure, &hydra::app::BackendRowView::points}};
+        {"Timing", hydra::ui::TextRole::Figure, &BackendRowViewTestDoor::timing},
+        {"Chord", hydra::ui::TextRole::Notation, &BackendRowViewTestDoor::chord},
+        {"Points", hydra::ui::TextRole::Figure, &BackendRowViewTestDoor::points}};
     for (int c = 0; c < 3; ++c) {
         const ImGuiTableColumn& col = t->Columns[c];
         IM_CHECK_LE_NO_RET((std::max)(col.ContentMaxXUnfrozen, col.ContentMaxXFrozen), col.WorkMaxX + 0.5f);
         std::vector<hydra::ui::ColumnSpec> spec = {
             {fixed[c].header, false, 0.0f, hydra::ui::measure_in_role(fixed[c].role)}};
         spec[0].header_width_of = hydra::ui::measure_in_role(hydra::ui::TextRole::Label);
-        std::string hydra::app::BackendRowView::*cell = fixed[c].cell;
+        const CellOf cell = fixed[c].cell;
         const float rule_w =
             hydra::ui::place_columns(
                 hydra::ui::measure_widths(spec, rows.size(),
-                                          [&](size_t r, size_t) { return rows[r].*cell; }),
+                                          [&](size_t r, size_t) { return cell(rows[r]); }),
                 spec, hydra::ui::TableRoom{})
                 .widths[0];
         ctx->LogInfo("column %s drawn %.1f, rule %.1f", fixed[c].header, col.WidthGiven, rule_w);
@@ -1453,13 +1460,14 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     const double length = *app.viewed.song_length_ms;
     // The length on screen is the owner's (app::analysis_song_length) for the
     // open chart: what the scan read for it and the chart's own notes.
-    IM_CHECK_NO_RET(app.selected.has_value());
-    if (!app.selected) return;
+    const std::optional<hydra::store::ChartLibraryEntry>& open = app.open_song_entry();
+    IM_CHECK_NO_RET(open.has_value());
+    if (!open) return;
     const hydra::Song song =
-        hydra::load_songpath(app.selected->notespath, app.settings.reading(), app.settings.rules,
+        hydra::load_songpath(open->notespath, app.settings.reading(), app.settings.rules,
                              app.settings.fill_rule);
     const hydra::store::SongLength owner =
-        hydra::app::analysis_song_length(app.selected->timing, app.selected->notespath, song);
+        hydra::app::analysis_song_length(open->timing, open->notespath, song);
     IM_CHECK_NO_RET(owner.ms().has_value());
     if (!owner.ms()) return;
     IM_CHECK_EQ_NO_RET(length, *owner.ms());
@@ -1821,7 +1829,7 @@ std::optional<ShownSqueeze> shown_squeeze_in_open_song(hydra::ui::AppState& app)
                                                app.viewed.timing ? &*app.viewed.timing : nullptr,
                                                app.settings.rules.sqout_rule);
                 if (ends && ends->priced && ends->priced->shown())
-                    return ShownSqueeze{app.selected ? app.selected->title : "", b, a, k};
+                    return ShownSqueeze{app.open_song_entry() ? app.open_song_entry()->title : "", b, a, k};
             }
     }
     return std::nullopt;
@@ -1854,7 +1862,8 @@ std::optional<ShownSqueeze> open_first_shown_squeeze(ImGuiTestContext* ctx,
             ctx->LogInfo("\"%s\": path button %zu, activation %d, squeeze %zu",
                          found->title.c_str(), found->button, hydra::app::activation_number(found->act),
                          found->k);
-            IM_CHECK_RETV(h.app->selected && h.app->selected->title == found->title, std::nullopt);
+            IM_CHECK_RETV(h.app->open_song_entry() && h.app->open_song_entry()->title == found->title,
+                          std::nullopt);
             return found;
         }
     }
@@ -1948,7 +1957,7 @@ void check_effective_on(ImGuiTestContext* ctx, Harness& h, const hydra::app::Act
         IM_CHECK_NO_RET(runs_drawn(text, hydra::app::sentence_runs(s, true), true));
     }
     for (const hydra::app::BackendRowView& r : a.backends) {
-        ctx->LogInfo("rating \"%s\"", r.rating.c_str());
+        ctx->LogInfo("rating \"%s\"", hydra::app::BackendRowViewTestDoor::rating(r).c_str());
         IM_CHECK_NO_RET(runs_drawn(text, hydra::app::rating_runs(r, true), true));
     }
 }
@@ -2173,7 +2182,7 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == *other_title);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == *other_title);
     // Fails if a song change turns the switch off.
     IM_CHECK_NO_RET(effective_figures_on(h));
     if (ctx->IsError()) return;

@@ -613,7 +613,8 @@ std::string state_text(Harness& h) {
                     hydra::ui::status_label(r.status));
     }
     out.appendf("  selected=%s panel_open=%s viewed_record=%s paths=%zu\n",
-                a.selected ? a.selected->title.c_str() : "(none)", yes_no(a.details_open()),
+                a.open_song_entry() ? a.open_song_entry()->title.c_str() : "(none)",
+                yes_no(a.details_open()),
                 yes_no(a.viewed.record.has_value()),
                 a.viewed.record ? a.viewed.record->paths.size() : 0);
     if (a.viewed.record && !a.viewed.record->paths.empty())
@@ -733,8 +734,8 @@ bool open_details_within(ImGuiTestContext* ctx, size_t index, double settle_seco
     ctx->ItemClick(ref.c_str());
     ctx->Yield(3);
     IM_CHECK_RETV(h.app->details_open(), true);
-    IM_CHECK_RETV(h.app->selected && h.app->selected->title == title, true);
-    IM_CHECK_RETV(h.app->selected->notespath == notespath, true);
+    IM_CHECK_RETV(h.app->open_song_entry() && h.app->open_song_entry()->title == title, true);
+    IM_CHECK_RETV(h.app->open_song_entry()->notespath == notespath, true);
     set_panel_ref(ctx);
     if (ctx->IsError()) return true;
     // The ImGui context outlives reset_app, so the tab bar remembers the tab a

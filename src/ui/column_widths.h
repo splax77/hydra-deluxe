@@ -50,6 +50,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "imgui.h"
@@ -59,8 +60,25 @@ namespace hydra::ui {
 // A text's width in pixels, in the font a column draws its cells with.
 using WidthOf = std::function<float(std::string_view)>;
 
+struct ColumnLayout;
+struct MeasuredWidths;
+struct TableRoom;
+
 // One column, as the table describes it to the rule.
 struct ColumnSpec {
+    // A number column with no header, no padding and no measure yet; the
+    // caller fills in the public fields.
+    ColumnSpec() = default;
+    // A column with its share: a text column's whole-percent share of the
+    // room, or 0 (the default) for a number column.
+    ColumnSpec(std::string header_text, bool cuts, float cell_padding, WidthOf cells,
+               int text_share = 0)
+        : header(std::move(header_text)),
+          may_cut(cuts),
+          padding(cell_padding),
+          width_of(std::move(cells)),
+          share(text_share) {}
+
     std::string header;
     // True for a text column that may shrink and cut its cells with "…"
     // (Title, Artist, Song, Path...). Numbers and chips never cut.
@@ -73,14 +91,21 @@ struct ColumnSpec {
     // empty. In the app, measure_in_role() with the cells' text role; in a unit
     // test, a fake.
     WidthOf width_of;
-    // A text column's whole-percent share of the room the number columns
-    // leave. Every text column in a table has one, and a table's shares sum
-    // to 100. A number column's stays 0.
-    int share = 0;
     // Measures this column's header, which draws in a different font from its
     // cells. In the app, measure_in_role(TextRole::Label). Empty: width_of
     // measures the header too.
     WidthOf header_width_of;
+
+private:
+    // A text column's whole-percent share of the room the number columns
+    // leave. Every text column in a table has one, and a table's shares sum
+    // to 100. A number column's stays 0. Set only through the constructor;
+    // read only by the rule's two functions below.
+    int share = 0;
+    friend bool text_shares_sum_to_100(const std::vector<ColumnSpec>& specs);
+    friend ColumnLayout place_columns(const MeasuredWidths& measured,
+                                      const std::vector<ColumnSpec>& specs, const TableRoom& room);
+    friend struct ColumnSpecTestDoor;
 };
 
 // Whether `specs` is a well-formed column list: it has no text column, or its
@@ -205,31 +230,27 @@ TableRoom table_room(const char* str_id, float outer_width, std::size_t column_c
 float first_columns_min_width(const MeasuredWidths& measured, const std::vector<ColumnSpec>& specs,
                               const TableRoom& room, std::size_t count);
 
-// The outer height of a small table that shows its header and all `rows`
-// rows, so it never scrolls up and down. A table that scrolls sideways is a
-// child window, and an outer height of 0 would stretch it to the bottom of
-// its box; pass this to BeginTable instead. Each row is one line high, or
-// taller where `cell_heights[row]` (the height of that row's tallest wrapped
-// cell; rows past the end of it, and an empty list, are one line) says so.
-// When `layout` is wider than `room`, the horizontal scrollbar's height is
-// added. Call it with the font the cells draw in pushed.
-float table_outer_height(std::size_t rows, const ColumnLayout& layout, const TableRoom& room,
-                         const std::vector<float>& cell_heights = {});
-
 // How tall each row's tallest wrapped cell is, given this frame's layout (for
-// table_outer_height's `cell_heights`).
+// begin_small_table's table height).
 using CellHeights = std::function<std::vector<float>(const ColumnLayout&)>;
 
 // The whole frame of a small table whose rows are all at hand, up to and
 // including BeginTable and the column setup: it measures `rows` rows now
 // (they are a handful, so there is no cache to keep), reads the room, places
-// the columns, opens table `str_id` at the height table_outer_height gives
-// with `look` added to scroll_fixed_flags(), sets every column up and applies
-// the widths. A table of more rows keeps its measure and runs the frame in
-// the header comment by hand. Returns what BeginTable returned; when true, the
-// caller draws the headers and rows and calls EndTable. `wrapped_heights`, if
-// given, is called with the layout and returns table_outer_height's
-// `cell_heights`. Call it with the font the cells draw in pushed.
+// the columns, opens table `str_id` with `look` added to scroll_fixed_flags(),
+// sets every column up and applies the widths. A table of more rows keeps its
+// measure and runs the frame in the header comment by hand. Returns what
+// BeginTable returned; when true, the caller draws the headers and rows and
+// calls EndTable. Call it with the font the cells draw in pushed.
+//
+// The table is opened tall enough to show its header and all `rows` rows, so
+// it never scrolls up and down. A table that scrolls sideways is a child
+// window, and an outer height of 0 would stretch it to the bottom of its box.
+// Each row is one line high, or taller where `wrapped_heights` says so: if
+// given, it is called with the layout and returns each row's tallest wrapped
+// cell (rows past the end of its list, and an empty list, are one line). When
+// the columns are wider than the room, the horizontal scrollbar's height is
+// added.
 bool begin_small_table(const char* str_id, ImGuiTableFlags look,
                        const std::vector<ColumnSpec>& specs, std::size_t rows,
                        const CellText& text, const CellHeights& wrapped_heights = {});

@@ -16,6 +16,7 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../doors/open_song_entry_door.h"
 #include "../doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
@@ -202,7 +203,7 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     // one. The path's overlay can land a frame or two after the load itself.
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->shows_path(first_key); }, 10));
-    const std::string first_overlay = h.app->preview->overlay_path_key();
+    const hydra::ui::PreviewOverlayKey first_overlay = h.app->preview->overlay_path_key();
     IM_CHECK_NO_RET(h.app->preview->shows_path(first_key));
 
     // Park the playhead mid-song: a reload would rewind it to zero.
@@ -1180,8 +1181,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
     // reloads and fails. The panel prints the plain sentence for it, which
     // quotes the chart's own refusal and so runs long. (A missing file's
     // plain sentence holds no path and fits on one line, so it can't test this.)
-    IM_CHECK(h.app->selected.has_value());
-    if (!h.app->selected) return;
+    IM_CHECK(h.app->open_song_entry().has_value());
+    if (!h.app->open_song_entry()) return;
     const std::string chart = h.temp_dir + "\\notes.chart";
     {
         const std::string text = testchart::chart_text(
@@ -1192,8 +1193,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
         std::fputs(text.c_str(), f);
         std::fclose(f);
     }
-    h.app->selected->notespath = chart;
-    h.app->selected->md5 =
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->notespath = chart;
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->md5 =
         hydra::store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
     if (ctx->IsError()) return;
@@ -1500,7 +1501,7 @@ void check_preview_held_through(ImGuiTestContext* ctx, const char* what,
     }
     // Landing: a path on every frame, and only the old, the new or the
     // notes reload's empty identity.
-    const std::string& final_overlay = frames.back().overlay;
+    const hydra::ui::PreviewOverlayKey& final_overlay = frames.back().overlay;
     for (size_t i = opened_at; i < frames.size() && !ctx->IsError(); ++i) {
         const RecordedFrame& f = frames[i];
         if (!f.activations)

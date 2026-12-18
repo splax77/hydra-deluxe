@@ -218,7 +218,7 @@ inline void place_control_at_right_edge(float w) {
 // buttons stay at the right edge either way (the user's answer 7, and their
 // choice for the wrapped case in docs/sessions/2026-10-14-d6a46eba.md).
 // One text uses it too: the Paths tab timeline's end label (render_timeline
-// in ui/paths_tab.cpp), an owner line in the text-alignment rule.
+// in ui/paths_tab.cpp).
 inline void place_control_at_line_end(float buttons_w) {
     if (fits_on_line(buttons_w, ImGui::GetStyle().ItemSpacing.x)) ImGui::SameLine();
     place_control_at_right_edge(buttons_w);

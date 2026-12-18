@@ -23,6 +23,7 @@
 #include "uitest_harness.h"
 
 #include "../doors/background_jobs_door.h"
+#include "../doors/progress_delay_door.h"
 #include "../stagetour_install.h"  // after the harness: its Windows headers come first
 #include "../wait_util.h"          // testwait::kWaitCap
 #include "imgui_internal.h"        // ImGuiItemStatusFlags_Checked
@@ -283,10 +284,11 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);  // lands on Paths
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->selected.has_value() && h.app->viewed.record.has_value() && h.app->viewed.reading.has_value());
+    IM_CHECK(h.app->open_song_entry().has_value() && h.app->viewed.record.has_value() &&
+             h.app->viewed.reading.has_value());
     if (ctx->IsError()) return;
     const hydra::HydraRecord& record = *h.app->viewed.record;
-    const hydra::store::ChartHash song_id = h.app->selected->md5;
+    const hydra::store::ChartHash song_id = h.app->open_song_entry()->md5;
     IM_CHECK_STR_EQ_NO_RET(song_id.text().c_str(), song.id);
     // The click's analysis is what Stage Tour's store now holds for the song.
     const hydra::store::RecordLookup stored = h.app->store->lookup_one(song_id, h.app->settings.profile());
@@ -1003,7 +1005,7 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
     const auto nothing_got_through = [&](const char* what) {
         ctx->Yield(2);
         const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-        const bool through = h.app->selected.has_value() || h.app->details_open() ||
+        const bool through = h.app->open_song_entry().has_value() || h.app->details_open() ||
                              h.app->search != search_before || saved_bytes(h, h.app->settings) != settings_before ||
                              window_named(hydra::ui::detail::kFoldersModalId) != nullptr || popup;
         if (through) IM_ERRORF("the lock let a control through: %s", what);
@@ -1056,10 +1058,10 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
 
     gate.open();
     IM_CHECK_RETV(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30), );
-    IM_CHECK_NO_RET(!h.app->selected.has_value());
+    IM_CHECK_NO_RET(!h.app->open_song_entry().has_value());
 }
 
-// A switch whose open runs past AppState::kViewProgressDelaySeconds shows the
+// A switch whose open runs past the progress delay (ProgressDelay) shows the
 // open's box, with the same label StoreOpenProgress::label gives, over the old
 // mode's library; no frame drawn before that delay shows it. A switch whose
 // open is let go at once shows it on no frame drawn before the delay. The
@@ -1074,7 +1076,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     const std::string old_title = shortest_title(*h.app);
     IM_CHECK_RETV(!old_title.empty(), );
     const StageTourInstalled install(h);
-    constexpr double kDelay = hydra::ui::AppState::kViewProgressDelaySeconds;
+    constexpr double kDelay = hydra::ui::ProgressDelayTestDoor::seconds();
     // Each frame-by-frame loop below gives up after the shared wait cap.
     const auto in_time = [](std::chrono::steady_clock::time_point from) {
         return std::chrono::steady_clock::now() - from < testwait::kWaitCap;

@@ -12,6 +12,7 @@
 #include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 #include "core/backend_value.h"
 #include "core/timing.h"  // kSpActivationBars
@@ -163,6 +164,28 @@ std::vector<InkRun> effective_runs(const std::string& text, TextSpan eff, Ink ar
 
 std::vector<InkRun> sentence_runs(const TextLine& sentence, bool effective_figures) {
     return effective_runs(sentence.text, sentence.eff, Ink::Plain, effective_figures);
+}
+
+std::string joined_text(const std::vector<InkRun>& runs) {
+    std::string out;
+    for (const InkRun& r : runs) out += r.text;
+    return out;
+}
+
+BackendRowView::BackendRowView(std::string timing_text, std::string chord_text,
+                               std::string points_text, std::string rating_text)
+    : timing(std::move(timing_text)),
+      chord(std::move(chord_text)),
+      points(std::move(points_text)),
+      rating(std::move(rating_text)) {}
+
+std::string BackendRowView::cell_text(size_t column, bool effective_figures) const {
+    switch (column) {
+        case 0: return timing;
+        case 1: return chord;
+        case 2: return points;
+        default: return joined_text(rating_runs(*this, effective_figures));
+    }
 }
 
 std::vector<InkRun> rating_runs(const BackendRowView& row, bool effective_figures) {
@@ -465,10 +488,49 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                 continue;
             }
 
-            BackendRowView row;
             char tbuf[32];
             std::snprintf(tbuf, sizeof(tbuf), "%.1f", bsq.offset());
-            row.timing = tbuf;
+            // What the engine actually paid for this row on this path, from
+            // the same function the search calls. display_backends already
+            // dropped every row past the squeezed-out chord, so a row here is
+            // either that chord or before it.
+            const double off = bsq.offset();
+            const bool counted = core::counted_without_squeeze(off, rules.backend_leeway_ms,
+                                                               bsq.forced_sp_points);
+            const int value = core::backend_row_value(
+                off, bsq.sp_points, bsq.sqout_sp_points,
+                core::sqout_position(bsq.timecode.ticks(), act.sqout_tick),
+                rules.backend_leeway_ms, bsq.forced_sp_points);
+            std::string rating =
+                bsq.summarystr(br.squeezed_out, br.note.effective_ms, rules.backend_leeway_ms);
+            TextSpan rating_eff;
+            if (br.note.effective_ms) {
+                const std::string suffix = eff_suffix(*br.note.effective_ms);
+                rating_eff = TextSpan{rating.size(), suffix.size()};
+                rating += suffix;
+            }
+            bool warn = false;
+            if (br.squeezed_out) {
+                // "(-N)" and the warning colour only when the squeeze-out
+                // really costs points. A row the engine never counted costs
+                // nothing either way (user decisions 1 and 19); its label
+                // already carries summarystr's "(uncounted)" tag (D48, Q6).
+                char extra[48];
+                if (counted) {
+                    std::snprintf(extra, sizeof(extra),
+                                  " <-- squeezed out (-%d)",
+                                  core::sqout_cost(off, bsq.sp_points, bsq.sqout_sp_points,
+                                                   rules.backend_leeway_ms));
+                    warn = true;
+                } else {
+                    std::snprintf(extra, sizeof(extra), " <-- squeezed out");
+                }
+                rating += extra;
+            }
+            BackendRowView row(tbuf, bsq.chord.notationstr(), std::to_string(value),
+                               std::move(rating));
+            row.rating_eff = rating_eff;
+            row.warn = warn;
             if (br.note.effective_ms) {
                 // The budget at identity scale (x1.00): what the combined
                 // budget would be with no frontend-timing scale.
@@ -481,43 +543,6 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                               format_scale(br.note.scale) +
                               " here, so the combined\nsqueeze budget is " +
                               format_ms(br.note.budget_ms) + ", not " + normal_budget + ".";
-            }
-            row.chord = bsq.chord.notationstr();
-            // What the engine actually paid for this row on this path, from
-            // the same function the search calls. display_backends already
-            // dropped every row past the squeezed-out chord, so a row here is
-            // either that chord or before it.
-            const double off = bsq.offset();
-            const bool counted = core::counted_without_squeeze(off, rules.backend_leeway_ms,
-                                                               bsq.forced_sp_points);
-            const int value = core::backend_row_value(
-                off, bsq.sp_points, bsq.sqout_sp_points,
-                core::sqout_position(bsq.timecode.ticks(), act.sqout_tick),
-                rules.backend_leeway_ms, bsq.forced_sp_points);
-            row.points = std::to_string(value);
-            row.rating =
-                bsq.summarystr(br.squeezed_out, br.note.effective_ms, rules.backend_leeway_ms);
-            if (br.note.effective_ms) {
-                const std::string suffix = eff_suffix(*br.note.effective_ms);
-                row.rating_eff = TextSpan{row.rating.size(), suffix.size()};
-                row.rating += suffix;
-            }
-            if (br.squeezed_out) {
-                // "(-N)" and the warning colour only when the squeeze-out
-                // really costs points. A row the engine never counted costs
-                // nothing either way (user decisions 1 and 19); its label
-                // already carries summarystr's "(uncounted)" tag (D48, Q6).
-                char extra[48];
-                if (counted) {
-                    std::snprintf(extra, sizeof(extra),
-                                  " <-- squeezed out (-%d)",
-                                  core::sqout_cost(off, bsq.sp_points, bsq.sqout_sp_points,
-                                                   rules.backend_leeway_ms));
-                    row.warn = true;
-                } else {
-                    std::snprintf(extra, sizeof(extra), " <-- squeezed out");
-                }
-                row.rating += extra;
             }
             av.backends.push_back(std::move(row));
         }

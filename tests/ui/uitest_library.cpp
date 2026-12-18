@@ -18,7 +18,9 @@
 #include "uitest_harness.h"
 
 #include "../db_file_sql.h"          // tests/ is not on the runner's include path
+#include "../doors/analysis_off_line_door.h"
 #include "../doors/background_jobs_door.h"
+#include "../doors/file_check_cache_door.h"
 #include "../doors/record_store_door.h"  // RecordStoreTestDoor
 #include "../old_layout_fixture.h"
 #include "../scratch_settings.h"
@@ -137,7 +139,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(second_row.has_value());
     if (!second_row) return;
     h.app->select(h.app->library_row_at(*second_row).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->notespath == copies[1].notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->notespath == copies[1].notespath);
     h.app->close_details();
 
     // Table order, not the store's (which lists by name): titles descending.
@@ -724,8 +726,10 @@ void test_rules_error(ImGuiTestContext* ctx) {
     const std::vector<hydra::ui::AnalysisOffLine> lines = h.app->analysis_off_lines();
     IM_CHECK_EQ_NO_RET(lines.size(), size_t{1});
     if (lines.size() != 1) return;
-    IM_CHECK_STR_EQ_NO_RET(lines[0].sentence.c_str(), hydra::app::kAnalysisOffSentence);
-    IM_CHECK_NO_RET(lines[0].error == h.app->rules_error);
+    using hydra::ui::AnalysisOffLineTestDoor;
+    IM_CHECK_STR_EQ_NO_RET(AnalysisOffLineTestDoor::sentence(lines[0]).c_str(),
+                           hydra::app::kAnalysisOffSentence);
+    IM_CHECK_NO_RET(AnalysisOffLineTestDoor::error(lines[0]) == h.app->rules_error);
     if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -1335,7 +1339,7 @@ void test_library_cant_analyze(ImGuiTestContext* ctx) {
     const size_t failed = h.app->library.counts().cant_analyze;
     IM_CHECK_NO_RET(failed > 0);
     IM_CHECK_NO_RET(failed < total);
-    IM_CHECK_EQ_NO_RET(h.app->library.counts().all, total);
+    IM_CHECK_EQ_NO_RET(h.app->library.counts().of(StatusChip::All), total);
     if (failed == 0) return;
     const std::string chip = "**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, failed);
     if (ctx->IsError()) return;
@@ -1449,7 +1453,7 @@ void test_library_layout(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;
@@ -1568,7 +1572,7 @@ void test_library_column_widths(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     const std::string title = h.app->library_row_at(0).title;
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;  // the split sets its width next frame
@@ -1773,7 +1777,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     // The panel hides Album, which puts it under the artist: two-line rows.
     if (ctx->IsError()) return;
@@ -1785,7 +1789,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/X##closepanel");
     IM_CHECK_RETV(wait_until(ctx, [&] { return table->RowMinHeight == row_h_before; }, 5), );
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == title);  // still selected
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == title);  // still selected
     if (ctx->IsError()) return;
     check_in_place("panel closed", false);
 }
@@ -1808,7 +1812,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     const std::string title = h.app->library_row_at(*start).title;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1823,7 +1827,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
         const bool was_shown = fully_shown(list, row_rect(ctx, k));
         ctx->ItemClick("**/>##nextsong");
         IM_CHECK_RETV(wait_until(ctx, [&] {
-            return h.app->selected && h.app->selected->notespath == h.app->view_row(k).notespath;
+            return h.app->open_song_entry() && h.app->open_song_entry()->notespath == h.app->view_row(k).notespath;
         }, 5), );
         ctx->Yield(3);
         if (list->Scroll.y != scroll) {
@@ -1851,7 +1855,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/<##prevsong");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->selected && h.app->selected->notespath == h.app->view_row(*moved_at - 1).notespath;
+        return h.app->open_song_entry() && h.app->open_song_entry()->notespath == h.app->view_row(*moved_at - 1).notespath;
     }, 5));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -2440,7 +2444,9 @@ void test_scan_entries(ImGuiTestContext* ctx) {
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     fs::remove(chart / "notes.mid", ec);
-    IM_CHECK_RETV(wait_until(ctx, [&] { return !h.app->details_ui.file_ok; },
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+                      return !hydra::ui::FileCheckCacheTestDoor::answer(h.app->details_ui.file_check);
+                  },
                              hydra::ui::AppState::kFileCheckSeconds * 3), );
     ctx->Yield(2);
     {
