@@ -32,6 +32,7 @@
 #include "corpus_fixtures.h"  // scanned_copy
 #include "corpus_util.h"
 #include "dm_fixture.h"  // testdm::settings, testdm::save
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "report_samples.h"
 #include "temp_util.h"
 #include "wcag_util.h"
@@ -69,7 +70,7 @@ const CorpusPage& shared_title_page() {
         const BatchRun run = settings.batch_run();
         std::vector<corpus::ChartWithPaths> charts = corpus::charts_with_paths(run.settings, 3);
         REQUIRE(charts.size() == 3);
-        store::RecordStore store(":memory:");
+        store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
         std::vector<store::ChartLibraryEntry> library;
         for (const corpus::ChartWithPaths& c : charts)
             library.push_back(corpus::scanned_entry(c.chart, kSharedTitle));
@@ -78,7 +79,7 @@ const CorpusPage& shared_title_page() {
         // hold four charts.
         library.push_back(corpus::scanned_copy(charts[0].chart, "report_page_copy", kSharedTitle));
         testtemp::remove_dir(library.back().rootfolder);
-        store.rebuild_chart_library(library);
+        store::RecordStoreTestDoor::rebuild_chart_library(store, library);
         for (size_t i = 0; i < charts.size(); ++i)
             testdm::save(store, library[i].md5, settings, charts[i].result.record);
         report::ReportOptions options;

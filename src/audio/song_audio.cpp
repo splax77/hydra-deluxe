@@ -126,8 +126,10 @@ SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ra
         front_pad = frames_of_ms(-offset_ms, kOutRate);
         out.audio_offset_ms = 0.0;
     }
-    auto stream =
-        std::make_unique<StreamMix>(std::move(opened.readers), kOutRate, kOutChannels, front_pad);
+    // StreamMix's constructor is private to this function, and make_unique
+    // cannot reach a private constructor, so the mix is built with new here.
+    auto stream = std::unique_ptr<StreamMix>(
+        new StreamMix(std::move(opened.readers), kOutRate, kOutChannels, front_pad));
     out.stopped = stream->stopped_early();
     out.labels = std::move(opened.labels);
     out.labels.resize(out.stopped->size());  // one label per flag, as SongMix says

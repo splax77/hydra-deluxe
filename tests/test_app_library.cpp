@@ -30,6 +30,7 @@
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -46,6 +47,7 @@ using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::RecordStatus;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::test::returns_while_held;
 using hydra::ui::AppState;
 using hydra::ui::GenerationWatcher;
@@ -62,7 +64,7 @@ namespace {
 // window's frame would read it.
 std::unique_ptr<AppState> app_on_scanned_corpus(const ScratchPaths& paths) {
     auto app =
-        std::make_unique<AppState>(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+        std::make_unique<AppState>(scratch_settings(), RecordStoreTestDoor::open_unique(paths.db));
     app->start_scan();
     REQUIRE(app->scan_job != nullptr);
     wait_until([&] { return app->scan_job->snapshot().finished; }, "the scan to finish");
@@ -274,7 +276,7 @@ TEST_CASE("a batch result for an open Ready chart changes its row and keeps the 
     CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
     CHECK(row_of(*app, song.md5).best_label() != label_before);
     // The row reads what the store now holds, as a second app's read of it.
-    AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
+    AppState second(Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     second.refresh_library_row(song.md5);
     CHECK(row_of(*app, song.md5).best_label() == row_of(second, song.md5).best_label());
     CHECK(app->view_job == nullptr);
@@ -785,7 +787,7 @@ TEST_CASE("a failed chart whose failure the batch stored shows on its row, and o
     REQUIRE(app->batch_job->snapshot().failed == 2);
     app->tick_library(0.0);
 
-    AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
+    AppState second(Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     second.refresh_library_row(kept);
     second.refresh_library_row(not_kept);
     CHECK(row_of(second, kept).status != RecordStatus::NotAnalyzed);  // the store kept it
@@ -1031,7 +1033,7 @@ TEST_CASE("any_job_running counts a running batch, and a click's job until tick 
     // collects it. The latch holds it inside its analysis, so it is still
     // running when the check reads it.
     const ChartLibraryEntry song = corpus_chart("click_anyjob");
-    app->store->rebuild_chart_library({song});
+    RecordStoreTestDoor::rebuild_chart_library(*app->store, {song});
     ViewLatch latch;  // after the app: see ViewLatch
     app->select(song, hydra::ui::SelectionSource::Click);
     REQUIRE(app->view_job != nullptr);
@@ -1049,7 +1051,7 @@ TEST_CASE("any_job_running counts a running batch, and a click's job until tick 
 // library's cached rows.
 TEST_CASE("the confirm counts every library row, and rows with a result from the store") {
     ScratchPaths paths("appstate_confirm");
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     // One corpus chart in two song folders, and the same chart with one more
     // note, so a chart of its own.
     const ChartLibraryEntry first = corpus_chart("confirm_first");
@@ -1057,7 +1059,7 @@ TEST_CASE("the confirm counts every library row, and rows with a result from the
     const ChartLibraryEntry other = corpus_chart("confirm_other", /*extra_note=*/true);
     REQUIRE(copy.md5 == first.md5);
     REQUIRE(other.md5 != first.md5);
-    store->rebuild_chart_library({first, copy, other});
+    RecordStoreTestDoor::rebuild_chart_library(*store, {first, copy, other});
     AppState app(Settings{}, std::move(store));
     REQUIRE(app.library_shown_count() == 3);
 
@@ -1113,10 +1115,10 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
 // both applied, not every row the search matches.
 TEST_CASE("the batch confirm counts the rows on screen when a search and a chip narrow them") {
     ScratchPaths paths("appstate_confirmchip");
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     std::vector<ChartLibraryEntry> charts;
     for (int i = 0; i < 20; ++i) charts.push_back(library_entry(i));
-    store->rebuild_chart_library(charts);
+    RecordStoreTestDoor::rebuild_chart_library(*store, charts);
     // Charts the search below matches, each with a result, so the Not
     // analyzed chip hides them.
     const std::vector<int> with_result = {0, 3, 5, 8};
@@ -1449,7 +1451,7 @@ TEST_CASE("an AppState on a library scanned by an older Hydra asks for a scan, m
 TEST_CASE("an AppState on an empty library asks for a scan, not as an older version's") {
     ScratchPaths paths("appstate_rescanempty");
     REQUIRE(scratch_settings().save());
-    std::make_unique<RecordStore>(paths.db).reset();
+    RecordStoreTestDoor::open_unique(paths.db).reset();
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
@@ -1519,8 +1521,8 @@ TEST_CASE("an out-of-date library with a chart folder that cannot be read starts
     const size_t seeded = seed_out_of_date_library(paths, {missing});
     int64_t records_before = 0;
     {
-        RecordStore before(paths.db);
-        records_before = before.record_count();
+        RecordStore before = RecordStoreTestDoor::open(paths.db);
+        records_before = RecordStoreTestDoor::record_count(before);
     }
     REQUIRE(records_before > 0);
 
@@ -1535,7 +1537,7 @@ TEST_CASE("an out-of-date library with a chart folder that cannot be read starts
     CHECK(app.status_message ==
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::Open));
     CHECK(app.library_shown_count() == seeded);
-    CHECK(app.store->record_count() == records_before);
+    CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
 }
 
 // D266 (user ruling "Refuse, like on open"): the scan the user starts stops at
@@ -1552,8 +1554,8 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     REQUIRE(s.save());
     int64_t records_before = 0;
     {
-        RecordStore before(paths.db);
-        records_before = before.record_count();
+        RecordStore before = RecordStoreTestDoor::open(paths.db);
+        records_before = RecordStoreTestDoor::record_count(before);
     }
     REQUIRE(records_before > 0);
 
@@ -1571,7 +1573,7 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
-    CHECK(app.store->record_count() == records_before);
+    CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
 }
 
 // ---- a scan in the background ------------------------------------------------
@@ -2012,7 +2014,8 @@ namespace {
 // (seed_scanned_corpus).
 std::unique_ptr<AppState> app_on_seeded_corpus(const ScratchPaths& paths) {
     REQUIRE(seed_scanned_corpus(paths) > 0);
-    return std::make_unique<AppState>(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+    return std::make_unique<AppState>(scratch_settings(),
+                                      RecordStoreTestDoor::open_unique(paths.db));
 }
 
 // The first row on screen, other than chart `skip`'s, whose chart the library
@@ -2097,7 +2100,7 @@ TEST_CASE("opening the batch confirm does not wait for a save") {
     REQUIRE(app->batch_confirm_pending);
 
     // The same questions from a second app on the same file, nothing held.
-    AppState second(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+    AppState second(scratch_settings(), RecordStoreTestDoor::open_unique(paths.db));
     second.open_batch_confirm();
     REQUIRE(second.batch_confirm_pending);
     CHECK(app->batch_question(false) == second.batch_question(false));
@@ -2116,7 +2119,7 @@ TEST_CASE("a settings change re-reads the rows without waiting for a save") {
     CHECK(returns_while_held(*app->store, [&] { app->refresh_library_summaries(); }));
 
     // A second app opened under the changed settings reads every row itself.
-    AppState second(app->settings, std::make_unique<RecordStore>(paths.db));
+    AppState second(app->settings, RecordStoreTestDoor::open_unique(paths.db));
     REQUIRE(row_of(second, seeded).status != seeded_before);  // the change reaches a row
     REQUIRE(app->library_shown_count() == second.library_shown_count());
     for (size_t i = 0; i < app->library_shown_count(); ++i) {

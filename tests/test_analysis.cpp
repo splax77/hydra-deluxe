@@ -43,6 +43,8 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file
 #include "display_fixtures.h"  // save_batch_record, save_old_build_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "midi_util.h"
 #include "parse/song.h"
 #include "sng_util.h"
@@ -96,6 +98,14 @@ std::vector<ScanItem> chart_items(const std::vector<corpus::ChartWithPaths>& cha
     std::vector<ScanItem> items;
     for (const corpus::ChartWithPaths& c : charts) items.push_back(chart_item(c.chart));
     return items;
+}
+
+// `profile` under chart mode `chartmode`, its cap and lens unchanged. The
+// run_batch cases file their results under a chart mode of their own.
+hydra::store::Profile under_chartmode(const hydra::store::Profile& profile,
+                                      std::string chartmode) {
+    return hydra::store::ProfileTestDoor::make(std::move(chartmode), profile.cap_query(),
+                                               profile.lens_part());
 }
 
 }  // namespace
@@ -167,8 +177,8 @@ TEST_CASE("rescan cache reproduces the scan without reading chart files") {
     REQUIRE(errors.empty());
     REQUIRE(!items.empty());
 
-    hydra::store::RecordStore store(":memory:");
-    store.rebuild_chart_library(items);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(store, items);
 
     const hydra::store::ChartLibraryCache cache = load_scan_cache(store);
     CHECK(cache.size() == items.size());
@@ -220,7 +230,7 @@ TEST_CASE("run_batch saves a record with its top paths through the one save") {
     REQUIRE(charts.size() == 3);
 
     const std::vector<ScanItem> items = chart_items(charts);
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(items, run, store, /*redo=*/false, 1);
 
     for (size_t i = 0; i < charts.size(); ++i) {
@@ -250,7 +260,7 @@ TEST_CASE("charts_with_result counts a Ready record and not a Stale or sibling-p
     Settings settings;
     settings.sp_cap = 4;
     const BatchRun run = settings.batch_run();
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     // Ready under the run's profile.
     hydra::test::save_batch_record(store, "ready", settings.sp_cap);
     // Ready, but under a sibling profile: the same chart mode at another cap.
@@ -281,7 +291,7 @@ TEST_CASE("a result saved without the passed-over fill price reads Stale under b
         Settings settings;
         settings.legacy_fills = legacy_fills;
         const BatchRun run = settings.batch_run();
-        hydra::store::RecordStore store(":memory:");
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
         store.save_under_build_for_test(
             hydra::store::prepare_record(
                 "saved", settings.profile(),
@@ -475,7 +485,7 @@ TEST_CASE("save_scan_as_library stores every ScanItem field") {
     item.sig = "the sig";
     item.timing = hydra::store::ChartTimingMeta{123000.0, 45.0};
 
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(!save_scan_as_library(store, {item}));
     const std::vector<hydra::store::ChartLibraryEntry> rows = store.list_chart_library(0, 10);
     REQUIRE(rows.size() == 1);
@@ -544,7 +554,7 @@ TEST_CASE("run_batch: cancel stops the real searches it interrupts, and no chart
             static_cast<size_t>(kWorkers));
 
     struct Shared {
-        hydra::store::RecordStore store{":memory:"};
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
         std::atomic<bool> cancel{false};
         std::atomic<int> started{0};
         std::atomic<int> held{0};
@@ -599,7 +609,7 @@ TEST_CASE("run_batch: cancel stops the real searches it interrupts, and no chart
     CHECK(s->started.load() == kWorkers);  // no chart started after the cancel
     CHECK(s->errors.load() == 0);          // a stopped search is not a failure...
     CHECK(s->results.load() == 0);         // ...and not a result
-    CHECK(s->store.record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(s->store) == 0);
 }
 
 TEST_CASE("run_batch: a cancelled real search is neither a result nor a failure") {
@@ -627,14 +637,14 @@ TEST_CASE("run_batch: a cancelled real search is neither a result nor a failure"
         ++results;
     };
 
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchRun run;
-    run.profile.chartmode = "cancel-test";
+    run.profile = under_chartmode(run.profile, "cancel-test");
     run_planned({item}, run, store, /*redo=*/false, 1, callbacks);
 
     CHECK(errors == 0);
     CHECK(results == 0);
-    CHECK(store.record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
 }
 
 namespace {
@@ -741,8 +751,8 @@ TEST_CASE("run_batch reports analyzed, skipped and failed itself") {
     };
 
     BatchRun run;
-    run.profile.chartmode = "counts-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "counts-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     // Chart C is stored before the batch starts.
     run_planned({items[3]}, run, store, /*redo=*/false, 1, callbacks);
     REQUIRE(runs.load() == 1);
@@ -799,8 +809,8 @@ TEST_CASE("run_batch reports a failed chart once per copy, under its first copy'
     callbacks.on_progress = [&last](const BatchProgress& p) { last = p; };
 
     BatchRun run;
-    run.profile.chartmode = "copy-fail-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "copy-fail-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(items, run, store, /*redo=*/false, 1, callbacks);
 
     CHECK(runs.load() == 3);
@@ -880,11 +890,11 @@ TEST_CASE("run_batch counts a failed save as a failed chart and goes on") {
 
     const std::string path = testtemp::temp_path("batch_save_fail", ".db");
     std::remove(path.c_str());
-    { hydra::store::RecordStore store(path); }
+    { hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path); }
     // The second chart's save throws.
     refuse_records_for(path, items[1].md5);
     {
-        hydra::store::RecordStore store(path);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path);
         run_planned(items, run, store, /*redo=*/false, 1, batch.callbacks);
 
         const std::vector<std::string>& errors = batch.errors;
@@ -914,8 +924,8 @@ TEST_CASE("run_batch hands on_error the sentence its exception's kind names") {
     callbacks.on_error = [&sentences](const std::string&, const std::string& sentence,
                                       const std::string&) { sentences.push_back(sentence); };
     BatchRun run;
-    run.profile.chartmode = "sentence-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "sentence-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(fake_items(1), run, store, /*redo=*/false, 1, callbacks);
 
     REQUIRE(sentences.size() == 1);
@@ -941,8 +951,8 @@ TEST_CASE("run_batch hands on_error no details line for a chart with no notes") 
         lines.push_back(sentence + "|" + error);
     };
     BatchRun run;
-    run.profile.chartmode = "no-notes-detail-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "no-notes-detail-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(fake_items(1), run, store, /*redo=*/false, 1, callbacks);
 
     REQUIRE(lines.size() == 1);
@@ -960,7 +970,7 @@ TEST_CASE("run_batch stores a chart with no notes, and the next batch skips it")
     settings.view_difficulty = "Hard";  // the corpus has charts with no Hard part
     const BatchRun run = settings.batch_run();
     const ScanItem item = chart_item(corpus::first_chart_without_notes(hydra::Difficulty::Hard));
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
 
     BatchCallbacks callbacks;
     std::vector<std::string> lines;
@@ -1012,8 +1022,8 @@ TEST_CASE("run_batch stores nothing for a song file it can't open") {
     BatchProgress last;
     callbacks.on_progress = [&last](const BatchProgress& p) { last = p; };
     BatchRun run;
-    run.profile.chartmode = "transient-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "transient-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(fake_items(1), run, store, /*redo=*/false, 1, callbacks);
 
     CHECK(last.failed == 1);
@@ -1054,7 +1064,7 @@ TEST_CASE("run_batch hands on_failure_saved the chart whose failure it stored") 
     ScanItem copy = item;
     copy.title = "a later copy's own name";
     copy.notespath = item.notespath + ".copy";
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
 
     BatchCallbacks callbacks;
     std::vector<std::string> calls;
@@ -1081,8 +1091,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing for a failure the store does
     std::vector<std::string> calls;
     record_failure_calls(callbacks, calls);
     BatchRun run;
-    run.profile.chartmode = "failure-saved-transient-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "failure-saved-transient-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const std::vector<ScanItem> items = fake_items(1);
     run_planned(items, run, store, /*redo=*/false, 1, callbacks);
 
@@ -1105,15 +1115,15 @@ TEST_CASE("run_batch hands on_failure_saved nothing when the failure record's sa
 
     const std::string path = testtemp::temp_path("batch_failure_save_fail", ".db");
     std::remove(path.c_str());
-    { hydra::store::RecordStore store(path); }
+    { hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path); }
     // A trigger refuses chart fake1's record, so its save throws.
     hydra::test::exec_on_file(path,
                               "CREATE TRIGGER refuse_fake1 BEFORE INSERT ON records"
                               " WHEN NEW.song_id = 'fake1' BEGIN SELECT RAISE(ABORT, 'boom'); END;");
     BatchRun run;
-    run.profile.chartmode = "failure-saved-save-fail-test";
+    run.profile = under_chartmode(run.profile, "failure-saved-save-fail-test");
     {
-        hydra::store::RecordStore store(path);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path);
         run_planned(items, run, store, /*redo=*/false, 1, callbacks);
 
         CHECK(store.lookup_one("fake0", run.profile).status ==
@@ -1148,8 +1158,8 @@ TEST_CASE("run_batch hands on_failure_saved nothing after a run fails as a whole
         if (p.completed >= 1) throw std::runtime_error("the caller's callback failed");
     };
     BatchRun run;
-    run.profile.chartmode = "failure-saved-run-fails-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "failure-saved-run-fails-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
 
     CHECK_THROWS_AS(run_planned(fake_items(3), run, store, /*redo=*/false, 1, callbacks),
                     std::runtime_error);
@@ -1197,16 +1207,18 @@ TEST_CASE("run_batch: a run whose profile asks for another cap than its search f
     callbacks.on_progress = [&last](const BatchProgress& p) { last = p; };
 
     BatchRun run;
-    run.profile.chartmode = "cap-mismatch-test";
-    run.profile.cap = hydra::store::CapQuery::at(run.settings.sp_cap + 1);
-    hydra::store::RecordStore store(":memory:");
+    run.profile = hydra::store::ProfileTestDoor::make(
+        "cap-mismatch-test", hydra::store::CapQuery::at(run.settings.sp_cap + 1),
+        run.profile.lens_part());
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned({item}, run, store, /*redo=*/false, 1, callbacks);
 
     CHECK(errors == 1);
     CHECK(last.failed == 1);
     CHECK(last.analyzed == 0);
-    hydra::store::Profile searched = run.profile;
-    searched.cap = hydra::store::CapQuery::at(run.settings.sp_cap);
+    const hydra::store::Profile searched = hydra::store::ProfileTestDoor::make(
+        run.profile.chart_mode(), hydra::store::CapQuery::at(run.settings.sp_cap),
+        run.profile.lens_part());
     CHECK(store.lookup_one(item.md5, run.profile).status ==
           hydra::store::RecordStatus::NotAnalyzed);
     CHECK(store.lookup_one(item.md5, searched).status == hydra::store::RecordStatus::NotAnalyzed);
@@ -1280,14 +1292,14 @@ TEST_CASE("rescan cache: an old placeholder or blank title reads (unknown)") {
 
     // Library rows from older scans (see title_or_unknown): a blank title from
     // an empty `name =`, or the old placeholder (kOldTitlePlaceholder).
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::vector<hydra::store::ChartLibraryEntry> entries;
     for (size_t i = 0; i < items.size(); ++i) {
         hydra::store::ChartLibraryEntry e = items[i];
         e.title = i % 2 ? hydra::kOldTitlePlaceholder : "";
         entries.push_back(std::move(e));
     }
-    store.rebuild_chart_library(entries);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(store, entries);
     hydra::store::ChartLibraryCache cache = store.chart_library_cache();
 
     auto [items2, errors2] = discover_charts({input}, ScanCallbacks{}, cache);
@@ -1331,7 +1343,7 @@ TEST_CASE("discover_charts: a blank or missing artist or charter reads the place
 
     // A rescan-cache row from before this change still holds the blanks. The
     // scan reads it through the same fallback.
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::vector<hydra::store::ChartLibraryEntry> entries;
     for (const ScanItem& it : items) {
         hydra::store::ChartLibraryEntry e = it;
@@ -1339,7 +1351,7 @@ TEST_CASE("discover_charts: a blank or missing artist or charter reads the place
         e.charter.clear();
         entries.push_back(std::move(e));
     }
-    store.rebuild_chart_library(entries);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(store, entries);
     hydra::store::ChartLibraryCache cache = store.chart_library_cache();
     auto [cached, errors2] = discover_charts({root.u8string()}, ScanCallbacks{}, cache);
     CHECK(errors2.empty());
@@ -1504,21 +1516,21 @@ TEST_CASE("run_batch: a group commits before any of its charts is reported") {
     const AnalysisResult real = analyze_chart_file(corpus::first_chart_with_notes(), {});
     BatchCallbacks callbacks = real_result_callbacks(real);
     BatchRun run;
-    run.profile.chartmode = "group-commit-test";
+    run.profile = under_chartmode(run.profile, "group-commit-test");
     const std::string path = testtemp::temp_path("batch_group_commit", ".db");
     std::remove(path.c_str());
     int reported = 0, visible = 0;
     callbacks.on_result = [&](const ScanItem& item, const hydra::store::PreparedRecord&) {
         ++reported;
-        hydra::store::RecordStore reader(path);
+        hydra::store::RecordStore reader = hydra::store::RecordStoreTestDoor::open(path);
         if (reader.lookup_one(item.md5, run.profile).status ==
             hydra::store::RecordStatus::Ready)
             ++visible;
     };
     {
-        hydra::store::RecordStore store(path);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path);
         run_planned(fake_items(40), run, store, /*redo=*/false, 4, callbacks);
-        CHECK(store.record_count() == 40);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 40);
     }
     CHECK(reported == 40);
     CHECK(visible == 40);
@@ -1535,9 +1547,9 @@ TEST_CASE("run_batch: a group closes at kSaveGroupSize charts, and not before wh
                               hydra::Song(192)};
     BatchCallbacks callbacks = real_result_callbacks(real);
     BatchRun run;
-    run.profile.chartmode = "group-size-test";
+    run.profile = under_chartmode(run.profile, "group-size-test");
     const hydra::test::StoreFile file("batch_group_size");
-    hydra::store::RecordStore store(file.path);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
 
     std::mutex mu;
     std::condition_variable moved;
@@ -1561,7 +1573,8 @@ TEST_CASE("run_batch: a group closes at kSaveGroupSize charts, and not before wh
     bool wait_ran_out = false;
     store.set_after_save_step_for_test([&] {
         if (wait_ran_out) return;  // one wait past its cap is enough to fail
-        const int64_t needed = (std::min)(store.record_count() + 2, int64_t{kCharts});
+        const int64_t needed = (std::min)(
+            hydra::store::RecordStoreTestDoor::record_count(store) + 2, int64_t{kCharts});
         std::unique_lock<std::mutex> lock(mu);
         wait_ran_out =
             !moved.wait_for(lock, testwait::kWaitCap, [&] { return started >= needed; });
@@ -1571,7 +1584,7 @@ TEST_CASE("run_batch: a group closes at kSaveGroupSize charts, and not before wh
     // batch's connection committed.
     std::map<int64_t, int> reports_at;
     callbacks.on_result = [&](const ScanItem&, const hydra::store::PreparedRecord&) {
-        ++reports_at[store.reader().record_count()];
+        ++reports_at[hydra::store::RecordStoreTestDoor::record_count(store.reader())];
     };
     run_planned(fake_items(kCharts), run, store, /*redo=*/false, 1, callbacks);
     store.set_after_save_step_for_test({});
@@ -1595,7 +1608,7 @@ TEST_CASE("run_batch folds the log in mid-run, every reported chart is on disk, 
     auto [items, errors] = discover_charts({corpus::root()});
     REQUIRE(errors.empty());
     const hydra::test::StoreFile file("batch_mid_run_fold");
-    hydra::store::RecordStore store(file.path);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
     // One page, the least there is, so every group's commit asks for a fold
     // while the next groups are being saved.
     store.set_wal_autocheckpoint_for_test(1);
@@ -1702,17 +1715,17 @@ TEST_CASE("run_batch: cancel during a group starts no new chart, reports every c
     // charts well past one full group can show that cancel stopped the rest.
     constexpr int kCharts = 2 * hydra::store::kSaveGroupSize;
     BatchRun run;
-    run.profile.chartmode = "group-cancel-test";
-    hydra::store::RecordStore store(":memory:");
+    run.profile = under_chartmode(run.profile, "group-cancel-test");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_planned(fake_items(kCharts), run, store, /*redo=*/false, 4, callbacks);
 
     CHECK(results >= 5);
     CHECK(results < kCharts);
     // Every stored chart was reported, and nothing was stored unreported.
-    CHECK(store.record_count() == results);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == results);
     // No group was left open: a plain save still runs its own transaction.
     store.save(hydra::store::prepare_record("after", run.profile, real.record));
-    CHECK(store.record_count() == results + 1);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == results + 1);
 }
 
 TEST_CASE("run_batch: a failed group COMMIT saves each chart alone, and only a chart whose own "
@@ -1729,10 +1742,10 @@ TEST_CASE("run_batch: a failed group COMMIT saves each chart alone, and only a c
 
     const std::string path = testtemp::temp_path("batch_group_fail", ".db");
     std::remove(path.c_str());
-    { hydra::store::RecordStore store(path); }
+    { hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path); }
     refuse_records_for(path, items[1].md5);
     {
-        hydra::store::RecordStore store(path);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(path);
         store.fail_next_group_commit_for_test();
         run_planned(items, run, store, /*redo=*/false, 1, batch.callbacks);
 
@@ -1740,7 +1753,7 @@ TEST_CASE("run_batch: a failed group COMMIT saves each chart alone, and only a c
         CHECK(batch.last.failed == 1);
         const std::vector<std::string>& errors = batch.errors;
         REQUIRE(errors.size() == 1);
-        CHECK(store.record_count() == 2);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 2);
         const SettledCharts stored = charts_with_result(store, run, false);
         CHECK(stored.count(items[0].md5) == 1);
         CHECK(stored.count(items[2].md5) == 1);
@@ -1748,8 +1761,8 @@ TEST_CASE("run_batch: a failed group COMMIT saves each chart alone, and only a c
         CHECK(errors[0] ==
               refused_save_line(store, items[1], run.profile, charts[1].result.record));
         // The batch spent the armed failure: a group committed now succeeds.
-        store.begin_save_group();
-        CHECK_NOTHROW(store.commit_save_group());
+        hydra::store::RecordStoreTestDoor::begin_save_group(store);
+        CHECK_NOTHROW(hydra::store::RecordStoreTestDoor::commit_save_group(store));
     }
     std::remove(path.c_str());
 }
@@ -2064,7 +2077,8 @@ TEST_CASE("run_batch hands each chart batch_known_keys' answer for where its ite
     std::filesystem::remove(hydra::os_path(items[0].ini_path));
 
     const BatchRun run = Settings{}.batch_run();
-    hydra::store::RecordStore store(testtemp::temp_path("batch_hands_keys", ".db"));
+    hydra::store::RecordStore store =
+        hydra::store::RecordStoreTestDoor::open(testtemp::temp_path("batch_hands_keys", ".db"));
     std::vector<std::optional<hydra::ChartDrumKeys>> handed;
     BatchCallbacks callbacks;
     callbacks.analyze = [&handed](const std::string&, const AnalysisSettings&,
@@ -2135,7 +2149,7 @@ ScanItem probe_item(const std::string& root, const std::string& ini_text) {
 std::vector<std::pair<std::string, int64_t>> stored_paths(const ScanItem& item,
                                                            BatchItems from) {
     const BatchRun run = Settings{}.batch_run();
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     run_batch(plan_batch({item}, {}), run, store, 1, from);
     const hydra::store::RecordLookup found = store.lookup_one(item.md5, run.profile);
     REQUIRE(found.status == hydra::store::RecordStatus::Ready);

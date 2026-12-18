@@ -192,9 +192,9 @@ std::string no_result_line(int64_t count, const GameRules& game) {
            " no result under these settings";
 }
 
-// Whether the store holds a record under any profile. The one place report.cpp
-// reads StoreReads::record_count().
-bool holds_results(store::StoreReads& store) { return store.record_count() > 0; }
+// Whether the store holds a record under any profile
+// (StoreReads::holds_any_record).
+bool holds_results(store::StoreReads& store) { return store.holds_any_record(); }
 
 // lacks_chart_library's rule, for generate_report, which has already asked
 // holds_results and passes its answer on.
@@ -291,7 +291,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     const std::vector<ReportRow>& rows = collected.rows;
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
-    const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
+    const FillDeadlineRule rule = fill_rule_for(profile.lens_part().legacy_fills_on());
     const GameRules& game = game_rules(options.game);
     const bool early_fills = has_early_fill(game);
     out.rows = static_cast<int64_t>(rows.size());
@@ -322,7 +322,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
             out.empty_reason = EmptyReason::NothingUnderSettings;
             // A game with no early fill has no fill rule to name.
             out.why_empty = nothing_under_settings(
-                profile.chartmode, profile.cap.exact,
+                profile.chart_mode(), profile.cap_query().exact,
                 early_fills ? std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills"
                             : std::string(),
                 options.game);
@@ -339,7 +339,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
                             ? "every path"
                             : "top " + hydra::counted(options.max_paths, "path", "paths") +
                                   " per " + game.song_word;
-    std::string cap_label = cap_name(options.game) + " " + bars_text(profile.cap.exact);
+    std::string cap_label = cap_name(options.game) + " " + bars_text(profile.cap_query().exact);
     // The normal rule goes unsaid, so a 1.1 page reads as it always has.
     // A game with no early fill has no fill rule, so names none.
     if (early_fills && rule != FillDeadlineRule::Ch11)

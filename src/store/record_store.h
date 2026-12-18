@@ -105,6 +105,9 @@ struct CapQuery {
     bool operator!=(const CapQuery& other) const { return !(*this == other); }
 };
 
+// Lens and Profile name it as a friend (it is defined further down).
+class RecordStore;
+
 // The rest of the settings a run happened under: the ms limit, the score
 // range, the fill rule, the early-fill window, the song speed and Safe paths.
 // Two runs of
@@ -114,7 +117,12 @@ struct CapQuery {
 // Canonical form, so equal settings always compare equal: a disabled ms limit
 // stores value 0, because the engine ignores the number when the limit is off
 // -- "off at 10" and "off at 42" ran the identical search.
+//
+// The fields are private. Lens::from writes them, the store writes them when
+// it reads an old row back, and tests reach them through LensTestDoor;
+// everyone else reads them through the accessors below.
 struct Lens {
+private:
     // 1 = ms limit on, 0 = off. No lens carries -1, the store's "settings
     // unknown", so no lookup finds a row that holds it.
     int ms_enabled = 0;
@@ -142,6 +150,7 @@ struct Lens {
     // (add_safe_paths_column).
     int safe_paths = 0;
 
+public:
     // `ms` is Settings::mslimit_value when the limit is on, nullopt when off.
     // `efill_window_ms` is the early-fill setting, `speed_percent` the song
     // speed setting and `safe_paths` the Safe paths setting.
@@ -161,6 +170,22 @@ struct Lens {
         return lens;
     }
 
+    // The fields, read-only.
+    int ms_limit_on() const { return ms_enabled; }
+    int ms_limit_value() const { return ms_value; }
+    int depth_unit() const { return depth_mode; }
+    int depth_amount() const { return depth_value; }
+    int legacy_fills_on() const { return legacy_fills; }
+    int early_fill_window_ms() const { return efill_window_ms; }
+    int song_speed_percent() const { return speed_percent; }
+    int safe_paths_on() const { return safe_paths; }
+
+    // The store's old-row reader (RecordStore::convert_results) writes the
+    // fields as the row holds them.
+    friend class RecordStore;
+    // Tests set one field through this door (tests/doors/store_profile_door.h).
+    friend struct LensTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
@@ -171,14 +196,56 @@ struct Lens {
     bool operator!=(const Lens& other) const { return !(*this == other); }
 };
 
+struct Profile;
+
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct Settings;
+enum class GameMode;
+// Settings::profile's one helper, defined beside it in app/config.cpp. It is
+// declared here so Profile can name it as its friend.
+store::Profile join_profile(const Settings& settings, GameMode mode);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 // A profile: the settings a record is filed under, without the chart. That
 // is the chart mode, the SP cap (ADR-0003) and the lens. The store adds the
 // results stamp and the rules fingerprint itself when it files or looks up a
-// record. A lookup asks with this and the charts' ids.
+// record. A lookup asks with this and the charts' ids. app::join_profile is
+// the one function that puts the three parts together.
+//
+// The fields and the three-part constructor are private. The constructor is
+// written out, not defaulted: a defaulted one would leave Profile an
+// aggregate, and Profile{a, b, c} would still compile anywhere.
 struct Profile {
+private:
     std::string chartmode;
     CapQuery cap;
     Lens lens;
+
+    Profile(std::string mode_key, CapQuery cap_at, Lens lens_of)
+        : chartmode(std::move(mode_key)), cap(cap_at), lens(lens_of) {}
+
+public:
+    // An empty profile, for a member that is filled in later by copying a
+    // whole profile into it. Nothing outside the friends sets its parts.
+    Profile() = default;
+
+    // The three parts, read-only.
+    const std::string& chart_mode() const { return chartmode; }
+    const CapQuery& cap_query() const { return cap; }
+    const Lens& lens_part() const { return lens; }
+
+    friend Profile app::join_profile(const app::Settings& settings, app::GameMode mode);
+    // The store's old-row reader (RecordStore::convert_results) builds the
+    // profile a row was filed under.
+    friend class RecordStore;
+    // Tests build a profile from literal parts through this door
+    // (tests/doors/store_profile_door.h).
+    friend struct ProfileTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Profile& other) const {
         return chartmode == other.chartmode && cap == other.cap && lens == other.lens;
@@ -211,13 +278,45 @@ std::string unreadable_profiles_sql(const StoreResults& results = {});
 // chart's own content stops the analysis, failure_record).
 enum class RecordStatus { NotAnalyzed, Stale, Ready, CantAnalyze };
 
-// A song's length as app::analysis_song_length found it. `read` says whether
-// the length was worked out; a length the owner gave none for has `read` set
-// and no `ms`. Nothing stores it: the click shows it.
-struct SongLength {
-    bool read = false;
-    std::optional<double> ms;
-    static SongLength found(std::optional<double> ms) { return SongLength{true, ms}; }
+struct ChartTimingMeta;
+class SongLength;
+
+}  // namespace hydra::store
+
+namespace hydra {
+class Song;
+}  // namespace hydra
+
+namespace hydra::app {
+// The one maker of a SongLength with a value, defined in app/analysis.cpp. It
+// is declared here so SongLength can name it as its friend.
+store::SongLength analysis_song_length(const std::optional<store::ChartTimingMeta>& scanned,
+                                       const std::string& notespath, const Song& song);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
+// A song's length as app::analysis_song_length found it. read() says whether
+// the length was worked out; a length the owner gave none for has read() set
+// and no ms(). A default one is not read. Nothing stores it: the click shows
+// it.
+class SongLength {
+public:
+    SongLength() = default;
+
+    bool read() const { return read_; }
+    std::optional<double> ms() const { return ms_; }
+
+private:
+    friend SongLength app::analysis_song_length(const std::optional<ChartTimingMeta>& scanned,
+                                                const std::string& notespath, const Song& song);
+    // Parameter names differ from read() and ms(), so none hides a member.
+    SongLength(bool was_read, std::optional<double> length_ms)
+        : read_(was_read), ms_(length_ms) {}
+    static SongLength found(std::optional<double> length_ms) { return SongLength{true, length_ms}; }
+
+    bool read_ = false;
+    std::optional<double> ms_;
 };
 
 // ---- records (D115) --------------------------------------------------------
@@ -300,7 +399,9 @@ struct RecordRow {
     // columns. Every field is unset when there are no paths, so
     // PathSummary::has_scored_best_path keeps its meaning (D51 call 11).
     PathSummary summary() const;
-    bool has_scored_best_path() const { return !paths.empty(); }
+    // Does this record have a scored best path? Its summary's answer
+    // (PathSummary::has_scored_best_path), the one owner of the question.
+    bool has_scored_best_path() const { return summary().has_scored_best_path(); }
     // The record's best path as text: rank 1's, or empty when the record kept
     // no paths. Every screen and tool that shows a record's best path reads it
     // here.
@@ -572,14 +673,24 @@ public:
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) = 0;
     virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) = 0;
-    virtual int64_t record_count() = 0;
+    // Whether the store holds any record, the one thing code outside the
+    // store asks of record_count (app::holds_results).
+    bool holds_any_record() { return record_count() > 0; }
     virtual int64_t chart_library_count() = 0;
     virtual ChartIndex chart_index() = 0;
+
+    // Tests read the raw count through this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
 
 protected:
     StoreReads() = default;
     StoreReads(const StoreReads&) = default;
     StoreReads& operator=(const StoreReads&) = default;
+
+private:
+    // The raw count holds_any_record asks. Code outside the store asks only
+    // holds_any_record; tests read the count through RecordStoreTestDoor.
+    virtual int64_t record_count() = 0;
 };
 
 class RecordStore;
@@ -608,13 +719,14 @@ public:
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) override;
     std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) override;
-    int64_t record_count() override;
     int64_t chart_library_count() override;
     ChartIndex chart_index() override;
     // Closes the connection; a later read opens it again.
     void close();
 
 private:
+    // Private as StoreReads' is (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
     // Opens it at once, and gives its hold (OwnReader::Hold).
     friend class OwnReader;
     RecordStore& store_;
@@ -682,8 +794,37 @@ private:
     static void end_hold(StoreReader& reader);
 };
 
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct BatchPlan;
+struct BatchRun;
+enum class BatchItems;
+struct BatchCallbacks;
+// The one function that saves a scan as the library and the one that opens
+// and commits save groups, defined in app/analysis.cpp. They are declared
+// here so RecordStore can name them as its friends.
+std::optional<std::string> save_scan_as_library(store::RecordStore&,
+                                                const std::vector<store::ChartLibraryEntry>& items);
+void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 class RecordStore : public StoreReads {
 public:
+    // The library's rebuild is save_scan_as_library's, and the save groups
+    // are run_batch's.
+    friend std::optional<std::string> app::save_scan_as_library(
+        RecordStore& store, const std::vector<ChartLibraryEntry>& items);
+    friend void app::run_batch(const app::BatchPlan& plan, const app::BatchRun& run,
+                               RecordStore& store, int worker_count, app::BatchItems from,
+                               const app::BatchCallbacks& callbacks);
+    // Tests reach the rebuild, the save groups and the tests' open through
+    // this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
+
     // dbpath may be ":memory:" for an ephemeral store (used by tests).
     // old_files: what to do with a file too old to convert (OldFilePolicy,
     // store/library_file.h). rules_fingerprint: core::RulesStamp::of() the
@@ -704,12 +845,6 @@ public:
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
                 StoreResults results = {});
-    // The tests' open, which never renames a file: Refuse. Shipped code names
-    // its policy with the constructor above.
-    explicit RecordStore(const std::string& dbpath,
-                         core::RulesStamp rules_fingerprint = core::default_stamp(),
-                         OpenProgressFn progress = {},
-                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -756,17 +891,8 @@ public:
     // a thread other than the one being checked.
     bool writer_lock_held_by_other_thread_for_test();
 
-    // A save group (D86 item 1, and its addendum for the size): one
-    // transaction around up to kSaveGroupSize save calls, which the batch's
-    // writer opens so it commits once per group instead of once per chart.
-    // begin_save_group takes the store lock and keeps it until
-    // commit_save_group, so whatever else needs the lock waits at most one
-    // group. Inside a group each save is its own SAVEPOINT, so a
-    // save that fails still undoes only its own chart.
-    // commit_save_group drops the lock whether or not it throws; when it
-    // throws, the whole group was rolled back and none of it was kept.
-    void begin_save_group();
-    void commit_save_group();
+    // Whether a save group is open. Opening and committing one is
+    // app::run_batch's alone (begin_save_group, private below).
     bool save_group_open() const { return group_open_; }
     // True once a save inside the open group failed in a way that made SQLite
     // roll back the whole transaction (which failures do: see transaction_open
@@ -873,9 +999,6 @@ public:
     void set_between_lookup_reads_for_test(std::function<void()> fn) {
         between_lookup_reads_for_test_ = std::move(fn);
     }
-    // How many real records the file holds, under any profile. A failure
-    // record is not counted.
-    int64_t record_count() override;
 
     // ---- the saved hardest figure (PathRow::hardest_ms) -----------------
     //
@@ -908,12 +1031,8 @@ public:
 
     // ---- chart library (scan results) ----------------------------------
 
-    // Replaces the whole library with `items`: a scan always fully
-    // supersedes the previous one. All or nothing: a failure keeps the
-    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
-    // same transaction it deletes the results of every chart the library no
-    // longer lists (D87 item 4; purge_charts_not_in_library).
-    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+    // Replacing the whole library with a scan's rows is
+    // app::save_scan_as_library's alone (rebuild_chart_library, private below).
 
     // One chart's files changed since the scan (D87 item 3): the library row
     // at `notespath` takes the hash and fingerprint the files now give, its
@@ -971,6 +1090,47 @@ public:
     ChartIndex chart_index() override;
 
 private:
+    // ---- members each with one owner outside the store ------------------
+    //
+    // Each is reached only by its owner, a friend named at the top of the
+    // class, and by tests through RecordStoreTestDoor.
+
+    // The tests' open: the public constructor, with the OldFilePolicy this
+    // one's definition in record_store.cpp passes it. Only RecordStoreTestDoor
+    // reaches it, through its open and open_unique; shipped code opens a
+    // store with the public constructor and names its own policy.
+    // Owner: RecordStoreTestDoor (tests/doors/record_store_door.h).
+    explicit RecordStore(const std::string& dbpath,
+                         core::RulesStamp rules_fingerprint = core::default_stamp(),
+                         OpenProgressFn progress = {},
+                         StoreResults results = {});
+
+    // Replaces the whole library with `items`: a scan always fully
+    // supersedes the previous one. All or nothing: a failure keeps the
+    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
+    // same transaction it deletes the results of every chart the library no
+    // longer lists (D87 item 4; purge_charts_not_in_library).
+    // Owner: app::save_scan_as_library.
+    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+
+    // A save group (D86 item 1, and its addendum for the size): one
+    // transaction around up to kSaveGroupSize save calls, which the batch's
+    // writer opens so it commits once per group instead of once per chart.
+    // begin_save_group takes the store lock and keeps it until
+    // commit_save_group, so whatever else needs the lock waits at most one
+    // group. Inside a group each save is its own SAVEPOINT, so a
+    // save that fails still undoes only its own chart.
+    // commit_save_group drops the lock whether or not it throws; when it
+    // throws, the whole group was rolled back and none of it was kept.
+    // Owner: app::run_batch.
+    void begin_save_group();
+    void commit_save_group();
+
+    // How many real records the file holds, under any profile. A failure
+    // record is not counted. Private as StoreReads' is
+    // (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
+
     // Reads the rules fingerprint and the two reader seams.
     friend class StoreReader;
     // The connection every write and every RecordStore read goes through.

@@ -18,6 +18,7 @@
 #include "uitest_harness.h"
 
 #include "../db_file_sql.h"          // tests/ is not on the runner's include path
+#include "../doors/record_store_door.h"  // RecordStoreTestDoor
 #include "../old_layout_fixture.h"
 #include "../scratch_settings.h"
 #include "../testdata_dirs.h"  // root
@@ -162,7 +163,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     for (const hydra::store::ChartLibraryEntry& e : listed)
         if (e.notespath != copies[0].notespath) kept.push_back(e);
     IM_CHECK_EQ_NO_RET(kept.size(), size_t{2});
-    h.app->store->rebuild_chart_library(kept);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*h.app->store, kept);
     IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), size_t{3});
     matched = paths_of(h.app->library_matches());
     IM_CHECK_NO_RET(matched == table_paths(copies[0].notespath));
@@ -665,7 +666,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == hydra::kNormalSpeedPercent);
-    IM_CHECK_NO_RET(h.app->store->record_count() == 1);
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == 1);
 
     const int speed = 150;
     hydra::app::Settings faster = h.app->settings;
@@ -697,7 +698,8 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == speed);
     IM_CHECK_NO_RET(h.app->store->lookup_one(md5, h.app->settings.profile()).status ==
              hydra::store::RecordStatus::Ready);
-    IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the 100% result is still there
+    // The 100% result is still there.
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == 2);
     h.app->flush_settings();
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).speed_percent == speed);
 }
@@ -2039,8 +2041,8 @@ std::string write_v220_library(Harness& h, const std::string& songs) {
     // these rows' word for them.
     for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig.clear();
     {
-        hydra::store::RecordStore seed(path);
-        seed.rebuild_chart_library(charts);
+        hydra::store::RecordStore seed = hydra::store::RecordStoreTestDoor::open(path);
+        hydra::store::RecordStoreTestDoor::rebuild_chart_library(seed, charts);
     }
     const std::string first = "'" + charts[0].md5 + "'";
     const std::string second = "'" + charts[1].md5 + "'";
@@ -2827,8 +2829,8 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_details(ctx, 0);  // its analysis saves one result
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store->record_count() > 0; }, 60));
-    const int64_t records = h.app->store->record_count();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store->holds_any_record(); }, 60));
+    const int64_t records = hydra::store::RecordStoreTestDoor::record_count(*h.app->store);
     const size_t rows = h.app->library_shown_count();
 
     const std::string missing = h.temp_dir + "\\scan_missing_folder";
@@ -2850,7 +2852,7 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->status_message == notice);
     IM_CHECK_NO_RET(text_drawn(h, notice));
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
-    IM_CHECK_NO_RET(h.app->store->record_count() == records);
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == records);
 }
 
 // ---- the version bar ----------------------------------------------------------

@@ -253,10 +253,13 @@ SpMeterCurve build_sp_meter_curve(const PreviewScene& scene, const Path& path,
         // The last stretch runs to the window's end (Activation::window_end_tick).
         // That is the last step's end, empty there, unless an early
         // squeeze-out ended SP first: then the meter still holds a little on
-        // the squeezed chord, and the bank that follows drops it.
-        push_segment(curve, prev_ms, act.sp_end_ms, level(prev_tick, false),
-                     level(act.sp_end_tick, true));
-        cursor_ms = std::max(cursor_ms, act.sp_end_ms);
+        // the squeezed chord, and the bank that follows drops it. A window of
+        // no length (PreviewActivation::sp_window) has no last stretch.
+        if (const std::optional<std::pair<double, double>> w = act.sp_window()) {
+            push_segment(curve, prev_ms, w->second, level(prev_tick, false),
+                         level(act.sp_end_tick, true));
+            cursor_ms = std::max(cursor_ms, w->second);
+        }
     }
 
     // Bars banked after the last window, then the final value holds to the

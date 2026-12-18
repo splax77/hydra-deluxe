@@ -20,6 +20,7 @@
 #include "app/analysis.h"  // discover_charts
 #include "app/config.h"
 #include "corpus_util.h"  // root
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "scratch_paths.h"
 #include "store/record_store.h"
 #include "ui/app_state.h"
@@ -27,7 +28,7 @@
 #include "wait_util.h"
 
 using hydra::app::Settings;
-using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::ui::AppState;
 
 namespace {
@@ -37,8 +38,8 @@ namespace {
 std::unique_ptr<AppState> app_with_corpus(const ScratchPaths& paths) {
     auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
-    auto store = std::make_unique<RecordStore>(paths.db);
-    store->rebuild_chart_library(items);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
+    RecordStoreTestDoor::rebuild_chart_library(*store, items);
     auto app = std::make_unique<AppState>(Settings{}, std::move(store));
     REQUIRE(app->view_row_count() >= 3);
     return app;

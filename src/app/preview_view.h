@@ -101,6 +101,8 @@ struct PreviewDrumLane {
     std::vector<PreviewLane> pads;
 };
 
+struct PreviewScene;
+
 // One activation the selected path takes: where the player deploys banked SP.
 struct PreviewActivation {
     int64_t tick = 0;
@@ -114,21 +116,36 @@ struct PreviewActivation {
     // ends no fill. The highway's fill-lane colour reads it.
     std::optional<size_t> taken_fill;
     // Where this activation's SP is over: Activation::window_end_tick, read
-    // off the record. has_sp_end is false for an activation with no SP-end
-    // steps, which is a hand-built one.
-    bool has_sp_end = false;
+    // off the record.
     int64_t sp_end_tick = 0;
-    double sp_end_ms = 0.0;
     // The stretch this activation's Star Power runs over, {ms, sp_end_ms}.
     // Empty without a stored end, or when the end is not after the start (a
-    // window of no length is no window). The drain box, the score box and
-    // the highway's tinted floor and lit railings (through the track state's
-    // sp_active intervals) all read it. Whether SP runs at a moment of it is
-    // sp_running_in's answer, for the boxes and the highway alike.
+    // window of no length is no window). The drain box, the score box, the
+    // SP gauge's drain and the highway's tinted floor and lit railings
+    // (through the track state's sp_active intervals) all read it. Whether SP
+    // runs at a moment of it is sp_running_in's answer, for the boxes and the
+    // highway alike.
     std::optional<std::pair<double, double>> sp_window() const {
         if (!has_sp_end || !(sp_end_ms > ms)) return std::nullopt;
         return std::make_pair(ms, sp_end_ms);
     }
+
+private:
+    // The stored end behind sp_window, its one reader. has_sp_end is false
+    // for an activation with no SP-end steps, which is a hand-built one;
+    // sp_end_ms is sp_end_tick's ms. Only the builder sets them.
+    bool has_sp_end = false;
+    double sp_end_ms = 0.0;
+    friend PreviewScene apply_preview_overlay(PreviewScene base, const Song& song,
+                                              const Path* path, int sp_cap,
+                                              const core::Rules& rules,
+                                              const Path* ghost_path,
+                                              FillDeadlineRule fill_rule);
+    // Tests that build an activation by hand reach the two fields through
+    // this door (tests/doors/preview_activation_door.h).
+    friend struct PreviewActivationTestDoor;
+
+public:
     // Is this activation's Star Power running with the playhead at `now`
     // (ms)? Defined after struck_at below, through sp_running_in, the rule's
     // one home. The drain and score boxes ask it through running_activation.

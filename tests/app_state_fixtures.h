@@ -25,6 +25,7 @@
 #include "core/winstr.h"
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -51,11 +52,11 @@ inline constexpr int kChartCount = 60;
 // (see test_store_results.cpp), and these tests only care which row a lookup
 // finds.
 inline std::unique_ptr<hydra::store::RecordStore> seeded_store(const std::string& db) {
-    auto store = std::make_unique<hydra::store::RecordStore>(db);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(db);
 
     std::vector<hydra::store::ChartLibraryEntry> charts;
     for (int i = 0; i < kChartCount; ++i) charts.push_back(library_entry(i));
-    store->rebuild_chart_library(charts);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*store, charts);
 
     hydra::test::save_batch_record(*store, library_entry(0).md5, kSeededCap);
     return store;
@@ -123,8 +124,8 @@ inline hydra::store::ChartLibraryEntry corpus_chart(const std::string& tag,
 inline std::unique_ptr<hydra::ui::AppState> app_with(
     const ScratchPaths& paths, const std::vector<hydra::store::ChartLibraryEntry>& charts,
     hydra::app::Settings settings = {}) {
-    auto store = std::make_unique<hydra::store::RecordStore>(paths.db);
-    store->rebuild_chart_library(charts);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(paths.db);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*store, charts);
     return std::make_unique<hydra::ui::AppState>(std::move(settings), std::move(store));
 }
 

@@ -12,6 +12,7 @@
 #include "core/model.h"
 #include "corpus_util.h"
 #include "dm_fixture.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "net/dmbot_client.h"
 #include "store/record_store.h"
 
@@ -38,7 +39,7 @@ TEST_CASE("s2 offspeed: one base speed, read everywhere") {
 }
 
 TEST_CASE("s2 offspeed: an off-speed score on a listed chart is 'other speed'; on an unlisted one, 'not in library'") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
 
@@ -112,7 +113,7 @@ TEST_CASE("s2 offspeed: the counts sentence names other speeds only when there a
 }
 
 TEST_CASE("s2 offspeed: the subtitle counts every score; the Other speed tile counts 'other speed'") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     const std::vector<net::DmScore> scores = {score_at(kHash, optimal - 1, net::kBaseSpeedPercent),
                                               score_at(kHash, optimal + 5, kFaster),

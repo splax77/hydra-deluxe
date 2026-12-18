@@ -17,6 +17,7 @@
 #include "app/preview_view.h"  // last_note_ms, for the audio-tail sanity case
 #include "core/model.h"
 #include "core/rules.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_row
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -54,10 +55,11 @@ inline AudioTailChart audio_tail_chart() {
 // disagree (prepare_record refuses a mismatch).
 inline HydraRecord empty_analysis_under(const store::Profile& profile) {
     HydraRecord record;
-    record.sp_cap = profile.cap.exact;
-    if (profile.lens.ms_enabled) record.ms_limit = profile.lens.ms_value;
-    record.legacy_fills = profile.lens.legacy_fills != 0;
-    record.safe_paths = profile.lens.safe_paths != 0;
+    const store::Lens& lens = profile.lens_part();
+    record.sp_cap = profile.cap_query().exact;
+    if (lens.ms_limit_on()) record.ms_limit = lens.ms_limit_value();
+    record.legacy_fills = lens.legacy_fills_on() != 0;
+    record.safe_paths = lens.safe_paths_on() != 0;
     return record;
 }
 
@@ -142,7 +144,7 @@ inline void name_chart(store::RecordStore& store, const std::string& md5,
                               [&](const store::ChartLibraryEntry& e) { return e.md5 == md5; }),
                rows.end());
     rows.push_back(library_row(md5, title, artist, charter));
-    store.rebuild_chart_library(rows);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, rows);
 }
 
 // ---- a title made only of tags ------------------------------------------------
@@ -160,7 +162,7 @@ TEST_CASE("fixtures: audio runs 5 s past the last note") {
 }
 
 TEST_CASE("fixtures: a batch record saved for one chart") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = save_batch_record(db, "fixture-chart", app::Settings{}.sp_cap);
     CHECK(profile == app::Settings{}.profile());
     CHECK(db.lookup_one("fixture-chart", profile).status == store::RecordStatus::Ready);
@@ -168,7 +170,7 @@ TEST_CASE("fixtures: a batch record saved for one chart") {
 }
 
 TEST_CASE("fixtures: a Stale record for each cause") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = batch_profile(app::Settings{}.sp_cap);
     const HydraRecord record = empty_analysis_under(profile);
     add_stale_records(db, record, profile, "build", "rules", "both");

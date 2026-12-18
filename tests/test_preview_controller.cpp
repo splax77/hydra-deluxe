@@ -37,6 +37,9 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/track_instant_door.h"  // TrackInstantTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -138,8 +141,8 @@ ChartLibraryEntry listed_entry(const std::string& notespath) {
     REQUIRE(errors.empty());
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
-    hydra::store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    hydra::store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     return listed[0];
@@ -209,7 +212,8 @@ void check_same_track(const hydra::render::TrackState& got,
         CHECK(g[i].fill_ghost == w[i].fill_ghost);
         CHECK(g[i].sp_active == w[i].sp_active);
         CHECK(g[i].fill_lane == w[i].fill_lane);
-        CHECK(g[i].fill_lane_pad == w[i].fill_lane_pad);
+        CHECK(hydra::render::TrackInstantTestDoor::lane_pad(g[i]) ==
+              hydra::render::TrackInstantTestDoor::lane_pad(w[i]));
         CHECK(g[i].beat == w[i].beat);
     }
 }
@@ -261,9 +265,10 @@ void check_same_activations(const std::vector<hydra::app::PreviewActivation>& go
         CHECK(g.ms == w.ms);
         CHECK(g.skipped_fill_ticks == w.skipped_fill_ticks);
         CHECK(g.taken_fill == w.taken_fill);
-        CHECK(g.has_sp_end == w.has_sp_end);
+        using hydra::app::PreviewActivationTestDoor;
+        CHECK(PreviewActivationTestDoor::has_sp_end(g) == PreviewActivationTestDoor::has_sp_end(w));
         CHECK(g.sp_end_tick == w.sp_end_tick);
-        CHECK(g.sp_end_ms == w.sp_end_ms);
+        CHECK(PreviewActivationTestDoor::sp_end_ms(g) == PreviewActivationTestDoor::sp_end_ms(w));
         CHECK(g.sp_end_changes == w.sp_end_changes);
         CHECK(g.bank_rise_ticks == w.bank_rise_ticks);
         CHECK(g.lane == w.lane);
@@ -361,7 +366,7 @@ void check_beats_end_at_song_length(const std::string& notes, int stated_ms) {
     CHECK(r.scene.song_length_ms == song_end_ms);
     REQUIRE(r.song_length_ms.has_value());
     CHECK(*r.song_length_ms == song_end_ms);
-    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms == song_end_ms);
+    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms() == song_end_ms);
     REQUIRE_FALSE(r.scene.beats.empty());
     for (const hydra::app::PreviewBeat& b : r.scene.beats) CHECK(b.ms <= r.scene.song_length_ms);
     CHECK(r.scene.beats.back().ms == doctest::Approx(song_end_ms));
@@ -453,7 +458,7 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
     REQUIRE(load.ok());
     PreviewLoadJob::Result r = load.take_result();
     REQUIRE(r.song_length_ms.has_value());
-    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms);
+    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms());
     auto song = std::make_shared<const hydra::Song>(std::move(r.song));
     for (bool pro : {true, false}) {
         CAPTURE(pro);
@@ -562,8 +567,8 @@ TEST_CASE("a cancelled click job stops before counting") {
     const hydra::app::Settings settings;
     // Before the job, which writes to it on its thread and must not outlive it.
     const hydra::test::StoreFile file("preview_cancelled_click_job");
-    hydra::store::RecordStore store(file.path);
-    REQUIRE(store.record_count() == 0);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
+    REQUIRE(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
     ViewJob job(entry, settings.profile(), settings.to_analysis_settings(),
                 /*analysis_off=*/false, /*generation=*/0, store);
     job.cancel();
@@ -576,7 +581,7 @@ TEST_CASE("a cancelled click job stops before counting") {
     CHECK_FALSE(out.dynamics.has_value());
     CHECK_FALSE(out.wrote_hash);
     CHECK_FALSE(out.wrote_save);
-    CHECK(store.record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
 }
 
 // The Preview's look is the renderer's 3d-config.json and nothing else
@@ -1339,8 +1344,8 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
     CHECK(app::chart_changed_since(scanned.notespath, "").has_value());
 
     // The library list hands the Preview the same fingerprint the scan stored.
-    store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].sig == scanned.sig);

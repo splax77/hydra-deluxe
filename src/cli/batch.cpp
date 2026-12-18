@@ -104,7 +104,7 @@ std::string workers_refusal(const std::optional<std::string>& typed) {
 void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
                       hydra::FillDeadlineRule run_rule, hydra::app::GameMode game) {
     std::printf("Database   : %s\n", db.c_str());
-    std::printf("Chart mode : %s\n", run.profile.chartmode.c_str());
+    std::printf("Chart mode : %s\n", run.profile.chart_mode().c_str());
     const hydra::app::SettingsText described = hydra::app::describe_settings(run.settings);
     std::printf("Score range: %s\n", described.depth.c_str());
     // Padded to the other names' width; a longer name runs past it.
