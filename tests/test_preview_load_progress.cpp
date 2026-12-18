@@ -29,6 +29,7 @@
 #include "chart_text.h"  // testchart::chart_text, section, line
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"
 #include "ui/preview_load_job.h"
@@ -59,10 +60,11 @@ using testtemp::write_bytes;
 
 void remove_file(const std::string& path) { DeleteFileW(hydra::utf8_to_wide(path).c_str()); }
 
-// A library entry for `notespath` with a made-up md5 and title.
+// A library entry for `notespath` with a made-up md5 and title. The md5 stands
+// in for the chart file's hash, so it is made as the scan makes one: a digest.
 hydra::store::ChartLibraryEntry progress_entry_for(const std::string& notespath) {
     hydra::store::ChartLibraryEntry e;
-    e.md5 = "loadprog";
+    e.md5 = hydra::store::ChartHash::from_digest_hex("loadprog");
     e.title = "Preview load progress test";
     e.notespath = notespath;
     return e;

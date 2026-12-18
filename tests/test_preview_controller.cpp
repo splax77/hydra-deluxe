@@ -44,6 +44,8 @@
 #include "stagetour/song_file.h"  // Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
 #include "stagetour_install.h"      // stinstall::write_install
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "temp_util.h"
@@ -110,7 +112,7 @@ PreviewController::AudioDeviceFactory no_device_factory() {
 // takes the chart as unchanged and draws the path it is given.
 ChartLibraryEntry entry_for(const std::string& notespath) {
     ChartLibraryEntry e = corpus::scanned_entry(notespath);
-    e.sig.clear();
+    e.sig = hydra::store::ChartFingerprint();
     return e;
 }
 
@@ -1335,7 +1337,7 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
     CHECK_FALSE(app::chart_changed_since(scanned.notespath, scanned.sig).has_value());
-    CHECK(app::chart_changed_since(scanned.notespath, "").has_value());
+    CHECK(app::chart_changed_since(scanned.notespath, store::ChartFingerprint()).has_value());
 
     // The library list hands the Preview the same fingerprint the scan stored.
     store::RecordStore db(":memory:");
@@ -1346,12 +1348,14 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
 
     // {fingerprint, expected chart_changed}: the scan's own fingerprint skips
     // the hash, so the wrong md5 goes unnoticed; a stale one or none hashes.
-    const std::pair<std::string, bool> cases[] = {
-        {scanned.sig, false}, {scanned.sig + ":stale", true}, {"", true}};
+    const std::pair<store::ChartFingerprint, bool> cases[] = {
+        {scanned.sig, false},
+        {store::ChartFingerprint::from_text(scanned.sig.stored_text() + ":stale"), true},
+        {store::ChartFingerprint(), true}};
     for (const auto& [sig, changed] : cases) {
-        CAPTURE(sig);
+        CAPTURE(sig.stored_text());
         ChartLibraryEntry entry = listed[0];
-        entry.md5 = "0123456789abcdef0123456789abcdef";
+        entry.md5 = store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
         entry.sig = sig;
         PreviewController pc(nullptr, nullptr);
         pc.set_audio_device_factory(no_device_factory());
@@ -1863,7 +1867,7 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([place] { return place; });
     ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());
