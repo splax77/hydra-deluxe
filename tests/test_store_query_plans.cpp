@@ -305,7 +305,7 @@ std::map<std::string, StatementWork> work_of_save(StatementRecorder& recorder, R
 TEST_CASE("store query plans: a chart's save reads records and record_paths only by key") {
     FileStore file;
     StatementRecorder recorder;
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     fill_profiles(store);
 
     SUBCASE("saved alone, in a transaction of its own") {
@@ -331,8 +331,8 @@ TEST_CASE("store query plans: a chart's save does the same work however many rec
     FileStore smaller_file("store_work_smaller");
     FileStore larger_file("store_work_larger");
     StatementRecorder recorder;
-    RecordStore smaller(smaller_file.path);
-    RecordStore larger(larger_file.path);
+    RecordStore smaller = RecordStoreTestDoor::open(smaller_file.path);
+    RecordStore larger = RecordStoreTestDoor::open(larger_file.path);
     fill_profiles(smaller, kManyRecords);
     fill_profiles(larger, 10 * kManyRecords);
 
@@ -381,7 +381,7 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
     SUBCASE("in a store with no file") { path = ":memory:"; }
 
     StatementRecorder recorder;
-    RecordStore store(path);
+    RecordStore store = RecordStoreTestDoor::open(path);
     // Every profile save_two_charts files under is here already, so the batch
     // has no new profile to ask about while it saves.
     fill_profiles(store);

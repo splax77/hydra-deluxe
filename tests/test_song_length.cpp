@@ -22,6 +22,7 @@
 #include "chart_text.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "load_util.h"
 #include "parse/chart_files.h"
 #include "parse/song.h"
@@ -564,7 +565,7 @@ TEST_CASE("song length: the library keeps what the scan read, so a stored row gi
     // scan's rows reading no timing is tested in test_store_library.cpp.
     auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
 
     std::map<std::string, ChartTimingMeta> scanned;

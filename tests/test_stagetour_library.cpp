@@ -16,6 +16,7 @@
 #include "app/song_length.h"
 #include "app/stagetour_library.h"
 #include "core/winstr.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -209,8 +210,9 @@ TEST_CASE("stagetour library: the Stage Tour database files the entries under th
 
     const std::string dir = testtemp::temp_dir("stagetour_library");
     {
-        store::RecordStore db(dir + "/hydra_stagetour.db", hydra::core::default_stamp(), {},
-                              store::StoreResults::stage_tour());
+        store::RecordStore db = store::RecordStoreTestDoor::open(
+            dir + "/hydra_stagetour.db", hydra::core::default_stamp(), {},
+            store::StoreResults::stage_tour());
         CHECK_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
         const std::vector<store::ChartLibraryEntry> listed = db.list_chart_library(0, -1);  // -1 = no limit
         REQUIRE(listed.size() == scan.entries.size());

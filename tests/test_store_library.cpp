@@ -185,7 +185,7 @@ TEST_CASE("a library entry filled by position keeps its first seven fields in pl
     const ChartLibraryEntry& scanned = scanned_corpus().front();
     const ChartLibraryEntry e{scanned.md5, scanned.title, scanned.artist, scanned.charter,
                               scanned.notespath, scanned.rootfolder, scanned.sig};
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, {e});
     const ChartLibraryCache cache = store.chart_library_cache();
     REQUIRE(cache.count(scanned.notespath) == 1);
@@ -206,14 +206,14 @@ TEST_CASE("a failed library rebuild keeps the previous scan") {
     const std::string path = testtemp::temp_path("rebuild_fail", ".db");
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {rows[0], rows[1]});
     }
     const std::string trigger = "CREATE TRIGGER refuse_one BEFORE INSERT ON charts WHEN NEW.md5 = '" +
                                 rows[3].md5 + "' BEGIN SELECT RAISE(ABORT, 'refused'); END;";
     exec_on_file(path, trigger.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         CHECK_THROWS(RecordStoreTestDoor::rebuild_chart_library(store, {rows[2], rows[3]}));
         CHECK(store.chart_library_count() == 2);
         const ChartLibraryCache cache = store.chart_library_cache();
@@ -246,7 +246,7 @@ TEST_CASE("a result's names follow the latest scan") {
     const std::string id = scanned[0].md5;
     REQUIRE(scanned[1].md5 == id);  // one chart, two copies
     REQUIRE(scanned[0].title != scanned[1].title);
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, scanned);
     store.save(prepare_record(id, at4(), hydra::test::fixture().record));
     // The first copy the scan listed names it.
@@ -285,7 +285,7 @@ TEST_CASE("the library table's md5 index exists") {
     // first column is md5, the column those lookups search.
     const std::string path = testtemp::temp_path("md5_index", ".db");
     std::remove(path.c_str());
-    { RecordStore store(path); }
+    { RecordStore store = RecordStoreTestDoor::open(path); }
     CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM pragma_index_list('charts') AS l,"
                                " pragma_index_info(l.name) AS i"
                                " WHERE i.seqno = 0 AND i.name = 'md5'") >= 1);
@@ -315,7 +315,7 @@ TEST_CASE("the scan's first copy names a chart whatever copy was analyzed") {
                     ChartNames{"Single Copy", "Artist", "Charter", "Album"}}});
     const std::vector<ChartLibraryEntry> scanned = scan_folder(root);
     REQUIRE(scanned.size() == 3);
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, scanned);
     REQUIRE(listed_copies(store) == std::map<std::string, int>{{twice, 2}, {once, 1}});
 
@@ -397,7 +397,7 @@ void store_two_saved_charts(const std::string& path, const ChartLibraryEntry& a,
                             const ChartLibraryEntry& b) {
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a, b});
         save_chart(store, a);
         save_chart(store, b);
@@ -418,7 +418,7 @@ TEST_CASE("a scan that drops a chart deletes its stored rows") {
     const std::string path = testtemp::temp_path("scan_drops_chart", ".db");
     store_two_saved_charts(path, a, b);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a});
     }
     CHECK(results_of(path, b.md5) == 0);
@@ -432,13 +432,13 @@ TEST_CASE("a chart with two library copies keeps its rows when one copy leaves")
     const std::string path = testtemp::temp_path("scan_drops_copy", ".db");
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, copies);
         save_fixture_chart(store, id);
     }
     REQUIRE(results_of(path, id) == 1);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {copies[1]});
         CHECK(listed_copies(store) == std::map<std::string, int>{{id, 1}});
     }
@@ -453,7 +453,7 @@ TEST_CASE("a library chart keeps its rows for other chart modes, including Stale
     const std::string path = testtemp::temp_path("scan_keeps_modes", ".db");
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a, b});
         const Profile rules = ProfileTestDoor::make("rules", CapQuery::at(8), Lens{});
         const Profile build = ProfileTestDoor::make("build", CapQuery::at(8), Lens{});
@@ -473,7 +473,7 @@ TEST_CASE("a library chart keeps its rows for other chart modes, including Stale
     }
     REQUIRE(results_of(path, a.md5) == 4);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a});
     }
     CHECK(results_of(path, a.md5) == 4);
@@ -491,7 +491,7 @@ TEST_CASE("reidentify_chart moves the library row to the new md5 and deletes the
     const std::string path = testtemp::temp_path("reidentify_moves", ".db");
     store_two_saved_charts(path, a, b);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         store.reidentify_chart(a.notespath, c.md5, c.sig);
         CHECK(listed_copies(store) == std::map<std::string, int>{{c.md5, 1}, {b.md5, 1}});
         const ChartLibraryCache cache = store.chart_library_cache();
@@ -514,7 +514,7 @@ TEST_CASE("reidentify_chart empties the row's drum keys and song.ini path") {
     const ChartLibraryEntry& c = rows[1];
     const std::string path = testtemp::temp_path("reidentify_clears_keys", ".db");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a});
         const ChartLibraryCache before = store.chart_library_cache();
         REQUIRE(before.count(a.notespath) == 1);
@@ -539,13 +539,13 @@ TEST_CASE("reidentify_chart keeps the old md5's rows while another library row h
     const std::string path = testtemp::temp_path("reidentify_keeps", ".db");
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, copies);
         save_fixture_chart(store, id);
     }
     REQUIRE(results_of(path, id) == 1);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         store.reidentify_chart(copies[1].notespath, other.md5, other.sig);
         CHECK(listed_copies(store) == std::map<std::string, int>{{id, 1}, {other.md5, 1}});
     }
@@ -562,7 +562,7 @@ TEST_CASE("a scan that fails partway through its deletes keeps the dropped chart
     const std::string path = testtemp::temp_path("scan_delete_fails", ".db");
     std::remove(path.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         RecordStoreTestDoor::rebuild_chart_library(store, {a, b});
         save_chart(store, a);
         save_chart(store, b);
@@ -572,7 +572,7 @@ TEST_CASE("a scan that fails partway through its deletes keeps the dropped chart
                  "CREATE TRIGGER refuse_result_delete BEFORE DELETE ON records"
                  " BEGIN SELECT RAISE(ABORT, 'boom'); END;");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         CHECK_THROWS(RecordStoreTestDoor::rebuild_chart_library(store, {a}));
         CHECK(store.chart_library_count() == 2);
     }
@@ -592,7 +592,7 @@ std::vector<std::string> md5s_of(const std::vector<ChartLibraryEntry>& rows) {
 }  // namespace
 
 TEST_CASE("store: the chart list reports each row it reads") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(
         store, {library_row("d", "D"), library_row("b", "B"), library_row("a", "A"),
                 library_row("c", "C")});
@@ -612,7 +612,7 @@ TEST_CASE("store: the chart list reports each row it reads") {
 }
 
 TEST_CASE("store: a chart list read that is told to stop stops") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(
         store, {library_row("a", "A"), library_row("b", "B"), library_row("c", "C"),
                 library_row("d", "D")});
@@ -668,7 +668,7 @@ void check_same_entry(const ChartLibraryEntry& n, const ChartLibraryEntry& e) {
 
 TEST_CASE("store: the unsorted chart list read returns the rows the read by name does") {
     // The rows are the corpus scan's.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, different_corpus_rows(4));
     const std::vector<ChartLibraryEntry> by_name = store.list_chart_library(0, -1);
 
@@ -696,7 +696,7 @@ TEST_CASE("store: the unsorted chart list read returns the rows the read by name
 }
 
 TEST_CASE("store: an unsorted chart list read that is told to stop stops") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(
         store, {library_row("a", "A"), library_row("b", "B"), library_row("c", "C"),
                 library_row("d", "D")});
@@ -733,7 +733,7 @@ static_assert(kThreadedRows > static_cast<int>(kLibraryOpenThreads),
 std::string threaded_library_file(const char* name) {
     const std::string path = testtemp::temp_path(name, ".db");
     std::remove(path.c_str());
-    RecordStore store(path);
+    RecordStore store = RecordStoreTestDoor::open(path);
     RecordStoreTestDoor::rebuild_chart_library(
         store, different_corpus_rows(static_cast<size_t>(kThreadedRows)));
     return path;
@@ -744,7 +744,7 @@ std::string threaded_library_file(const char* name) {
 TEST_CASE("store: the chart list read on threads returns the rows the one-connection read does") {
     const std::string path = threaded_library_file("threaded_rows");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         // The read by name stays on the store's one connection.
         const std::vector<ChartLibraryEntry> one = store.list_chart_library(0, -1);
         const std::vector<ChartLibraryEntry> threaded =
@@ -769,7 +769,7 @@ TEST_CASE("store: the chart list read on threads returns the rows the one-connec
 TEST_CASE("store: the chart list read on threads counts up to the row count once") {
     const std::string path = threaded_library_file("threaded_count");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         std::vector<int64_t> reported;
         const std::vector<ChartLibraryEntry> rows = store.list_chart_library(
             0, -1,
@@ -791,7 +791,7 @@ TEST_CASE("store: the chart list read on threads counts up to the row count once
 TEST_CASE("store: a chart list read on threads that is told to stop stops every thread") {
     const std::string path = threaded_library_file("threaded_stop");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         std::vector<int64_t> reported;
         bool cancelled = false;
         try {
@@ -818,7 +818,7 @@ TEST_CASE("store: a chart list read on threads that is told to stop stops every 
 TEST_CASE("store: a chart list read on threads stops at whichever count asks") {
     const std::string path = threaded_library_file("threaded_stop_mid");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         // A stop at the second count, a middle one and the last one each end
         // the read as a cancel, with every count up to the stop told and
         // none past it.
@@ -849,7 +849,7 @@ TEST_CASE("store: a chart list read on threads stops at whichever count asks") {
 TEST_CASE("store: a chart list read on threads whose connection fails to open fails whole") {
     const std::string path = threaded_library_file("threaded_open_fails");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         store.fail_chart_list_reader_open_for_test(2);
         std::vector<int64_t> reported;
         std::vector<ChartLibraryEntry> rows;
@@ -1032,7 +1032,7 @@ private:
 TEST_CASE("store: a chart list read on threads waits out a lock on its connections' first reads") {
     const std::string path = threaded_library_file("threaded_locked");
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         const std::vector<ChartLibraryEntry> one = store.list_chart_library(0, -1);
         REQUIRE(one.size() == static_cast<size_t>(kThreadedRows));
         std::vector<ChartLibraryEntry> threaded;
@@ -1084,7 +1084,7 @@ TEST_CASE("store: rows read by name compare byte for byte, and one name keeps sc
         return std::string();
     };
     REQUIRE(scan.first.front().notespath == path_in("z_song"));
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, scan.first);
 
     std::vector<std::string> copies;
@@ -1156,7 +1156,7 @@ void make_chart_meta_stamp_stale(const std::string& path) {
 
 TEST_CASE("the reader lists a chart's copies as the writer does") {
     StoreFile file("reader_copies");
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
 
     const std::vector<ChartLibraryEntry> want = store.list_chart_library_copies(timed_library().twice);
@@ -1167,7 +1167,7 @@ TEST_CASE("the reader lists a chart's copies as the writer does") {
 TEST_CASE("the reader lists the library by name as the writer does") {
     StoreFile file("reader_by_name");
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
         const std::vector<ChartLibraryEntry> want = store.list_chart_library(0, -1);
         // A current stamp: the writer's rows carry their timing.
@@ -1184,7 +1184,7 @@ TEST_CASE("the reader lists the library by name as the writer does") {
     // carry no timing, and neither do the reader's.
     make_chart_meta_stamp_stale(file.path);
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         const std::vector<ChartLibraryEntry> want = store.list_chart_library(0, -1);
         REQUIRE(want.size() == 3);
         REQUIRE_FALSE(want[0].timing.has_value());
@@ -1242,12 +1242,12 @@ TEST_CASE("the library keeps each chart's drum keys and song.ini path") {
     const std::vector<ChartLibraryEntry> rows = rows_with_song_ini_facts();
     StoreFile file("song_ini_round_trip");
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, rows);
     }
     // Read back from the file by a new open: the writer's list, the
     // reader's list and the rescan cache each give every row its own values.
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     const std::vector<std::vector<ChartLibraryEntry>> reads = {
         store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
         cache_entries(store)};
@@ -1270,7 +1270,7 @@ TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini pa
     rows.pop_back();
     StoreFile file("song_ini_stale_stamp");
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, rows);
     }
     // The values are in the file, so what follows is the stamp's doing. The
@@ -1281,7 +1281,7 @@ TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini pa
     REQUIRE(scalar_on_file(file.path, "SELECT COUNT(*) FROM charts WHERE " + all_set) ==
             static_cast<int64_t>(rows.size()));
     make_chart_meta_stamp_stale(file.path);
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     const std::vector<std::vector<ChartLibraryEntry>> reads = {
         store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1)};
     for (const std::vector<ChartLibraryEntry>& got : reads) {
@@ -1297,7 +1297,7 @@ TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini pa
 
 TEST_CASE("a reader's chart list does not wait while a save group is open") {
     StoreFile file("reader_list_no_wait");
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
     const std::vector<ChartLibraryEntry> want_list = store.list_chart_library(0, -1);
     const std::vector<ChartLibraryEntry> want_copies =
@@ -1316,7 +1316,7 @@ TEST_CASE("a reader's chart list does not wait while a save group is open") {
 
 TEST_CASE("a reader sees a rescan once it is saved") {
     StoreFile file("reader_rescan");
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
     const std::vector<ChartLibraryEntry> before = store.reader().list_chart_library(0, -1);
 
@@ -1365,7 +1365,7 @@ void check_same_index(const ChartIndex& got, const ChartIndex& want) {
 TEST_CASE("the reader builds the chart index the writer builds") {
     StoreFile file("reader_chart_index");
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
         const ChartIndex want = store.chart_index();
         // A current stamp: the chart in two folders is listed once, with two
@@ -1380,7 +1380,7 @@ TEST_CASE("the reader builds the chart index the writer builds") {
     // rows carry no timing, and neither do the reader's.
     make_chart_meta_stamp_stale(file.path);
     {
-        RecordStore store(file.path);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
         const ChartIndex want = store.chart_index();
         REQUIRE(want.naming(timed_library().twice) != nullptr);
         REQUIRE_FALSE(want.naming(timed_library().twice)->timing.has_value());
@@ -1390,7 +1390,7 @@ TEST_CASE("the reader builds the chart index the writer builds") {
 
 TEST_CASE("a reader's chart index does not wait while a save group is open") {
     StoreFile file("reader_index_no_wait");
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
     const ChartIndex want = store.chart_index();
     const int64_t want_count = store.chart_library_count();
@@ -1409,7 +1409,7 @@ TEST_CASE("a reader's chart index does not wait while a save group is open") {
 
 TEST_CASE("an own reader lists and indexes the library as the writer does") {
     StoreFile file("own_reader_library");
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
     const std::unique_ptr<OwnReader> reader = store.open_own_reader();
 
