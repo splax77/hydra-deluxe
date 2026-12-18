@@ -318,12 +318,26 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     hydra::app::set_sibling_launch_for_test({});
     fs::remove_all(fs::u8path(h.stagetour_dir), ec);
 
-    h.app = std::make_unique<hydra::ui::AppState>();
+    start_app(h);
     h.app->set_render_device(h.device.Get(), h.context.Get());
     if (!wait_store) return;
     // A deliberate block, in the harness only: the tests click at once.
     h.app->wait_store_open();
     if (const std::string why = store_open_failure(h); !why.empty()) IM_ERRORF("%s", why.c_str());
+}
+
+void start_app(Harness& h) {
+    // The startup searches for Stage Tour's install while the app is built
+    // (AppState::start_other_library_scan scans that library too). Here it
+    // searches a scratch folder that never exists. The folder is put back to
+    // none right after, because the app's Steam seam is read only while no
+    // install folder is set.
+    hydra::app::PathOverrides po = hydra::app::path_overrides();
+    po.stagetour_install_folder = hydra::join_folder(h.temp_dir, "no stagetour install");
+    hydra::app::set_path_overrides(po);
+    h.app = std::make_unique<hydra::ui::AppState>();
+    po.stagetour_install_folder.clear();
+    hydra::app::set_path_overrides(po);
 }
 
 std::string store_open_failure(const Harness& h) {

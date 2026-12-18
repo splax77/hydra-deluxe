@@ -105,6 +105,10 @@ AppState::AppState(StartupSettings start)
     // e9d7e7c6-8e21-4827-88e2-8b996d90625e): tick() scans the other mode's
     // library once the open one's own startup scan is done.
     other_library_scan_due_ = true;
+    // The startup searches for Stage Tour's install once, whichever mode
+    // opens: here when Stage Tour is the other library, as
+    // load_startup_settings does when it is the open one.
+    if (game_mode() == app::GameMode::CloneHero) startup_other_install_ = search_stage_tour_install();
 }
 
 // The store opens on its own thread, so the window draws while an old file
@@ -147,7 +151,10 @@ void AppState::start_other_library_scan() {
                            open_rules_stamp(start.settings, start.rules_error),
                            app::store_results(other.mode)};
     if (other.mode == app::GameMode::StageTour) {
-        const stagetour::InstallSearch install = search_stage_tour_install();
+        // The startup's own search, unless a switch from Stage Tour made it
+        // the other library since.
+        const stagetour::InstallSearch install =
+            startup_other_install_ ? *startup_other_install_ : search_stage_tour_install();
         if (!install.found()) {
             other.skip = Skip::NoStageTourInstall;
             other.reason = install.reason;

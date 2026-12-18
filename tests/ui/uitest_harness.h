@@ -137,6 +137,12 @@ std::string pipe_problem(bool live, const std::string& pipe_name);
 void reset_app(Harness& h, const std::string& rules_text = "", bool wait_store = true,
                const std::string& settings_text = "");
 
+// A new start of the app into h.app, as reset_app and a restart make it: the
+// startup's search for Stage Tour's install finds none, and never searches
+// this machine's real install. A test's own Steam seam
+// (set_steam_folder_for_test) answers every search after the start.
+void start_app(Harness& h);
+
 // Why the app's store did not open, in the words the startup message box
 // would show, or "" when it has not failed. Both waits for the store report
 // a failed open through it.

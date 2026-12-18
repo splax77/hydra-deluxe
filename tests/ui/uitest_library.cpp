@@ -2981,7 +2981,7 @@ void restart_app(UpdateSeams& seams, const std::function<void(hydra::app::Settin
         IM_CHECK_NO_RET(s.save_file(h.ini_path));
     }
     IM_CHECK(update_folder_is_scratch(seams.temp));
-    h.app = std::make_unique<hydra::ui::AppState>();
+    start_app(h);
     h.app->set_render_device(h.device.Get(), h.context.Get());
     h.app->wait_store_open();
     IM_CHECK_NO_RET(!h.app->store_open_failed());
