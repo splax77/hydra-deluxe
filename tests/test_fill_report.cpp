@@ -42,7 +42,7 @@ namespace {
 
 // Files `record`, analyzed under the given fill rule, for `hash` through the
 // one save, under the profile the page reads for that rule.
-void save(store::RecordStore& store, FillDeadlineRule rule, const std::string& hash,
+void save(store::RecordStore& store, FillDeadlineRule rule, const store::ChartHash& hash,
           HydraRecord record) {
     record.fill_rule = rule;
     store::PreparedRecord prepared =
@@ -53,7 +53,7 @@ void save(store::RecordStore& store, FillDeadlineRule rule, const std::string& h
 // A Ready result with no paths for `hash` under the given fill rule: an
 // analysis that kept no path. No corpus chart is known to keep no path, so
 // this record is built empty. It does not list the chart.
-void put_no_paths(store::RecordStore& store, FillDeadlineRule rule, const std::string& hash) {
+void put_no_paths(store::RecordStore& store, FillDeadlineRule rule, const store::ChartHash& hash) {
     HydraRecord empty;
     empty.sp_cap = kCloneHeroSpCap;
     // Searched under the same settings it is filed under (save's profile).
@@ -66,7 +66,7 @@ std::vector<FillCompareRow> compare(store::RecordStore& store) {
 }
 
 const FillCompareRow* find(const std::vector<FillCompareRow>& rows,
-                           const std::string& hash) {
+                           const store::ChartHash& hash) {
     for (const FillCompareRow& r : rows)
         if (r.hyhash == hash) return &r;
     return nullptr;
@@ -133,7 +133,7 @@ const std::vector<ScoredChart>& scored_charts() {
 }
 
 // Files `record`, an analysis under `rule`, for chart `md5`.
-void file_under(store::RecordStore& store, FillDeadlineRule rule, const std::string& md5,
+void file_under(store::RecordStore& store, FillDeadlineRule rule, const store::ChartHash& md5,
                 const HydraRecord& record) {
     save(store, rule, md5, record);
 }
@@ -171,7 +171,7 @@ void check_empty_side(const std::optional<int64_t>& score, const std::string& pa
 }
 
 // How many of `library`'s rows list chart `md5`.
-int copies_in(const std::vector<store::ChartLibraryEntry>& library, const std::string& md5) {
+int copies_in(const std::vector<store::ChartLibraryEntry>& library, const store::ChartHash& md5) {
     return static_cast<int>(
         std::count_if(library.begin(), library.end(),
                       [&](const store::ChartLibraryEntry& e) { return e.md5 == md5; }));
@@ -407,7 +407,7 @@ TEST_CASE("collect_fill_rows and generate_fill_report count each chart's library
     const std::vector<FillCompareRow> rows = compare(store);
     REQUIRE(rows.size() == scored_charts().size());
     for (const FillCompareRow& r : rows) {
-        CAPTURE(r.hyhash);
+        CAPTURE(r.hyhash.text());
         CHECK(r.copies == copies_in(library, r.hyhash));
     }
     const app::fill_report::GeneratedFillReport result =
@@ -426,7 +426,7 @@ TEST_CASE("fill page: each row's data carries its library copies and the script 
     const std::string html = app::fill_report::generate_fill_report(store, testdm::settings()).html;
     REQUIRE_FALSE(html.empty());
     for (const FillCompareRow& r : rows) {
-        CAPTURE(r.hyhash);
+        CAPTURE(r.hyhash.text());
         std::string song;
         app::html::json_escape_into(song, r.song);
         CHECK(html.find("{\"k\":" + std::to_string(copies_in(library, r.hyhash)) +
@@ -472,7 +472,7 @@ TEST_CASE("build_fill_html: text columns sort on the windows' folded text") {
     REQUIRE(page.rows.size() == scored_charts().size());
     bool folds_something = false;
     for (const FillCompareRow& r : page.rows) {
-        CAPTURE(r.hyhash);
+        CAPTURE(r.hyhash.text());
         for (const auto& [field, text] :
              {std::pair<std::string, const std::string*>{"song_s", &r.song},
               {"artist_s", &r.artist}, {"charter_s", &r.charter}, {"p10_s", &r.old_path},
@@ -511,7 +511,7 @@ TEST_CASE("report payload: each row's search field is the Library's search_field
     const CopiesPage page = copies_page();
     REQUIRE_FALSE(page.rows.empty());
     for (const FillCompareRow& r : page.rows) {
-        CAPTURE(r.hyhash);
+        CAPTURE(r.hyhash.text());
         CHECK(page.html.find(",\"search\":" +
                              json_of(app::search_field(r.song, r.artist, r.charter))) !=
               std::string::npos);
@@ -627,7 +627,7 @@ TEST_CASE("generate_fill_report: a score on one side only is counted, and the pa
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     // file_copies filed the second chart under 1.0 only; a 1.1 record that
     // kept no path puts it in both, with a score on one side only.
-    const std::string& one_sided = scored_charts()[1].entry.md5;
+    const store::ChartHash& one_sided =scored_charts()[1].entry.md5;
     put_no_paths(store, FillDeadlineRule::Ch11, one_sided);
 
     const app::fill_report::GeneratedFillReport result =
