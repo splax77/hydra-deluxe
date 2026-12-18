@@ -13,6 +13,7 @@
 
 #include "uitest_harness.h"
 
+#include "../doors/background_jobs_door.h"
 #include "../testdata_dirs.h"
 #include "../wait_util.h"  // tests/ is not on the runner's include path
 
@@ -34,7 +35,9 @@ bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h);  // uitest_library.
 namespace {
 
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
 using hydra::ui::FrameDecision;
+using hydra::ui::JobKind;
 
 constexpr double kStillWaitSeconds = 60;
 
@@ -146,7 +149,8 @@ void test_pacing_idle_and_batch(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     park_mouse(ctx);
     IM_CHECK(wait_until(ctx, [&] {
-        return h.app->report_started && !h.app->any_job_running() && !h.app->report_job;
+        return h.app->report_started && !h.app->any_job_running() &&
+               !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report);
     }, 300));
     size_t busy_frames = 0, ends = 0;
     for (size_t i = 0; i < run.frames.size(); ++i) {
@@ -190,8 +194,9 @@ void test_pacing_job_inside_one_frame(ImGuiTestContext* ctx) {
         if (scan_frame) return;
         scan_frame = run.frames.size();
         h.app->start_scan();
-        if (!h.app->scan_job) return;
-        testwait::wait_until([&] { return h.app->scan_job->snapshot().finished; },
+        const hydra::ui::BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*h.app);
+        if (!jobs.held(JobKind::Scan)) return;
+        testwait::wait_until([&] { return jobs.finished(JobKind::Scan); },
                              "the scan inside one frame to end");
     };
     ctx->Yield(4);

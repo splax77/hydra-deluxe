@@ -15,6 +15,7 @@
 
 #include "uitest_harness.h"
 
+#include "../doors/background_jobs_door.h"
 #include "app/analysis.h"  // analysis_song_length
 #include "app/config.h"
 #include "app/display_format.h"  // kAverageMultiplierLabel
@@ -37,6 +38,9 @@
 #include "ui/theme.h"  // kBestPathColor, kWarningColor
 
 namespace uitest {
+
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 // Opens every fold of the Paths tab that is closed: the Backend timings fold
 // of each open activation row (the user may have closed it), and the
@@ -757,7 +761,8 @@ void test_paths_backend_timings(ImGuiTestContext* ctx) {
     // Display only: the record is still the analyzed one. Unticking restores
     // every row and persists too.
     IM_CHECK_NO_RET(h.app->viewed.ready());
-    IM_CHECK_NO_RET(!h.app->view_job);  // the backend limit never re-analyzes
+    // the backend limit never re-analyzes
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::View));
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Hide backend rows beyond##backendlimit");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.backendlimit_enabled; }, 5));
@@ -1459,7 +1464,7 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(owner.ms.has_value());
     if (!owner.ms) return;
     IM_CHECK_EQ_NO_RET(length, *owner.ms);
-    IM_CHECK_NO_RET(!app.view_job);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(app).held(JobKind::View));
     if (ctx->IsError()) return;
     ctx->Yield(2);
     // Every activation falls inside the song, so each has its place on the
@@ -1479,7 +1484,7 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     // Nothing reads it again while the song stays open.
     if (ctx->IsError()) return;
     ctx->Yield(5);
-    IM_CHECK_NO_RET(!app.view_job);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(app).held(JobKind::View));
     IM_CHECK_NO_RET(&*app.viewed.record == record);
     IM_CHECK_NO_RET(app.viewed.song_length_ms == length);
 }
