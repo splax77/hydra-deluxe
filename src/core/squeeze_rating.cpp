@@ -321,27 +321,39 @@ ActivationRating rate_activation(const Activation& act, double backend_leeway_ms
     return out;
 }
 
-std::vector<TimingTier> timing_tiers() {
+TimingLadder timing_tiers() {
     const double w = kTimingStepMs;
     // Normal's edge is the difficult floor past_difficult_floor tests, and
     // it is inclusive: a timing exactly on it (2.0 ms) is Normal (D48 Q3).
-    return {
-        {"Normal", "t0", kDifficultMs}, {"Hard", "t1", w / 2},
-        {"Extreme", "t2", w},           {"Insane", "t3", 3 * w / 2},
-        {"Insane+", "t4", nominal_budget_ms()},
-        {"Beyond", "t5", std::nullopt},
-        {"None", "tn", std::nullopt},
-    };
+    return TimingLadder(
+        {
+            {"Normal", "t0", kDifficultMs}, {"Hard", "t1", w / 2},
+            {"Extreme", "t2", w},           {"Insane", "t3", 3 * w / 2},
+            {"Insane+", "t4", nominal_budget_ms()},
+        },
+        {"Beyond", "t5", std::nullopt}, {"None", "tn", std::nullopt});
 }
 
-const TimingTier& beyond_tier(const std::vector<TimingTier>& tiers) {
-    return tiers[tiers.size() - 2];
+const TimingTier& TimingLadder::at_place(std::size_t place) const {
+    if (place < banded_.size()) return banded_[place];
+    return place == banded_.size() ? beyond_ : none_;
 }
 
-const TimingTier& none_tier(const std::vector<TimingTier>& tiers) { return tiers.back(); }
+std::optional<std::size_t> TimingLadder::place(std::string_view name) const {
+    std::size_t at = 0;
+    for (const TimingTier& t : *this) {
+        if (name == t.name) return at;
+        ++at;
+    }
+    return std::nullopt;
+}
+
+const TimingTier& beyond_tier(const TimingLadder& tiers) { return tiers.beyond_; }
+
+const TimingTier& none_tier(const TimingLadder& tiers) { return tiers.none_; }
 
 std::pair<std::string, std::string> tier_for(const std::optional<double>& ms,
-                                             const std::vector<TimingTier>& tiers) {
+                                             const TimingLadder& tiers) {
     const TimingTier& none = none_tier(tiers);
     const TimingTier& beyond = beyond_tier(tiers);
     if (!ms) return {none.name, none.tok};

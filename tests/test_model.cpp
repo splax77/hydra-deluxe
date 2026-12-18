@@ -1450,7 +1450,7 @@ TEST_CASE("backend leeway: just inside the leeway is counted, exactly on it is n
     // The details table labels a plain (not squeezed-out) row by the same
     // rule: the timing tier's word (tier_for on timing_tiers) for what the
     // row needs, and a tag after it only on the row the engine does not count.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     BackendSqueeze row;
     row.set_offset(inside);
     const std::string counted_word =
