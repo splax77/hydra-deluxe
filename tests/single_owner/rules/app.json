@@ -1440,7 +1440,7 @@
       "scope": [
         "src"
       ],
-      "note": "---- a song's length comes from its metadata and its chart, never its audio (D75, D255) ---- The owner (app::song_length_ms) opens no audio: it reads the stated length, the chart's end event and the last note's end (the row below owns those two facts). A song's stems mixed, or the audio's end asked of a mix, anywhere but the Preview's own mix step is a length worked out from audio again. The Preview's playback ends at this length too (D255, the user's answer 5), so the transport asks its audio for no end."
+      "note": "---- a song's length comes from its metadata and its chart, never its audio (D75, D255) ---- The owner (app::song_length_ms) opens no audio: it reads the stated length, the chart's end event and the last note's end (both ticks are private to Song and the two parsers, so no row reads them). A song's stems mixed, or the audio's end asked of a mix, anywhere but the Preview's own mix step is a length worked out from audio again. The Preview's playback ends at this length too (D255, the user's answer 5), so the transport asks its audio for no end."
     },
     {
       "question": "What does a failed length read leave in the store?",

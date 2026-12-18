@@ -2094,10 +2094,11 @@
       "date": "2026-10-05",
       "decision": "audit finding 172, folded under D53 (phase 6 task J3-6)",
       "added_by": "J3-6",
-      "pattern": "\\+=\\s*\\w+\\.tied_pathcount\\(\\)",
-      "anchor": ".tied_pathcount()",
+      "pattern": "\\+=\\s*\\w+\\.tied_pathcount\\(\\)|\\b(?!tied_count\\b)\\w+\\s*\\+=\\s*\\w+\\.tied_count\\b",
+      "anchor": "tied_",
       "must_match": [
-        "for (const Path& p : record.paths) pathcount += p.tied_pathcount();"
+        "for (const Path& p : record.paths) pathcount += p.tied_pathcount();",
+        "for (const Path& root : roots) pathcount += root.tied_count;"
       ],
       "must_not_match": [
         "tied_count += v.tied_count;"
@@ -2106,7 +2107,7 @@
         "src/core/model.h",
         "src/core/model.cpp"
       ],
-      "note": "Summing each root's tied count instead of counting all_paths()."
+      "note": "Summing each root's tied count instead of counting all_paths(). Path::tied_count is private, so only a Path member can add it up; the second branch of the pattern flags such a sum into any counter but tied_count itself, and the first branch is the old public accessor, flagged if it ever returns. Path::recount_tied_paths adds a path's variants to its own tied_count, which is not flagged."
     },
     {
       "question": "Which position does a backend row take when the Paths tab prices it?",
