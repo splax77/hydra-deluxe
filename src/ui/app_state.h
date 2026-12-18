@@ -605,6 +605,7 @@ private:
     // The open song's entry (OpenSongEntry above). Declared before its old
     // name `selected` below, which refers to it.
     OpenSongEntry open_song_;
+    friend struct OpenSongEntryTestDoor;
 
 public:
     // Selection / song panel.

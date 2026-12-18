@@ -14,6 +14,7 @@
 #include "uitest_harness.h"
 
 #include "../doors/file_check_cache_door.h"
+#include "../doors/open_song_entry_door.h"
 #include "../doors/progress_delay_door.h"
 #include "../scoped_hook.h"
 #include "../testdata_dirs.h"  // corpus::root
@@ -1259,23 +1260,23 @@ void test_panel_headline(ImGuiTestContext* ctx) {
         if (ctx->IsError()) return;
         // An artist made only of Clone Hero tags reads "(unknown)", as a
         // title does (D50 item 5).
-        h.app->selected->artist = "<color=#FF8000></color><b></b>";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->artist = "<color=#FF8000></color><b></b>";
         ctx->Yield(2);
         IM_CHECK_NO_RET(visible_text(h).find("(unknown) \xC2\xB7 charted by Hoph2o") !=
                  std::string::npos);
-        h.app->selected->artist = "Green Day";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->artist = "Green Day";
         if (ctx->IsError()) return;
         // A missing charter reads "(unknown)" and the line keeps its
         // "charted by" (D266 item 2), for the scan's placeholder and for
         // empty text alike.
         for (const char* missing : {"<unknown charter>", ""}) {
-            h.app->selected->charter = missing;
+            hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->charter = missing;
             ctx->Yield(2);
             IM_CHECK_NO_RET(visible_text(h).find("Green Day \xC2\xB7 charted by (unknown)") !=
                      std::string::npos);
             if (ctx->IsError()) return;
         }
-        h.app->selected->charter = "Hoph2o";
+        hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->charter = "Hoph2o";
         ctx->Yield(2);
     }
 

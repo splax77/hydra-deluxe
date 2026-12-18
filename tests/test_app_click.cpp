@@ -1090,7 +1090,7 @@ TEST_CASE("the chart-file check runs on open and then every two seconds") {
     std::unique_ptr<AppState> app = app_on(paths);
     const std::string chart = temp_path("fileok_chart", ".chart");
     { std::ofstream f(chart); f << "[Song]\n"; }
-    app->selected->notespath = chart;
+    hydra::ui::OpenSongEntryTestDoor::entry(*app)->notespath = chart;
 
     CHECK(app->selected_file_ok(10.0));        // first look
     std::remove(chart.c_str());

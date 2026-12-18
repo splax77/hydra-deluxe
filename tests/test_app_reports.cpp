@@ -422,7 +422,7 @@ TEST_CASE("a comparison row click selects the chart and keeps the bar's mode") {
     const ChartLibraryEntry clicked = corpus_chart("dmrowclick_b", true);
     REQUIRE_FALSE(shown.md5 == clicked.md5);
     std::unique_ptr<AppState> app = app_with(paths, {shown, clicked});
-    app->selected = shown;
+    hydra::ui::OpenSongEntryTestDoor::replace(*app, shown);
     const std::string bar = app->settings.chartmode_key();
 
     // The comparison keeps no mode of its own, so the click has none to switch

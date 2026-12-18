@@ -915,10 +915,10 @@ TEST_CASE("is_selected_row: the selected row is the one with its notespath, not 
     REQUIRE(first.md5 == twin.md5);
     REQUIRE(first.notespath != twin.notespath);
     std::unique_ptr<AppState> app = app_with(paths, {first, twin});
-    app->selected = first;
+    hydra::ui::OpenSongEntryTestDoor::replace(*app, first);
     CHECK(app->is_selected_row(first));
     CHECK_FALSE(app->is_selected_row(twin));
-    app->selected.reset();
+    hydra::ui::OpenSongEntryTestDoor::clear(*app);
     CHECK_FALSE(app->is_selected_row(first));
 }
 
