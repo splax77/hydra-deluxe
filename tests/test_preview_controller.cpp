@@ -37,6 +37,7 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -139,7 +140,7 @@ ChartLibraryEntry listed_entry(const std::string& notespath) {
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
     hydra::store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     return listed[0];
@@ -563,7 +564,7 @@ TEST_CASE("a cancelled click job stops before counting") {
     // Before the job, which writes to it on its thread and must not outlive it.
     const hydra::test::StoreFile file("preview_cancelled_click_job");
     hydra::store::RecordStore store(file.path);
-    REQUIRE(store.record_count() == 0);
+    REQUIRE(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
     ViewJob job(entry, settings.profile(), settings.to_analysis_settings(),
                 /*analysis_off=*/false, /*generation=*/0, store);
     job.cancel();
@@ -576,7 +577,7 @@ TEST_CASE("a cancelled click job stops before counting") {
     CHECK_FALSE(out.dynamics.has_value());
     CHECK_FALSE(out.wrote_hash);
     CHECK_FALSE(out.wrote_save);
-    CHECK(store.record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
 }
 
 // The Preview's look is the renderer's 3d-config.json and nothing else
@@ -1340,7 +1341,7 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
 
     // The library list hands the Preview the same fingerprint the scan stored.
     store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].sig == scanned.sig);

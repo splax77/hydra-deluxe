@@ -29,6 +29,7 @@
 #include "core/model.h"
 #include "corpus_util.h"
 #include "dm_fixture.h"  // testdm::settings, kMode
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/song.h"
 #include "search/graph.h"  // fill_rule_name
 #include "store/record_store.h"
@@ -140,7 +141,7 @@ void file_under(store::RecordStore& store, FillDeadlineRule rule, const std::str
 
 // Lists `c` alone as the store's library and files both its analyses.
 void file_both(store::RecordStore& store, const ScoredChart& c) {
-    store.rebuild_chart_library({c.entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {c.entry});
     file_under(store, FillDeadlineRule::Ch10, c.entry.md5, c.ch10);
     file_under(store, FillDeadlineRule::Ch11, c.entry.md5, c.ch11);
 }
@@ -205,7 +206,7 @@ std::vector<store::ChartLibraryEntry> file_copies(store::RecordStore& store) {
     auto [library, errors] = app::discover_charts({root});
     testtemp::remove_dir(root);
     if (!errors.empty()) throw std::runtime_error("scratch library scan error: " + errors.front());
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     file_under(store, FillDeadlineRule::Ch10, charts[0].entry.md5, charts[0].ch10);
     file_under(store, FillDeadlineRule::Ch11, charts[0].entry.md5, charts[0].ch11);
     file_under(store, FillDeadlineRule::Ch10, charts[1].entry.md5, charts[1].ch10);
@@ -280,7 +281,7 @@ TEST_CASE("collect_fill_rows: each row's delta and status follow its two real sc
     const std::vector<ScoredChart>& charts = scored_charts();
     std::vector<store::ChartLibraryEntry> library;
     for (const ScoredChart& c : charts) library.push_back(c.entry);
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     for (const ScoredChart& c : charts) {
         file_under(store, FillDeadlineRule::Ch10, c.entry.md5, c.ch10);
         file_under(store, FillDeadlineRule::Ch11, c.entry.md5, c.ch11);
@@ -313,7 +314,7 @@ TEST_CASE("collect_fill_rows: a chart with a record under one rule only still ge
     store::RecordStore store(":memory:");
     const ScoredChart& old_only = scored_charts()[0];
     const ScoredChart& new_only = scored_charts()[1];
-    store.rebuild_chart_library({old_only.entry, new_only.entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {old_only.entry, new_only.entry});
     // A 1.0 batch run that covered one chart and a 1.1 run that covered the
     // other.
     file_under(store, FillDeadlineRule::Ch10, old_only.entry.md5, old_only.ch10);
@@ -351,7 +352,7 @@ TEST_CASE("collect_fill_rows: a chart that failed under both rules gets no row")
     const ScoredChart& scored = scored_charts()[0];
     const store::ChartLibraryEntry failing =
         scan_row(corpus::testdata_root() + "\\parse_edge\\c15_unterminated_drums.chart");
-    store.rebuild_chart_library({scored.entry, failing});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {scored.entry, failing});
     file_under(store, FillDeadlineRule::Ch10, scored.entry.md5, scored.ch10);
     for (FillDeadlineRule rule : {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11}) {
         std::optional<store::PreparedRecord> failure;
@@ -558,7 +559,7 @@ TEST_CASE("collect_fill_rows: the names go through display_title, display_artist
     REQUIRE_FALSE(chart.empty());
     const store::ChartLibraryEntry entry = scan_row(chart);
     store::RecordStore store(":memory:");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     for (FillDeadlineRule rule : {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11})
         file_under(store, rule, entry.md5,
                    app::analyze_chart_file(chart, analysis_under(rule)).record);
@@ -597,7 +598,7 @@ TEST_CASE("collect_fill_rows: a record under both rules with a score under one i
         const FillDeadlineRule unscored =
             scored == FillDeadlineRule::Ch10 ? FillDeadlineRule::Ch11 : FillDeadlineRule::Ch10;
         store::RecordStore store(":memory:");
-        store.rebuild_chart_library({c.entry});
+        store::RecordStoreTestDoor::rebuild_chart_library(store, {c.entry});
         file_under(store, scored, c.entry.md5, record_under(c, scored));
         put_no_paths(store, legacy_fills_for(unscored), c.entry.md5);
 
@@ -664,7 +665,7 @@ TEST_CASE("collect_fill_rows: a result whose chart the library doesn't list is l
     // analyses under both rules are filed.
     store::RecordStore store(":memory:");
     const std::vector<ScoredChart>& charts = scored_charts();
-    store.rebuild_chart_library({charts[0].entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {charts[0].entry});
     for (const ScoredChart& c : charts)
         for (FillDeadlineRule rule : {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11})
             file_under(store, rule, c.entry.md5, record_under(c, rule));

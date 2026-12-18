@@ -43,6 +43,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file
 #include "display_fixtures.h"  // save_batch_record, save_old_build_record, other_rules_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "env_util.h"  // read_env
 #include "net/dmbot_client.h"
@@ -1150,7 +1151,7 @@ TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, an
         CHECK(s.total == kCharts);
         // The store's reader has a connection of its own, which sees only
         // what the saver committed.
-        CHECK(store.reader().record_count() == 0);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == 0);
         CHECK(saver.holding());
     }
 
@@ -1160,7 +1161,7 @@ TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, an
     const BatchJob::Snapshot done = job.snapshot();
     CHECK(done.completed == kCharts);
     CHECK(done.failed == 0);
-    CHECK(store.reader().record_count() == done.analyzed);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == done.analyzed);
 }
 
 TEST_CASE("jobs: a save that fails moves its chart from analyzed to failed and leaves the total "
@@ -1254,7 +1255,7 @@ TEST_CASE("jobs: stop saves every chart whose analysis finished, and the counts 
     const BatchJob::Snapshot at_stop = job.snapshot();
     CHECK(at_stop.analyzed == 2);
     CHECK(at_stop.failed == 1);
-    CHECK(store.reader().record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == 0);
     job.stop();
     released = kAfterStop + 1;
     wait_for_batch_step(job, [&] { return job.snapshot().completed == at_stop.completed + 1; },
@@ -1808,7 +1809,7 @@ TEST_CASE("jobs: results read in slices match one read") {
     for (const ChartLibraryEntry& e : corpus_scan())
         if (e.notespath != ready.notespath && e.notespath != late.notespath) rows.push_back(e);
     rows.push_back(copy);
-    store.rebuild_chart_library(rows);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(store, rows);
 
     // Each saved chart's own real analysis: one saved by this build, one by
     // another build, one under other rules and one with both.

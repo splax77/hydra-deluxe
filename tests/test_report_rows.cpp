@@ -34,6 +34,7 @@
 #include "corpus_util.h"
 #include "parse/song.h"  // NoNotesError
 #include "dm_fixture.h"  // testdm::save
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "record_fixtures.h"
 #include "report_samples.h"
 #include "search/graph.h"
@@ -120,7 +121,7 @@ std::vector<std::string> fill_store(store::RecordStore& store,
         library.push_back(std::move(entry));
         files.push_back(c.chart);
     }
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     const BatchRun run = settings.batch_run();
     for (size_t i = 0; i < files.size(); ++i)
         testdm::save(store, ids[i], settings, analyze_chart_file(files[i], run.settings).record);
@@ -146,7 +147,7 @@ std::vector<store::ChartLibraryEntry> fill_store_with_copies(store::RecordStore&
             library.push_back(e);
         }
     }
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     return library;
 }
 
@@ -202,7 +203,7 @@ TEST_CASE("report rows: a tied top-score variant is optimal too") {
         records.push_back(&record);
     }
     REQUIRE(library.size() > 1);
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     for (size_t i = 0; i < library.size(); ++i)
         testdm::save(store, library[i].md5, settings, *records[i]);
 
@@ -270,7 +271,7 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
     }
     REQUIRE(library.size() == 5);
     library.push_back(library_entry_for_file("tied", "Tied", kTiedFile));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     BatchCallbacks callbacks;
     int errors = 0;
@@ -362,7 +363,7 @@ TEST_CASE("path report: a saved figure below 0 shows no timing and the none tier
     const std::string chart = corpus::chart_named("Foo Fighters - Everlong");
     REQUIRE_FALSE(chart.empty());
     const store::ChartLibraryEntry entry = corpus::scanned_entry(chart, "Everlong");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     const Settings settings;
     const BatchRun run = settings.batch_run();
     testdm::save(store, entry.md5, settings, analyze_chart_file(chart, run.settings).record);
@@ -434,7 +435,7 @@ TEST_CASE("report counts every library copy of a chart, and leaves out a chart t
     const std::string dropped = app::hash_chart_file(charts[1].chart);
     REQUIRE_FALSE(dropped.empty());
     REQUIRE(dropped != first.md5);
-    store.rebuild_chart_library({first, copy});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {first, copy});
     testdm::save(store, first.md5, settings, charts[0].result.record);
     testdm::save(store, dropped, settings, charts[1].result.record);
 
@@ -524,7 +525,7 @@ TEST_CASE("path report coverage: shown + can't analyze + no result is the librar
     store::ChartLibraryEntry copy = library[0];
     copy.rootfolder = "C:\\other";
     library.push_back(copy);
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     for (size_t i = 0; i + 1 < library.size(); ++i) {
         if (i % 7 == 6) continue;
@@ -610,7 +611,7 @@ store::ChartLibraryEntry store_hard_failure(store::RecordStore& store,
                                             const HardFailure& failure,
                                             const std::string& title) {
     library.push_back(corpus::scanned_entry(failure.chart, title));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     store.save(store::failure_record(library.back().md5, hard_settings().profile(), failure.kind,
                                      failure.text));
     return library.back();
@@ -625,7 +626,7 @@ store::ChartLibraryEntry store_hard_ready(store::RecordStore& store,
         corpus::charts_with_paths(settings.batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     library.push_back(corpus::scanned_entry(charts[0].chart, "Ready"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     testdm::save(store, library.back().md5, settings, charts[0].result.record);
     return library.back();
 }
@@ -718,7 +719,7 @@ TEST_CASE("path report coverage: the lines' words") {
     // The junk file's library row: a scan lists no unreadable file by its
     // md5, so the row is built here.
     library.push_back(library_entry_for_file("junk", "U1", junk));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     store.save(store::failure_record("junk", hard_settings().profile(), unreadable->kind(),
                                      unreadable->what()));
     const store::ChartLibraryEntry third = store_hard_failure(store, library, failures[2], "N3");
@@ -754,7 +755,7 @@ TEST_CASE("path report coverage: the lines' words") {
     std::vector<store::ChartLibraryEntry> lone_library;
     store_hard_ready(lone, lone_library);
     lone_library.push_back(library_entry_for_file("junk", "U1", junk));
-    lone.rebuild_chart_library(lone_library);
+    store::RecordStoreTestDoor::rebuild_chart_library(lone, lone_library);
     lone.save(store::failure_record("junk", hard_settings().profile(), unreadable->kind(),
                                     unreadable->what()));
     CHECK(report::generate_report(lone, hard_options()).cant_analyze_line ==
@@ -774,12 +775,12 @@ TEST_CASE("path report coverage: the lines' words") {
     }
     REQUIRE(unlisted.size() == 2);
     library.push_back(corpus::scanned_entry(unlisted[0], "None 1"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     page = report::generate_report(store, hard_options());
     CHECK(page.no_result_charts == 1);
     CHECK(page.no_result_line.rfind(counted(1, "chart has", "charts have"), 0) == 0);
     library.push_back(corpus::scanned_entry(unlisted[1], "None 2"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
     page = report::generate_report(store, hard_options());
     CHECK(page.no_result_charts == 2);
     CHECK(page.no_result_line.rfind(counted(2, "chart has", "charts have"), 0) == 0);
@@ -819,7 +820,7 @@ TEST_CASE("path report coverage: no Ready chart but a stored failure reads Nothi
     }
     REQUIRE_FALSE(unlisted.empty());
     library.push_back(corpus::scanned_entry(unlisted, "None"));
-    store.rebuild_chart_library(library);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, library);
 
     const report::GeneratedReport page = report::generate_report(store, hard_options());
     CHECK(page.paths.empty());
@@ -838,7 +839,7 @@ TEST_CASE("report lists only the wanted cap and names it") {
         corpus::charts_with_paths(fixture_settings(4).batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     const store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "Title 0");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
     // The same chart analyzed again under fixture_settings(cap, legacy_fills).
     const auto save_at = [&store, &entry](int cap, bool legacy_fills) {
@@ -893,7 +894,7 @@ TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
         corpus::charts_with_paths(legacy.batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
     const store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "Title 0");
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, legacy, charts[0].result.record);
 
     const report::GeneratedReport ch10 =
@@ -933,7 +934,7 @@ TEST_CASE("collect_rows: the library names go through display_title, display_art
     store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "<b>Bold Title</b>");
     entry.artist = test::kTagOnlyTitle;
     entry.charter = " <b>Bob</b> ";
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
 
     const std::vector<report::ReportRow> rows =
@@ -963,7 +964,7 @@ TEST_CASE("the report names a chart the scan found twice by its first copy") {
     const store::ChartLibraryEntry zed = corpus::scanned_entry(charts[0].chart, "Zed");
     const store::ChartLibraryEntry alpha =
         scanned_copy(charts[0].chart, "report_rows_first_copy", "Alpha");
-    store.rebuild_chart_library({zed, alpha});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {zed, alpha});
     testdm::save(store, zed.md5, settings, charts[0].result.record);
 
     const report::GeneratedReport page = report::generate_report(store, fixture_options(4));
@@ -1035,7 +1036,7 @@ TEST_CASE("path report: a row's search text is folded and tag-free") {
     store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "<i>Halo</i>");
     entry.artist = "Beyonc\xc3\xa9";  // Beyoncé
     entry.charter = "<b>Bob</b>";
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
 
     const std::vector<report::ReportRow> rows =
@@ -1246,7 +1247,7 @@ TEST_CASE("a report on results with no chart library says the library is missing
 
     // Only the missing library says it: once a scan lists the chart, the same
     // result is shown and the sentence is gone.
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     const report::GeneratedReport listed = report::generate_report(store, fixture_options(4));
     CHECK(listed.empty_reason == report::EmptyReason::None);
     CHECK_FALSE(listed.paths.empty());

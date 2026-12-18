@@ -36,6 +36,7 @@
 #include "corpus_util.h"
 #include "display_fixtures.h"
 #include "dm_fixture.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "net/dmbot_client.h"
 #include "net/http.h"
@@ -795,7 +796,7 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
     store::ChartLibraryEntry empty;
     empty.md5 = kEmpty;
     empty.title = "Empty Title";
-    store.rebuild_chart_library({analyzed, empty});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {analyzed, empty});
 
     std::vector<DmReportRow> rows = dmr::collect_dm_rows(
         store, {make_score(kHash, optimal - 1000), make_score(kEmpty, 5000)}, testdm::profile());

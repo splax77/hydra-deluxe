@@ -15,6 +15,7 @@
 #include "app/analysis.h"  // discover_charts
 #include "store/record_store.h"
 #include "corpus_util.h"      // corpus::analyzed
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store_fixtures.h"  // OldLibrary
 #include "testdata_dirs.h"  // corpus::root
 #include "ui/library_model.h"
@@ -23,6 +24,7 @@ using hydra::store::ChartLibraryEntry;
 using hydra::store::LibraryOrder;
 using hydra::store::RecordLookup;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::test::OldLibrary;
 using hydra::ui::LibraryModel;
 using hydra::ui::LibrarySort;
@@ -43,7 +45,7 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     REQUIRE(errors.empty());
     REQUIRE(items.size() > 1);
     RecordStore store(":memory:");
-    store.rebuild_chart_library(items);
+    RecordStoreTestDoor::rebuild_chart_library(store, items);
 
     // Three read orders: by name, unsorted (what read_library asks for) and
     // by name reversed.
