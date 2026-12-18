@@ -699,15 +699,14 @@ TEST_CASE("app mode: the startup open asks for a scan, and a switch's open asks 
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     save_settings_with_empty_chart_folder(paths);
-    bool older = false;
     SUBCASE("a current library") {}
     SUBCASE("a Clone Hero library an older Hydra scanned") {
-        // A scan stamp this build does not accept, as an older Hydra's
-        // library has (RecordStore::chart_library_out_of_date).
+        // The song-list stamp row an older Hydra left in its file, which
+        // decides nothing.
         seeded_store(paths.clone_hero.db).reset();
-        hydra::test::exec_on_file(paths.clone_hero.db,
-                                  "UPDATE meta SET value = '5' WHERE key = 'chart_meta_version'");
-        older = true;
+        hydra::test::exec_on_file(
+            paths.clone_hero.db,
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('chart_meta_version', '5')");
     }
 
     AppState app;
@@ -715,15 +714,12 @@ TEST_CASE("app mode: the startup open asks for a scan, and a switch's open asks 
     REQUIRE(app.store_ready());
     CHECK(app.request_scan);
     CHECK(app.scan_started_by_open);
-    CHECK(app.scan_for_older_version == older);
+    CHECK_FALSE(app.scan_for_older_version);
 
     for (const GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
         switch_and_wait(app, mode);
         REQUIRE(app.store_ready());
         REQUIRE(app.game_mode() == mode);
-        // The startup open's scan never ran, so Clone Hero's library is
-        // still out of date when the switch opens it again.
-        if (older && mode == GameMode::CloneHero) REQUIRE(app.store->chart_library_out_of_date());
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
