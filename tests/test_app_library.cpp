@@ -183,7 +183,7 @@ TEST_CASE("set_search narrows the library and the match count") {
     CHECK(app->library.searching());
     const size_t found = app->library_shown_count();
     CHECK(found < all);
-    CHECK(app->library.counts().all == found);
+    CHECK(app->library.counts().of(hydra::ui::StatusChip::All) == found);
     CHECK(app->library_matches().size() == found);
     CHECK(place_of(shown_notespaths(*app), wanted.entry.notespath) < found);
     app->set_search("");
@@ -1100,7 +1100,8 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
     std::sort(planned.begin(), planned.end());
     CHECK(planned == on_screen);
     CHECK(app.batch_scope_charts() == static_cast<int64_t>(app.library_shown_count()));
-    CHECK(app.batch_scope_charts() < static_cast<int64_t>(app.library.counts().all));
+    CHECK(app.batch_scope_charts() <
+          static_cast<int64_t>(app.library.counts().of(hydra::ui::StatusChip::All)));
     CHECK(app.batch_scope_with_result() == 0);
     for (const int chart : with_result) {
         const std::string md5 = library_entry(chart).md5;

@@ -164,14 +164,18 @@ const std::string& library_search_hint(bool songs_from_install);
 
 // Rows the current query matches, by status. The chips show these; the
 // selected chip never changes them. Every row counts under exactly one status
-// chip, so `all` is the sum of the others.
+// chip, so the All count is the sum of the others. Read the All count
+// through of(StatusChip::All); only LibraryModel's refilter counts it.
 struct ChipCounts {
-    size_t all = 0;
     size_t not_analyzed = 0;
     size_t stale = 0;
     size_t analyzed = 0;
     size_t cant_analyze = 0;
     size_t of(StatusChip chip) const;
+
+private:
+    friend class LibraryModel;
+    size_t all = 0;
 };
 
 class LibraryModel {

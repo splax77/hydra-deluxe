@@ -766,7 +766,7 @@ TEST_CASE("library model: every status has its own chip, and All counts them all
     CHECK(c.stale == 1);
     CHECK(c.not_analyzed == 1);
     CHECK(c.cant_analyze == 1);
-    CHECK(c.all == entries.size());
+    CHECK(c.of(StatusChip::All) == entries.size());
     CHECK(c.of(StatusChip::CantAnalyze) == 1);
 
     // The chip narrows the table to that one chart, which is what the
@@ -871,7 +871,7 @@ TEST_CASE("library model: the search narrows the rows and the chip counts follow
     LibraryModel m = scanned_sample().model;
     m.set_query("\"tier 4\"", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Burnout", "Chair", "YYZ"});
-    CHECK(m.counts().all == 3);
+    CHECK(m.counts().of(StatusChip::All) == 3);
     CHECK(m.counts().not_analyzed == 1);
     CHECK(m.counts().stale == 1);
     CHECK(m.counts().analyzed == 1);
@@ -884,10 +884,10 @@ TEST_CASE("library model: the search narrows the rows and the chip counts follow
     CHECK(titles(m) == std::vector<std::string>{"Halo"});
     m.set_query("album:quiet", hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Acid Romance"});
-    CHECK(m.counts().all == 1);
+    CHECK(m.counts().of(StatusChip::All) == 1);
     m.set_query("album:thrice", hydra::kCloneHeroRules);  // Thrice is an artist here, not an album
     CHECK(titles(m).empty());
-    CHECK(m.counts().all == 0);
+    CHECK(m.counts().of(StatusChip::All) == 0);
     m.set_query("dookie", hydra::kCloneHeroRules);  // a plain word matches an album too
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
     // stars: reads the saved stars of the one Ready row; Chair's Stale result
@@ -907,7 +907,7 @@ TEST_CASE("library model: a status chip narrows the rows, and an emptied chip fa
     LibraryModel m = lib.model;
     m.set_chip(StatusChip::NotAnalyzed);
     CHECK(titles(m) == std::vector<std::string>{"Acid Romance", "Halo", "Other", "YYZ"});
-    CHECK(m.counts().all == 6);  // counts ignore the chip
+    CHECK(m.counts().of(StatusChip::All) == 6);  // counts ignore the chip
     m.set_chip(StatusChip::Stale);
     CHECK(titles(m) == std::vector<std::string>{"Chair"});
     // What the Analyze button runs: the rows on screen, the chip applied (D115).
@@ -1255,7 +1255,7 @@ TEST_CASE("library model: set_summaries_for gives every row the answer it was gi
         }
         CHECK(given == 1);
     }
-    CHECK(m.counts().all == answers.size());
+    CHECK(m.counts().of(StatusChip::All) == answers.size());
     CHECK(m.counts().analyzed == n_ready);
     CHECK(m.counts().stale == n_stale);
     CHECK(m.counts().cant_analyze == n_cant);
@@ -1333,7 +1333,7 @@ TEST_CASE("library model: set_summaries_for with answers that change nothing reb
         same.emplace_back(m.rows()[i].entry.md5, lib.answers[i]);
     CHECK(m.set_summaries_for(same) == 0);
     CHECK(m.set_summaries_for({}) == 0);
-    CHECK(m.counts().all == before.all);
+    CHECK(m.counts().of(StatusChip::All) == before.of(StatusChip::All));
     CHECK(m.counts().not_analyzed == before.not_analyzed);
     CHECK(m.counts().stale == before.stale);
     CHECK(m.counts().analyzed == before.analyzed);
@@ -1557,13 +1557,13 @@ TEST_CASE("library model: a library of 0, 1 or 3 charts loads, fewer than the th
     none.set_charts({});
     CHECK(none.rows().empty());
     CHECK(none.order().empty());
-    CHECK(none.counts().all == 0);
+    CHECK(none.counts().of(StatusChip::All) == 0);
 
     LibraryModel one;
     one.set_charts({pinned[0]});
     REQUIRE(one.rows().size() == 1);
     CHECK(titles(one) == std::vector<std::string>{"Red Song"});
-    CHECK(one.counts().all == 1);
+    CHECK(one.counts().of(StatusChip::All) == 1);
 
     LibraryModel three;
     three.set_charts({pinned[0], pinned[1], pinned[2]});
@@ -1573,7 +1573,7 @@ TEST_CASE("library model: a library of 0, 1 or 3 charts loads, fewer than the th
         check_same_row(three.rows()[i], one_thread_row(pinned[i]));
     }
     CHECK(titles(three) == std::vector<std::string>{"(unknown)", "Red Song", "Spaced Out"});
-    CHECK(three.counts().all == 3);
+    CHECK(three.counts().of(StatusChip::All) == 3);
 }
 
 TEST_CASE("library model: rows_version moves when the rows are replaced and at no other time") {

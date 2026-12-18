@@ -1330,7 +1330,7 @@ void test_library_cant_analyze(ImGuiTestContext* ctx) {
     const size_t failed = h.app->library.counts().cant_analyze;
     IM_CHECK_NO_RET(failed > 0);
     IM_CHECK_NO_RET(failed < total);
-    IM_CHECK_EQ_NO_RET(h.app->library.counts().all, total);
+    IM_CHECK_EQ_NO_RET(h.app->library.counts().of(StatusChip::All), total);
     if (failed == 0) return;
     const std::string chip = "**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, failed);
     if (ctx->IsError()) return;

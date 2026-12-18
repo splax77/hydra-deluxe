@@ -73,7 +73,7 @@ bool LibraryRow::shows_same_as(const store::RecordLookup& lookup) const {
 namespace {
 
 bool matches_query(const app::LibraryQuery& q, const LibraryRow& row) {
-    return q.empty() || app::query_matches(q, row.searchable, facts_of(row));
+    return app::query_matches(q, row.searchable, facts_of(row));
 }
 
 // Applies one lookup to one row. False when nothing the library shows or
