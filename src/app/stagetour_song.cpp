@@ -73,8 +73,9 @@ KindedError unscanned_song_error(std::string_view song_id) {
 }
 
 const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::string_view song_id) {
+    const store::ChartHash id = store::ChartHash::from_stage_tour_id(std::string(song_id));
     const auto it = std::find_if(entries.begin(), entries.end(),
-                                 [&](const ScanItem& e) { return e.md5 == song_id; });
+                                 [&](const ScanItem& e) { return e.md5 == id; });
     return it == entries.end() ? nullptr : &*it;
 }
 
@@ -207,7 +208,7 @@ void release_stage_tour_songs() {
 ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs) {
     return [songs = std::move(songs)](const ScanItem& item, const AnalysisSettings& settings,
                                       const std::function<void(float)>& on_progress) {
-        return analyze_song_file(songs->song_file(item.md5), settings, on_progress);
+        return analyze_song_file(songs->song_file(item.md5.text()), settings, on_progress);
     };
 }
 

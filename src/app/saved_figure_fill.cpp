@@ -146,7 +146,7 @@ bool fill_saved_hardest(store::RecordStore& store, const Settings& settings, Gam
             if (stop.load()) return;
             // A failed write is the store's fault, not the song's: it throws on,
             // out of the fill.
-            const std::string& song_id = rows[starts[chart.chart]].song_id;
+            const store::ChartHash& song_id = rows[starts[chart.chart]].song_id;
             for (const ProfileFigures& p : chart.found)
                 if (!p.figures.empty()) store.set_hardest(song_id, p.profile_id, p.figures);
             ++done;

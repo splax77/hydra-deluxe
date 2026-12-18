@@ -223,7 +223,7 @@ ChartKind chart_kind_of(const std::string& name) {
 // names and timing its metadata holds (a folder chart's come from its
 // song.ini, which the caller reads).
 struct SongIdRead {
-    std::string md5;
+    store::ChartHash md5;
     ChartMeta meta;
 };
 
@@ -234,7 +234,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
     SongIdRead out;
     switch (kind) {
         case ChartKind::Folder:
-            out.md5 = stream_md5(md5, path);
+            out.md5 = store::ChartHash::from_digest_hex(stream_md5(md5, path));
             break;
         case ChartKind::Sng: {
             const ByteSource src = file_byte_source(path);
@@ -242,7 +242,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
             const SngNotes notes = sng_read_notes(src, head);
             Md5Hash hash(md5);
             hash.feed(notes.bytes.data(), notes.bytes.size());
-            out.md5 = hash.hex();
+            out.md5 = store::ChartHash::from_digest_hex(hash.hex());
             out.meta = parse_sng_metadata(head);
             break;
         }
@@ -251,7 +251,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
             if (!read.fields.checksum)
                 throw KindedError(ErrorKind::ChartUnreadable,
                                   "SRB metadata ends before its checksum: " + path);
-            out.md5 = hex_lower(read.fields.checksum->data(), 16);
+            out.md5 = store::ChartHash::from_digest_hex(hex_lower(read.fields.checksum->data(), 16));
             out.meta = srb_chart_meta(read);
             break;
         }
@@ -284,7 +284,7 @@ std::optional<PendingChart> pending_chart_of(const std::string& dir, const DirEn
 
 // The scan's own reader (song_id_read), so the result here always matches the
 // hyhash already stored in the results/charts rows for that chart.
-std::string hash_chart_file(const std::string& path) {
+store::ChartHash hash_chart_file(const std::string& path) {
     try {
         Md5Provider md5;
         return song_id_read(md5, chart_kind_of(path), path).md5;
@@ -337,7 +337,9 @@ std::optional<ChartNow> chart_changed_since(const std::string& notespath,
     return ChartNow{hash_chart_file(notespath), now};
 }
 
-std::string normalize_chart_hash(std::string_view hash) { return to_lower_ascii(hash); }
+store::ChartHash normalize_chart_hash(std::string_view hash) {
+    return store::ChartHash(to_lower_ascii(hash));
+}
 
 std::optional<std::string> save_scan_as_library(store::RecordStore& store,
                                                 const std::vector<ScanItem>& items) {
@@ -772,7 +774,7 @@ SettledCharts charts_with_result(store::StoreReads& store, const BatchRun& run, 
     return store.settled_song_ids(run.profile);
 }
 
-std::optional<store::PreparedRecord> prepare_failed_chart(std::string song_id,
+std::optional<store::PreparedRecord> prepare_failed_chart(store::ChartHash song_id,
                                                           const store::Profile& profile,
                                                           const std::exception& e) {
     // The thrower names the kind (KindedError), as plain_error reads it.
@@ -788,7 +790,7 @@ BatchPlan plan_batch(const std::vector<ScanItem>& items, const SettledCharts& al
     // answer; whichever copy runs, the store names the chart from the copy
     // the scan listed first (D63).
     const store::ChartIndex index = store::ChartIndex::from_rows(items);
-    for (const std::string& id : index.song_ids()) {
+    for (const store::ChartHash& id : index.song_ids()) {
         if (const auto settled = already.find(id); settled != already.end()) {
             plan.skipped += index.copies(id);
             if (settled->second == store::RecordStatus::CantAnalyze)

@@ -95,7 +95,7 @@ std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
     const store::ChartIndex library = store.chart_index();
 
     // One read of every listed Ready record under the profile, by song id.
-    const std::unordered_map<std::string, store::RecordRow> by_id =
+    const std::unordered_map<store::ChartHash, store::RecordRow> by_id =
         report::library_lookup(store, profile, library).ready;
 
     std::vector<DmReportRow> rows;

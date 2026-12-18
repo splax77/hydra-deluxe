@@ -60,7 +60,7 @@ struct ReportRow {
     int copies = 0;
     // The chart this row belongs to (its song id). Every chart count on the
     // page asks store::count_charts over these ids.
-    std::string hyhash;
+    store::ChartHash hyhash;
 };
 
 // One tile above a report's table: what it counts and the text it shows.
@@ -116,7 +116,7 @@ std::string timing_step_text();
 // One library chart whose stored result under the page's profile is a
 // failure (RecordStatus::CantAnalyze), named from the library.
 struct CantAnalyzeChart {
-    std::string song_id;
+    store::ChartHash song_id;
     // The one cleaned title and artist every screen shows (display_title,
     // display_artist), from the chart's naming copy.
     std::string title;
@@ -130,11 +130,11 @@ struct CantAnalyzeChart {
 // one StoreReads::lookup over ChartIndex::song_ids.
 struct LibraryLookup {
     // The Ready records, by song id.
-    std::unordered_map<std::string, store::RecordRow> ready;
+    std::unordered_map<store::ChartHash, store::RecordRow> ready;
     // The CantAnalyze charts, in the library's scan order.
     std::vector<CantAnalyzeChart> cant_analyze;
     // The charts with no result (NotAnalyzed or Stale), in scan order.
-    std::vector<std::string> no_result;
+    std::vector<store::ChartHash> no_result;
 };
 
 // Which charts a page covers: every chart `library` lists, sorted three ways
@@ -176,7 +176,7 @@ struct CollectedRows {
     std::vector<ReportRow> rows;
     store::ChartIndex library;
     std::vector<CantAnalyzeChart> cant_analyze;
-    std::vector<std::string> no_result;
+    std::vector<store::ChartHash> no_result;
 };
 
 // The page's rows, read from the store: every Ready record of options.run's
