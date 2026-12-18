@@ -136,7 +136,7 @@ Rule: the game lowercases each track name and compares it exactly with "part dru
 Label: Proven in the game's code
 Evidence: docs/audit/note-shuffle/step0/open1/midi_reader_2155C00.asm line 218 (the lowercase call at 0x2155FDF), lines 297 to 302 (the "part drums" compare at 0x2156134) and lines 503 to 508 (the "part drum" compare at 0x21564A8).
 Game code (6142): a method of the .mid reader class #8626, RVA `0x2155C00`, the listing above.
-Hydra: `is_drums_track_name` in src/parse/midi.cpp line 447, names in `kDrumsTrackNames` in src/parse/midi.h line 98.
+Hydra: `is_drums_track_name` in src/parse/midi.cpp line 40, names in `kDrumsTrackNames` in src/parse/midi.cpp line 30.
 Ruling: D252 states the rule and the addresses; the user's quoted call on it is only the build approval, chose "Yes, build it" (card 2026-10-17-77c0ebab, 00:31 UTC).
 Found: 2026-10-16, session 77c0ebab.
 

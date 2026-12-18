@@ -45,7 +45,7 @@ answer, through one owner in `src/parse/song.cpp`. The rules that changed:
   compares it with the two names (0x2156134, 0x21564A8). The first such
   track in file order is the drum track, because the game's set of
   instruments already read skips any later one (0x21564D7). The one owner
-  is `is_drums_track_name` in `src/parse/midi.h` (decision D252).
+  is `is_drums_track_name` in `src/parse/midi.cpp` (decision D252).
 - The first MIDI track (index 0) is never the drum track. Clone Hero's
   loop over instruments starts at index 1 (0x2155F8D), so a single-track
   file has no drums. The owner is `MidiFile::drums_track`, which starts at
