@@ -65,11 +65,11 @@ struct PreviewSongKey {
     // Every part is named: a key built without its fill rule or its game
     // does not compile.
     PreviewSongKey() = default;
-    PreviewSongKey(std::string md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
+    PreviewSongKey(store::ChartHash md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
                    app::GameMode game_in)
         : md5(std::move(md5_in)), reading(reading_in), fills(fills_in), game(game_in) {}
 
-    std::string md5;
+    store::ChartHash md5;
     ChartReading reading;
     FillDeadlineRule fills = FillDeadlineRule::Ch11;  // only an empty key's
     app::GameMode game = app::GameMode::CloneHero;    // only an empty key's

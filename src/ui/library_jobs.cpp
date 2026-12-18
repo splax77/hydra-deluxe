@@ -117,7 +117,7 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
                             app::GameMode mode, LibraryModel& library,
                             const RowsAnsweredFn& on_slice, size_t slice_charts) {
     const store::Profile profile = settings.profile(mode);
-    const std::vector<std::string> hashes = library.hashes();
+    const std::vector<store::ChartHash> hashes = library.hashes();
     // The slices are cut in hash order, the order the results tables are kept
     // in, so each slice reads one stretch of them and the slices together read
     // each page about once. Slices of rows in stored order would each reach
@@ -129,7 +129,7 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
                      [&](size_t a, size_t b) { return hashes[a] < hashes[b]; });
     const size_t slice = std::max<size_t>(slice_charts, 1);
     std::vector<store::RecordLookup> answers(hashes.size());  // parallel to the rows
-    std::vector<std::string> part;
+    std::vector<store::ChartHash> part;
     for (size_t from = 0; from < by_hash.size(); from += slice) {
         const size_t to = std::min(by_hash.size(), from + slice);
         part.clear();
@@ -561,7 +561,7 @@ int BatchJob::answered_count() const {
     return answered_;
 }
 
-void BatchJob::note_saved(const std::string& md5) noexcept {
+void BatchJob::note_saved(const store::ChartHash& md5) noexcept {
     try {
         // run_batch runs each chart once, so an answered chart's answer still
         // stands when its second folder's row is reported.
@@ -713,7 +713,7 @@ bool stored_says_same(const store::RecordLookup& found, const store::RecordRow& 
 
 // The record a click's failed analysis is stored as: app::prepare_failed_chart's
 // answer for what the analysis threw. Nothing when it threw nothing.
-std::optional<store::PreparedRecord> click_failure_record(const std::string& song_id,
+std::optional<store::PreparedRecord> click_failure_record(const store::ChartHash& song_id,
                                                           const store::Profile& profile,
                                                           const std::exception_ptr& thrown) {
     if (!thrown) return std::nullopt;
@@ -858,7 +858,7 @@ void ViewJob::write_results() {
         out_.wrote_hash = true;
     }
     if (analysis_off_) return;
-    const std::string& song_id = out_.stored_id(song_.md5);
+    const store::ChartHash& song_id = out_.stored_id(song_.md5);
     // The record is built as the batch builds it, and a failure the store
     // remembers is the chart's result, as a batch stores it.
     std::optional<store::PreparedRecord> prepared;

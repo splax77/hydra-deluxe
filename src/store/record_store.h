@@ -43,6 +43,8 @@
 #include "core/drum_keys.h"
 #include "core/error_kind.h"
 #include "core/model.h"
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/library_file.h"
 #include "store/stored_versions.h"  // ResultsGame, StoreResults
 #include "core/rules.h"
@@ -270,7 +272,7 @@ struct PathRow {
 // names its chart (ChartIndex::naming).
 struct MissingHardestRow {
     // The row's key: its chart, the profile row it is filed under, its rank.
-    std::string song_id;
+    store::ChartHash song_id;
     int64_t profile_id = 0;
     int rank = 1;
     // The row's own columns a replay is checked against.
@@ -280,7 +282,7 @@ struct MissingHardestRow {
     int sqout_count = 0;
     // The naming copy's chart file and the signature the scan saved for it.
     std::string notespath;
-    std::string sig;
+    store::ChartFingerprint sig;
 };
 
 // One figure RecordStore::set_hardest writes: the engine's figure for the
@@ -292,7 +294,7 @@ struct HardestFigure {
 
 // One record: a chart's saved result under one profile.
 struct RecordRow {
-    std::string song_id;  // lowercase hex (ADR 0028)
+    store::ChartHash song_id;  // lowercase hex (ADR 0028)
     int pathcount = 0;  // every kept path, roots and variants (HydraRecord::all_paths)
     std::optional<int> stars;  // rank 1's star count; unset when there are no paths
     int notecount = 0;
@@ -345,21 +347,21 @@ struct PreparedRecord {
 // off when it was), if the lens names the other fill rule, or if the lens's
 // early-fill window isn't the one it was analyzed under: each mismatch would
 // file the analysis under settings it doesn't belong to.
-PreparedRecord prepare_record(std::string song_id, const Profile& profile,
+PreparedRecord prepare_record(store::ChartHash song_id, const Profile& profile,
                               const HydraRecord& analysis);
 
 // The record an analysis becomes, with no profile check: prepare_record's own
 // step, for a reader that has no profile (hydra_replay's result block) or
 // must not throw (the click's fallback when saving failed). A record that is
 // saved goes through prepare_record, so it is checked against its profile.
-RecordRow record_of(std::string song_id, const HydraRecord& analysis);
+RecordRow record_of(store::ChartHash song_id, const HydraRecord& analysis);
 
 // The one place a failed analysis becomes a record: a failure record for
 // `song_id` under `profile`, with no paths, no stars and note count 0, that
 // carries `kind` and `text` (the thrower's raw what()). Throws
 // std::invalid_argument when `kind` is not remembered (remembered_failure in
 // core/error_kind.h): only those are stored.
-PreparedRecord failure_record(std::string song_id, const Profile& profile, ErrorKind kind,
+PreparedRecord failure_record(store::ChartHash song_id, const Profile& profile, ErrorKind kind,
                               std::string text);
 
 // What a record lookup found. `record` is filled only when status is Ready:
@@ -400,13 +402,13 @@ struct ChartTimingMeta {
 // Preview's changed-chart check and the click read it too, through
 // app::chart_changed_since, to skip re-hashing the file.
 struct ChartLibraryEntry {
-    std::string md5;
+    store::ChartHash md5;
     std::string title;
     std::string artist;
     std::string charter;
     std::string notespath;
     std::string rootfolder;
-    std::string sig;
+    store::ChartFingerprint sig;
     // Empty for a chart that names no album, and for a row an older scan
     // wrote; a stale stamp drops those from the rescan cache (kChartMetaStamp).
     std::string album;
@@ -427,14 +429,6 @@ struct ChartLibraryEntry {
 // sees on disk. Only rows the current readers stamped are listed, so every
 // entry's timing is set (chart_library_cache).
 using ChartLibraryCache = std::unordered_map<std::string, ChartLibraryEntry>;
-
-// Whether a stored fingerprint could ever show a chart's files unchanged. An
-// empty one is what a gone file or a folder chart without its song.ini gives
-// (app::chart_files_sig), so matching it proves nothing. The one owner of that
-// answer: chart_library_cache leaves such rows out, the rescan's "unchanged"
-// test (sig_unchanged in app/analysis.cpp) asks it, and so does the click's
-// save (ui::ViewJob::run).
-inline bool sig_can_show_unchanged(const std::string& sig) { return !sig.empty(); }
 
 // The most charts one save group holds: the user's choice (D86 addendum). A
 // bigger group commits less often, so it writes less to the log; a full one
@@ -571,17 +565,17 @@ struct StoreConnection {
 class StoreReads {
 public:
     virtual ~StoreReads() = default;
-    virtual std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    virtual std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                              const Profile& want) = 0;
-    RecordLookup lookup_one(const std::string& song_id, const Profile& want) {
+    RecordLookup lookup_one(const store::ChartHash& song_id, const Profile& want) {
         return lookup({song_id}, want).front();
     }
-    virtual std::unordered_map<std::string, RecordStatus> settled_song_ids(
+    virtual std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(
         const Profile& want) = 0;
     virtual std::vector<ChartLibraryEntry> list_chart_library(
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) = 0;
-    virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) = 0;
+    virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) = 0;
     virtual int64_t record_count() = 0;
     virtual int64_t chart_library_count() = 0;
     virtual ChartIndex chart_index() = 0;
@@ -609,15 +603,15 @@ public:
     StoreReader(const StoreReader&) = delete;
     StoreReader& operator=(const StoreReader&) = delete;
 
-    std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                      const Profile& want) override;
-    std::unordered_map<std::string, RecordStatus> settled_song_ids(const Profile& want) override;
+    std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(const Profile& want) override;
     // The whole library unsorted is read on this one connection too, inside
     // the call's one read transaction, never on threads.
     std::vector<ChartLibraryEntry> list_chart_library(
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) override;
-    std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) override;
+    std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) override;
     int64_t record_count() override;
     int64_t chart_library_count() override;
     ChartIndex chart_index() override;
@@ -860,12 +854,12 @@ public:
     // text. A failure whose kind this build cannot name (a later build wrote
     // it) reads Stale for another build. Ids are sent in chunks under
     // SQLite's bound-value limit.
-    std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                      const Profile& want) override;
     // lookup_one (StoreReads): lookup of one chart.
     // Every chart lookup calls Ready or CantAnalyze under `want`, with that
     // status: the charts that have a current result, which a batch skips.
-    std::unordered_map<std::string, RecordStatus> settled_song_ids(const Profile& want) override;
+    std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(const Profile& want) override;
     // The reads a caller that only reads goes through. A store with a file
     // hands back its StoreReader, whose own connection and lock never wait for
     // the writer's lock. A store with none (":memory:") cannot be opened
@@ -905,7 +899,7 @@ public:
     // `profile_id` (MissingHardestRow's key), in one transaction, so a stop
     // between calls leaves whole charts done. A row that already holds a
     // figure keeps it, and a rank the record lacks changes nothing.
-    void set_hardest(const std::string& song_id, int64_t profile_id,
+    void set_hardest(const store::ChartHash& song_id, int64_t profile_id,
                      const std::vector<HardestFigure>& figures);
     // Whether the fill has run for `profile`: every Ready profile row of it
     // carries the marker mark_hardest_figure_filled writes. True when it has
@@ -933,8 +927,8 @@ public:
     // library doesn't list changes nothing. The hash can be the row's own,
     // for files only saved again (D96); ui::ViewJob::run decides when a
     // click calls this.
-    void reidentify_chart(const std::string& notespath, const std::string& new_md5,
-                          const std::string& new_sig);
+    void reidentify_chart(const std::string& notespath, const store::ChartHash& new_md5,
+                          const store::ChartFingerprint& new_sig);
 
     // The previous scan's rows as a rescan cache (empty on a fresh db, or one
     // whose kChartMetaStamp is missing or not current). Read this BEFORE
@@ -974,7 +968,7 @@ public:
     // the way list_chart_library reads them, in LibraryOrder::ByName. A click
     // on a library row picks its copy from these (ui::AppState::select), and
     // so does a chart whose every copy is hidden (ui::AppState::select_chart).
-    std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) override;
+    std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) override;
 
     // The library's charts, their copies and naming copies (ChartIndex),
     // built from the library rows in the order the scan listed them.

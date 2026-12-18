@@ -284,8 +284,8 @@ void LibraryModel::set_charts(std::vector<store::ChartLibraryEntry> charts) {
     refilter();
 }
 
-std::vector<std::string> LibraryModel::hashes() const {
-    std::vector<std::string> out;
+std::vector<store::ChartHash> LibraryModel::hashes() const {
+    std::vector<store::ChartHash> out;
     out.reserve(rows_.size());
     for (const LibraryRow& row : rows_) out.push_back(row.entry.md5);
     return out;
@@ -300,20 +300,20 @@ size_t LibraryModel::set_summaries(const std::vector<store::RecordLookup>& looku
     return changed;
 }
 
-size_t LibraryModel::set_summary_for(const std::string& md5, const store::RecordLookup& lookup) {
+size_t LibraryModel::set_summary_for(const store::ChartHash& md5, const store::RecordLookup& lookup) {
     return set_summaries_for({{md5, lookup}});
 }
 
 size_t LibraryModel::set_summaries_for(
-    const std::vector<std::pair<std::string, store::RecordLookup>>& answers) {
+    const std::vector<std::pair<store::ChartHash, store::RecordLookup>>& answers) {
     // One pass over the rows, however many charts the answers name. The views
     // point into `answers`, which outlives this call's map.
     std::unordered_map<std::string_view, const store::RecordLookup*> by_md5;
     by_md5.reserve(answers.size());
-    for (const auto& [md5, lookup] : answers) by_md5.insert_or_assign(std::string_view(md5), &lookup);
+    for (const auto& [md5, lookup] : answers) by_md5.insert_or_assign(std::string_view(md5.text()), &lookup);
     size_t changed = 0;
     for (LibraryRow& row : rows_) {
-        const auto found = by_md5.find(row.entry.md5);
+        const auto found = by_md5.find(std::string_view(row.entry.md5.text()));
         if (found != by_md5.end() && apply_summary(row, *found->second)) ++changed;
     }
     if (changed > 0) summaries_changed();

@@ -27,26 +27,26 @@ public:
     static ChartIndex from_rows(const std::vector<ChartLibraryEntry>& rows_in_scan_order);
 
     // Does the library list this chart?
-    bool lists(const std::string& song_id) const;
+    bool lists(const ChartHash& song_id) const;
     // How many library rows the chart counts as. A chart the library does
     // not list counts once, though no page shows one (report::library_lookup).
-    int copies(const std::string& song_id) const;
+    int copies(const ChartHash& song_id) const;
     // The library row that names the chart: its title, artist, charter and
     // notes path. Null when the library does not list the chart.
-    const ChartLibraryEntry* naming(const std::string& song_id) const;
+    const ChartLibraryEntry* naming(const ChartHash& song_id) const;
     // How many charts a set of ids counts as, over this index's copies
     // (count_charts).
-    int64_t count(const std::vector<std::string>& song_ids) const;
+    int64_t count(const std::vector<ChartHash>& song_ids) const;
     // Every chart the library lists, once each, in scan order.
-    const std::vector<std::string>& song_ids() const { return song_ids_; }
+    const std::vector<ChartHash>& song_ids() const { return song_ids_; }
 
 private:
     struct Chart {
         ChartLibraryEntry naming;
         int copies = 0;
     };
-    std::unordered_map<std::string, Chart> charts_;
-    std::vector<std::string> song_ids_;
+    std::unordered_map<ChartHash, Chart> charts_;
+    std::vector<ChartHash> song_ids_;
 };
 
 // How many charts a set of ids counts as, given each chart's copies: each
@@ -54,8 +54,8 @@ private:
 // empty set. The rule's one home: ChartIndex::count asks it over the index,
 // and the path report's tiles ask it over the copies its rows kept once the
 // index was dropped (D282).
-int64_t count_charts(const std::vector<std::string>& song_ids,
-                     const std::function<int(const std::string&)>& copies);
+int64_t count_charts(const std::vector<ChartHash>& song_ids,
+                     const std::function<int(const ChartHash&)>& copies);
 
 }  // namespace hydra::store
 

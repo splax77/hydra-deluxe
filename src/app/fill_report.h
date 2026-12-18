@@ -48,7 +48,8 @@ inline constexpr const char* kInBothPhrase = "in both, not both scored";
 // One table row: one chart as both fill rules scored it. Every score field is
 // optional because a chart may hold a record under only one of the two.
 struct FillCompareRow {
-    std::string song, artist, charter, hyhash;
+    std::string song, artist, charter;
+    store::ChartHash hyhash;
     std::optional<int64_t> old_score, new_score;  // CH 1.0, CH 1.1
     std::optional<int64_t> delta;                 // new - old, only when both
     std::string old_path, new_path;

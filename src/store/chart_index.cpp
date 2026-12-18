@@ -17,31 +17,31 @@ ChartIndex ChartIndex::from_rows(const std::vector<ChartLibraryEntry>& rows_in_s
     return index;
 }
 
-bool ChartIndex::lists(const std::string& song_id) const {
+bool ChartIndex::lists(const ChartHash& song_id) const {
     return charts_.count(song_id) != 0;
 }
 
-int ChartIndex::copies(const std::string& song_id) const {
+int ChartIndex::copies(const ChartHash& song_id) const {
     const auto it = charts_.find(song_id);
     return it == charts_.end() ? 1 : it->second.copies;
 }
 
-const ChartLibraryEntry* ChartIndex::naming(const std::string& song_id) const {
+const ChartLibraryEntry* ChartIndex::naming(const ChartHash& song_id) const {
     const auto it = charts_.find(song_id);
     return it == charts_.end() ? nullptr : &it->second.naming;
 }
 
-int64_t count_charts(const std::vector<std::string>& song_ids,
-                     const std::function<int(const std::string&)>& copies) {
-    std::unordered_set<std::string> seen;
+int64_t count_charts(const std::vector<ChartHash>& song_ids,
+                     const std::function<int(const ChartHash&)>& copies) {
+    std::unordered_set<ChartHash> seen;
     int64_t total = 0;
-    for (const std::string& id : song_ids)
+    for (const ChartHash& id : song_ids)
         if (seen.insert(id).second) total += copies(id);
     return total;
 }
 
-int64_t ChartIndex::count(const std::vector<std::string>& song_ids) const {
-    return count_charts(song_ids, [this](const std::string& id) { return copies(id); });
+int64_t ChartIndex::count(const std::vector<ChartHash>& song_ids) const {
+    return count_charts(song_ids, [this](const ChartHash& id) { return copies(id); });
 }
 
 }  // namespace hydra::store

@@ -73,7 +73,7 @@ constexpr int column_of(LibrarySort sort) {
 // scan's row (the names as written, sig, timing) is read from the store when
 // a song is clicked or a batch starts (AppState::select, library_matches).
 struct LibraryChart {
-    std::string md5;         // the chart's hash
+    store::ChartHash md5;    // the chart's hash
     std::string notespath;   // which row is selected, and the sort's last tie-break
     std::string rootfolder;  // the Folder column
 };
@@ -85,8 +85,8 @@ struct LibraryChart {
 // leaves the path empty), and the game lists each song once, so its key is
 // its song id. Which row is selected, a click's copy and a batch's entries all
 // compare this.
-inline const std::string& row_key(const std::string& notespath, const std::string& md5) {
-    return notespath.empty() ? md5 : notespath;
+inline const std::string& row_key(const std::string& notespath, const store::ChartHash& md5) {
+    return notespath.empty() ? md5.text() : notespath;
 }
 inline const std::string& row_key(const LibraryChart& row) { return row_key(row.notespath, row.md5); }
 inline const std::string& row_key(const store::ChartLibraryEntry& row) {
@@ -181,7 +181,7 @@ public:
     void set_charts(std::vector<store::ChartLibraryEntry> charts);
     // Each row's chart hash, parallel to rows(): what RecordStore::lookup
     // asks about.
-    std::vector<std::string> hashes() const;
+    std::vector<store::ChartHash> hashes() const;
     // `lookups` is parallel to rows(). Returns how many rows changed. The
     // rows on screen and the counts are rebuilt only when some did, and the
     // rows keep their order: see sort_if_out_of_date.
@@ -190,14 +190,14 @@ public:
     // sit in two folders). Returns how many rows changed. The rows keep their
     // order, as they do for set_summaries. A call to set_summaries_for with
     // one answer.
-    size_t set_summary_for(const std::string& md5, const store::RecordLookup& lookup);
+    size_t set_summary_for(const store::ChartHash& md5, const store::RecordLookup& lookup);
     // Many charts' new answers, each a chart hash and its lookup, applied to
     // every row that lists that chart. The rows on screen and the counts are
     // rebuilt once, and only when some row changed. Returns how many rows
     // changed. When one chart is listed twice, its later answer is the one
     // applied. The rows keep their order, as they do for set_summaries.
     size_t set_summaries_for(
-        const std::vector<std::pair<std::string, store::RecordLookup>>& answers);
+        const std::vector<std::pair<store::ChartHash, store::RecordLookup>>& answers);
 
     // Changes when set_charts replaces the rows, and at no other time: a new
     // summary changes a row's text but not which rows there are. With
