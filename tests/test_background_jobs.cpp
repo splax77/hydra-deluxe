@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "doors/background_jobs_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "held_scan.h"
 #include "scratch_paths.h"
 #include "scratch_settings.h"
@@ -16,7 +17,7 @@
 #include "ui/background_jobs.h"
 #include "wait_util.h"
 
-using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::ui::AppState;
 using hydra::ui::BackgroundJobs;
 using hydra::ui::BackgroundJobsTestDoor;
@@ -29,7 +30,7 @@ using testwait::wait_until;
 // (AppState::tick_library). Each answer comes from the class, not the job.
 TEST_CASE("BackgroundJobs answers a scan's life from start to collection") {
     ScratchPaths paths("background_jobs_scan");
-    AppState app(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+    AppState app(scratch_settings(), RecordStoreTestDoor::open_unique(paths.db));
     HeldScan hold;
     BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(app);
     REQUIRE_FALSE(jobs.held(JobKind::Scan));

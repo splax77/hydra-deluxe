@@ -16,6 +16,7 @@
 #include "core/model.h"
 #include "corpus_util.h"   // analyzed
 #include "db_file_util.h"  // exec_on_file, scalar_on_file
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "search/engine.h"
 #include "store/record_store.h"
 #include "store_fixtures.h"  // at4, fixture_chart, store_fixture_settings
@@ -107,7 +108,7 @@ TEST_CASE("the store writes points as 1 and scores as 0 in the depth_mode column
         const std::string path = testtemp::temp_path("depth_mode_write", ".db");
         std::remove(path.c_str());
         {
-            RecordStore store(path);
+            RecordStore store = RecordStoreTestDoor::open(path);
             store.save(prepare_record(ChartHash::from_digest_hex("h"), profile_with_mode(c.mode),
                                       record_under_mode(c.mode)));
         }
@@ -133,12 +134,12 @@ TEST_CASE("the store reads 1 in the depth_mode column as points and 0 as scores"
         const DepthMode saved_under = other_mode(c.mode);
         const ChartHash id = ChartHash::from_digest_hex("h");
         {
-            RecordStore store(path);
+            RecordStore store = RecordStoreTestDoor::open(path);
             store.save(prepare_record(id, profile_with_mode(saved_under), record_under_mode(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
-            RecordStore reopened(path);
+            RecordStore reopened = RecordStoreTestDoor::open(path);
             CHECK(reopened.lookup_one(id, profile_with_mode(c.mode)).status == RecordStatus::Ready);
             CHECK(reopened.lookup_one(id, profile_with_mode(saved_under)).status ==
                   RecordStatus::NotAnalyzed);

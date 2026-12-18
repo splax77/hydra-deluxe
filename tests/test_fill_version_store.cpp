@@ -13,6 +13,7 @@
 #include "core/model.h"
 #include "corpus_util.h"   // analyzed
 #include "db_file_util.h"  // exec_on_file, scalar_on_file
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/record_store.h"
 #include "store_fixtures.h"  // at4, fixture_chart, store_fixture_settings
 #include "temp_util.h"
@@ -57,7 +58,7 @@ TEST_CASE("the store writes Clone Hero 1.0 as 1 and 1.1 as 0 in the legacy_fills
         const std::string path = testtemp::temp_path("fill_version_write", ".db");
         std::remove(path.c_str());
         {
-            RecordStore store(path);
+            RecordStore store = RecordStoreTestDoor::open(path);
             store.save(prepare_record(ChartHash::from_digest_hex("h"), profile_under(c.rule),
                                       record_under_rule(c.rule)));
         }
@@ -82,12 +83,12 @@ TEST_CASE("the store reads 1 in the legacy_fills column as Clone Hero 1.0 and 0 
         const FillDeadlineRule saved_under = other_rule(c.rule);
         const ChartHash id = ChartHash::from_digest_hex("h");
         {
-            RecordStore store(path);
+            RecordStore store = RecordStoreTestDoor::open(path);
             store.save(prepare_record(id, profile_under(saved_under), record_under_rule(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
-            RecordStore reopened(path);
+            RecordStore reopened = RecordStoreTestDoor::open(path);
             CHECK(reopened.lookup_one(id, profile_under(c.rule)).status == RecordStatus::Ready);
             CHECK(reopened.lookup_one(id, profile_under(saved_under)).status ==
                   RecordStatus::NotAnalyzed);

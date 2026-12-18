@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "db_file_util.h"  // exec_on_file, scalar_on_file
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/chart_fingerprint.h"
 #include "store/chart_hash.h"
 #include "store/record_store.h"
@@ -61,10 +62,11 @@ TEST_CASE("a chart hash and a fingerprint written through the store read back as
     const ChartHash digest = ChartHash::from_digest_hex(kDigestHex);
     const ChartFingerprint sig = ChartFingerprint::from_text(kFingerprintText);
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         ChartLibraryEntry other = library_row_for(digest, sig);
         other.notespath = "C:/songs/hash_store_other/notes.chart";
-        store.rebuild_chart_library({library_row_for(stage_tour, sig), other});
+        RecordStoreTestDoor::rebuild_chart_library(store,
+                                                   {library_row_for(stage_tour, sig), other});
         store.save(prepare_record(stage_tour, at4(), hydra::test::fixture().record));
     }
     CHECK(rows_holding(path, "charts", "md5", kStageTourId) == 1);
@@ -82,9 +84,9 @@ TEST_CASE("a chart hash and a fingerprint written with plain SQL read back throu
     std::remove(path.c_str());
     const ChartHash first = ChartHash::from_digest_hex(kDigestHex);
     {
-        RecordStore store(path);
-        store.rebuild_chart_library(
-            {library_row_for(first, ChartFingerprint::from_text(kFingerprintText))});
+        RecordStore store = RecordStoreTestDoor::open(path);
+        RecordStoreTestDoor::rebuild_chart_library(
+            store, {library_row_for(first, ChartFingerprint::from_text(kFingerprintText))});
         store.save(prepare_record(first, at4(), hydra::test::fixture().record));
     }
     // The test's own connection writes the Stage Tour id and a new
@@ -96,7 +98,7 @@ TEST_CASE("a chart hash and a fingerprint written with plain SQL read back throu
                             "UPDATE record_paths SET song_id = '" + kStageTourId + "';";
     exec_on_file(path, sql.c_str());
     {
-        RecordStore store(path);
+        RecordStore store = RecordStoreTestDoor::open(path);
         const ChartHash stored = ChartHash::from_stored_text(kStageTourId);
         const std::vector<ChartLibraryEntry> copies = store.list_chart_library_copies(stored);
         REQUIRE(copies.size() == 1);
