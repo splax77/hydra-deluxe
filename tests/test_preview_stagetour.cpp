@@ -92,7 +92,7 @@ TEST_CASE("preview stagetour: a Stage Tour song ends at the manifest's length pl
     c.end_us = 40 * kQuarter;
     const app::PreviewSong ps = read_song(c);
     // The last note the Preview draws (app::last_note_ms); the Stage Tour
-    // reader leaves Song::last_note_end_tick unset.
+    // reader leaves Song::last_note_end_tick_ unset.
     const app::PreviewScene scene = app::build_preview_base(ps.song);
     REQUIRE(app::last_drawn_note(scene) != nullptr);
     const double last_note_ms = app::last_note_ms(scene);
