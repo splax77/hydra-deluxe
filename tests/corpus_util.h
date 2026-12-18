@@ -19,6 +19,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"  // chartmode_key
+#include "core/fill_rule.h"  // fill_rule_text
 #include "core/rules.h"
 #include "core/strutil.h"
 #include "core/winstr.h"  // os_path
@@ -229,7 +230,7 @@ inline std::string settings_key(const hydra::SearchSettings& s) {
     if (s.ms_filter) k << *s.ms_filter;
     else k << "none";
     k << '|';
-    k << static_cast<int>(s.fill_rule) << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
+    k << hydra::fill_rule_text(s.fill_rule) << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
     k << s.safe_paths << '|';
     return k.str();
 }
