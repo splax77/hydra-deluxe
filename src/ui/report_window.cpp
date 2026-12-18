@@ -465,14 +465,10 @@ ColumnSpec row_number_spec() {
 }
 
 ColumnSpec column_spec(const std::string& title, const app::report_view::CellLook& look) {
-    ColumnSpec s;
-    s.header = title;
-    s.may_cut = look.truncate;
-    s.share = look.share;
-    if (look.chip) s.padding = chip_pad() * 2.0f;
+    const float padding = look.chip ? chip_pad() * 2.0f : 0.0f;
     // The header row draws in Label, the cells in their kind's role.
+    ColumnSpec s(title, look.truncate, padding, measure_in_role(cell_role(look.kind)), look.share);
     s.header_width_of = measure_in_role(TextRole::Label);
-    s.width_of = measure_in_role(cell_role(look.kind));
     return s;
 }
 

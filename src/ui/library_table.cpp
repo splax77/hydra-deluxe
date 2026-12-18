@@ -99,7 +99,7 @@ std::string search_tip_cell(const app::SearchTip& tip, size_t c) {
 }
 
 // How tall each tip's meaning is once it wraps at the width the rule gave
-// that column, for table_outer_height.
+// that column, for begin_small_table's table height.
 std::vector<float> search_tip_meaning_heights(const std::vector<app::SearchTip>& tips,
                                               const ColumnLayout& layout) {
     ScopedFont font(TextRole::Label);

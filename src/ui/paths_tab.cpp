@@ -595,7 +595,8 @@ std::string backend_cell(const app::BackendRowView& row, size_t c, bool effectiv
 }
 
 // How tall each backend row's Rating is once it wraps at the width the rule
-// gave that column, in the column's cell role, for table_outer_height.
+// gave that column, in the column's cell role, for begin_small_table's table
+// height.
 std::vector<float> backend_rating_heights(const app::ActivationRowView& a,
                                           const ColumnLayout& layout, bool effective_figures) {
     ScopedFont font(kBackendCellRole[kRatingColumn]);
