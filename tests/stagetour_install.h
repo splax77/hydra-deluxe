@@ -79,7 +79,8 @@ inline int64_t audio_ms_to_last_note(const std::vector<uint8_t>& song_file) {
         // In parentheses: the GUI runners include Windows' headers first, whose max macro would take it.
         last = (std::max)(last, hydra::app::audio_ms_of_chart_ms(hydra::app::last_note_ms(scene),
                                                                  hydra::app::kStageTourAudioOffsetMs,
-                                                                 song.timing().speed_ratio()));
+                                                                 song.timing().speed_ratio())
+                                         .ms());
     }
     return static_cast<int64_t>(std::ceil(last));
 }
