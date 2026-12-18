@@ -24,6 +24,7 @@
 #include "core/replay.h"
 #include "core/scoring.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "load_util.h"
 #include "parse/chart_reading.h"
 #include "record_fixtures.h"
@@ -145,7 +146,7 @@ bool paid_by_window(const ReplayChord& c, const Activation& act) {
 
 TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end are paid, by note") {
     const Song song = fast_song();
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const ChordTimes chords = chord_times(song);
     const ChordScoreTable table = chord_score_table(song, graph.rules().sqout_rule);
     const double lw = graph.rules().backend_leeway_ms;
@@ -200,7 +201,7 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
 
 TEST_CASE("same-pad pay: a forced Backend row reads counted, and its Points cell is the engine's price") {
     const Song song = fast_song();
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const double lw = core::default_rules().backend_leeway_ms;
     int forced_rows = 0;
     for (const Path& path : every_path(graph)) {
@@ -260,7 +261,7 @@ TEST_CASE("same-pad pay: on every corpus path nothing is forced without a late s
 // add nothing and the chord's Star Power points are one doubling.
 TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is paid once") {
     const Song song = dense_song();
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const ChordTimes chords = chord_times(song);
     const ChordScoreTable table = chord_score_table(song, graph.rules().sqout_rule);
     const double lw = graph.rules().backend_leeway_ms;
@@ -303,7 +304,7 @@ TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is pa
 // replay's (G3).
 TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged notes adds nothing") {
     const Song song = two_sqin_song();
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const core::SqOutRule rule = graph.rules().sqout_rule;
     const ChordTimes chords = chord_times(song);
     const ChordScoreTable table = chord_score_table(song, rule);
@@ -353,7 +354,7 @@ TEST_CASE("same-pad pay: no chord is both a window's squeezed-out chord and one 
     const MakeSong written[] = {fast_song, dense_song, two_sqin_song};
     for (const MakeSong make : written) {
         const Song song = make();
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         const std::vector<Path> roots = every_path(graph);
         CHECK(check_rules_apart(song, flatten_paths(roots), graph.rules().sqout_rule) > 0);
     }

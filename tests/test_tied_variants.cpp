@@ -22,6 +22,7 @@
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -181,7 +182,7 @@ using test::deact_edge_at;
 
 TEST_CASE("tied variants: a variant folded mid-SP takes its leader's steps after the fold") {
     const Song song = build_tail_song(midsp_notes(false));
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 6});
 
     const Path* leader = test::path_named(roots, "1");
@@ -202,7 +203,7 @@ TEST_CASE("tied variants: a variant folded mid-SP takes its leader's steps after
 
 TEST_CASE("tied variants: a variant folded mid-SP takes its leader's closing SqIn or SqOut") {
     const Song song = build_tail_song(midsp_notes(true));
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 6});
 
     const Path* in_lead = test::path_named(roots, "1+");
@@ -475,7 +476,7 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart squeeze one phrase in once") 
 TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own path") {
     const Song song = load_songpath(twin_end_chart(), ChartReading{});
     const app::AnalysisSettings cfg = test::scores_settings(2);
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     CHECK(deact_edge_at(graph, 30720) != nullptr);
     CHECK(deact_edge_at(graph, 30721) != nullptr);
     // 1200 BPM at 480 ticks a beat is 5/48 ms a tick: 26000 sits 4720 ticks
@@ -522,7 +523,7 @@ TEST_CASE("tied variants: a variant that finished the song keeps its own bank") 
     const Song song = build_tail_song({{0, true, false}, {768, true, false},
                                        {2304, false, true}, {3072, false, true},
                                        {5760, true, false}, {8448}});
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 3});
 
     const std::vector<TiedPair> pairs = tied_pairs(roots);
@@ -561,7 +562,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own banked 
     // the two windows meet only on the SP node after both activate at 10752,
     // a fold mid-SP.
     const Song song = fold_between_windows_song();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
 
     const SearchSettings settings = scores_search(2, 10);
@@ -591,7 +592,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own banked 
 // each path alone lists the same.
 TEST_CASE("tied variants: a variant's trailing fills are its own") {
     const Song song = fold_between_windows_song();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
 
     int differing = 0;
@@ -633,7 +634,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own early f
                                        {9619, true, false}, {9984, false, true},
                                        {10752, false, true},
                                        {11520}, {12288}, {16128}});
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
     const SearchSettings settings = scores_search(2, 10);
     int differing = 0;
