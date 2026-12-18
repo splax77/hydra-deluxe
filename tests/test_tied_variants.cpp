@@ -178,8 +178,6 @@ std::optional<std::vector<int64_t>> lone_trailing_fills(const ScoreGraph& graph,
 
 }  // namespace
 
-using test::deact_edge_at;
-
 TEST_CASE("tied variants: a variant folded mid-SP takes its leader's steps after the fold") {
     const Song song = build_tail_song(midsp_notes(false));
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
@@ -477,8 +475,8 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own p
     const Song song = load_songpath(twin_end_chart(), ChartReading{});
     const app::AnalysisSettings cfg = test::scores_settings(2);
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
-    CHECK(deact_edge_at(graph, 30720) != nullptr);
-    CHECK(deact_edge_at(graph, 30721) != nullptr);
+    CHECK(graph.deact_edge_at(30720) != nullptr);
+    CHECK(graph.deact_edge_at(30721) != nullptr);
     // 1200 BPM at 480 ticks a beat is 5/48 ms a tick: 26000 sits 4720 ticks
     // (491.667 ms) before 30720 and 4721 ticks (491.771 ms) before 30721, so
     // each window's squeeze sits that far before its own end.

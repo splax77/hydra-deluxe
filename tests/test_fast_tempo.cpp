@@ -119,7 +119,7 @@ TEST_CASE("fast tempo: graph tracks run forward and every phrase sits on its own
             const ScoreGraph graph = ScoreGraphTestDoor::build(song, cap);
             for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr)
                 if (n->adv_edge) CHECK(n->adv_edge->dest->timecode.ticks() > n->timecode.ticks());
-            const ScoreGraphNode* sp_start = test::sp_track_start(graph);
+            const ScoreGraphNode* sp_start = graph.sp_track_start();
             CHECK(sp_start != nullptr);
             for (const ScoreGraphNode* n = sp_start; n && n->adv_edge; n = n->adv_edge->dest) {
                 const int64_t from = n->timecode.ticks(), to = n->adv_edge->dest->timecode.ticks();

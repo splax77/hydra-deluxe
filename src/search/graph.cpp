@@ -455,7 +455,7 @@ ScoreGraphEdge* ScoreGraph::add_act_edge(int frontend_sp_points, int64_t fill_le
                                      plusmeasure(act_edge->dest->timecode, sp_bars_to_measures(1)))
             .ordinal;
 
-    base_track_head_->branch_edge = act_edge;
+    base_track_head_->branch_edge_ = act_edge;
     return act_edge;
 }
 
@@ -499,7 +499,27 @@ void ScoreGraph::add_deact_edge() {
     }
 
     recent_deact_edges_.push_back(deact_edge);
-    sp_track_head_->branch_edge = deact_edge;
+    sp_track_head_->branch_edge_ = deact_edge;
+}
+
+const ScoreGraphNode* ScoreGraph::sp_track_start() const {
+    for (const ScoreGraphNode* b = start_; b; b = b->adv_edge ? b->adv_edge->dest : nullptr)
+        if (b->branch_edge_) return b->branch_edge_->dest;
+    return nullptr;
+}
+
+std::vector<const ScoreGraphEdge*> ScoreGraph::deact_edges() const {
+    std::vector<const ScoreGraphEdge*> edges;
+    for (const ScoreGraphNode* sp = sp_track_start(); sp;
+         sp = sp->adv_edge ? sp->adv_edge->dest : nullptr)
+        if (sp->branch_edge_) edges.push_back(sp->branch_edge_);
+    return edges;
+}
+
+const ScoreGraphEdge* ScoreGraph::deact_edge_at(int64_t end_tick) const {
+    for (const ScoreGraphEdge* e : deact_edges())
+        if (e->dest->timecode.ticks() == end_tick) return e;
+    return nullptr;
 }
 
 }  // namespace hydra
