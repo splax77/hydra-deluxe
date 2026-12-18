@@ -78,17 +78,17 @@ protected:
 // that weighs its two inputs, the run's return and the cancel flag.
 enum class JobOutcome { Done, Cancelled, Failed };
 
-// A result job's finished flag. Only ResultJobBase can raise it, and only its
-// run_guarded and fail do, so a derived job cannot mark itself finished
-// another way. Raising it publishes everything the worker wrote before it
-// (the render thread's finished() load acquires).
+// A result job's finished flag. Only ResultJobBase can publish it, and only
+// its run_guarded and fail do, so a derived job cannot mark itself finished
+// another way. Publishing it also publishes everything the worker wrote
+// before it (the render thread's finished() load acquires).
 class FinishedFlag {
 public:
     bool is_set() const { return set_.load(); }
 
 private:
     friend class ResultJobBase;
-    void raise() { set_.store(true); }
+    void publish() { set_.store(true); }
 
     std::atomic<bool> set_{false};
 };
@@ -131,7 +131,7 @@ protected:
             fail(e);
             return;
         }
-        finished_.raise();
+        finished_.publish();
     }
 
     // Records a failed run: the details line, the plain message unless the
@@ -141,7 +141,7 @@ protected:
         error_ = app::plain_error_detail(e);
         if (!is_cancelled()) message_ = app::plain_error(e);
         ok_ = false;
-        finished_.raise();
+        finished_.publish();
     }
 
     bool ok_ = false;
