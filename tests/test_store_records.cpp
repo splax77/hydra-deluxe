@@ -1576,7 +1576,7 @@ void save_in_groups(RecordStore& store, PreparedRecord record, int charts, int p
     for (int first = 0; first < charts; first += per_group) {
         store.begin_save_group();
         for (int i = first; i < first + per_group; ++i) {
-            record.record.song_id = "chart" + std::to_string(i);
+            record.record.song_id = ChartHash::from_digest_hex("chart" + std::to_string(i));
             store.save(record);
         }
         store.commit_save_group();
@@ -1608,7 +1608,7 @@ int64_t page_reads_of_second_pass(bool in_batch) {
         store.begin_save_group();
         for (int i = 0; i < kPerGroup; ++i) {
             PreparedRecord next = record;
-            next.record.song_id = "chart" + std::to_string(charts++);
+            next.record.song_id = ChartHash::from_digest_hex("chart" + std::to_string(charts++));
             store.save(next);
         }
         store.commit_save_group();
@@ -1684,7 +1684,7 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
     for (const std::string_view stamp : kResultsStamp.accepted) {
         const std::string stamp_text(stamp);
         CAPTURE(stamp_text);
-        const std::string id = "accepted" + std::to_string(n++);
+        const ChartHash id = ChartHash::from_digest_hex("accepted" + std::to_string(n++));
         store.save_under_build_for_test(prepare_record(id, at4(), fixture().record), stamp_text);
         CHECK(store.lookup_one(id, at4()).status == RecordStatus::Ready);
         const auto settled = store.settled_song_ids(at4());
@@ -1697,7 +1697,7 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
     REQUIRE_FALSE(kResultsStamp.is_current(hydra::test::kOldBuildStamp));
     hydra::test::save_old_build_record(store, prepare_record(kOld, at4(), fixture().record));
     CHECK(store.lookup_one(kOld, at4()).status == RecordStatus::Stale);
-    CHECK(store.settled_song_ids(at4()).count("old") == 0u);
+    CHECK(store.settled_song_ids(at4()).count(kOld) == 0u);
 
     // "3.5.2+passedfill" is the stamp on every result saved by a build that
     // read a chart's disco markers by one rule under both fill rules. The user
@@ -1707,7 +1707,7 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
     store.save_under_build_for_test(prepare_record(kBeforeDisco, at4(), fixture().record),
                                     before_disco_rules);
     CHECK(store.lookup_one(kBeforeDisco, at4()).status == RecordStatus::Stale);
-    CHECK(store.settled_song_ids(at4()).count("before_disco") == 0u);
+    CHECK(store.settled_song_ids(at4()).count(kBeforeDisco) == 0u);
 
     // A real release's stamp: the v2.12.1 library's profile carries none
     // this build accepts, so its records read Stale and none is on the skip
@@ -1723,7 +1723,7 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
     const Profile profile = OldLibrary::profile();
     for (const std::string& id : OldLibrary::song_ids()) {
         CAPTURE(id);
-        const RecordLookup got = old_store.lookup_one(id, profile);
+        const RecordLookup got = old_store.lookup_one(ChartHash::from_digest_hex(id), profile);
         CHECK(got.status == RecordStatus::Stale);
         CHECK(got.stale_build);
     }
@@ -1791,7 +1791,7 @@ TEST_CASE("store: the other rules' record a save kept reads Ready under those ru
         CHECK(got.status == RecordStatus::Ready);
         CHECK(got.record == foreign.record);
         CHECK(store.settled_song_ids(at4()) ==
-              std::unordered_map<std::string, RecordStatus>{{"h", RecordStatus::Ready}});
+              std::unordered_map<ChartHash, RecordStatus>{{kH, RecordStatus::Ready}});
     }
 }
 
@@ -1802,7 +1802,7 @@ TEST_CASE("store: a Stale lookup says why (another build or other rules), a Read
     OldLibrary old("stale_why");
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
-    const std::string build = OldLibrary::song_ids().front();
+    const ChartHash build = ChartHash::from_digest_hex(OldLibrary::song_ids().front());
     store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
     store.save(prepare_record(kReady, profile, old_library_analysis()));
 
@@ -1845,7 +1845,7 @@ TEST_CASE("store: rows missing the hardest figure are exactly the paths the engi
     // Every saved row, by chart and rank, and whether the engine gives its
     // path a figure.
     struct SavedRow {
-        std::string song_id;
+        ChartHash song_id;
         int rank = 0;
         bool has_figure = false;
     };
@@ -1884,12 +1884,12 @@ TEST_CASE("store: rows missing the hardest figure are exactly the paths the engi
         CHECK(store.lookup_one(p.record.song_id, profile).status == RecordStatus::Ready);
     }
 
-    std::set<std::pair<std::string, int>> picked;
+    std::set<std::pair<ChartHash, int>> picked;
     for (const MissingHardestRow& row : store.rows_missing_hardest(profile))
         picked.insert({row.song_id, row.rank});
     size_t with_figure = 0;
     for (const SavedRow& row : rows) {
-        CAPTURE(row.song_id);
+        CAPTURE(row.song_id.text());
         CAPTURE(row.rank);
         CHECK(picked.count({row.song_id, row.rank}) == (row.has_figure ? 1u : 0u));
         if (row.has_figure) ++with_figure;
