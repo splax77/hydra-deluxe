@@ -1421,7 +1421,7 @@
         "if (a.has_sp_end && a.sp_end_ms > a.ms)"
       ],
       "must_not_match": [
-        "if (w && struck_at(now, w->first) && now < w->second) return &a;",
+        "return struck_at(now, w.first) && now < w.second;",
         "if (const std::optional<std::pair<double, double>> w = a.sp_window())"
       ],
       "scope": [
