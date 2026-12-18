@@ -111,8 +111,6 @@ public:
     void forget() { checked_at_ = -1.0; }
 
 private:
-    // Part U1z removes this friend, with DetailsViewState's old names below.
-    friend struct DetailsViewState;
     friend struct FileCheckCacheTestDoor;
     // -1 = nothing kept: look now.
     double checked_at_ = -1.0;
@@ -143,10 +141,6 @@ struct DetailsViewState {
     // The chart file's presence (the "Song file not found" line), as of the
     // last look (AppState::selected_file_ok).
     FileCheckCache file_check;
-    // The old names of file_check's answer and the time it was taken, kept
-    // only so the tests still compile. Part U1z removes them.
-    bool& file_ok = file_check.answer_;
-    double& file_checked_at = file_check.checked_at_;
     // The headline (render_headline) and the Preview's "Showing" row
     // (render_path_picker), held while the open song is re-analyzed.
     // close_details forgets both.
@@ -271,6 +265,14 @@ inline constexpr const char* kExportDialogFailedText =
 template <class Result>
 struct ReportSlot;
 
+// What a report window is drawn from, and the one function that copies a
+// slot's fields into it (both in ui/report_window.h). ReportSlot names the
+// function as a friend, so it is declared here exactly as defined there.
+template <class Result>
+struct ReportWindowInput;
+template <template <class> class Slot, class Result>
+ReportWindowInput<Result> input_from_slot(const Slot<Result>& slot, ReportBuild state);
+
 // How a report's latest finished build ended: None (never built), Ready,
 // Cancelled or Failed. Only ReportSlot's own transitions change it
 // (mark_ready, mark_failed, mark_cancelled), so a cancel always drops the
@@ -278,11 +280,6 @@ struct ReportSlot;
 class ReportOutcome {
 public:
     ReportBuild get() const { return value_; }
-    // Lets the tests set the outcome by hand. Part U1z removes it.
-    ReportOutcome& operator=(ReportBuild build) {
-        value_ = build;
-        return *this;
-    }
 
 private:
     template <class Result>
@@ -302,17 +299,23 @@ struct ReportSlot {
     std::shared_ptr<const Result> result;
     std::chrono::system_clock::time_point built_at{};  // "Built HH:MM"
     ReportOutOfDate out_of_date = ReportOutOfDate::None;
+
+private:
     // When the batch behind the last library change finished, for the window's
     // "(a batch finished at HH:MM)" (D103 item 21). Unset when no batch made
-    // that change (AppState::mark_reports_out_of_date). input_from_slot
-    // (ui/report_window.h) is its one reader. It stays public only while the
-    // tests read it here; part U1z makes it private, with input_from_slot and
-    // AppState as its friends.
+    // that change. AppState::mark_reports_out_of_date is its one writer and
+    // input_from_slot (ui/report_window.h) its one reader.
+    friend class AppState;
+    template <template <class> class Slot, class R>
+    friend ReportWindowInput<R> input_from_slot(const Slot<R>& slot, ReportBuild state);
+    friend struct ReportSlotTestDoor;
     std::optional<std::chrono::system_clock::time_point> batch_finished;
+
+public:
     bool window_open = false;
     // How the latest finished build ended (ReportOutcome above); last_build
-    // reads it. Failed carries the plain sentence and raw text. The name
-    // stays public only while the tests write it; part U1z makes it private.
+    // reads it. Failed carries the plain sentence and raw text. Only
+    // mark_ready, mark_failed and mark_cancelled below change it.
     ReportOutcome last;
     std::string message;
     std::string error;
@@ -398,13 +401,11 @@ void set_steam_folder_for_test(std::string folder);
 class ProgressDelay {
 public:
     // Whether a job `elapsed_s` old has waited out the delay.
-    static bool passed(double elapsed_s) { return elapsed_s >= kSeconds; }
+    static bool passed(double elapsed_s) { return elapsed_s >= kViewProgressDelaySeconds; }
 
 private:
-    // Part U1z removes this friend, with AppState::kViewProgressDelaySeconds.
-    friend class AppState;
     friend struct ProgressDelayTestDoor;
-    static constexpr double kSeconds = 0.15;
+    static constexpr double kViewProgressDelaySeconds = 0.15;
 };
 
 // The open song's library entry: the one the song panel shows, or none. It
@@ -418,8 +419,6 @@ public:
     void clear() { entry_.reset(); }
 
 private:
-    // Part U1z removes this friend, with AppState::selected.
-    friend class AppState;
     friend struct OpenSongEntryTestDoor;
     std::optional<store::ChartLibraryEntry> entry_;
 };
@@ -484,8 +483,8 @@ public:
     // when no open is running.
     StoreOpenProgress store_open_progress() const;
     // Whether the startup screen shows its words yet: only once the open has
-    // run kViewProgressDelaySeconds, so a fast open shows an empty window
-    // and then the library.
+    // waited out the progress delay (ProgressDelay), so a fast open shows an
+    // empty window and then the library.
     bool store_open_shown() const;
     // Blocks until the startup open has finished, then collects it as tick()
     // does; when a failed Stage Tour open started Clone Hero's, it waits for
@@ -602,8 +601,7 @@ public:
     std::vector<store::ChartLibraryEntry> library_matches() const;
 
 private:
-    // The open song's entry (OpenSongEntry above). Declared before its old
-    // name `selected` below, which refers to it.
+    // The open song's entry (OpenSongEntry above).
     OpenSongEntry open_song_;
     friend struct OpenSongEntryTestDoor;
 
@@ -612,9 +610,6 @@ public:
     // The open song's library entry, read-only, or none when no song is
     // selected. select and follow_selected_row replace it whole.
     const std::optional<store::ChartLibraryEntry>& open_song_entry() const { return open_song_.get(); }
-    // The old name of the open song's entry, kept only so the tests still
-    // compile. Part U1z removes it.
-    std::optional<store::ChartLibraryEntry>& selected = open_song_.entry_;
     bool show_details = false;
     // Why the selection last changed, as the last select() was told. A table
     // hands it to selection_scroll (ui/list_scroll.h) when it moves its view
@@ -668,9 +663,6 @@ public:
     // How long a neutral status line stays (set_status); a problem never
     // fades.
     static constexpr double kStatusFadeSeconds = 6.0;
-    // The progress delay (ProgressDelay), kept public only so the tests still
-    // compile. Part U1z removes it.
-    static constexpr double kViewProgressDelaySeconds = ProgressDelay::kSeconds;
     // Whether a job `elapsed_s` old has waited out the progress delay
     // (ProgressDelay::passed).
     static bool progress_delay_passed(double elapsed_s) { return ProgressDelay::passed(elapsed_s); }
@@ -696,8 +688,8 @@ public:
     // Bumped whenever `viewed` changes; invalidates the UI's selection caches.
     Generation record_generation;
 
-    // Asks for the click's analysis of `selected` under the current settings
-    // (D87 item 1): a click, a setting change with a song open (D90 item 1)
+    // Asks for the click's analysis of the open song (open_song_entry) under
+    // the current settings (D87 item 1): a click, a setting change with a song open (D90 item 1)
     // and "Try again" all come here. It bumps view_generation, so an older
     // request's late result is dropped. At most one job runs at a time: when
     // one is still running, it is cancelled and this request waits in
@@ -721,7 +713,7 @@ public:
     bool view_pending = false;
     // Whether the latest request is still working (its job runs, or it waits
     // in view_pending), and whether its progress box shows yet: only once it
-    // has waited kViewProgressDelaySeconds since start_view.
+    // has waited out the progress delay (ProgressDelay) since start_view.
     bool view_running() const;
     bool view_progress_shown() const;
     // What the click's progress box draws: whether it reads "Cancelling...",
@@ -1301,7 +1293,7 @@ private:
     // failed (read_store). The batch confirm and the path report's opening
     // both plan through here, so the plan a run takes is made one way (D79).
     bool plan_batches(const std::function<std::vector<app::ScanItem>()>& list_items);
-    // Re-reads `selected` from its library row after reload_library.
+    // Re-reads the open song's entry from its library row after reload_library.
     void follow_selected_row();
     // The library row for the chart `key` (row_key), or null.
     const LibraryChart* library_row_for(const std::string& key) const;

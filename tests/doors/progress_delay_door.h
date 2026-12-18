@@ -9,7 +9,7 @@
 namespace hydra::ui {
 
 struct ProgressDelayTestDoor {
-    static constexpr double seconds() { return ProgressDelay::kSeconds; }
+    static constexpr double seconds() { return ProgressDelay::kViewProgressDelaySeconds; }
 };
 
 }  // namespace hydra::ui

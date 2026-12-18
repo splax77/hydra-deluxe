@@ -211,8 +211,9 @@ void render_panel_notices(AppState& app) {
 }
 
 // The click's progress box, its cancel line and its error. Display only;
-// AppState::tick() owns the job. The box shows only once the job has run
-// kViewProgressDelaySeconds, and there's no "Done!" (D87 items 6 and 10).
+// AppState::tick() owns the job. The box shows only once the job has waited
+// out the progress delay (ProgressDelay, ui/app_state.h), and there's no
+// "Done!" (D87 items 6 and 10).
 void render_view_progress(AppState& app) {
     if (!app.view_progress_shown()) return;
     ImGui::BeginChild("analyzeprogress", ImVec2(0, px(140)), ImGuiChildFlags_Borders);
