@@ -311,7 +311,7 @@ std::vector<int64_t> passed_fill_ticks(const Path& path) {
 
 std::vector<int64_t> sqin_phrase_ticks(const Activation& act) {
     std::vector<int64_t> out;
-    for (const SpEndStep& s : act.sp_end_steps)
+    for (const SpEndStep& s : act.sp_end_walk())
         if (s.is_sqin()) out.push_back(s.tick);
     return out;
 }

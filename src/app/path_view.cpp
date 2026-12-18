@@ -492,7 +492,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                                                                bsq.forced_sp_points);
             const int value = core::backend_row_value(
                 off, bsq.sp_points, bsq.sqout_sp_points,
-                core::sqout_position(bsq.timecode.ticks(), act.sqout_tick),
+                core::sqout_position(bsq.timecode.ticks(), act.squeezed_out_tick()),
                 rules.backend_leeway_ms, bsq.forced_sp_points);
             row.points = std::to_string(value);
             row.rating =

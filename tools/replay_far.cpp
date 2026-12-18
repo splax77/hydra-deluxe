@@ -29,7 +29,8 @@ json optional_json(const std::optional<T>& v) {
     return v ? json(*v) : json(nullptr);
 }
 
-// One phrase squeezed across the end of step `end_step` of act.sp_end_steps.
+// One phrase squeezed across the end of step `end_step` of the activation's
+// SP end steps (Activation::sp_end_step).
 // Every figure is the engine owner's answer for that end and that phrase.
 FarPhrase far_phrase(const Song& song, const ChordTimes& chords, const Activation& act,
                      SqueezeKind kind, int64_t phrase_tick, size_t end_step,
@@ -40,7 +41,7 @@ FarPhrase far_phrase(const Song& song, const ChordTimes& chords, const Activatio
     p.phrase_tick = phrase_tick;
     p.phrase_ms = timing.timecode(phrase_tick).ms();
     p.end_step = end_step;
-    p.end_tick = act.sp_end_steps.at(end_step).end_tick;
+    p.end_tick = act.sp_end_step(end_step).end_tick;
     p.end_ms = timing.timecode(p.end_tick).ms();
     p.step = step;
     p.gap_ms = offset_from_sp_end(p.phrase_ms, p.end_ms);
@@ -126,20 +127,21 @@ std::vector<FarActivation> far_squeezes(const Song& song, const Path& path, doub
         fa.act_tick = act.timecode.ticks();
         fa.act_ms = act.timecode.ms();
         fa.deact_tick = act.deact_tick();
-        fa.squeezed_out_tick = act.sqout_tick;
-        const std::vector<SpEndStep>& steps = act.sp_end_steps;
-        if (steps.empty() || !fa.deact_tick) {
+        fa.squeezed_out_tick = act.squeezed_out_tick();
+        const size_t step_count = act.sp_end_step_count();
+        if (step_count == 0 || !fa.deact_tick) {
             out.push_back(std::move(fa));
             continue;
         }
         // Squeeze-outs: every phrase the window collected, each a step after
         // the first, measured from the end its step moved.
-        for (size_t k = 1; k < steps.size(); ++k)
-            fa.phrases.push_back(far_phrase(song, chords, act, SqueezeKind::SqOut, steps[k].tick, k - 1, k));
+        for (size_t k = 1; k < step_count; ++k)
+            fa.phrases.push_back(
+                far_phrase(song, chords, act, SqueezeKind::SqOut, act.sp_end_step(k).tick, k - 1, k));
         // Squeeze-ins: every phrase chord past the deactivation node, out to
         // the reach. The node is the last step's end, so that step's anchor
         // and scale are the ones that move it.
-        const size_t last = steps.size() - 1;
+        const size_t last = step_count - 1;
         const int64_t d = *fa.deact_tick;
         const double d_ms = song.timing().timecode(d).ms();
         for (const SongTimestamp& ts : song.sequence) {

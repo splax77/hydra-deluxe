@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/backend_value.h"
@@ -790,6 +791,50 @@ size_t sqin_rank(It first, It at, IsSqIn is_sqin) {
 // Is this squeeze a squeeze-in? For sqin_rank over an activation's sqinouts.
 inline bool is_sqin_squeeze(const SPSqueeze& q) { return q.kind == SqueezeKind::SqIn; }
 
+// A read-only walk over an activation's SP end steps, first to last
+// (Activation::sp_end_walk). It steps forward only and has no back(), so no
+// reader takes the last step's end for itself: Activation::deact_tick
+// answers that. It holds pointers into the Activation, so it is valid only
+// while that Activation is alive and unchanged.
+class SpEndStepWalk {
+public:
+    class iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = SpEndStep;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const SpEndStep*;
+        using reference = const SpEndStep&;
+
+        iterator() = default;
+        explicit iterator(const SpEndStep* at) : at_(at) {}
+        reference operator*() const { return *at_; }
+        pointer operator->() const { return at_; }
+        iterator& operator++() {
+            ++at_;
+            return *this;
+        }
+        iterator operator++(int) {
+            iterator was = *this;
+            ++at_;
+            return was;
+        }
+        bool operator==(const iterator& o) const { return at_ == o.at_; }
+        bool operator!=(const iterator& o) const { return at_ != o.at_; }
+
+    private:
+        const SpEndStep* at_ = nullptr;
+    };
+
+    SpEndStepWalk(const SpEndStep* first, const SpEndStep* last) : first_(first), last_(last) {}
+    iterator begin() const { return iterator(first_); }
+    iterator end() const { return iterator(last_); }
+
+private:
+    const SpEndStep* first_;
+    const SpEndStep* last_;
+};
+
 // Which part of an activation is its hardest timing (Activation::hardest).
 enum class TimingPart { SqueezeIn, SqueezeOut, EarlyFill };
 
@@ -855,8 +900,12 @@ struct Activation {
     // branch (core::offered_phrase).
     // Stamped by the search at copy-out (ADR 0014).
     // Unset when the activation did not squeeze out.
-    // Nothing re-derives it.
+    // Nothing re-derives it. Read it through squeezed_out_tick(); set_sqout
+    // is its one writer.
     std::optional<int64_t> sqout_tick;
+
+    // The squeezed-out chord's tick (sqout_tick above), read-only.
+    std::optional<int64_t> squeezed_out_tick() const { return sqout_tick; }
 
     // Each phrase chord collected while active is a step of sp_end_steps,
     // a late-SqIn phrase and a cap-clamped phrase included. A squeezed-out
@@ -867,8 +916,21 @@ struct Activation {
     // tail activation's last end is the end the search tracked. Stamped at
     // copy-out; empty only on a hand-built activation. Every SP-end fact the
     // record holds is read from this list (the accessors below). Nothing
-    // re-derives it.
+    // re-derives it. Outside Activation it is read by count, by index and by
+    // walk below, and written by set_sp_end_steps.
     std::vector<SpEndStep> sp_end_steps;
+
+    // How many SP end steps are stored.
+    size_t sp_end_step_count() const { return sp_end_steps.size(); }
+    // Step `i`, counting the activation's own as 0. Throws std::out_of_range
+    // past the last.
+    const SpEndStep& sp_end_step(size_t i) const { return sp_end_steps.at(i); }
+    // Every step, first to last, read-only.
+    SpEndStepWalk sp_end_walk() const {
+        return SpEndStepWalk(sp_end_steps.data(), sp_end_steps.data() + sp_end_steps.size());
+    }
+    // Replace the whole history. The search's copy-out stamps it here.
+    void set_sp_end_steps(std::vector<SpEndStep> steps) { sp_end_steps = std::move(steps); }
 
     // Where each bar this activation spends arrived, since the previous window
     // closed (or the chart began), in order. A phrase hit at the cap gains

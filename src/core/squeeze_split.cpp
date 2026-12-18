@@ -38,7 +38,7 @@ std::optional<SqueezeGeometry> squeeze_geometry(const Activation& act, size_t k,
     // that moves it (step_transfer_scale's pair).
     g.timing = &timing;
     g.anchor_tick = act.end_anchor_tick(*own_step);
-    g.end_tick = act.sp_end_steps[*own_step].end_tick;
+    g.end_tick = act.sp_end_step(*own_step).end_tick;
     return g;
 }
 

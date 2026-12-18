@@ -523,8 +523,8 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // every backend row's offset was measured against (graph.cpp
     // add_deact_edge), or, when SP outlasted the chart, the end the
     // search tracked. Nothing here invents a value.
-    act.sp_end_steps.assign(out_ends.begin() + oa.end_begin,
-                            out_ends.begin() + oa.end_end);
+    act.set_sp_end_steps(std::vector<SpEndStep>(out_ends.begin() + oa.end_begin,
+                                                out_ends.begin() + oa.end_end));
     // D36: a closed window's record ends on its deactivation node, tied
     // variants included (close_folded_act).
     if (oa.deact_edge >= 0 &&
@@ -537,7 +537,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     if (oa.deact_edge >= 0) {
         const std::vector<ForcedSpRow> forced = window_forced_sp(
             graph, sqin_phrase_ticks(act), en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
-            act.sqout_tick);
+            act.squeezed_out_tick());
         for (BackendSqueeze& row : act.backends)
             row.forced_sp_points = forced_on(forced, row.timecode.ticks());
     }

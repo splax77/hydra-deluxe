@@ -25,9 +25,9 @@ std::optional<TransferScale> transfer_scale_between(int64_t anchor_tick,
 std::optional<TransferScale> step_transfer_scale(const Activation& act,
                                                  size_t step_index,
                                                  const SongTiming& timing) {
-    if (step_index >= act.sp_end_steps.size()) return std::nullopt;
+    if (step_index >= act.sp_end_step_count()) return std::nullopt;
     return transfer_scale_between(act.end_anchor_tick(step_index),
-                                  act.sp_end_steps[step_index].end_tick, timing);
+                                  act.sp_end_step(step_index).end_tick, timing);
 }
 
 double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
@@ -43,17 +43,17 @@ double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double
 
 std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
                                           double lead_ms, const SongTiming& timing) {
-    if (step_index >= act.sp_end_steps.size()) return std::nullopt;
-    return end_at_lead_ms(act.end_anchor_tick(step_index), act.sp_end_steps[step_index].end_tick, press,
+    if (step_index >= act.sp_end_step_count()) return std::nullopt;
+    return end_at_lead_ms(act.end_anchor_tick(step_index), act.sp_end_step(step_index).end_tick, press,
                           lead_ms, timing);
 }
 
 std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
                                                           const SongTiming& timing) {
     // D is the last step's end.
-    if (act.sp_end_steps.empty()) return std::nullopt;
+    if (act.sp_end_step_count() == 0) return std::nullopt;
     const std::optional<TransferScale> post =
-        step_transfer_scale(act, act.sp_end_steps.size() - 1, timing);
+        step_transfer_scale(act, act.sp_end_step_count() - 1, timing);
     if (!post) return std::nullopt;
     ActTransferScales out;
     out.post = *post;
