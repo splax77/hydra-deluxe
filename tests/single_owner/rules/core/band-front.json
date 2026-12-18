@@ -10,10 +10,10 @@
       "added_by": "NP-CH1-CO1",
       "pattern": "^(?=.*from_strict).*(?:(?:==|<=?|[^-]>=?)\\s*[\\w.\\[\\]\"]*from_ms\\b|from_ms\\b[\"\\]]*\\s*(?:==|[<>]=?))",
       "anchor": "from_strict",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/squeeze_split.cpp",
-          "line_text": "return band.from_strict ? ms <= band.from_ms : ms < band.from_ms;",
+          "name": "before_band_front",
           "why": "before_band_front, the owner"
         }
       ],

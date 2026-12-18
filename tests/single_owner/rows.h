@@ -15,13 +15,15 @@ struct Exempt {
     std::string why;
 };
 
-// One line inside the owner that answers the question. A rule that lists its
-// owner's lines instead of naming the whole file guards the owner too: a
-// second answer added there fails like one anywhere else.
-struct OwnerLine {
-    std::string file;       // repo-relative, forward slashes
-    std::string line_text;  // the line with leading and trailing space trimmed
-    std::string why;        // the owner, or the recorded decision that allows it
+// One named place inside the owner that may answer the question: a function,
+// lambda, constant or test case, named as precheck::named_places names it in
+// that file. A rule that names its owner's places instead of the whole file
+// guards the rest of the owner's file too: a second answer added outside
+// every named place fails like one anywhere else.
+struct OwnerName {
+    std::string file;  // repo-relative, forward slashes
+    std::string name;  // a NamedPlace::name in that file
+    std::string why;   // the owner, or the recorded decision that allows it
 };
 
 struct OwnerRule {
@@ -46,13 +48,14 @@ struct OwnerRule {
     std::string rules_file;                // the file the row came from, named by select_rule_files in engine.cpp
     std::vector<std::string> must_match;   // lines the rule flags
     std::vector<std::string> must_not_match;
-    std::vector<OwnerLine> owner_lines;    // the owner's own lines; each must still match
+    std::vector<OwnerName> owner_names;    // the owner's named places; each must still exist
     // Top folders scanned, or single repo-relative files; empty means src and
     // tools.
     std::vector<std::string> scope;
-    // When set, the rule checks only one function's body in one file: from
-    // the line in function_file that contains `function` to the next line
-    // that is a lone "}". The scan fails if it never finds that line.
+    // When set, the rule checks only one function in one file: the function
+    // precheck::named_places finds holding the line in function_file that
+    // contains `function`, over all the lines the finder gives it. The scan
+    // fails unless it finds exactly one such function.
     std::string function_file;
     std::string function;
     // Whole-line comments are skipped unless this is set (a rule about a

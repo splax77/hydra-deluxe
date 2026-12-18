@@ -21,10 +21,10 @@
         "preview_->seek_ms(*ev.dragged_ms);",
         "preview_->seek_activation(index);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/pathbuilder/pb_window.cpp",
-          "line_text": "preview_->seek_ms(ui::timeline_fill_ms(f));",
+          "name": "PbApp::click_fill",
           "why": "click_fill, the owner"
         }
       ],

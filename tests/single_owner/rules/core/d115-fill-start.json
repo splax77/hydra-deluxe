@@ -20,10 +20,10 @@
         "const double fst = timing.ms_index().at(fill_start_tick(fill_end_tick, fill_length_ticks));",
         "ts.activation_length = ts.timecode.ticks() - starttick;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return chord_tick - activation_length;",
+          "name": "fill_start_tick",
           "why": "fill_start_tick, the owner"
         }
       ],

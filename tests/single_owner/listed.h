@@ -14,8 +14,8 @@
 
 namespace single_owner {
 
-// A line the scan accepts by its exact text: an owner's own line or a
-// baseline copy. Both kinds go in one list and follow one rule.
+// A line a scan accepts by its exact text: a baseline copy, parked with an
+// end date. A row's owner is named by place instead (OwnerName in rows.h).
 struct ListedLine {
     std::string question;
     std::string file;       // repo-relative, forward slashes

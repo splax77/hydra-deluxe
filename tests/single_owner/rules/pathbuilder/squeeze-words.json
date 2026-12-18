@@ -21,10 +21,10 @@
         "return \"This window can't end with the squeeze-out it was pinned to.\";",
         "require_notes(c.song, c.settings.difficulty, c.settings.prodrums);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/pathbuilder/pb_coach.cpp",
-          "line_text": "const std::optional<double> needs = act.difficulty();",
+          "name": "tight_window_note",
           "why": "tight_window_note: the violet Path limit note names the figure the limit is checked against, not a squeeze's words; the plan's Q1 kept the note as it was"
         }
       ],

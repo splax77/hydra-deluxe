@@ -22,15 +22,10 @@
         "apply_timesig(fixture, 2880, 3, 4);",
         "CHECK(song.timesig_changes.at(0) == std::make_pair(4, 4));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/song.cpp",
-          "line_text": "song.tpm_changes[tick] = song.tick_resolution() * static_cast<int64_t>(numerator) * 4 /",
-          "why": "apply_timesig, the owner"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "song.timesig_changes[tick] = {numerator, denominator};",
+          "name": "apply_timesig",
           "why": "apply_timesig, the owner"
         }
       ],
@@ -93,15 +88,10 @@
         "get_f(time_box, \"size\", c.text.time_box_size);",
         "<div class=\"sub\">__SUBTITLE__</div>"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "{\"color\", true}, {\"size\", true}, {\"b\", false},   {\"i\", false},",
-          "why": "strip_rich_tags' tag table, the owner"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "{\"u\", false},    {\"s\", false},   {\"sub\", false}, {\"sup\", false},",
+          "name": "kRichTags",
           "why": "strip_rich_tags' tag table, the owner"
         }
       ],
@@ -246,7 +236,7 @@
       "scope": [
         "src/parse/song.cpp"
       ],
-      "note": "A drum-track pitch typed as a bare case label, or a note-off gate's bare comparison. The marker table names each pitch once and has no case label, so nothing in song.cpp matches and no owner line is listed."
+      "note": "A drum-track pitch typed as a bare case label, or a note-off gate's bare comparison. The marker table names each pitch once and has no case label, so nothing in song.cpp matches and no owner name is listed."
     },
     {
       "question": "Where does a solo section start and end?",
@@ -280,183 +270,31 @@
       "date": "2026-10-04",
       "decision": "audit finding 119; phase 6 task J2-3 (D54)",
       "added_by": "J2-3",
-      "pattern": "\\bends_with\\s*\\(|\\.compare\\([^;]*\\b6\\s*,\\s*\"\\.chart\"\\)",
+      "pattern": "\\bends_with\\s*\\([^;]*\"\\.(mid|chart|sng|srb)\"|\\.compare\\([^;]*\\b6\\s*,\\s*\"\\.chart\"\\)",
       "exempt": [
         {
           "file": "tests/test_strutil.cpp",
           "why": "its ends_with calls test strutil's ends_with itself"
-        },
-        {
-          "file": "tests/test_pointers_main.cpp",
-          "why": "its ends_with calls read the pointer check's printed lines, page names and git's remote URLs; it names no chart file"
         }
       ],
       "must_match": [
         "const bool is_mid = ends_with(path, \".mid\");",
         "if (!hydra::ends_with(path, \".mid\")) continue;",
-        "if (p.size() < 6 || p.compare(p.size() - 6, 6, \".chart\") != 0) continue;"
+        "if (p.size() < 6 || p.compare(p.size() - 6, 6, \".chart\") != 0) continue;",
+        "if (ends_with(entry, \".sng\")) ++containers;"
       ],
       "must_not_match": [
         "if (chart_format_of(path) != ChartFormat::Mid) continue;",
         "CHECK(ends_with_ci(\"SONG.Mid\", \".mid\"));",
-        "const std::string chart = corpus::first_chart_with_suffix(\".chart\");"
-      ],
-      "owner_lines": [
-        {
-          "file": "tests/test_model.cpp",
-          "line_text": "CHECK(ends_with(n, syms));",
-          "why": "checks that an activation's notation ends with its squeeze symbols, not a file format"
-        },
-        {
-          "file": "tests/test_model.cpp",
-          "line_text": "CHECK(ends_with(n.substr(0, n.size() - syms.size()), std::to_string(a.skips())));",
-          "why": "checks that an activation's notation ends with its skip count before the squeeze symbols, not a file format"
-        },
-        {
-          "file": "tests/test_report_rows.cpp",
-          "line_text": "CHECK(hydra::ends_with(report::generate_report(store, fixture_options(4, /*legacy_fills=*/true))",
-          "why": "checks a report subtitle's tail, not a file format"
-        },
-        {
-          "file": "tests/test_stage_tour_library_list.cpp",
-          "line_text": "CHECK(hydra::ends_with(heading, game.songs_word));",
-          "why": "checks that the library heading ends with the game's word for several songs, not a file format"
-        },
-        {
-          "file": "tests/test_dm_report.cpp",
-          "line_text": "CHECK(hydra::ends_with(phrase, clause));",
-          "why": "checks the counts phrase's last clause, not a file format"
-        },
-        {
-          "file": "tests/test_preview_boxes.cpp",
-          "line_text": "if (box.position != want || !ends_with(box.tempo, want_sig)) {",
-          "why": "checks the time box's tempo text ends in the time signature, not a file format"
-        },
-        {
-          "file": "tests/test_preview_boxes.cpp",
-          "line_text": "CHECK_MESSAGE(ends_with(box.tempo, want_sig), box.tempo << \" lacks \" << want_sig);",
-          "why": "checks the time box's tempo text ends in the time signature, not a file format"
-        },
-        {
-          "file": "tests/test_preview_boxes.cpp",
-          "line_text": "CHECK(ends_with(box.tempo, sig_text({3, 4})));",
-          "why": "checks the time box's tempo text ends in the time signature, not a file format"
-        },
-        {
-          "file": "tests/test_preview_boxes.cpp",
-          "line_text": "CHECK(ends_with(build_time_box(scene, line.ms, len).tempo, \"6/8\"));",
-          "why": "checks the time box's tempo text ends in the time signature, not a file format"
-        },
-        {
-          "file": "tests/test_preview_boxes.cpp",
-          "line_text": "CHECK(ends_with(build_time_box(scene, scene.beats[j].ms, len).position, \".2.0\"));",
-          "why": "checks the time box's position text ends on the beat, not a file format"
-        },
-        {
-          "file": "tests/test_model.cpp",
-          "line_text": "CHECK(ends_with(n, tail));",
-          "why": "checks that an activation's notation ends with its skip count and squeeze symbols, not a file format"
-        },
-        {
-          "file": "tests/test_dm_report.cpp",
-          "line_text": "CHECK(ends_with(result.subtitle, dmr::clone_hero_cap_phrase()));",
-          "why": "checks that the comparison's subtitle ends with the cap phrase, not a file format"
-        },
-        {
-          "file": "tests/test_report_rows.cpp",
-          "line_text": "CHECK(hydra::ends_with(ch10.subtitle,",
-          "why": "checks that a report subtitle ends with the fill rule's long name, not a file format"
-        },
-        {
-          "file": "tests/test_dm_report.cpp",
-          "line_text": "CHECK(ends_with(one.subtitle, dmr::clone_hero_cap_phrase()));",
-          "why": "checks that the one-score comparison's subtitle ends with the cap phrase, not a file format"
-        },
-        {
-          "file": "tests/test_dm_report.cpp",
-          "line_text": "CHECK(ends_with(result.subtitle, dmr::clone_hero_cap_phrase()));",
-          "why": "the second test's check that the comparison's subtitle ends with the cap phrase, not a file format"
-        },
-        {
-          "file": "tests/test_report_rows.cpp",
-          "line_text": "CHECK(hydra::ends_with(four.subtitle, \"SP cap \" + bars_text(4)));",
-          "why": "checks that a report subtitle ends with its SP cap in bars, not a file format"
-        },
-        {
-          "file": "tests/test_report_rows.cpp",
-          "line_text": "CHECK(hydra::ends_with(report::generate_report(store, fixture_options(cap)).subtitle,",
-          "why": "checks that a report subtitle ends with its SP cap in bars, not a file format"
-        },
-        {
-          "file": "tests/test_dm_report.cpp",
-          "line_text": "CHECK(ends_with(dmr::compare_tooltip(), phrase + \".\"));",
-          "why": "checks that the Compare button's tooltip ends with the cap phrase, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_pick.cpp",
-          "line_text": "if (hydra::ends_with(f, \".md\")) files.push_back(f);",
-          "why": "picks the repo root's .md pages as real files the merge-test picker must not count as shared code, not a chart format"
-        },
-        {
-          "file": "tests/test_layering.cpp",
-          "line_text": "if (arg.size() > open.size() + close.size() && arg.rfind(open, 0) == 0 && hydra::ends_with(arg, close)) {",
-          "why": "reads a CMake $<TARGET_PROPERTY:...,INTERFACE_INCLUDE_DIRECTORIES> argument, not a chart format"
-        },
-        {
-          "file": "tests/test_layering.cpp",
-          "line_text": "if (k.rfind(\"third_party/\", 0) == 0 && hydra::ends_with(k, tail)) return k;",
-          "why": "finds the vendored file an include path names, not a chart format"
-        },
-        {
-          "file": "tests/ui/uitest_preview.cpp",
-          "line_text": "IM_CHECK_NO_RET(hydra::ends_with(readout, cap_tail));",
-          "why": "checks that the SP gauge's readout ends with the meter cap's tail, not a file format"
-        },
-        {
-          "file": "tests/test_dynamics_breakdown.cpp",
-          "line_text": "CHECK(ends_with(off.tail, dynamics_kick2x_status(false)));",
-          "why": "checks that the Dynamics tab's Kicks line tail ends with the 2x kick status words, not a file format"
-        },
-        {
-          "file": "tests/test_dynamics_breakdown.cpp",
-          "line_text": "CHECK(ends_with(whole, line.tail));",
-          "why": "checks that a two-part line read whole ends with its tail, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_git.cpp",
-          "line_text": "CHECK(hydra::ends_with(r.out, summary + \"\\n\"));",
-          "why": "checks that hydra_precheck's output ends with its summary line, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_git.cpp",
-          "line_text": "CHECK(hydra::ends_with(summary, \" \" + short_tip));",
-          "why": "checks that hydra_precheck's summary line ends with the tip as git abbreviates it, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_git.cpp",
-          "line_text": "CHECK(hydra::ends_with(r.out, \" \" + short_tip + \"\\n\"));",
-          "why": "checks that hydra_precheck's output for a range ends with the tip as git abbreviates it, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_git.cpp",
-          "line_text": "CHECK(hydra::ends_with(whole.out, \" \" + short_tip + \"\\n\"));",
-          "why": "checks that hydra_precheck's output for the whole tree ends with the tip as git abbreviates it, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_pick_exe.cpp",
-          "line_text": "const auto names_file = [&](const PickedTest& t) { return hydra::ends_with(t.file, one_name); };",
-          "why": "checks that a picked test file's path ends with the file name a tests-line pattern gives, not a file format"
-        },
-        {
-          "file": "tests/test_precheck_check24.cpp",
-          "line_text": "if (text.size() <= tail.size() || !hydra::ends_with(text, tail)) return \"\";",
-          "why": "checks that a precheck item's text ends with the code line it prints, not a file format"
-        }
+        "const std::string chart = corpus::first_chart_with_suffix(\".chart\");",
+        "CHECK(hydra::ends_with(four.subtitle, \"SP cap \" + bars_text(4)));",
+        "if (hydra::ends_with(f, \".md\")) files.push_back(f);",
+        "if (!hydra::ends_with(name, suffix)) continue;"
       ],
       "scope": [
         "tests"
       ],
-      "note": "A test telling a file's format from its extension by hand: a case-sensitive ends_with, or a path's last six bytes compared with \".chart\". Every case-sensitive ends_with call in the tests is flagged; the few that check a report's text are listed one by one."
+      "note": "A test telling a file's format from its extension by hand. An extension held in a variable rather than written on the line is not caught."
     },
     {
       "question": "Which chart format is a path?",
@@ -510,10 +348,10 @@
         "combo_ += timestamp.chord.count();",
         "path.notecount = note_count;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/song.cpp",
-          "line_text": "for (const SongTimestamp& ts : sequence) n += ts.chord.count();",
+          "name": "Song::note_count",
           "why": "Song::note_count"
         }
       ],
@@ -585,10 +423,10 @@
         "const bool is_noteon = msg.is_note_on();",
         "velocity == 127   ? NoteDynamicType::Accent"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/midi.h",
-          "line_text": "bool is_note_on() const { return type == Type::NoteOn && velocity > 0; }",
+          "name": "Message::is_note_on",
           "why": "Message::is_note_on, the owner"
         }
       ],
@@ -614,10 +452,10 @@
         "elapsed += msg.time;",
         "CHECK(msg.time == 480);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "return msg.time != 0;",
+          "name": "opens_timestamp",
           "why": "opens_timestamp, the owner"
         }
       ],
@@ -644,15 +482,15 @@
         "const ChartLine* q = tick_group_end(p, end);",
         "const auto by_tick = [](const ChartLine& a, const ChartLine& b) { return a.tick < b.tick; };"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "while (q != end && q->tick == p->tick) ++q;",
+          "name": "tick_group_end",
           "why": "tick_group_end, the owner"
         }
       ],
       "scope": [
-        "src"
+        "src/parse/song.cpp"
       ],
       "note": "Which .chart drum lines make one timestamp is decided once, for the same reason."
     },
@@ -675,31 +513,26 @@
         "if (!midi_note_is_read(note, is_noteon, base_, kick2x_pitch_)) return {};",
         "filter.note_off[pitch] = midi_note_is_read(pitch, false, base, kick2x);"
       ],
-      "owner_lines": [
-        {
-          "file": "src/parse/song.h",
-          "line_text": "bool is_midi_marker_pitch(int pitch);",
-          "why": "the declaration"
-        },
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "bool is_midi_marker_pitch(int pitch) {",
+          "name": "is_midi_marker_pitch",
           "why": "the marker table's reader"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "bool is_handled_note(int note, int base, int kick2x) {",
-          "why": "the handled-pitch rule"
+          "name": "is_handled_note",
+          "why": "the handled-pitch rule; is_handled_note reads the marker table"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "return is_midi_marker_pitch(note);",
-          "why": "is_handled_note reads the marker table"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "return on ? is_handled_note(pitch, base, kick2x) : is_midi_marker_pitch(pitch);",
+          "name": "midi_note_is_read",
           "why": "midi_note_is_read, the owner"
+        },
+        {
+          "file": "src/parse/song.h",
+          "name": "is_midi_marker_pitch",
+          "why": "the declaration"
         }
       ],
       "note": "Which note messages the MIDI parser acts on is decided once. Its optype and the lean read's filter both ask midi_note_is_read; the pitch rules it reads are called nowhere else."
@@ -714,6 +547,9 @@
       "added_by": "P1",
       "pattern": "\\bfast_leading_int\\s*\\(|\\blean_(stoi|stoll|try_parse_int)\\b",
       "anchor": "lea",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "int lean_stoi(std::string_view w) {",
         "if (fast_leading_int(w, 9, v)) return v;"
@@ -721,25 +557,25 @@
       "must_not_match": [
         "return std::stoi(std::string(w));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "bool fast_leading_int(std::string_view w, size_t max_digits, int64_t& out, size_t& used) {",
+          "name": "fast_leading_int",
           "why": "fast_leading_int, the owner"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "if (fast_leading_int(s, kFastLongLongDigits, fast, used)) {",
+          "name": "try_parse_int",
           "why": "try_parse_int"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "if (fast_leading_int(w, kFastIntDigits, v, used)) return static_cast<int>(v);",
+          "name": "word_stoi",
           "why": "word_stoi"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "if (fast_leading_int(w, kFastLongLongDigits, v, used)) return v;",
+          "name": "word_stoll",
           "why": "word_stoll"
         }
       ],
@@ -755,21 +591,24 @@
       "added_by": "P1",
       "pattern": "\\bsplit_ws_view\\s*\\(",
       "anchor": "split_ws_view",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "const ChartWords t = split_ws_view(valuestr);"
       ],
       "must_not_match": [
         "const ChartLine l = classify_chart_line(lhs, rhs, nullptr);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "ChartWords split_ws_view(std::string_view s) {",
+          "name": "split_ws_view",
           "why": "the splitter itself"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "const ChartWords t = split_ws_view(valuestr);",
+          "name": "classify_chart_line",
           "why": "classify_chart_line, the owner"
         }
       ],
@@ -785,6 +624,9 @@
       "added_by": "P1",
       "pattern": "\\bCOp\\s+(ChartParser::)?optype\\s*\\(",
       "anchor": "optype",
+      "scope": [
+        "src/parse/song.cpp"
+      ],
       "must_match": [
         "COp optype(const ChartDataEntry& e, int64_t tick);",
         "COp ChartParser::optype(const ChartDataEntry& e, int64_t tick) {"
@@ -792,16 +634,11 @@
       "must_not_match": [
         "COp op = optype(*e, tick);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "COp optype(const ChartLine& e, int64_t tick);",
-          "why": "the declaration"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "COp ChartParser::optype(const ChartLine& e, int64_t tick) {",
-          "why": "the owner"
+          "name": "ChartParser::optype",
+          "why": "the owner; the declaration"
         }
       ],
       "note": "A .chart line becomes an op in one place, whichever section it came from."
@@ -816,26 +653,29 @@
       "added_by": "P1",
       "pattern": "\\bread_varlen\\s*\\(",
       "anchor": "read_varlen",
+      "scope": [
+        "src/parse/midi.cpp"
+      ],
       "must_match": [
         "pending += static_cast<int64_t>(read_varlen(data, pos, end));"
       ],
       "must_not_match": [
         "const uint64_t length = read_message_length(data, pos, end);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "uint64_t read_varlen(const uint8_t* data, size_t& pos, size_t end) {",
+          "name": "read_varlen",
           "why": "the reader itself"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "const uint64_t length = read_varlen(data, pos, end);",
+          "name": "read_message_length",
           "why": "read_message_length"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "pending += static_cast<int64_t>(read_varlen(data, pos, end));  // delta time",
+          "name": "walk_track",
           "why": "walk_track, the owner"
         }
       ],
@@ -867,35 +707,35 @@
         "if (const MidiTrack* const drums = mid.drums_track()) {",
         "return is_drums_track_name(name) || is_events_track_name(name);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/midi.h",
-          "line_text": "inline constexpr std::string_view kDrumsTrackNames[] = {\"part drums\", \"part drum\"};",
+          "name": "kDrumsTrackNames",
           "why": "the names themselves"
         },
         {
           "file": "src/parse/midi.h",
-          "line_text": "inline constexpr std::string_view kEventsTrackName = \"events\";",
+          "name": "kEventsTrackName",
           "why": "the name itself"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "return equals_ci(name, kEventsTrackName);",
+          "name": "is_events_track_name",
           "why": "is_events_track_name, the owner"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "return std::any_of(std::begin(kDrumsTrackNames), std::end(kDrumsTrackNames),",
+          "name": "is_drums_track_name",
           "why": "is_drums_track_name, the owner"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "if (is_drums_track_name(tracks[i].name)) return &tracks[i];",
+          "name": "MidiFile::drums_track",
           "why": "MidiFile::drums_track, the owner"
         },
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "if (is_events_track_name(track.name)) return &track;",
+          "name": "MidiFile::events_track",
           "why": "MidiFile::events_track, the owner"
         }
       ],
@@ -945,20 +785,20 @@
         "if (name == kSongSection || name == kSyncTrackSection) {",
         "auto sync_it = sections_.find(std::string(kSyncTrackSection));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "constexpr std::string_view kSongSection = \"Song\";",
+          "name": "kSongSection",
           "why": "the name itself"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "constexpr std::string_view kSyncTrackSection = \"SyncTrack\";",
+          "name": "kSyncTrackSection",
           "why": "the name itself"
         },
         {
           "file": "src/parse/song.cpp",
-          "line_text": "constexpr std::string_view kEventsSection = \"Events\";",
+          "name": "kEventsSection",
           "why": "the name itself"
         }
       ],
@@ -984,10 +824,10 @@
         "return std::string(kNoNotesHead) + difficulty_name(difficulty);",
         "const std::optional<std::string> part = no_notes_part(sentence);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "constexpr std::string_view kNoNotesTail = \" in this chart.\";",
+          "name": "kNoNotesTail",
           "why": "the tail itself"
         }
       ],

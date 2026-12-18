@@ -316,30 +316,20 @@
         "testchart::section(\"SyncTrack\", testchart::kSync44At120)",
         "write_bytes(ini, bytes_of(\"[Song]\\r\\nDelay = -250\\r\\n\"));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/test_song_parse.cpp",
-          "line_text": "\"[SyncTrack]\\n{\\n  0 = TS 4\\n  0 = B 120000\\n}\\n\";",
+          "name": ".chart: section headers are found as the pinned table says",
           "why": "\"section headers are found as the pinned table says\" puts an arbitrary first line in front of this header, which chart_text cannot write"
         },
         {
           "file": "tests/test_song_input.cpp",
-          "line_text": "const std::string song = \"[Song]\\n{\\n  Resolution = 192\\n}\\n\";",
-          "why": "\"malformed lines keep their handling\" joins the sections with stray text between them, which chart_text cannot write"
-        },
-        {
-          "file": "tests/test_song_input.cpp",
-          "line_text": "const std::string sync = \"[SyncTrack]\\n{\\n  0 = TS 4\\n  0 = B 120000\\n}\\n\";",
+          "name": ".chart: malformed lines keep their handling",
           "why": "\"malformed lines keep their handling\" joins the sections with stray text between them, which chart_text cannot write"
         },
         {
           "file": "tests/test_app_click.cpp",
-          "line_text": "{ std::ofstream f(chart); f << \"[Song]\\n\"; }",
-          "why": "a placeholder .chart that only has to exist on disk; no case parses it"
-        },
-        {
-          "file": "tests/test_app_click.cpp",
-          "line_text": "{ std::ofstream f(chart); f << \"[Song]\\n\"; }",
+          "name": "the chart-file check runs on open and then every two seconds",
           "why": "a placeholder .chart that only has to exist on disk; no case parses it"
         }
       ],
@@ -391,10 +381,10 @@
       "must_not_match": [
         "void collect_paths(const Path& p, std::vector<const Path*>& out) {"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/record_fixtures.h",
-          "line_text": "inline void collect_tied(const Path& p, std::vector<const Path*>& out) {",
+          "name": "collect_tied",
           "why": "collect_tied, the owner"
         }
       ],
@@ -441,10 +431,10 @@
       "must_not_match": [
         "collect_tied(p, tied);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/record_fixtures.h",
-          "line_text": "for (const Path& r : roots) collect_tied(r, out);",
+          "name": "all_tied",
           "why": "test::all_tied, the owner"
         }
       ],
@@ -460,18 +450,20 @@
       "date": "2026-10-04",
       "decision": "audit finding 122; container ranged-reads derive-once review of cbd1ee6, finding 1 (2026-10-04)",
       "added_by": "container ranged reads",
-      "pattern": "(bool|void)\\s+\\w*(same|equal)\\w*\\(const (hydra::)?Song&|\\.sequence\\[i\\]\\.timecode\\.ticks\\(\\)\\s*==",
+      "pattern": "(bool|void)\\s+\\w*(same|equal)\\w*\\(const (hydra::)?Song&\\s*\\w+,\\s*const (hydra::)?Song&|\\.sequence\\[i\\]\\.timecode\\.ticks\\(\\)\\s*==\\s*\\w+\\.sequence\\[",
       "must_match": [
         "void check_same_notes(const Song& got, const Song& want) {",
         "CHECK(via_bytes.sequence[i].timecode.ticks() == via_path.sequence[i].timecode.ticks());"
       ],
       "must_not_match": [
-        "CHECK(testsong::songs_equal(direct, via_srb));"
+        "CHECK(testsong::songs_equal(direct, via_srb));",
+        "if (song.sequence[i].timecode.ticks() == tick) return i;",
+        "bool same_measure_share(const Song& a, const SongTimestamp& fa, const Song& b,"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/song_equal.h",
-          "line_text": "inline bool songs_equal(const hydra::Song& a, const hydra::Song& b) {",
+          "name": "songs_equal",
           "why": "testsong::songs_equal, the owner"
         }
       ],
@@ -496,10 +488,10 @@
         "HRESULT res = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,",
         "if (!warp::make_device(device, context)) {"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/warp_util.h",
-          "line_text": "HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &want, 1,",
+          "name": "make_device",
           "why": "warp::make_device, the owner"
         }
       ],
@@ -526,10 +518,10 @@
         "if (uitest::selects(w, t->Name)) {",
         "if (a == \"--all\") wanted.push_back(\"all\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/ui/uitest_engine.cpp",
-          "line_text": "return what == \"all\" || what == test_name;",
+          "name": "selects",
           "why": "uitest::selects, the owner"
         }
       ],
@@ -555,10 +547,10 @@
         "if (!command_line(raw, line)) continue;",
         "if (c == '#' || c == '/') out += '\\\\';"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/ui/uitest_script.cpp",
-          "line_text": "return !command.empty() && command[0] != '#';",
+          "name": "command_line",
           "why": "uitest::command_line, the owner"
         }
       ],
@@ -585,10 +577,10 @@
         "if (refused.empty()) refused = uitest::pipe_problem(live, pipe_name);",
         "uitest->pipe_name = pipe_name;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/ui/uitest_harness.cpp",
-          "line_text": "if (live == !pipe_name.empty()) return \"\";",
+          "name": "pipe_problem",
           "why": "uitest::pipe_problem, the owner"
         }
       ],
@@ -649,10 +641,10 @@
         "CHECK(song.sequence[0].flag_sp == true);",
         "if (phrase) test::mark_phrase_end(ts, tick, song.tick_resolution());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/record_fixtures.h",
-          "line_text": "ts.flag_sp = true;",
+          "name": "mark_phrase_end",
           "why": "mark_phrase_end, the owner"
         }
       ],
@@ -679,10 +671,10 @@
         "ogg.path = fixture_path(\"sine220.ogg\");",
         "for (const fs::directory_entry& e : fs::directory_iterator(fs::u8path(corpus::testdata_root() + \"/audio\")))"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/audio_util.h",
-          "line_text": "return corpus::testdata_root() + \"/audio/\" + name;",
+          "name": "fixture_path",
           "why": "fixture_path, the owner (read_fixture reads through it)"
         }
       ],
@@ -708,10 +700,10 @@
       "must_not_match": [
         "CHECK(estimate_freq_hz(out, 0) == doctest::Approx(220.0).epsilon(0.07));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/audio_util.h",
-          "line_text": "inline double estimate_freq_hz(const hydra::audio::DecodedAudio& a, int channel) {",
+          "name": "estimate_freq_hz",
           "why": "estimate_freq_hz, the owner"
         }
       ],
@@ -761,10 +753,10 @@
         "out[i] = in[i];",
         "counts[i] = i2;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/report_samples.h",
-          "line_text": "for (size_t i = 0; i < n; ++i) shown[i] = i;",
+          "name": "every_row",
           "why": "every_row, the owner"
         }
       ],
@@ -845,10 +837,10 @@
       "must_not_match": [
         "std::vector<uint8_t> tagged = id3_tag(0);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/audio_util.h",
-          "line_text": "std::vector<uint8_t> t = {'I', 'D', '3', 3, 0, static_cast<uint8_t>(flags),",
+          "name": "id3_tag",
           "why": "id3_tag, the owner"
         }
       ],
@@ -910,15 +902,15 @@
         "dir = hydra::os_path(testtemp::temp_dir(std::string(\"cli_\") + name));",
         "std::string path = testtemp::temp_path(\"dynamics_store\", \".db\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/temp_util.h",
-          "line_text": "GetTempPathW(MAX_PATH, tmp);",
+          "name": "temp_root",
           "why": "temp_root, the owner"
         },
         {
           "file": "tests/test_helpers.cpp",
-          "line_text": "GetTempPathW(MAX_PATH, tmp);",
+          "name": "temp_util: the scratch path is the temp folder, the tag and this process",
           "why": "the temp_util case reads the temp folder once, the input its pins start from"
         }
       ],
@@ -974,10 +966,10 @@
       "must_not_match": [
         "widest = (std::max)(widest, text_width(label.c_str(), hydra::ui::g_mono_font));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/ui/uitest_harness.cpp",
-          "line_text": "return st.FontSizeBase * st.FontScaleMain * st.FontScaleDpi;",
+          "name": "drawn_font_size",
           "why": "drawn_font_size, the owner: the mono-font check and the badge-centring check in tests/ui/uitest_paths.cpp call it"
         }
       ],
@@ -1033,16 +1025,11 @@
       "scope": [
         "tests"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/test_song_parse.cpp",
-          "line_text": "const uint64_t plain = digest::song_digest(chart(std::nullopt));",
-          "why": "\"the marker pitch table is the one list the parser reads\" compares songs it loads from bytes in memory, and chart_parse_hash only loads a file path; both digests come from one run, so they cannot drift apart"
-        },
-        {
-          "file": "tests/test_song_parse.cpp",
-          "line_text": "const bool read = digest::song_digest(chart(pitch)) != plain;",
-          "why": "the same marker pitch test: the song with the marker, loaded from bytes, against the song without it"
+          "name": "mid: the marker pitch table is the one list the parser reads",
+          "why": "\"the marker pitch table is the one list the parser reads\" compares songs it loads from bytes in memory, and chart_parse_hash only loads a file path; both digests come from one run, so they cannot drift apart; the same marker pitch test: the song with the marker, loaded from bytes, against the song without it"
         }
       ],
       "note": "A test that hashes a chart's parse calls chart_parse_hash, so the tests cannot drift from each other when the digest gains a part. tools/bench.cpp keeps its own loop to time the parts apart, and is outside this row's scope."
@@ -1065,20 +1052,10 @@
         "return testreplay::window_over(song, a, len, offset, pick);",
         "w.act_tick = 0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/replay_windows.h",
-          "line_text": "w.act_tick = song.sequence[a].timecode.ticks();",
-          "why": "window_over, the owner"
-        },
-        {
-          "file": "tests/replay_windows.h",
-          "line_text": "w.deact_tick = song.sequence[d].timecode.ticks() + deact_offset;",
-          "why": "window_over, the owner"
-        },
-        {
-          "file": "tests/replay_windows.h",
-          "line_text": "w.sqout_tick = song.sequence[q].timecode.ticks();",
+          "name": "window_over",
           "why": "window_over, the owner"
         }
       ],
@@ -1158,25 +1135,10 @@
         "return codelex::language_of_extension(path.extension().string());",
         "const fs::path ext = path.extension();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/code_lexer.h",
-          "line_text": "if (ext == \".cpp\" || ext == \".h\" || ext == \".c\" || ext == \".hlsl\") return Lang::Cpp;",
-          "why": "language_of_extension, the owner"
-        },
-        {
-          "file": "tests/code_lexer.h",
-          "line_text": "if (ext == \".py\") return Lang::Python;",
-          "why": "language_of_extension, the owner"
-        },
-        {
-          "file": "tests/code_lexer.h",
-          "line_text": "if (ext == \".ps1\" || ext == \".psm1\") return Lang::PowerShell;",
-          "why": "language_of_extension, the owner"
-        },
-        {
-          "file": "tests/code_lexer.h",
-          "line_text": "if (ext == \".yml\" || ext == \".yaml\") return Lang::Yaml;",
+          "name": "language_of_extension",
           "why": "language_of_extension, the owner"
         }
       ],
@@ -1205,10 +1167,10 @@
         "return scalar_on_file(path, \"SELECT COUNT(*) FROM records WHERE song_id = '\" + hash + \"'\");",
         "IM_CHECK_EQ(number_in_file(h.db_path, hydra::test::kResultsRowCountSql), int64_t{2});"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/db_file_sql.h",
-          "line_text": "inline constexpr const char* kResultsRowCountSql = \"SELECT COUNT(*) FROM records\";",
+          "name": "kResultsRowCountSql",
           "why": "kResultsRowCountSql, the owner"
         }
       ],

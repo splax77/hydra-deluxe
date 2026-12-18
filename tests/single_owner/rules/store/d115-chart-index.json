@@ -23,10 +23,10 @@
         "db_, (library_entry_select() + \" ORDER BY name LIMIT ? OFFSET ?\").c_str());",
         "const ChartIndex index = store.chart_index();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "Stmt s = prepare_read(db, (library_entry_select() + \" ORDER BY rowid\").c_str());",
+          "name": "chart_index_on",
           "why": "chart_index_on, the one scan-order read that feeds the owner, called by RecordStore::chart_index and StoreReader::chart_index"
         }
       ],

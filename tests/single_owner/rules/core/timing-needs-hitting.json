@@ -10,10 +10,10 @@
       "added_by": "PBR4-A1",
       "pattern": "difficulty\\w*(\\([^()]*\\))?\\s*>=\\s*0(\\.0*)?(?![.\\d])",
       "anchor": ">=",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "inline bool timing_needs_hitting(double difficulty_ms) { return difficulty_ms >= 0.0; }",
+          "name": "timing_needs_hitting",
           "why": "timing_needs_hitting, the owner"
         }
       ],

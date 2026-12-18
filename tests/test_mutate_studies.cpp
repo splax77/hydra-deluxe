@@ -59,10 +59,12 @@ void studies_write(const std::string& utf8_path, const std::string& text) {
 }
 
 // A checkout holding each test file of the kept run's map, with each test's
-// TEST_CASE on its registered line and blanks between. Below the last test
-// line and the last failed-check line of the file sits a helper function,
-// whose opening line `helpers` gets by file. The map's lines then stand in
-// the file the way doctest registered them.
+// TEST_CASE opening on its registered line and closing on the line before
+// the next test's (on its own line when the next test follows at once), and
+// blanks between. The last test closes below the file's last failed-check
+// line, and below that sits a helper function, whose opening line `helpers`
+// gets by file. The map's lines then stand in the file the way doctest
+// registered them, and every block closes, as in a file that compiles.
 std::string studies_tree(const mutate::Report& r, std::map<std::string, int>* helpers = nullptr) {
     const std::string dir = testtemp::temp_dir("mutate_studies_tree");
     std::map<std::string, std::vector<int>> tests;
@@ -76,11 +78,22 @@ std::string studies_tree(const mutate::Report& r, std::map<std::string, int>* he
         for (const mutate::Catch& c : cs)
             for (const mutate::CheckAt& at : c.checks)
                 if (last.count(forward(at.file))) last[forward(at.file)] = std::max(last[forward(at.file)], at.line);
-    for (const auto& [file, ls] : tests) {
+    for (auto& [file, ls] : tests) {
+        std::sort(ls.begin(), ls.end());
+        ls.erase(std::unique(ls.begin(), ls.end()), ls.end());
         const int helper = last[file] + 2;
         std::vector<std::string> text(static_cast<size_t>(helper + 2), "");
-        for (const int l : ls) text[static_cast<size_t>(l - 1)] = "TEST_CASE(\"t\") {";
+        for (size_t i = 0; i < ls.size(); ++i) {
+            const int close = i + 1 < ls.size() ? ls[i + 1] - 1 : helper - 1;
+            if (close > ls[i]) {
+                text[static_cast<size_t>(ls[i] - 1)] = "TEST_CASE(\"t\") {";
+                text[static_cast<size_t>(close - 1)] = "}";
+            } else {
+                text[static_cast<size_t>(ls[i] - 1)] = "TEST_CASE(\"t\") {}";
+            }
+        }
         text[static_cast<size_t>(helper - 1)] = "void helper() {";
+        text[static_cast<size_t>(helper + 1)] = "}";
         std::string joined;
         for (const std::string& t : text) joined += t + "\n";
         studies_write((fs::u8path(dir) / fs::u8path(file)).u8string(), joined);
@@ -246,6 +259,25 @@ TEST_CASE("mutate studies: every wait is a function tests/wait_util.h defines") 
         CAPTURE(w);
         CHECK(home.find(w + "(") != std::string::npos);
     }
+}
+
+TEST_CASE("mutate studies: a test case's body runs to the next real test case, not to one written inside a string") {
+    const mutate::WaitSources real(sourcetree::root().u8string(), studies_reader());
+    REQUIRE_FALSE(real.waits().empty());
+    const std::string wait = *real.waits().begin();
+    const std::string rel = "tests/body_end_fixture.cpp";
+    // Line 1 opens the first test, whose raw string holds a test case head on
+    // line 3; the next real head is on line 7.
+    const std::string fixture = std::string("TEST_CASE(\"first\") {\n") + "    const char* s = R\"fx(\n" +
+                                "TEST_CASE(\"inside a string\") {\n" + ")fx\";\n" + "    " + wait + "(1);\n" +
+                                "}\n" + "TEST_CASE(\"second\") {\n" + "    int x = 1;\n" + "}\n";
+    const mutate::ReadRunFile read = [&](const std::string& path) -> std::optional<std::string> {
+        if (hydra::ends_with(forward(path), rel)) return fixture;
+        return studies_read(path);
+    };
+    mutate::WaitSources src(sourcetree::root().u8string(), read);
+    CHECK(src.reaches_wait(rel, 1).first);
+    CHECK_FALSE(src.reaches_wait(rel, 7).first);
 }
 
 TEST_CASE("mutate studies: the line's figure prints as Python's repr writes it, at both ends of the plain range") {

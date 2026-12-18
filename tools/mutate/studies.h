@@ -5,8 +5,9 @@
 // first-use: each copied test line (first_use_lines.txt) beside the test it
 // sits in and what the run says that test caught. The test for a line is the
 // test of the map in that file whose registered line is the nearest at or
-// before it. A line that sits outside every TEST_CASE (in a helper) gets no
-// test and is marked so. "Bugs it caught" is build_report's own count for the
+// before it. A line outside every test case the precheck's named-place finder
+// reads (precheck::place_at, in tools/precheck/definitions.h) gets no test and
+// is marked so. "Bugs it caught" is build_report's own count for the
 // test, the same as the run's tests.txt, shared-state catches included.
 //
 // timeout-split: the run's timed-out bugs split two ways. First by the test
@@ -102,6 +103,9 @@ private:
     const std::map<std::string, std::vector<std::string>>& defs(const std::string& rel);
     std::vector<std::string> closure(const std::string& rel);
     const std::map<std::string, std::string>& helpers(const std::string& rel);
+    // The first line of each test case head in `rel`, as the precheck's
+    // named-place finder reads them, in order.
+    const std::vector<int>& test_heads(const std::string& rel);
     std::string body(const std::string& rel, int line);
 
     std::string repo_;
@@ -109,6 +113,7 @@ private:
     std::map<std::string, std::optional<std::string>> texts_;
     std::map<std::string, std::map<std::string, std::vector<std::string>>> defs_;
     std::map<std::string, std::map<std::string, std::string>> helpers_;
+    std::map<std::string, std::vector<int>> heads_;
     std::set<std::string> waits_;
 };
 

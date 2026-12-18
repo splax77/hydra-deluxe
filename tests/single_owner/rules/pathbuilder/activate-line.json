@@ -21,10 +21,10 @@
         "const std::string needed = std::to_string(kSpActivationBars) + kTimelineActivateLabelTail;",
         "if (fill.state != app::PreviewFillState::Offered || !fill_reason(scene, i).empty()) continue;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/pathbuilder/pb_text.cpp",
-          "line_text": "if (bars < kSpActivationBars)",
+          "name": "fill_reason",
           "why": "fill_reason, the owner: a fill the engine did not offer, under two saved phrases"
         }
       ],

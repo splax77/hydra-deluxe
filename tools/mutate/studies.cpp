@@ -15,6 +15,8 @@
 
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "precheck/definitions.h"
+#include "precheck/views.h"
 #include "shared.h"
 
 namespace mutate {
@@ -100,25 +102,22 @@ bool says_not_placed(const std::string& raw) {
 
 std::string file_path(const std::string& repo, const std::string& rel) { return hydra::join_folder(repo, rel); }
 
-// True when the nearest top-level line at or above `line` opens a TEST_CASE
-// or TEST_SUITE. Walking up from the line, the first line that starts at
-// column 0 and is not a brace, a blank, a comment or a preprocessor line is
-// the definition the line sits in.
+// The named places of a file's text (already through newlines), as the
+// precheck's finder reads them.
+std::vector<precheck::NamedPlace> places_of(const std::string& rel, const std::string& text) {
+    return precheck::named_places(precheck::make_view(text, precheck::view_lang(rel)));
+}
+
+// Whether line `line` of the test file `rel` sits inside a test case. The
+// precheck's finder (precheck::place_at) is the one answer.
 bool inside_test_case(const std::string& repo, const std::string& rel, int line, const ReadRunFile& read) {
     const std::string path = file_path(repo, rel);
     const std::optional<std::string> text = read(path);
     if (!text) throw StudyError("first-use: no " + path);
-    const std::vector<std::string> src = text_lines(*text);
-    if (line < 1 || static_cast<size_t>(line) > src.size())
+    const std::string t = newlines(*text);
+    if (line < 1 || static_cast<size_t>(line) > text_lines(t).size())
         throw StudyError("first-use: " + path + " has no line " + std::to_string(line));
-    for (int i = line - 1; i >= 0; --i) {
-        const std::string& t = src[static_cast<size_t>(i)];
-        if (t.empty() || t[0] == ' ' || t[0] == '\t' || t[0] == '}' || hydra::starts_with(t, "//") ||
-            hydra::starts_with(t, "#") || hydra::starts_with(t, "/*") || hydra::starts_with(t, "*"))
-            continue;
-        return hydra::starts_with(t, "TEST_CASE") || hydra::starts_with(t, "TEST_SUITE");
-    }
-    return false;
+    return precheck::place_at(places_of(rel, t), line, precheck::PlaceKind::TestCase) != nullptr;
 }
 
 std::string exact_text(const std::vector<int>& exact, const std::string& none_text) {
@@ -275,16 +274,6 @@ std::map<std::string, std::string> reaching(const std::map<std::string, std::vec
         }
     }
     return hit;
-}
-
-// The text of a line that opens a test case, after its indent.
-bool opens_test_case(const std::string& line) {
-    const std::string_view t = hydra::trim_view(line);
-    for (const char* w : {"TEST_CASE_FIXTURE", "DOCTEST_TEST_CASE", "TEST_CASE", "SCENARIO"}) {
-        const std::string_view k(w);
-        if (t.substr(0, k.size()) == k && (t.size() == k.size() || !word(t[k.size()]))) return true;
-    }
-    return false;
 }
 
 // The quoted includes of a text, in order.
@@ -557,16 +546,27 @@ const std::map<std::string, std::string>& WaitSources::helpers(const std::string
     return it->second;
 }
 
+const std::vector<int>& WaitSources::test_heads(const std::string& rel) {
+    auto it = heads_.find(rel);
+    if (it == heads_.end()) {
+        std::vector<int> heads;
+        for (const precheck::NamedPlace& p : places_of(rel, text(rel).value_or("")))
+            if (p.kind == precheck::PlaceKind::TestCase) heads.push_back(p.line);
+        std::sort(heads.begin(), heads.end());
+        it = heads_.emplace(rel, std::move(heads)).first;
+    }
+    return it->second;
+}
+
 std::string WaitSources::body(const std::string& rel, int line) {
     const std::optional<std::string>& t = text(rel);
     if (!t) throw StudyError("timeout-split: no " + file_path(repo_, rel));
     const std::vector<std::string> lines = split_newlines(*t);
+    // The body ends on the line before the next test case's head.
     size_t end = lines.size();
-    for (size_t i = static_cast<size_t>(std::max(line, 0)); i < lines.size(); ++i)
-        if (opens_test_case(lines[i])) {
-            end = i;
-            break;
-        }
+    const std::vector<int>& heads = test_heads(rel);
+    const auto next = std::upper_bound(heads.begin(), heads.end(), line);
+    if (next != heads.end()) end = std::min(end, static_cast<size_t>(*next - 1));
     std::vector<std::string> part;
     for (size_t i = static_cast<size_t>(std::max(line - 1, 0)); i < end; ++i) part.push_back(lines[i]);
     return join(part, "\n");
