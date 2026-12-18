@@ -36,7 +36,6 @@
 #include "record_fixtures.h"
 #include "store/chart_index.h"
 #include "store/record_store.h"
-#include "store/stored_versions.h"  // kChartMetaStamp
 #include "store_file_fixtures.h"  // StoreFile, HeldSaveGroup
 #include "store_fixtures.h"  // at_cap, at4, fixture, fixture_chart, store_fixture_settings
 #include "temp_util.h"
@@ -1122,7 +1121,7 @@ void check_same_list(const std::vector<ChartLibraryEntry>& got,
 
 // A library the real scan wrote: the fixture's chart in two song folders
 // (two_copies) and one other corpus chart. Every row carries the timing the
-// scan read, so a current stamp shows it on every row.
+// scan read, so every read back shows it.
 struct TimedLibrary {
     std::vector<ChartLibraryEntry> rows;
     ChartHash twice;  // the md5 of the chart in two folders
@@ -1138,20 +1137,21 @@ const TimedLibrary& timed_library() {
     return library;
 }
 
-// Sets the scan stamp of the store file `path` to one kChartMetaStamp does not
-// read as current, as a file from an older build holds it: the newest stamp
-// below kChartMetaStamp.written that is not current. It never goes below 1,
-// and it fails the test if every stamp from 1 up is current, rather than use
-// a stamp newer than this build writes.
-void make_chart_meta_stamp_stale(const std::string& path) {
-    int stale = kChartMetaStamp.written;
-    while (stale >= 1 && kChartMetaStamp.is_current(stale)) --stale;
-    INFO("kChartMetaStamp reads every stamp from 1 to ", kChartMetaStamp.written,
-         " as current, so no older stamp is stale");
-    REQUIRE(stale >= 1);
-    const std::string sql = "UPDATE meta SET value = '" + std::to_string(stale) +
-                            "' WHERE key = 'chart_meta_version'";
+// Gives the store file `path` the song-list stamp row an older build wrote,
+// holding `value`. Builds that kept that stamp wrote it as the meta row
+// chart_meta_version; this build neither writes nor reads it, so whatever it
+// holds must change nothing a read gives back.
+void write_leftover_chart_stamp(const std::string& path, const std::string& value) {
+    const std::string sql =
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('chart_meta_version', '" + value + "')";
     exec_on_file(path, sql.c_str());
+}
+
+// Values a leftover stamp row may hold: numbers above and below one another,
+// and text that is no number.
+const std::vector<std::string>& leftover_chart_stamps() {
+    static const std::vector<std::string> values = {"7", "6", "1", "not a number"};
+    return values;
 }
 
 }  // namespace
@@ -1172,9 +1172,7 @@ TEST_CASE("the reader lists the library by name as the writer does") {
         RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
         const std::vector<ChartLibraryEntry> want = store.list_chart_library(0, -1);
-        // A current stamp: the writer's rows carry their timing.
         REQUIRE(want.size() == 3);
-        REQUIRE(want[0].timing.has_value());
         check_same_list(store.reader().list_chart_library(0, -1), want);
         // The whole list unsorted reads on the reader's one connection, and
         // gives the same rows.
@@ -1182,14 +1180,23 @@ TEST_CASE("the reader lists the library by name as the writer does") {
             store.reader().list_chart_library(0, -1, {}, LibraryOrder::Unsorted);
         CHECK(md5_set_of(unsorted) == md5_set_of(want));
     }
-    // A stamp that is not current (chart_meta_current): the writer's rows
-    // carry no timing, and neither do the reader's.
-    make_chart_meta_stamp_stale(file.path);
-    {
+    // Whatever song-list stamp an older build left in the file, the writer's
+    // rows and the reader's carry the timing the scan stored.
+    for (const std::string& value : leftover_chart_stamps()) {
+        CAPTURE(value);
+        write_leftover_chart_stamp(file.path, value);
         RecordStore store = RecordStoreTestDoor::open(file.path);
         const std::vector<ChartLibraryEntry> want = store.list_chart_library(0, -1);
-        REQUIRE(want.size() == 3);
-        REQUIRE_FALSE(want[0].timing.has_value());
+        REQUIRE(want.size() == timed_library().rows.size());
+        for (const ChartLibraryEntry& scanned : timed_library().rows) {
+            CAPTURE(scanned.notespath);
+            const auto it = std::find_if(want.begin(), want.end(), [&](const ChartLibraryEntry& e) {
+                return e.notespath == scanned.notespath;
+            });
+            REQUIRE(it != want.end());
+            REQUIRE(it->timing.has_value());
+            CHECK(it->timing == scanned.timing);
+        }
         check_same_list(store.reader().list_chart_library(0, -1), want);
         check_same_list(store.reader().list_chart_library_copies(timed_library().twice),
                         store.list_chart_library_copies(timed_library().twice));
@@ -1265,36 +1272,34 @@ TEST_CASE("the library keeps each chart's drum keys and song.ini path") {
     }
 }
 
-TEST_CASE("library rows an older scan wrote give no drum keys and no song.ini path") {
-    // Two rows with all three song.ini columns set, then a scan stamp this
-    // build does not accept, as a file from an older build holds it.
-    std::vector<ChartLibraryEntry> rows = rows_with_song_ini_facts();
-    rows.pop_back();
-    StoreFile file("song_ini_stale_stamp");
+TEST_CASE("a leftover song-list stamp changes no library row and no rescan cache entry") {
+    // Rows with the song.ini facts set, then each stamp value an older build
+    // may have left in the file.
+    const std::vector<ChartLibraryEntry> rows = rows_with_song_ini_facts();
+    StoreFile file("song_ini_leftover_stamp");
     {
         RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, rows);
     }
-    // The values are in the file, so what follows is the stamp's doing. The
-    // condition is every kSongIniColumnList column IS NOT NULL.
-    std::string all_set;
-    for (const std::string& name : song_ini_column_names())
-        all_set += (all_set.empty() ? "" : " AND ") + name + " IS NOT NULL";
-    REQUIRE(scalar_on_file(file.path, "SELECT COUNT(*) FROM charts WHERE " + all_set) ==
-            static_cast<int64_t>(rows.size()));
-    make_chart_meta_stamp_stale(file.path);
-    RecordStore store = RecordStoreTestDoor::open(file.path);
-    const std::vector<std::vector<ChartLibraryEntry>> reads = {
-        store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1)};
-    for (const std::vector<ChartLibraryEntry>& got : reads) {
-        REQUIRE(got.size() == rows.size());
-        for (const ChartLibraryEntry& e : got) {
-            CAPTURE(e.notespath);
-            CHECK_FALSE(e.drum_keys.has_value());
-            CHECK(e.ini_path.empty());
+    for (const std::string& value : leftover_chart_stamps()) {
+        CAPTURE(value);
+        write_leftover_chart_stamp(file.path, value);
+        RecordStore store = RecordStoreTestDoor::open(file.path);
+        const std::vector<std::vector<ChartLibraryEntry>> reads = {
+            store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
+            cache_entries(store)};
+        for (const std::vector<ChartLibraryEntry>& got : reads) {
+            REQUIRE(got.size() == rows.size());
+            for (const ChartLibraryEntry& want : rows) {
+                CAPTURE(want.notespath);
+                const ChartLibraryEntry& e = entry_at(got, want.notespath);
+                CHECK(e.timing == want.timing);
+                CHECK(e.drum_keys.has_value() == want.drum_keys.has_value());
+                CHECK(keys_of(e) == keys_of(want));
+                CHECK(e.ini_path == want.ini_path);
+            }
         }
     }
-    CHECK(store.chart_library_cache().empty());
 }
 
 TEST_CASE("a reader's chart list does not wait while a save group is open") {
@@ -1370,22 +1375,27 @@ TEST_CASE("the reader builds the chart index the writer builds") {
         RecordStore store = RecordStoreTestDoor::open(file.path);
         RecordStoreTestDoor::rebuild_chart_library(store, timed_library().rows);
         const ChartIndex want = store.chart_index();
-        // A current stamp: the chart in two folders is listed once, with two
-        // copies, and its naming row carries timing.
+        // The chart in two folders is listed once, with two copies.
         REQUIRE(want.song_ids().size() == 2);
         REQUIRE(want.copies(timed_library().twice) == 2);
         REQUIRE(want.naming(timed_library().twice) != nullptr);
-        REQUIRE(want.naming(timed_library().twice)->timing.has_value());
         check_same_index(store.reader().chart_index(), want);
     }
-    // A stamp that is not current (chart_meta_current): the writer's naming
-    // rows carry no timing, and neither do the reader's.
-    make_chart_meta_stamp_stale(file.path);
-    {
+    // Whatever song-list stamp an older build left in the file, the naming
+    // row carries the timing the scan stored, for the writer and the reader.
+    for (const std::string& value : leftover_chart_stamps()) {
+        CAPTURE(value);
+        write_leftover_chart_stamp(file.path, value);
         RecordStore store = RecordStoreTestDoor::open(file.path);
         const ChartIndex want = store.chart_index();
-        REQUIRE(want.naming(timed_library().twice) != nullptr);
-        REQUIRE_FALSE(want.naming(timed_library().twice)->timing.has_value());
+        const ChartLibraryEntry* naming = want.naming(timed_library().twice);
+        REQUIRE(naming != nullptr);
+        const auto scanned = std::find_if(
+            timed_library().rows.begin(), timed_library().rows.end(),
+            [&](const ChartLibraryEntry& e) { return e.notespath == naming->notespath; });
+        REQUIRE(scanned != timed_library().rows.end());
+        REQUIRE(naming->timing.has_value());
+        CHECK(naming->timing == scanned->timing);
         check_same_index(store.reader().chart_index(), want);
     }
 }

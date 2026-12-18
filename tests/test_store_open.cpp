@@ -399,8 +399,8 @@ bool charts_have_album(const std::string& path) {
 
 // A file at `path` with one library row and one record, the scanned chart's
 // (scanned_chart), written by this build and closed, then given back the
-// charts table and a scan stamp this build does not accept, as a build from
-// before the album wrote them. Returns the chart's song id.
+// charts table a build from before the album wrote. Returns the chart's song
+// id.
 ChartHash seed_without_album(const std::string& path, const Profile& profile) {
     remove_db(path);
     {
@@ -408,12 +408,7 @@ ChartHash seed_without_album(const std::string& path, const Profile& profile) {
         RecordStoreTestDoor::rebuild_chart_library(seed, {scanned_chart().row});
         seed.save(scanned_record(profile));
     }
-    const int older_stamp = kChartMetaStamp.written - 1;
-    REQUIRE_FALSE(kChartMetaStamp.is_current(older_stamp));
-    exec_on_file(path, ("ALTER TABLE charts DROP COLUMN album;"
-                        "UPDATE meta SET value = '" +
-                        std::to_string(older_stamp) + "' WHERE key = 'chart_meta_version';")
-                           .c_str());
+    exec_on_file(path, "ALTER TABLE charts DROP COLUMN album;");
     return scanned_chart().row.md5;
 }
 
@@ -429,10 +424,12 @@ TEST_CASE("a file whose charts table has no album column opens and gains it in p
     REQUIRE_FALSE(rescanned.album.empty());
     {
         RecordStore store = RecordStoreTestDoor::open(path);
-        // The old rows read as they did, with an empty album, and the old
-        // stamp hands back no cache, so the next scan reads every chart.
+        // The old rows read as they did, with an empty album and the timing
+        // their scan stored. They were never scanned for an album, so the
+        // open hands back no cache and the next scan reads every chart.
         CHECK(store.chart_library_count() == 1);
         CHECK(store.chart_index().naming(id)->album.empty());
+        CHECK(store.chart_index().naming(id)->timing == scanned_chart().row.timing);
         CHECK(store.chart_library_cache().empty());
         CHECK(store.lookup_one(id, profile).status == RecordStatus::Ready);
         RecordStoreTestDoor::rebuild_chart_library(store, {rescanned});
@@ -519,8 +516,8 @@ std::string sql_text(const std::string& text) {
 
 // One library row, the scanned chart's (scanned_chart), written by SQL into
 // the file at `path` through the ten columns the 3.6.4 code's charts table
-// has, with that code's scan stamp: the stamp just below this build's, which
-// this build does not accept. The file is never opened by this build's store
+// has, with the song-list stamp row that code's scan wrote ('6'), which this
+// build ignores. The file is never opened by this build's store
 // first, so its tables stay as the 3.6.4 code left them. Returns the chart's
 // song id.
 ChartHash seed_v364_chart_row(const std::string& path) {
@@ -529,8 +526,6 @@ ChartHash seed_v364_chart_row(const std::string& path) {
     const auto real = [](const std::optional<double>& v) {
         return v ? std::to_string(*v) : std::string("NULL");
     };
-    const int older_stamp = kChartMetaStamp.written - 1;
-    REQUIRE_FALSE(kChartMetaStamp.is_current(older_stamp));
     exec_on_file(path, ("INSERT INTO charts (md5, name, artist, charter, album, path, folder, sig,"
                         " stated_length_ms, delay_ms) VALUES (" +
                         sql_text(row.md5.text()) + ", " + sql_text(row.title) + ", " +
@@ -539,8 +534,7 @@ ChartHash seed_v364_chart_row(const std::string& path) {
                         sql_text(row.rootfolder) + ", " + sql_text(row.sig.stored_text()) + ", " +
                         real(row.timing->length_ms) + ", " + real(row.timing->delay_ms) +
                         ");"
-                        "INSERT INTO meta (key, value) VALUES ('chart_meta_version', '" +
-                        std::to_string(older_stamp) + "');")
+                        "INSERT INTO meta (key, value) VALUES ('chart_meta_version', '6');")
                            .c_str());
     return row.md5;
 }
@@ -564,8 +558,13 @@ TEST_CASE("a library file the 3.6.4 code wrote opens and gains the song.ini colu
         REQUIRE(rows.size() == 1);
         CHECK(rows[0].md5 == id);
         CHECK(rows[0].notespath == scanned_chart().row.notespath);
+        // The length and delay the 3.6.4 scan stored read back as stored.
+        CHECK(rows[0].timing == scanned_chart().row.timing);
         CHECK_FALSE(rows[0].drum_keys.has_value());
         CHECK(rows[0].ini_path.empty());
+        // The row was never scanned for the song.ini columns, so the open
+        // hands back no rescan cache and the next scan reads the chart again.
+        CHECK(store.chart_library_cache().empty());
     }
     CHECK(song_ini_columns_in(path) == columns);
     // The seeded row holds no value in any of them.
@@ -1740,7 +1739,6 @@ TEST_CASE("each store read named in the test throws a database read error when i
         {"chart_index", [](RecordStore& s) { s.chart_index(); }},
         {"chart_library_cache", [](RecordStore& s) { s.chart_library_cache(); }},
         {"chart_library_count", [](RecordStore& s) { s.chart_library_count(); }},
-        {"chart_library_out_of_date", [](RecordStore& s) { s.chart_library_out_of_date(); }},
         {"list_chart_library", [](RecordStore& s) { s.list_chart_library(0, 10); }},
         {"list_chart_library_copies",
          [](RecordStore& s) { s.list_chart_library_copies(ChartHash::from_digest_hex("h")); }},
