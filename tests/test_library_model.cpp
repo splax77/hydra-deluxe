@@ -30,6 +30,7 @@
 #include "core/winstr.h"  // parent_folder, join_folder: a chart's song folder
 #include "corpus_util.h"      // charts_with_paths, scanned_entry: corpus charts and their results
 #include "display_fixtures.h"  // kTagOnlyTitle, add_stale_records, empty_analysis_under
+#include "doors/library_row_door.h"  // LibraryRowTestDoor: a row's stored summary
 #include "temp_util.h"         // temp_dir, remove_dir: the scan's scratch root
 #include "store/record_store.h"
 #include "ui/library_model.h"
@@ -892,7 +893,7 @@ TEST_CASE("library model: the search narrows the rows and the chip counts follow
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
     // stars: reads the saved stars of the one Ready row; Chair's Stale result
     // is not current, so it has none to match.
-    const std::optional<int> stars = row_in(m, "burnout").summary.stars;
+    const std::optional<int> stars = hydra::ui::LibraryRowTestDoor::summary(row_in(m, "burnout")).stars;
     REQUIRE(stars.has_value());
     m.set_query("stars:" + std::to_string(*stars), hydra::kCloneHeroRules);
     CHECK(titles(m) == std::vector<std::string>{"Burnout"});
@@ -982,7 +983,7 @@ TEST_CASE("library model: a new score fills in where the row sits, and one call 
     // The held row already shows YYZ's saved result.
     const hydra::ui::LibraryRow& yyz = m.rows()[m.order().back()];
     CHECK(yyz.entry.md5 == lib.yyz);
-    CHECK(yyz.summary == lib.yyz_ready.record.summary());
+    CHECK(hydra::ui::LibraryRowTestDoor::summary(yyz) == lib.yyz_ready.record.summary());
     CHECK(yyz.bestpath == lib.yyz_ready.record.best_path_text());
     CHECK(m.counts().analyzed == 2);
 
@@ -1311,10 +1312,11 @@ TEST_CASE("library model: set_summaries_for holds the row order under the Best p
         }
         INFO("row " << row.title);
         CHECK(unscored_after.empty());  // no scored row below an unscored one
-        CHECK(row.summary.has_scored_best_path());
-        if (!row.summary.has_scored_best_path()) continue;
-        if (last_score) CHECK(*row.summary.score <= *last_score);
-        last_score = row.summary.score;
+        const hydra::store::PathSummary& summary = hydra::ui::LibraryRowTestDoor::summary(row);
+        CHECK(summary.has_scored_best_path());
+        if (!summary.has_scored_best_path()) continue;
+        if (last_score) CHECK(*summary.score <= *last_score);
+        last_score = summary.score;
     }
     CHECK(unscored_after == unscored_before);
     CHECK_FALSE(m.sort_if_out_of_date());

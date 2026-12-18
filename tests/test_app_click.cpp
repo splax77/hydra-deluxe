@@ -42,6 +42,7 @@
 #include "db_file_util.h"  // exec_on_file, scalar_on_file, record_rows_in
 #include "display_fixtures.h"  // batch_profile, save_old_build_record
 #include "doors/analysis_off_line_door.h"
+#include "doors/library_row_door.h"
 #include "doors/progress_delay_door.h"
 #include "doors/report_slot_door.h"
 #include "library_fixtures.h"  // library_entry
@@ -133,9 +134,10 @@ TEST_CASE("clicking a not-analyzed song shows its paths and turns its row Ready"
     // The row reads what the headline reads.
     const hydra::ui::LibraryRow& row = row_of(*app, song.md5);
     CHECK(row.status == RecordStatus::Ready);
-    REQUIRE(row.summary.has_scored_best_path());
-    CHECK(*row.summary.score == app->viewed.record->best_path().totalscore());
-    CHECK(app->viewed.summary == row.summary);
+    const hydra::store::PathSummary& row_summary = hydra::ui::LibraryRowTestDoor::summary(row);
+    REQUIRE(row_summary.has_scored_best_path());
+    CHECK(*row_summary.score == app->viewed.record->best_path().totalscore());
+    CHECK(app->viewed.summary == row_summary);
 }
 
 TEST_CASE("clicking a Ready song shows its paths and stores nothing new") {

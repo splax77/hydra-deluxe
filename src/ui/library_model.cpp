@@ -42,17 +42,17 @@ int unscored_rank(store::RecordStatus status) {
     return 2;
 }
 
+}  // namespace
+
 // The one place that says when a row has facts a stars: or squeeze filter may
 // test: a Ready result with a scored best path
 // (PathSummary::has_scored_best_path). A result that kept no path is Analyzed
-// but has none, like any other row (D51 call 11).
+// but has none, like any other row (D51 call 11). A friend of LibraryRow.
 app::RowFacts facts_of(const LibraryRow& row) {
     if (row.status != store::RecordStatus::Ready || !row.summary.has_scored_best_path())
         return app::RowFacts{};
     return app::RowFacts{row.summary.stars, shown_timing(row.summary.hardest_ms)};
 }
-
-}  // namespace
 
 // Beside facts_of on purpose: a summary field the library starts to read
 // (here, in best_path_label or in the Best path sort) joins this list, or a
@@ -76,9 +76,11 @@ bool matches_query(const app::LibraryQuery& q, const LibraryRow& row) {
     return app::query_matches(q, row.searchable, facts_of(row));
 }
 
+}  // namespace
+
 // Applies one lookup to one row. False when nothing the library shows or
 // filters on changed (LibraryRow::shows_same_as), so a refresh that finds
-// the same answers rebuilds nothing.
+// the same answers rebuilds nothing. A friend of LibraryRow.
 bool apply_summary(LibraryRow& row, const store::RecordLookup& lookup) {
     if (row.shows_same_as(lookup)) return false;
     row.status = lookup.status;
@@ -90,8 +92,6 @@ bool apply_summary(LibraryRow& row, const store::RecordLookup& lookup) {
     row.failure_text = lookup.failure_text;
     return true;
 }
-
-}  // namespace
 
 const char* status_label(store::RecordStatus status) {
     switch (status) {
@@ -137,6 +137,24 @@ std::string best_path_label(store::RecordStatus status, const std::string& bestp
 }
 
 std::string LibraryRow::best_label() const { return best_path_label(status, bestpath, summary); }
+
+bool LibraryRow::same_summary(const LibraryRow& other) const { return summary == other.summary; }
+
+int LibraryRow::best_path_order(const LibraryRow& other, bool ascending) const {
+    const bool xs = summary.has_scored_best_path();
+    const bool ys = other.summary.has_scored_best_path();
+    // Scored rows first in both directions: "not analyzed" is not a low score.
+    if (xs != ys) return xs ? -1 : 1;
+    if (xs) {
+        if (*summary.score == *other.summary.score) return 0;
+        const bool first = ascending ? *summary.score < *other.summary.score
+                                     : *summary.score > *other.summary.score;
+        return first ? -1 : 1;
+    }
+    const int rx = unscored_rank(status), ry = unscored_rank(other.status);
+    if (rx == ry) return 0;
+    return rx < ry ? -1 : 1;
+}
 
 namespace {
 
@@ -380,21 +398,7 @@ void LibraryModel::resort() {
 
     if (sort_column_ == LibrarySort::BestPath) {
         std::sort(sorted_.begin(), sorted_.end(), [&](size_t a, size_t b) {
-            const LibraryRow& x = rows_[a];
-            const LibraryRow& y = rows_[b];
-            const bool xs = x.summary.has_scored_best_path();
-            const bool ys = y.summary.has_scored_best_path();
-            // Scored rows first in both directions: "not analyzed" is not a
-            // low score.
-            if (xs != ys) return xs;
-            if (xs) {
-                if (*x.summary.score != *y.summary.score)
-                    return ascending_ ? *x.summary.score < *y.summary.score
-                                      : *x.summary.score > *y.summary.score;
-            } else {
-                const int rx = unscored_rank(x.status), ry = unscored_rank(y.status);
-                if (rx != ry) return rx < ry;
-            }
+            if (int c = rows_[a].best_path_order(rows_[b], ascending_)) return c < 0;
             return tie_break(a, b);
         });
         return;

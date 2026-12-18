@@ -30,6 +30,7 @@
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/library_row_door.h"
 #include "doors/report_slot_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
@@ -238,7 +239,7 @@ TEST_CASE("a batch result for the open chart refreshes its row, not the panel") 
     app->tick_library(0.0);  // the batch's last refresh
     app->tick(0.0);
     CHECK(row_of(*app, open.md5).status == RecordStatus::Ready);
-    CHECK(row_of(*app, open.md5).summary.has_scored_best_path());
+    CHECK(hydra::ui::LibraryRowTestDoor::summary(row_of(*app, open.md5)).has_scored_best_path());
     CHECK(app->view_job == nullptr);
     CHECK(app->viewed.state == ViewedSong::State::FileMissing);
     CHECK_FALSE(records.changed(app->record_generation));
@@ -454,14 +455,15 @@ std::vector<int> shown_held(const AppState& app) {
 std::vector<int> scored_held(const AppState& app) {
     std::vector<int> out;
     for (int chart = 0; chart < kHeldCharts; ++chart)
-        if (row_of(app, held_entry(chart).md5).summary.has_scored_best_path())
+        if (hydra::ui::LibraryRowTestDoor::summary(row_of(app, held_entry(chart).md5))
+                .has_scored_best_path())
             out.push_back(chart);
     return out;
 }
 
 // The score held chart `chart`'s row shows, if any.
 std::optional<int64_t> held_row_score(const AppState& app, int chart) {
-    return row_of(app, held_entry(chart).md5).summary.score;
+    return hydra::ui::LibraryRowTestDoor::summary(row_of(app, held_entry(chart).md5)).score;
 }
 
 // The score the store's own read gives chart `md5` under the app's settings;
@@ -756,7 +758,7 @@ TEST_CASE("a chart in two folders gets both rows from one batch result") {
         if (row.entry.md5 != first.md5) continue;
         ++rows;
         CHECK(row.status == RecordStatus::Ready);
-        CHECK(row.summary.score == stored);
+        CHECK(hydra::ui::LibraryRowTestDoor::summary(row).score == stored);
     }
     CHECK(rows == 2);
     CHECK(row_of(*app, other.md5).status == RecordStatus::NotAnalyzed);
@@ -853,7 +855,7 @@ TEST_CASE("one song's stored result keeps its row in place, with no batch runnin
     REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart)));
     CHECK(shown_notespaths(*app) == before);
     CHECK(app->library_row_at(at).status == RecordStatus::Ready);
-    CHECK(app->library_row_at(at).summary.has_scored_best_path());
+    CHECK(hydra::ui::LibraryRowTestDoor::summary(app->library_row_at(at)).has_scored_best_path());
     app->tick_library(0.0);  // no batch, so no end to sort at
     CHECK(shown_notespaths(*app) == before);
 }
