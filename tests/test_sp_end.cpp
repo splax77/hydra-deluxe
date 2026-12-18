@@ -31,6 +31,7 @@
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
 #include "doors/sp_end_step_door.h"
+#include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -666,10 +667,11 @@ TEST_CASE("search: scales anchor on the collecting note and the SqIn's own end")
         REQUIRE(tempo_scale(song, act_tick, x) != tempo_scale(song, act_tick, *d));
         CHECK(act->squeeze_end_tick(0) == std::optional<int64_t>(x));
         CHECK(act->squeeze_anchor_tick(0) == std::optional<int64_t>(act_tick));
-        REQUIRE(act->sqinouts.front().transfer.has_value());
+        const std::optional<TransferScale>& sqin_scale = stored_scale(*act, 0);
+        REQUIRE(sqin_scale.has_value());
         const double sqin_want = tempo_scale(song, act_tick, x);
-        CHECK(act->sqinouts.front().transfer->late == doctest::Approx(sqin_want).epsilon(1e-12));
-        CHECK(act->sqinouts.front().transfer->early == doctest::Approx(sqin_want).epsilon(1e-12));
+        CHECK(sqin_scale->late == doctest::Approx(sqin_want).epsilon(1e-12));
+        CHECK(sqin_scale->early == doctest::Approx(sqin_want).epsilon(1e-12));
         REQUIRE(act->transfer_post.has_value());
         CHECK(act->transfer_post->late ==
               doctest::Approx(tempo_scale(song, act_tick, *d)).epsilon(1e-12));
@@ -682,7 +684,9 @@ TEST_CASE("search: scales anchor on the collecting note and the SqIn's own end")
         REQUIRE(out != nullptr);
         for (const SPSqueeze& s : out->sqinouts) {
             if (s.kind != SqueezeKind::SqOut) continue;
-            CHECK_FALSE(s.transfer.has_value());
+            // stored_scale hands a SqOut transfer_post, so the squeeze's own
+            // field is read through the door.
+            CHECK_FALSE(SPSqueezeTestDoor::transfer(s).has_value());
         }
     }
 }

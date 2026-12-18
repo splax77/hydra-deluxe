@@ -420,8 +420,9 @@ TEST_CASE("every fresh activation stores known transfer scales and backends from
                 return !is_scaled(s.early) && !is_scaled(s.late);
             };
             bool any_scaled = !flat(*act.transfer_post);
-            for (const SPSqueeze& sq : act.sqinouts)
-                if (sq.kind == SqueezeKind::SqIn && !flat(*sq.transfer)) any_scaled = true;
+            for (size_t k = 0; k < act.sqinouts.size(); ++k)
+                if (act.sqinouts[k].kind == SqueezeKind::SqIn && !flat(*stored_scale(act, k)))
+                    any_scaled = true;
             if (any_scaled) ++nonflat;
 
             // Copy-out stamps deact_tick on every activation it produces, so

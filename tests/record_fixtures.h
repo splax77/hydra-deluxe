@@ -489,7 +489,7 @@ inline void set_leftover(Path& p, int bars) {
 // the activation's squeezes are pushed, so each SqIn takes its scale.
 inline void set_transfer(Activation& a, TransferScale squeeze, TransferScale post) {
     for (SPSqueeze& sq : a.sqinouts)
-        if (sq.kind == SqueezeKind::SqIn) sq.transfer = squeeze;
+        if (sq.kind == SqueezeKind::SqIn) sq.set_transfer(squeeze);
     a.transfer_post = post;
 }
 
@@ -499,7 +499,7 @@ inline void set_sqin_transfers(Activation& a, const std::vector<TransferScale>& 
                                TransferScale post) {
     for (auto it = a.sqinouts.begin(); it != a.sqinouts.end(); ++it)
         if (is_sqin_squeeze(*it))
-            it->transfer = per_sqin.at(sqin_rank(a.sqinouts.begin(), it, is_sqin_squeeze));
+            it->set_transfer(per_sqin.at(sqin_rank(a.sqinouts.begin(), it, is_sqin_squeeze)));
     a.transfer_post = post;
 }
 

@@ -28,6 +28,7 @@
 #include "app/dynamics_breakdown.h"
 #include "core/model.h"
 #include "doors/sp_end_step_door.h"
+#include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
 #include "store/record_store.h"
 
@@ -106,7 +107,7 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
     h = fnv_list(h, a.sqinouts, [](uint64_t g, const SPSqueeze& q) {
         g = fnv(g, &q.kind, sizeof q.kind);
         g = fnv(g, &q.offset_ms, sizeof q.offset_ms);
-        return fnv_scale(g, q.transfer);
+        return fnv_scale(g, SPSqueezeTestDoor::transfer(q));
     });
     if (a.e_offset) v(*a.e_offset);
     h = fnv_scale(h, a.transfer_post);

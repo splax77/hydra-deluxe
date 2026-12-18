@@ -314,16 +314,14 @@ TEST_CASE("build_activations: on every corpus activation the scale line names th
         if (early || late) ++scaled_lines;
 
         // A SqIn line needs a SqIn that read a scaled side. rate_activation
-        // pairs sqins_read with scales->sqins entry for entry.
-        CHECK(rate.sqins_read.size() == rate.scales->sqins.size());
-        if (rate.sqins_read.size() != rate.scales->sqins.size()) return;
+        // pairs sqins_read with the SqIn scales entry for entry.
+        CHECK(rate.sqins_read.size() == rate.scales->sqin_count());
+        if (rate.sqins_read.size() != rate.scales->sqin_count()) return;
         bool sqin_scaled = false;
-        auto read = rate.sqins_read.begin();
-        for (const TransferScale& s : rate.scales->sqins) {
-            sqin_scaled = sqin_scaled || (read->early && is_scaled(s.early)) ||
-                          (read->late && is_scaled(s.late));
-            ++read;
-        }
+        rate.scales->each_sqin_with(rate.sqins_read, [&](const TransferScale& s, const SidesRead& read) {
+            sqin_scaled = sqin_scaled || (read.early && is_scaled(s.early)) ||
+                          (read.late && is_scaled(s.late));
+        });
         if (!sqin_scaled) CHECK(av.sqin_scale_warning.empty());
 
         CHECK_FALSE(av.scale_unknown);
@@ -356,10 +354,16 @@ TEST_CASE("build_activations: Pitch Dark's first scale line names both sides and
     REQUIRE(rate.post_read.late);
     REQUIRE(is_scaled(rate.scales->post.early));
     REQUIRE(is_scaled(rate.scales->post.late));
-    REQUIRE(rate.scales->sqins.size() == 1);
+    REQUIRE(rate.scales->sqin_count() == 1);
     REQUIRE(rate.sqins_read.size() == 1);
     REQUIRE(rate.sqins_read[0].late);
-    REQUIRE(is_scaled(rate.scales->sqins[0].late));
+    const auto sqin_at =
+        std::find_if(acts[0].sqinouts.begin(), acts[0].sqinouts.end(), is_sqin_squeeze);
+    REQUIRE(sqin_at != acts[0].sqinouts.end());
+    const std::optional<TransferScale> sqin_scale =
+        rate.scales->sqin(acts[0], static_cast<size_t>(sqin_at - acts[0].sqinouts.begin()));
+    REQUIRE(sqin_scale.has_value());
+    REQUIRE(is_scaled(sqin_scale->late));
 
     const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());

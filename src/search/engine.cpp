@@ -549,10 +549,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // record stores an unknown transfer scale'.
     if (auto scales = frontend_transfer_scales(act, timing)) {
         act.transfer_post = scales->post;
-        const auto first = act.sqinouts.begin();
-        for (auto sq = first; sq != act.sqinouts.end(); ++sq)
-            if (is_sqin_squeeze(*sq))
-                sq->transfer = scales->sqins[sqin_rank(first, sq, is_sqin_squeeze)];
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            if (const std::optional<TransferScale> own = scales->sqin(act, k))
+                act.sqinouts[k].set_transfer(own);
     }
     return act;
 }

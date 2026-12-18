@@ -151,7 +151,7 @@ TEST_CASE("frontend_transfer_scales: measure-rate ratio, both directions") {
     const double a_to_b = (q716 / bpm_b) / (q78 / bpm_a);
     CHECK(scales->post.late == doctest::Approx(a_to_b).epsilon(1e-12));
     CHECK(scales->post.early == doctest::Approx(a_to_b).epsilon(1e-12));
-    CHECK(scales->sqins.empty());
+    CHECK(scales->sqin_count() == 0);
 
     // Two SqIns, each a SqIn step two 7/16 measures further on. Each SqIn is
     // read at the end before its own step: the first at the plain end (85.1
@@ -166,12 +166,14 @@ TEST_CASE("frontend_transfer_scales: measure-rate ratio, both directions") {
                           {end1 - 20, end2, SpEndKind::SqIn}});
     auto sqin_scales = frontend_transfer_scales(act, st);
     REQUIRE(sqin_scales.has_value());
-    REQUIRE(sqin_scales->sqins.size() == 2);
-    CHECK(sqin_scales->sqins[0].late == doctest::Approx(a_to_b).epsilon(1e-12));
+    REQUIRE(sqin_scales->sqin_count() == 2);
+    REQUIRE(sqin_scales->sqin(act, 0).has_value());
+    REQUIRE(sqin_scales->sqin(act, 1).has_value());
+    CHECK(sqin_scales->sqin(act, 0)->late == doctest::Approx(a_to_b).epsilon(1e-12));
     const double a_to_c = (q716 / bpm_c) / (q78 / bpm_a);
     const double a_to_d = (q716 / bpm_d) / (q78 / bpm_a);
-    CHECK(sqin_scales->sqins[1].late == doctest::Approx(a_to_c).epsilon(1e-12));
-    CHECK(sqin_scales->sqins[1].early == doctest::Approx(a_to_c).epsilon(1e-12));
+    CHECK(sqin_scales->sqin(act, 1)->late == doctest::Approx(a_to_c).epsilon(1e-12));
+    CHECK(sqin_scales->sqin(act, 1)->early == doctest::Approx(a_to_c).epsilon(1e-12));
     CHECK(sqin_scales->post.late == doctest::Approx(a_to_d).epsilon(1e-12));
     CHECK(sqin_scales->post.early == doctest::Approx(a_to_d).epsilon(1e-12));
 
@@ -181,7 +183,7 @@ TEST_CASE("frontend_transfer_scales: measure-rate ratio, both directions") {
     test::set_plain_window(act, plain_end);
     auto sqout_scales = frontend_transfer_scales(act, st);
     REQUIRE(sqout_scales.has_value());
-    CHECK(sqout_scales->sqins.empty());
+    CHECK(sqout_scales->sqin_count() == 0);
     CHECK(sqout_scales->post.late == doctest::Approx(a_to_b).epsilon(1e-12));
 
     // Has both timecode and sp_meter, but no stored SP-end steps: the record
@@ -211,10 +213,11 @@ TEST_CASE("frontend_transfer_scales: each SqIn reads its own stored end") {
 
     auto scales = frontend_transfer_scales(act, st);
     REQUIRE(scales.has_value());
-    REQUIRE(scales->sqins.size() == 1);
+    REQUIRE(scales->sqin_count() == 1);
+    REQUIRE(scales->sqin(act, 0).has_value());
     // The SqIn is read at the plain end, before the tempo change.
-    CHECK(scales->sqins[0].late == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
-    CHECK(scales->sqins[0].early == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
+    CHECK(scales->sqin(act, 0)->late == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
+    CHECK(scales->sqin(act, 0)->early == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
     // The SP end is read past it.
     CHECK(scales->post.late == doctest::Approx(bpm_front / bpm_back).epsilon(1e-12));
     CHECK(scales->post.early == doctest::Approx(bpm_front / bpm_back).epsilon(1e-12));
@@ -227,8 +230,9 @@ TEST_CASE("frontend_transfer_scales: each SqIn reads its own stored end") {
     act.set_sp_end_steps(std::move(steps));
     auto later = frontend_transfer_scales(act, st);
     REQUIRE(later.has_value());
-    REQUIRE(later->sqins.size() == 1);
-    CHECK(later->sqins[0].late == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
+    REQUIRE(later->sqin_count() == 1);
+    REQUIRE(later->sqin(act, 0).has_value());
+    CHECK(later->sqin(act, 0)->late == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
 
     // A SqIn with no SqIn step (an old record) is not guessed at.
     act.set_sp_end_steps({{0, sqin_end, K::Activation}});
@@ -319,14 +323,15 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
                         if (!step.has_value()) continue;
                         CHECK(*step < act.sp_end_step_count());
                         if (*step >= act.sp_end_step_count()) continue;
-                        CHECK(act.sqinouts[k].transfer.has_value());
-                        if (!act.sqinouts[k].transfer.has_value()) continue;
+                        const std::optional<TransferScale>& own = stored_scale(act, k);
+                        CHECK(own.has_value());
+                        if (!own.has_value()) continue;
                         const TransferScale want = ratio_of_step(act, *step, song.timing());
                         const std::optional<TransferScale> s =
                             step_transfer_scale(act, *step, song.timing());
                         CHECK(s.has_value());
                         if (!s.has_value()) continue;
-                        CHECK(same(*act.sqinouts[k].transfer, want));
+                        CHECK(same(*own, want));
                         CHECK(same(*s, want));
                     }
 
@@ -511,7 +516,7 @@ TEST_CASE("field fixture: Dumpweed SqOut end anchored on the deact node") {
     CHECK(scales->post.late ==
           doctest::Approx(97.4999 / 101.0002).epsilon(1e-9));  // 0.965344
     // No SqIn: no SqIn scales.
-    CHECK(scales->sqins.empty());
+    CHECK(scales->sqin_count() == 0);
 
     // The SqOut gap: the SqOut phrase note at tick 45960 and the deact node
     // at 46080 both sit in the 104.8004 BPM section (45120 to 46080), so the
@@ -549,9 +554,10 @@ TEST_CASE("field fixture: Dumpweed SqOut end anchored on the deact node") {
     REQUIRE(scales3.has_value());
     CHECK(scales3->post.early == doctest::Approx(scales->post.early));
     CHECK(scales3->post.late == doctest::Approx(scales->post.late));
-    REQUIRE(scales3->sqins.size() == 1);
-    CHECK(scales3->sqins[0].early == doctest::Approx(98.0003 / 97.4999).epsilon(1e-9));
-    CHECK(scales3->sqins[0].late == doctest::Approx(1.0).epsilon(1e-12));
+    REQUIRE(scales3->sqin_count() == 1);
+    REQUIRE(scales3->sqin(act3, 0).has_value());
+    CHECK(scales3->sqin(act3, 0)->early == doctest::Approx(98.0003 / 97.4999).epsilon(1e-9));
+    CHECK(scales3->sqin(act3, 0)->late == doctest::Approx(1.0).epsilon(1e-12));
 }
 
 TEST_CASE("difficulty is the raw gap, untouched by stored transfer scales") {
@@ -770,18 +776,20 @@ TEST_CASE("rate_activation: each SqIn reads its own stored scale") {
     Activation act;
     act.e_offset = 300.0;
     SPSqueeze first{SqueezeKind::SqIn, -gap};
-    first.transfer = TransferScale{first_early, kIdentityScale};
+    first.set_transfer(TransferScale{first_early, kIdentityScale});
     SPSqueeze second{SqueezeKind::SqIn, -gap};
-    second.transfer = TransferScale{second_early, kIdentityScale};
+    second.set_transfer(TransferScale{second_early, kIdentityScale});
     act.sqinouts = {first, second};
     // Every scale is stored or none is read (D4), so the SP end's is stored
     // too, flat.
     act.transfer_post = TransferScale{kIdentityScale, kIdentityScale};
     ActivationRating r = rate_activation(act);
     REQUIRE(r.scales.has_value());
-    REQUIRE(r.scales->sqins.size() == 2);
-    CHECK(r.scales->sqins[0].early == first_early);
-    CHECK(r.scales->sqins[1].early == second_early);
+    REQUIRE(r.scales->sqin_count() == 2);
+    REQUIRE(r.scales->sqin(act, 0).has_value());
+    REQUIRE(r.scales->sqin(act, 1).has_value());
+    CHECK(r.scales->sqin(act, 0)->early == first_early);
+    CHECK(r.scales->sqin(act, 1)->early == second_early);
     REQUIRE(r.note_effective_ms.size() == 2);
     REQUIRE(r.note_effective_ms[0].has_value());
     REQUIRE(r.note_effective_ms[1].has_value());
@@ -970,12 +978,12 @@ TEST_CASE("stored_scale: the SP end's scale for a squeeze out, its own for a squ
 
     // A squeeze in whose own scale is unset has no multiplier, and the
     // squeeze out keeps its own.
-    act.sqinouts[0].transfer.reset();
+    act.sqinouts[0].set_transfer(std::nullopt);
     CHECK_FALSE(stored_scale(act, 0).has_value());
     CHECK_FALSE(squeeze_multiplier(act, 0).has_value());
     CHECK(squeeze_multiplier(act, 1).has_value());
     // A squeeze out on an activation whose SP end scale is unset has none.
-    act.sqinouts[0].transfer = sqin_scale;
+    act.sqinouts[0].set_transfer(sqin_scale);
     act.transfer_post.reset();
     CHECK_FALSE(stored_scale(act, 1).has_value());
     CHECK_FALSE(squeeze_multiplier(act, 1).has_value());
@@ -1011,7 +1019,7 @@ TEST_CASE("rate_activation: one SqIn with no stored scale rates nothing") {
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, -30.0});
     // Every side scaled, so anything rated would show a figure.
     test::set_transfer(act, TransferScale{1.6, 0.5}, TransferScale{0.9, 2.25});
-    act.sqinouts[1].transfer.reset();
+    act.sqinouts[1].set_transfer(std::nullopt);
     BackendSqueeze row;
     row.timecode = Timecode::raw(1000);
     row.set_offset(-10.0);
@@ -1080,8 +1088,9 @@ TEST_CASE("rate_activation: a rated row has a figure exactly when the side it re
         if (any_figure) ++with_figure;
 
         bool any_scaled = is_scaled(r.scales->post.early) || is_scaled(r.scales->post.late);
-        for (const TransferScale& s : r.scales->sqins)
-            any_scaled = any_scaled || is_scaled(s.early) || is_scaled(s.late);
+        for (size_t k = 0; k < ca.act.sqinouts.size(); ++k)
+            if (const std::optional<TransferScale> s = r.scales->sqin(ca.act, k))
+                any_scaled = any_scaled || is_scaled(s->early) || is_scaled(s->late);
         if (!any_scaled) ++flat;
     }
     // The walk meets both kinds of activation, so the check above is not

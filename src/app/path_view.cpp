@@ -375,13 +375,12 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             // numbered by its place among the SqIns (Q5).
             std::vector<std::string> sqin_parts;
             bool sqins_alike = true;
-            // rate_activation pairs sqins_read with scales->sqins, entry for
+            // rate_activation pairs sqins_read with the SqIn scales, entry for
             // entry; the two lists are walked together.
-            auto read = rate.sqins_read.begin();
-            for (const TransferScale& s : rate.scales->sqins) {
-                sqin_parts.push_back(sides(s, *read++));
+            rate.scales->each_sqin_with(rate.sqins_read, [&](const TransferScale& s, const SidesRead& read) {
+                sqin_parts.push_back(sides(s, read));
                 sqins_alike = sqins_alike && sqin_parts.back() == sqin_parts.front();
-            }
+            });
             if (!post_part.empty())
                 av.scale_warning = "Frontend timing scales " + post_part + " at the " + sp_end + ".";
             std::string clauses;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 #include <tuple>
 
@@ -80,6 +81,14 @@ std::optional<ActTransferScales> stored_transfer_scales(const Activation& act) {
         s.sqins.push_back(*own);
     }
     return s;
+}
+
+std::optional<TransferScale> ActTransferScales::sqin(const Activation& act, size_t k) const {
+    if (k >= act.sqinouts.size() || !is_sqin_squeeze(act.sqinouts[k])) return std::nullopt;
+    const auto first = act.sqinouts.begin();
+    const size_t rank = sqin_rank(first, first + static_cast<std::ptrdiff_t>(k), is_sqin_squeeze);
+    if (rank >= sqins.size()) return std::nullopt;
+    return sqins[rank];
 }
 
 // ---- the multiplier a squeeze or a row reads -------------------------------
@@ -278,7 +287,7 @@ ActivationRating rate_activation(const Activation& act, double backend_leeway_ms
     // and that row was rated above. Its side still goes on post_read, so a
     // side the owner priced is never missing from the scale line. A SqIn's
     // side goes on sqins_read in this same walk, so that list pairs with
-    // scales->sqins the way stored_transfer_scales built it: one entry per
+    // the SqIn scales the way stored_transfer_scales built them: one entry per
     // SqIn, in list order.
     out.note_effective_ms.reserve(act.sqinouts.size());
     for (size_t k = 0; k < act.sqinouts.size(); ++k) {

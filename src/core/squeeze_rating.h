@@ -46,6 +46,29 @@ namespace hydra {
 // offset was measured from. Nothing is stepped back from D.
 struct ActTransferScales {
     TransferScale post;
+
+    // Squeeze `k` of `act`'s own scale, found at its SqIn rank (sqin_rank).
+    // `act` is the activation these scales were built from. Unset for a
+    // SqOut, or when `act` has no squeeze `k`.
+    std::optional<TransferScale> sqin(const Activation& act, size_t k) const;
+    // How many SqIn scales there are: one per SqIn of the activation.
+    size_t sqin_count() const { return sqins.size(); }
+    // Calls `f(scale, read)` for each SqIn's scale beside the entry of
+    // `reads` at the same SqIn rank, in list order, stopping at the shorter
+    // list. ActivationRating::sqins_read is the list it pairs with.
+    template <class Read, class F>
+    void each_sqin_with(const std::vector<Read>& reads, F f) const {
+        for (size_t i = 0; i < sqins.size() && i < reads.size(); ++i) f(sqins[i], reads[i]);
+    }
+
+private:
+    // The two writers, which build the list in SqIn order.
+    friend std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
+                                                                     const SongTiming& timing);
+    friend std::optional<ActTransferScales> stored_transfer_scales(const Activation& act);
+    // The one other place that reads it: tests/doors/sp_squeeze_door.h.
+    friend struct ActTransferScalesTestDoor;
+
     std::vector<TransferScale> sqins;
 };
 
@@ -56,7 +79,7 @@ std::optional<TransferScale> transfer_scale_between(int64_t anchor_tick,
                                                     int64_t end_tick,
                                                     const SongTiming& timing);
 
-// The step scale: the transfer scale of one step of act.sp_end_steps,
+// The step scale: the transfer scale of step `step_index` (Activation::sp_end_step),
 // transfer_scale_between from the note that moves that step's end
 // (Activation::end_anchor_tick) to that end. The one owner of a step's
 // ratio; frontend_transfer_scales reads every stored scale through it.
@@ -175,7 +198,7 @@ enum class Press { Early, Late };
 double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
                       const SongTiming& timing);
 
-// The same for step `step_index` of act.sp_end_steps, from the note that
+// The same for step `step_index` (Activation::sp_end_step), from the note that
 // moves that step's end (Activation::end_anchor_tick) to that end: the pair
 // step_transfer_scale reads. Unset for a step index past the list's end.
 std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
@@ -198,8 +221,9 @@ struct PricedScale {
 };
 
 // Squeeze `k`'s stored scale: Activation::transfer_post for a squeeze out,
-// the squeeze's own SPSqueeze::transfer for a squeeze in. Unset when that
-// scale is unset or `act` has no squeeze `k`.
+// the squeeze's own stored scale (SPSqueeze::set_transfer) for a squeeze in.
+// Unset when that scale is unset or `act` has no squeeze `k`. The one reader
+// of a squeeze's own scale.
 const std::optional<TransferScale>& stored_scale(const Activation& act, size_t k);
 
 // Squeeze `k`'s multiplier: its stored_scale, priced on the side of its
@@ -267,7 +291,7 @@ struct ActivationRating {
     // one is unknown: then no row or SqIn gets a figure (D4).
     std::optional<ActTransferScales> scales;
     // The sides the backend rows and the squeeze out read of scales->post,
-    // and one entry per scales->sqins entry, in the same order, for the side
+    // and one entry per SqIn scale of `scales`, in SqIn order, for the side
     // its SqIn read. Empty when scales is unset. A row with no offset, or
     // anything on an activation with unknown scales, reads nothing.
     SidesRead post_read;

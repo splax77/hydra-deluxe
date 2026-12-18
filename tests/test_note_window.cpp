@@ -106,7 +106,7 @@ TwoSqueezes two_squeezes() {
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
     in.offset_ms = 20.0;
-    in.transfer = TransferScale{3.0, 1.5};
+    in.set_transfer(TransferScale{3.0, 1.5});
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
     out.offset_ms = -100.0;
@@ -265,8 +265,8 @@ TEST_CASE("note window: each squeeze reads its own side of its own scale") {
     const auto in_sum = [&](double ratio) {
         return squeeze_safe_ms(in->ends[0].side_ms, ratio, in->ends[1].side_ms, sqin.difficulty());
     };
-    CHECK(in->safe_ms == pinned(in_sum(sqin.transfer->late)));
-    CHECK(in->safe_ms != doctest::Approx(in_sum(sqin.transfer->early)));
+    CHECK(in->safe_ms == pinned(in_sum(stored_scale(t.act, 0)->late)));
+    CHECK(in->safe_ms != doctest::Approx(in_sum(stored_scale(t.act, 0)->early)));
     CHECK(in->safe_ms != doctest::Approx(in_sum(t.act.transfer_post->late)));
 
     // A place past the activation's squeezes has no row.
@@ -309,7 +309,7 @@ TEST_CASE("note window: a row the record cannot name is left out") {
         TwoSqueezes t = two_squeezes();
         t.act.transfer_post.reset();
         CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
-        t.act.sqinouts[0].transfer.reset();
+        t.act.sqinouts[0].set_transfer(std::nullopt);
         CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a squeeze that names no chord") {
@@ -431,7 +431,7 @@ TEST_CASE("note window: the anchor's scale side follows its press") {
     TwoSqueezes t = two_squeezes();
     const ChordTimes chords = chord_times(t.song);
     t.act.transfer_post = kTwoSidedScale;
-    t.act.sqinouts[0].transfer = kTwoSidedScale;
+    t.act.sqinouts[0].set_transfer(kTwoSidedScale);
     const double anchor_side = chords.sides_ms[static_cast<size_t>(*chords.at(768))];
 
     // Squeeze `k` with its offset set to `offset_ms`: the figure it needs,
@@ -525,7 +525,7 @@ TEST_CASE("note window: a hidden scale counts as exactly 1 in the safe sum, in b
         for (const double scale : {1.000899, 0.9991, 1.001}) {
             CAPTURE(scale);
             t.act.transfer_post = TransferScale{scale, scale};
-            t.act.sqinouts[0].transfer = TransferScale{scale, scale};
+            t.act.sqinouts[0].set_transfer(TransferScale{scale, scale});
             for (size_t k : {size_t{0}, size_t{1}}) {
                 CAPTURE(k);
                 const SPSqueeze& q = t.act.sqinouts[k];
@@ -686,7 +686,7 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
     in.offset_ms = -10.0;
-    in.transfer = TransferScale{1.0, 1.0};
+    in.set_transfer(TransferScale{1.0, 1.0});
     act.sqinouts = {in};
     ActivationTestDoor::set_sqout_tick(act, kFastDraggedTick);
     REQUIRE(act.sqinouts[0].needs_no_timing());

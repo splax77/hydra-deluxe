@@ -627,10 +627,14 @@ TEST_CASE("song speed: at 200% a squeeze needs half the ms, and the timing step,
     const auto scales200 = hydra::stored_transfer_scales(a200);
     REQUIRE(scales100.has_value());
     REQUIRE(scales200.has_value());
-    REQUIRE(scales100->sqins.size() == 1);
-    REQUIRE(scales200->sqins.size() == 1);
+    REQUIRE(scales100->sqin_count() == 1);
+    REQUIRE(scales200->sqin_count() == 1);
+    const std::optional<hydra::TransferScale> sqin100 = scales100->sqin(a100, 0);
+    const std::optional<hydra::TransferScale> sqin200 = scales200->sqin(a200, 0);
+    REQUIRE(sqin100.has_value());
+    REQUIRE(sqin200.has_value());
     for (const auto& [s100, s200] :
-         {std::make_pair(scales100->sqins[0], scales200->sqins[0]),
+         {std::make_pair(*sqin100, *sqin200),
           std::make_pair(scales100->post, scales200->post)}) {
         CHECK(s200.early == doctest::Approx(s100.early));
         CHECK(s200.late == doctest::Approx(s100.late));

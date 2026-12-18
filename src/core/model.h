@@ -553,11 +553,18 @@ struct TransferScale {
     bool operator!=(const TransferScale& o) const { return !(*this == o); }
 };
 
+struct Activation;
+
 // A SqIn (+) or SqOut (-): which way the note is squeezed across the SP end,
 // and by how many ms.
 struct SPSqueeze {
     SqueezeKind kind;
     double offset_ms = 0.0;
+
+    // The private transfer scale below stops brace initialisation, so these
+    // two keep every SPSqueeze{kind, offset_ms} and plain SPSqueeze working.
+    SPSqueeze() = default;
+    SPSqueeze(SqueezeKind k, double off) : kind(k), offset_ms(off) {}
 
     double offset() const { return offset_ms; }
     double timing() const { return -offset_ms + 0.0; }
@@ -579,6 +586,17 @@ struct SPSqueeze {
     const char* type_name() const {
         return kind == SqueezeKind::SqIn ? "SqIn" : "SqOut";
     }
+
+    // Store this squeeze's transfer scale, or clear it with std::nullopt. The
+    // search's copy-out stamps it; read it through stored_scale
+    // (core/squeeze_rating.h).
+    void set_transfer(std::optional<TransferScale> scale) { transfer = scale; }
+
+private:
+    // The one reader: it answers "which stored scale belongs to squeeze k".
+    friend const std::optional<TransferScale>& stored_scale(const Activation& act, size_t k);
+    // The one other place that reads it: tests/doors/sp_squeeze_door.h.
+    friend struct SPSqueezeTestDoor;
 
     // A SqIn's frontend transfer scale: at squeeze_end_tick, measured from
     // squeeze_anchor_tick. Stamped by the search at copy-out through
