@@ -108,7 +108,8 @@ TEST_CASE("the store writes points as 1 and scores as 0 in the depth_mode column
         std::remove(path.c_str());
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_with_mode(c.mode), record_under_mode(c.mode)));
+            store.save(prepare_record(ChartHash::from_digest_hex("h"), profile_with_mode(c.mode),
+                                      record_under_mode(c.mode)));
         }
         CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM profiles") == 1);
         CHECK(scalar_on_file(path, "SELECT depth_mode FROM profiles") == c.column);
@@ -130,15 +131,16 @@ TEST_CASE("the store reads 1 in the depth_mode column as points and 0 as scores"
         const std::string path = testtemp::temp_path("depth_mode_read", ".db");
         std::remove(path.c_str());
         const DepthMode saved_under = other_mode(c.mode);
+        const ChartHash id = ChartHash::from_digest_hex("h");
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_with_mode(saved_under), record_under_mode(saved_under)));
+            store.save(prepare_record(id, profile_with_mode(saved_under), record_under_mode(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
             RecordStore reopened(path);
-            CHECK(reopened.lookup_one("h", profile_with_mode(c.mode)).status == RecordStatus::Ready);
-            CHECK(reopened.lookup_one("h", profile_with_mode(saved_under)).status ==
+            CHECK(reopened.lookup_one(id, profile_with_mode(c.mode)).status == RecordStatus::Ready);
+            CHECK(reopened.lookup_one(id, profile_with_mode(saved_under)).status ==
                   RecordStatus::NotAnalyzed);
         }
         std::remove(path.c_str());
