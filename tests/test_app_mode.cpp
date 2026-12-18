@@ -13,10 +13,12 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "app/config.h"
+#include "app/user_messages.h"  // library_scan_blocked_notice, ini_file_tool_text
 #include "app_state_fixtures.h"    // seeded_store, kChartCount
 #include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"          // replace_all
@@ -919,6 +921,8 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         CHECK(app.other_library_scan()->reason == search.reason);
         CHECK_FALSE(app.other_library_scan()->result.has_value());
         CHECK_FALSE(std::filesystem::exists(hydra::os_path(hydra::app::db_path(GameMode::StageTour))));
+        // No install is no library to scan: the startup shows nothing for it.
+        CHECK_FALSE(app.status_is_problem);
     }
 
     SUBCASE("Clone Hero with no chart folder, or one that does not exist") {
@@ -928,6 +932,10 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         std::vector<std::string> folders;
         AppState::OtherLibraryScanSkip expected = AppState::OtherLibraryScanSkip::None;
         std::string expected_reason;
+        // The status line's problem the skip must show; empty for a skip
+        // that is no failure (no library on that side), which shows nothing.
+        std::string expected_problem;
+        bool refused_settings = false;
         SUBCASE("no chart folder") { expected = AppState::OtherLibraryScanSkip::NoChartFolders; }
         SUBCASE("a missing chart folder") {
             folders = {missing};
@@ -935,8 +943,36 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
             // The open library's scan refuses on the same answer.
             REQUIRE(hydra::app::first_missing_chart_folder(folders).has_value());
             expected_reason = *hydra::app::first_missing_chart_folder(folders);
+            // The same sentence the open library's own refused scan shows.
+            expected_problem =
+                hydra::app::library_scan_blocked_notice(expected_reason, hydra::app::ScanAsker::User);
+        }
+        SUBCASE("a refused settings file") {
+            refused_settings = true;
+            expected = AppState::OtherLibraryScanSkip::SettingsFileError;
         }
         save_clone_hero_chart_folders(folders);
+        if (refused_settings) {
+            // A file Settings::load_file refuses (pbtest_window.cpp's
+            // test_bad_settings_refused writes the same bytes); the try below
+            // requires the refusal.
+            {
+                std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::CloneHero)),
+                                  std::ios::trunc);
+                ini << "preview_volume=7\nsp_cap=banana\n";
+            }
+            try {
+                hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::CloneHero),
+                                                GameMode::CloneHero);
+                FAIL("the Clone Hero settings file was not refused");
+            } catch (const hydra::app::SettingsFileError& e) {
+                expected_reason = hydra::app::plain_error_detail(e);
+            }
+            // The file named is Clone Hero's own, the side the startup could
+            // not scan.
+            expected_problem = hydra::app::ini_file_tool_text(
+                hydra::app::settings_file_name(GameMode::CloneHero), std::runtime_error(expected_reason));
+        }
         hydra::ui::remember_game_mode(GameMode::StageTour);
         hydra::app::set_game_mode(GameMode::CloneHero);
 
@@ -950,6 +986,12 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         CHECK(app.other_library_scan()->reason == expected_reason);
         CHECK_FALSE(app.other_library_scan()->result.has_value());
         CHECK(app.can_switch_mode());
+        // A failure fails loudly, on the status line's problem; no library
+        // on that side shows nothing.
+        CHECK(app.status_is_problem == !expected_problem.empty());
+        if (!expected_problem.empty()) CHECK(app.status_message == expected_problem);
+        // The open library's own settings stay as they loaded.
+        CHECK(app.settings_error.empty());
     }
 }
 
