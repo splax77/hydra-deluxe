@@ -42,6 +42,30 @@ struct SortSpec {
 // Clear filters resets to it.
 inline constexpr int kEveryRowChoice = 0;
 
+// The choice a report window's filter dropdown has picked: a place in its
+// view's choice list. A new one is the every-row choice (kEveryRowChoice),
+// so a window starts on it and resets to it with every_row(). A plain
+// number never turns into one; only at() makes one from an index, which
+// the dropdown hands back (report_frame::dropdown in ui/report_window.h).
+class FilterChoice {
+public:
+    constexpr FilterChoice() = default;
+
+    // The choice that keeps every row.
+    static constexpr FilterChoice every_row() { return FilterChoice(); }
+
+    // The choice at `index` in the window's choice list.
+    static constexpr FilterChoice at(size_t index) { return FilterChoice(index); }
+
+    // Where the choice sits in the window's choice list.
+    constexpr size_t index() const { return index_; }
+
+private:
+    constexpr explicit FilterChoice(size_t index) : index_(index) {}
+
+    size_t index_ = static_cast<size_t>(kEveryRowChoice);
+};
+
 // How many sort keys a report table may hold (D103 item 1: Shift+click adds
 // a second key). TableView::set_sort and the window's header_sort read it.
 inline constexpr size_t kMaxSortKeys = 2;
