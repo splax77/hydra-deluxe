@@ -4,18 +4,16 @@
 
 #include "doctest.h"
 
-#include <atomic>
 #include <memory>
 #include <optional>
 
 #include "doors/background_jobs_door.h"
-#include "scoped_hook.h"
+#include "held_scan.h"
 #include "scratch_paths.h"
 #include "scratch_settings.h"
 #include "store/record_store.h"
 #include "ui/app_state.h"
 #include "ui/background_jobs.h"
-#include "ui/library_jobs.h"
 #include "wait_util.h"
 
 using hydra::store::RecordStore;
@@ -25,23 +23,6 @@ using hydra::ui::BackgroundJobsTestDoor;
 using hydra::ui::JobKind;
 using hydra::ui::ScanProgress;
 using testwait::wait_until;
-
-namespace {
-
-// Holds every scan built while it lives at its start, before it reads
-// anything, until release(). Declare it after the AppState: its destructor
-// lets a held scan go, and the app's destructor joins it.
-struct HeldScan {
-    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
-    const ScopedHook seam{hydra::ui::set_scan_hold_for_test, [open = open] {
-                              wait_until([&open] { return open->load(); },
-                                         "the test to let the scan go on");
-                          }};
-    ~HeldScan() { release(); }
-    void release() { open->store(true); }
-};
-
-}  // namespace
 
 // The scan's slot through one life: AppState starts the scan, the job runs,
 // ends, and AppState collects it on its next library tick
