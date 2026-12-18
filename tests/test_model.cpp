@@ -30,6 +30,7 @@
 #include "corpus_default_cfg.h"
 #include "corpus_util.h"
 #include "doors/activation_door.h"
+#include "doors/path_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/graph.h"
@@ -1048,7 +1049,8 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
         CAPTURE(cp.chart);
         CAPTURE(p.pathstring());
         const size_t own = p.activations.size();
-        const size_t tail = p.variant_tail.size();
+        const std::vector<Activation>& shared = PathTestDoor::variant_tail(p);
+        const size_t tail = shared.size();
         if (own > 0 && tail > 0) ++both_sides;
 
         const ActivationWalk walk = p.walk_activations();
@@ -1059,7 +1061,7 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
         // In place: each element is the very object in the path, not a copy.
         std::vector<const Activation*> expected;
         for (const Activation& a : p.activations) expected.push_back(&a);
-        for (const Activation& a : p.variant_tail) expected.push_back(&a);
+        for (const Activation& a : shared) expected.push_back(&a);
         for (size_t i = 0; i < expected.size(); ++i) CHECK(&walk[i] == expected[i]);
         if (!walk.empty()) {
             CHECK(&walk.front() == expected.front());

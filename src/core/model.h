@@ -1231,9 +1231,7 @@ struct Path {
     int64_t base_unpaid = 0;
 
     std::vector<Path> variants;
-    int tied_count = 1;
     std::optional<int> var_point;
-    std::vector<Activation> variant_tail;
 
     // _activations then _variant_tail, as all_activations() yields.
     std::vector<Activation> all_activations() const;
@@ -1248,9 +1246,12 @@ struct Path {
     // HydraRecord::multsqueezes), the verbose activations, the score.
     std::string pathstring_verbose(const std::vector<MultSqueeze>& multsqueezes) const;
 
-    int tied_pathcount() const { return tied_count; }
     int recount_tied_paths();
     void prepare_variants();
+    // Turns a tied variant into a path of its own: its whole walk becomes its
+    // own activations, and its link to the parent's walk (the shared tail and
+    // var_point) is cleared.
+    void make_standalone();
 
     // The hardest Activation::difficulty() on the path. Empty when no
     // activation needs timing, and for a path with no activations.
@@ -1280,6 +1281,18 @@ struct Path {
     // instead of dividing by zero. A caller that knows the song's game passes
     // it; Clone Hero's table is the default, as for path_stars.
     double avg_mult(const GameRules& game = kCloneHeroRules) const;
+
+private:
+    // The one other place that reads these two: tests/doors/path_door.h.
+    friend struct PathTestDoor;
+
+    // This path and every tied variant under it, as recount_tied_paths last
+    // counted them.
+    int tied_count = 1;
+    // The parent's activations from var_point on, which a tied variant shares:
+    // prepare_variants fills it, make_standalone clears it, walk_activations
+    // reads it.
+    std::vector<Activation> variant_tail;
 };
 
 // The score `game`'s average multiplier divides by the base score: the whole

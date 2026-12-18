@@ -27,6 +27,7 @@
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
 #include "core/model.h"
+#include "doors/path_door.h"
 #include "doors/sp_end_step_door.h"
 #include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
@@ -132,7 +133,7 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
 inline uint64_t path_hash(uint64_t h, const Path& p) {
     auto v = [&](const auto& x) { h = fnv(h, &x, sizeof x); };
     h = fnv_list(h, p.activations, activation_hash);
-    h = fnv_list(h, p.variant_tail, activation_hash);
+    h = fnv_list(h, PathTestDoor::variant_tail(p), activation_hash);
     v(p.notecount);
     h = fnv_list(h, p.trailing_bank_ticks,
                  [](uint64_t g, const int64_t& t) { return fnv(g, &t, sizeof t); });
@@ -142,7 +143,7 @@ inline uint64_t path_hash(uint64_t h, const Path& p) {
     v(p.score_solo);
     v(p.score_accents);
     v(p.score_ghosts);
-    v(p.tied_count);
+    v(PathTestDoor::tied_count(p));
     h = fnv_opt(h, p.var_point);
     return fnv_list(h, p.variants, path_hash);
 }

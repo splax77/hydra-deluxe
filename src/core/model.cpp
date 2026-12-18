@@ -773,6 +773,12 @@ void Path::prepare_variants() {
     }
 }
 
+void Path::make_standalone() {
+    activations = all_activations();
+    variant_tail.clear();
+    var_point.reset();
+}
+
 std::optional<double> Path::difficulty() const {
     std::optional<double> best;
     for (const Activation& act : walk_activations()) {

@@ -22,6 +22,7 @@
 #include "corpus_util.h"
 #include "core/model.h"
 #include "core/replay.h"
+#include "doors/path_door.h"
 #include "fast_tempo_charts.h"
 #include "parse/song.h"
 #include "pathbuilder/pb_coach.h"
@@ -198,13 +199,13 @@ void check_kept_from(const std::vector<Path>& raw, const std::vector<Path>& kept
         const Path& k = kept[i];
         CAPTURE(k.pathstring());
         Path recounted = k;
-        CHECK(recounted.recount_tied_paths() == k.tied_pathcount());
+        CHECK(recounted.recount_tied_paths() == PathTestDoor::tied_count(k));
         if (!promoted[i]) {
             kept_roots.push_back(path_key(k));
             continue;
         }
         CHECK_FALSE(k.var_point.has_value());
-        CHECK(k.variant_tail.empty());
+        CHECK(PathTestDoor::variant_tail(k).empty());
     }
     CHECK(kept_roots == raw_roots);
 }

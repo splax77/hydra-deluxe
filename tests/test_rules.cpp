@@ -31,6 +31,7 @@
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file
+#include "doors/path_door.h"
 #include "parse/song.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -579,9 +580,9 @@ TEST_CASE("rules: max_tied_paths is one count per score, inside paths first") {
     REQUIRE(one.best_path().totalscore() == top);
     int at_top = 0;
     for (const Path& p : one.paths)
-        if (p.totalscore() == top) at_top += p.tied_pathcount();
+        if (p.totalscore() == top) at_top += PathTestDoor::tied_count(p);
     CHECK(at_top == 1);
-    CHECK(one.best_path().tied_pathcount() == 1);
+    CHECK(PathTestDoor::tied_count(one.best_path()) == 1);
     CHECK_FALSE(over_limit(one, one.best_path()));
 }
 
@@ -684,7 +685,7 @@ TEST_CASE("rules: the engine's tied count matches the recount") {
         CHECK_NOTHROW(paths = run_search(graph, EngineOptions{}), searched = true);
         if (!searched) continue;
         CHECK_FALSE(paths.empty());
-        for (const Path& p : paths) CHECK(p.tied_pathcount() >= 1);
+        for (const Path& p : paths) CHECK(PathTestDoor::tied_count(p) >= 1);
         if (++charts == kSample) break;
     }
     CHECK(skipped == 0);
