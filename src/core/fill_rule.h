@@ -8,6 +8,8 @@
 #include <optional>
 #include <string_view>
 
+#include "core/strutil.h"  // parse_bool
+
 namespace hydra {
 
 // Which Clone Hero version's rules a run follows: the fill rule, and the
@@ -20,9 +22,9 @@ enum class FillDeadlineRule { Ch11, Ch10 };
 // The fill version a settings file's 0/1 value names: "1" is Clone Hero 1.0,
 // "0" is 1.1. Any other text names neither, and the caller refuses the line.
 inline std::optional<FillDeadlineRule> fill_rule_from_text(std::string_view text) {
-    if (text == "1") return FillDeadlineRule::Ch10;
-    if (text == "0") return FillDeadlineRule::Ch11;
-    return std::nullopt;
+    const std::optional<bool> on = parse_bool(text);
+    if (!on) return std::nullopt;
+    return *on ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;
 }
 
 // fill_rule_from_text read backwards: the 0/1 text a settings file holds for
