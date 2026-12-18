@@ -679,6 +679,7 @@ target_link_libraries(hydra_uibase PRIVATE ole32 hydra_image hydra_warnings)
 add_library(hydra_ui STATIC
     src/ui/app_shell.cpp
     src/ui/app_state.cpp
+    src/ui/background_jobs.cpp
     src/ui/details_panel.cpp
     src/ui/dm_jobs.cpp
     src/ui/dynamics_tab.cpp
