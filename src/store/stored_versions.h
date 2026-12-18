@@ -125,24 +125,9 @@ inline std::vector<std::string> accepted_results_stamps(const StoreResults& resu
     });
 }
 
-// ---- Scanned chart facts (the charts table) --------------------------------
-
-// How a scan reads a chart's identity and names. BUMP IT (add 1) whenever any
-// of these changes what an unchanged file reads as: hash_chart_file (the song
-// id rule, song_id_read in app/analysis.cpp), sig_of (the size and mtime fingerprint
-// the rescan cache is keyed on), and the song.ini, .sng and .srb metadata
-// readers (names, stated length and delay), and which song.ini facts a row
-// keeps (the two drum keys and the song.ini's path). The sig only says a file
-// is unchanged; this stamp says the rows
-// read from it still hold what this build would read. Stored once per file,
-// as the meta row chart_meta_version. A stale or missing stamp drops the
-// whole rescan cache, so the next scan reads every chart once (D51 call 12).
-inline constexpr StampRule<int, 1> kChartMetaStamp{7, {7}};
-
 // A build always reads back what it writes.
 static_assert(kResultsStamp.is_current(kResultsStamp.written));
 static_assert(kStageTourResultsStamp.is_current(kStageTourResultsStamp.written));
-static_assert(kChartMetaStamp.is_current(kChartMetaStamp.written));
 
 }  // namespace hydra::store
 

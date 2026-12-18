@@ -117,7 +117,6 @@ std::optional<StoreOpenResult> BackgroundJobs::take_store_open() {
     r.store = job->take_store();
     r.library = job->take_library();
     r.startup_notice = job->startup_notice();
-    r.rescan_needed = job->rescan_needed();
     r.library_problem = job->library_problem();
     return out;
 }

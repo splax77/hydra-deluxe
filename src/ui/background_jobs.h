@@ -48,8 +48,8 @@ enum class JobKind {
 };
 
 // A finished open of the library file (StoreOpenJob). The store, the
-// library, the notice, rescan_needed and the library problem are filled only
-// when `ok`; `failure` only when not.
+// library, the notice and the library problem are filled only when `ok`;
+// `failure` only when not.
 struct StoreOpenResult {
     bool ok = false;
     app::GameMode mode{};
@@ -57,7 +57,6 @@ struct StoreOpenResult {
     std::unique_ptr<store::RecordStore> store;
     LibraryModel library;
     std::string startup_notice;
-    bool rescan_needed = false;
     std::string library_problem;
 };
 

@@ -249,15 +249,6 @@ void StoreOpenJob::run() {
                 [this](Step step, uint64_t rows_done, uint64_t rows_total) {
                     return report(step, rows_done, rows_total);
                 });
-            // A read that fails here is the status line's problem, as a failed
-            // library read is; the app still opens.
-            if (library_problem_.empty()) {
-                try {
-                    rescan_needed_ = store_->chart_library_out_of_date();
-                } catch (const std::exception& e) {
-                    library_problem_ = app::plain_error(e);
-                }
-            }
             if (library_problem_.empty()) library_problem_ = fill_problem;
             return true;
         } catch (...) {

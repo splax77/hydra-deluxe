@@ -510,25 +510,25 @@ struct ChartLibraryEntry {
     std::string notespath;
     std::string rootfolder;
     store::ChartFingerprint sig;
-    // Empty for a chart that names no album, and for a row an older scan
-    // wrote; a stale stamp drops those from the rescan cache (kChartMetaStamp).
+    // Empty for a chart that names no album, and for a row from a file that
+    // gained the album column on open (RecordStore::add_album_column).
     std::string album;
-    // Empty for a row an older scan wrote, before the scan read timing
-    // (list_chart_library says which rows those are). Whoever needs it then
-    // reads it from the chart's files (app::chart_timing_meta).
+    // Set on every row the store reads back, as the scan wrote it. Empty only
+    // on an entry nobody scanned; whoever needs it then reads it from the
+    // chart's files (app::chart_timing_meta).
     std::optional<ChartTimingMeta> timing;
     // What the scan read from a folder chart's song.ini: its two drum keys
     // (chart_drum_keys in parse/song.h reads them) and the song.ini's own
     // path. Both empty for a .sng or .srb chart, which has no song.ini, and
-    // for a row an older scan wrote, as `timing` is.
+    // for a row from a file that gained these columns on open
+    // (RecordStore::add_song_ini_columns).
     std::optional<ChartDrumKeys> drum_keys;
     std::string ini_path;
 };
 
 // What a rescan can reuse for a chart whose files are unchanged: the stored
 // entry, keyed by notespath, valid while `sig` still matches what the walk
-// sees on disk. Only rows the current readers stamped are listed, so every
-// entry's timing is set (chart_library_cache).
+// sees on disk. Every entry's timing is set (chart_library_cache).
 using ChartLibraryCache = std::unordered_map<std::string, ChartLibraryEntry>;
 
 // The most charts one save group holds: the user's choice (D86 addendum). A
@@ -629,8 +629,7 @@ void step_done(sqlite3_stmt* s, const std::string& what);
 void bind_text(sqlite3_stmt* s, int i, const std::string& v);
 void bind_blob(sqlite3_stmt* s, int i, const std::vector<uint8_t>& v);
 std::string library_entry_select();
-std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing_read,
-                                                    const RowsReadFn& on_row = {});
+std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, const RowsReadFn& on_row = {});
 std::string path_row_columns(const char* a);
 std::optional<PathRow> read_path_row(sqlite3_stmt* s, int idx, int rank);
 
@@ -1049,19 +1048,19 @@ public:
     void reidentify_chart(const std::string& notespath, const store::ChartHash& new_md5,
                           const store::ChartFingerprint& new_sig);
 
-    // The previous scan's rows as a rescan cache (empty on a fresh db, or one
-    // whose kChartMetaStamp is missing or not current). Read this BEFORE
-    // rebuild_chart_library replaces the table.
+    // The previous scan's rows as a rescan cache (empty on a fresh db). A row
+    // with no fingerprint is left out (store::sig_can_show_unchanged), as is
+    // every row of a file whose charts table gained columns on open
+    // (forget_scanned_fingerprints). Read this BEFORE rebuild_chart_library
+    // replaces the table.
     ChartLibraryCache chart_library_cache();
 
     // The whole library, in `order` (LibraryOrder). A negative limit means no
     // limit (SQLite's LIMIT convention). Searching is the library view's
-    // (query_matches in app/library_query.h), not SQL's. Each entry's timing,
-    // drum keys and song.ini path are set only when the table's
-    // kChartMetaStamp is current, the stamp the scan that read them wrote;
-    // rows an older scan wrote carry none. `on_row`,
-    // when set, is told each row as it is read (RowsReadFn); empty for a
-    // caller with nothing to show.
+    // (query_matches in app/library_query.h), not SQL's. Each entry is read
+    // whole, as the scan that wrote it left it (read_library_entries).
+    // `on_row`, when set, is told each row as it is read (RowsReadFn); empty
+    // for a caller with nothing to show.
     //
     // The whole library unsorted (offset 0, no limit) from a file reads on
     // kLibraryOpenThreads threads, one read-only connection each
@@ -1078,11 +1077,6 @@ public:
     void fail_chart_list_reader_open_for_test(int nth) {
         fail_chart_list_reader_open_for_test_ = nth;
     }
-    // Whether the library's rows came from a scan whose readers are no longer
-    // current, so a new scan would read something the last one did not.
-    // kChartMetaStamp owns which stamps count as current. An empty library is
-    // never out of date.
-    bool chart_library_out_of_date();
     // The library's rows for one chart, one per copy the scan listed, read
     // the way list_chart_library reads them, in LibraryOrder::ByName. A click
     // on a library row picks its copy from these (ui::AppState::select), and
@@ -1111,8 +1105,7 @@ private:
 
     // Replaces the whole library with `items`: a scan always fully
     // supersedes the previous one. All or nothing: a failure keeps the
-    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
-    // same transaction it deletes the results of every chart the library no
+    // previous scan's rows. In the same transaction it deletes the results of every chart the library no
     // longer lists (D87 item 4; purge_charts_not_in_library).
     // Owner: app::save_scan_as_library.
     void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
@@ -1200,7 +1193,6 @@ private:
     // connection stays open while the others first read the file.
     std::vector<ChartLibraryEntry> read_chart_library_on_threads(const std::string& path,
                                                                  int64_t max_rowid, size_t shares,
-                                                                 bool timing_read,
                                                                  const RowsReadFn& on_row);
     // What fail_chart_list_reader_open_for_test set; 0 when nothing is forced.
     int fail_chart_list_reader_open_for_test_ = 0;
@@ -1252,17 +1244,25 @@ private:
     void add_failure_columns();
     // Gives the charts table its album column when it lacks one
     // (charts_table_lacks_album), in one transaction; every row it holds
-    // reads an empty album until the next scan rewrites it. A failure throws
-    // KindedError(DatabaseUpgrade) with the file as it was. Only the scan's
-    // stamp moves for the album (kChartMetaStamp); the results stamp does not.
+    // reads an empty album until the next scan rewrites it. Those rows were
+    // never scanned for an album, so the same transaction forgets their
+    // fingerprints (forget_scanned_fingerprints). A failure throws
+    // KindedError(DatabaseUpgrade) with the file as it was. The results stamp
+    // does not move.
     void add_album_column();
     // Gives the charts table its kSongIniColumnList columns when it lacks
     // them (charts_table_lacks_song_ini), in one transaction; every row it
     // holds reads no drum keys and no song.ini path until the next scan
-    // rewrites it. A failure throws KindedError(DatabaseUpgrade) with the
-    // file as it was. Only the scan's stamp moves for these columns
-    // (kChartMetaStamp); the results stamp does not.
+    // rewrites it. Those rows were never scanned for these columns, so the
+    // same transaction forgets their fingerprints
+    // (forget_scanned_fingerprints). A failure throws
+    // KindedError(DatabaseUpgrade) with the file as it was. The results stamp
+    // does not move.
     void add_song_ini_columns();
+    // Empties every charts row's fingerprint, so the next scan's rescan cache
+    // holds none of them and that scan reads every chart once. The caller
+    // holds the lock and an open transaction.
+    void forget_scanned_fingerprints();
     // Gives the profiles table its early-fill window column when it lacks one
     // (profiles_table_lacks_early_fill), with the column in the table's
     // UNIQUE key too, so two profiles that differ only in the window never
@@ -1348,10 +1348,6 @@ private:
     void purge_charts_not_in_library(const char* caller);
     std::optional<std::string> meta_get(const std::string& key);
     void meta_set(const std::string& key, const std::string& value);
-    // Whether the charts table's rows were read by this build's readers: its
-    // stored kChartMetaStamp is current. The rescan cache and the library
-    // listing's timing both ask it. Call under the lock.
-    bool chart_meta_current();
 };
 
 }  // namespace hydra::store

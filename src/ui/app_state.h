@@ -477,7 +477,7 @@ public:
     // here.
     const std::string& startup_notice() const { return startup_notice_; }
     // The box has closed: forgets the sentence and asks for the open's scan
-    // (request_rescan_on_open), marked as an out-of-date library's is
+    // (request_rescan_on_open), marked as an older Hydra's file's
     // (scan_for_older_version), so the scan starts after the box.
     // Does nothing when no sentence is waiting.
     void startup_notice_closed();
@@ -1054,8 +1054,7 @@ public:
     // (collect_scan) or refused (start_scan).
     bool scan_started_by_open = false;
     // True with scan_started_by_open when an older version of Hydra is why
-    // the library needs that scan: its scan is out of date
-    // (StoreOpenJob::rescan_needed), or the file was set aside
+    // the library needs that scan: the open set its file aside
     // (startup_notice_closed). Such a scan's refusal is worded for
     // app::ScanAsker::Open. Cleared with scan_started_by_open.
     bool scan_for_older_version = false;

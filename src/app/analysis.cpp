@@ -180,9 +180,7 @@ struct PendingChart {
 };
 
 // The rescan cache's key: sizes and mtimes, so an unchanged file is not read
-// again. It only says the file is unchanged. Whether the rows read from it
-// still hold what this build's hash and name readers would read is the
-// stored kChartMetaStamp's answer (store/stored_versions.h), not this one's.
+// again, and its stored row is kept as the scan that read it wrote it.
 store::ChartFingerprint sig_of(const DirEntry& notes, const DirEntry* ini) {
     std::string sig = std::to_string(notes.size) + ":" + std::to_string(notes.mtime);
     if (ini) sig += ":" + std::to_string(ini->size) + ":" + std::to_string(ini->mtime);

@@ -205,7 +205,7 @@ void AppState::take_opened_store(StoreOpenResult& opened) {
     // for its scan when its box closes (startup_notice_closed), so it never
     // asks here too.
     const bool startup_open = std::exchange(startup_open_pending_, false);
-    if (startup_open && startup_notice_.empty()) request_rescan_on_open(opened.rescan_needed);
+    if (startup_open && startup_notice_.empty()) request_rescan_on_open(/*older_version=*/false);
     // The library read failed after the store opened: the same problem line
     // a failed reload shows, over an empty library. Set after the scan's ask,
     // so a missing chart folder's line does not replace it.
@@ -246,7 +246,7 @@ void AppState::startup_notice_closed() {
     startup_notice_.clear();
     // The fresh library is empty; the chart folders came from the ini, so
     // the scan finds the same songs. An older Hydra made the file set aside,
-    // so this scan asks as an out-of-date library's does (D268).
+    // so this scan's refusal is worded for that (D268).
     request_rescan_on_open(/*older_version=*/true);
 }
 
