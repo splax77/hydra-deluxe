@@ -1186,19 +1186,34 @@ const HydraRecord& fixture_chart_at(int cap, int window_ms) {
     return corpus::analyzed(chart, fixture_search(cap, window_ms));
 }
 
-// A file at `path` this build wrote, with two real records under two
-// profiles (4 and 8 bars, both at the default window), its profiles table
-// then put back to the layout before the early-fill window.
-void seed_without_early_fill(const std::string& path) {
+// The profile save_two_records files chart "b" under: 8 bars, default lens.
+Profile second_record_profile() { return ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}); }
+
+// Writes a fresh file at `path` with two real records under two profiles:
+// chart "a" under at4() and chart "b" under second_record_profile(), both at
+// the default window. The store is closed when this returns, so a case can
+// put the file's profiles table back to an older layout.
+void save_two_records(const std::string& path) {
     remove_db(path);
     const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
-    {
-        RecordStore seed = RecordStoreTestDoor::open(path);
-        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record(ChartHash::from_digest_hex("b"),
-                                 ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}),
-                                 fixture_chart_at(8, window)));
-    }
+    RecordStore seed = RecordStoreTestDoor::open(path);
+    seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
+    seed.save(prepare_record(ChartHash::from_digest_hex("b"), second_record_profile(),
+                             fixture_chart_at(8, window)));
+}
+
+// Checks that both records save_two_records wrote read Ready from `store`,
+// each under the profile it was saved under.
+void check_two_records_ready(RecordStore& store) {
+    CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), second_record_profile()).status ==
+          RecordStatus::Ready);
+}
+
+// save_two_records' file, its profiles table then put back to the layout
+// before the early-fill window.
+void seed_without_early_fill(const std::string& path) {
+    save_two_records(path);
     drop_early_fill_column(path);
 }
 
@@ -1263,11 +1278,7 @@ TEST_CASE("a file whose profiles table lacks the early-fill window opens and gai
     {
         RecordStore store = RecordStoreTestDoor::open(path);
         // Both records read as they did, each under its own profile.
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"),
-                               ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}))
-                  .status ==
-              RecordStatus::Ready);
+        check_two_records_ready(store);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(profiles_have_early_fill(path));
@@ -1311,15 +1322,7 @@ void drop_speed_column(const std::string& path) {
 TEST_CASE("a file whose profiles table lacks the song speed opens, gains it, and reads every old "
           "row at 100") {
     const std::string path = testtemp::temp_path("lacks_speed_column", ".db");
-    remove_db(path);
-    const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
-    {
-        RecordStore seed = RecordStoreTestDoor::open(path);
-        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record(ChartHash::from_digest_hex("b"),
-                                 ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}),
-                                 fixture_chart_at(8, window)));
-    }
+    save_two_records(path);
     drop_speed_column(path);
     REQUIRE(classify_library_file(path) == LibraryFileKind::LacksSpeedColumn);
     const std::string before = older_profile_columns(path);
@@ -1327,11 +1330,7 @@ TEST_CASE("a file whose profiles table lacks the song speed opens, gains it, and
     {
         RecordStore store = RecordStoreTestDoor::open(path);
         // Both records read as they did, each under its own profile at 100.
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"),
-                               ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}))
-                  .status ==
-              RecordStatus::Ready);
+        check_two_records_ready(store);
         // At another speed the chart has no result.
         Profile at150 = at4();
         LensTestDoor::speed_percent(ProfileTestDoor::lens(at150)) = 150;
@@ -1408,19 +1407,10 @@ void drop_safe_paths_column(const std::string& path, bool keep_key = true) {
     exec_on_file(path, sql.c_str());
 }
 
-// A file at `path` this build wrote, with two real records under two
-// profiles (4 and 8 bars, both with Safe paths off), its profiles table then
-// put back to the layout before Safe paths.
+// save_two_records' file (both profiles with Safe paths off), its profiles
+// table then put back to the layout before Safe paths.
 void seed_without_safe_paths(const std::string& path, bool keep_key = true) {
-    remove_db(path);
-    const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
-    {
-        RecordStore seed = RecordStoreTestDoor::open(path);
-        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record(ChartHash::from_digest_hex("b"),
-                                 ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}),
-                                 fixture_chart_at(8, window)));
-    }
+    save_two_records(path);
     drop_safe_paths_column(path, keep_key);
 }
 
@@ -1437,16 +1427,12 @@ TEST_CASE("a file whose profiles table lacks Safe paths opens, gains it, and fil
         RecordStore store = RecordStoreTestDoor::open(path);
         // With the option off, a lookup finds both old records, each under
         // its own profile.
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"),
-                               ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}))
-                  .status ==
-              RecordStatus::Ready);
+        check_two_records_ready(store);
         // With it on, a lookup finds neither.
         Profile a_safe = at4();
         LensTestDoor::safe_paths(ProfileTestDoor::lens(a_safe)) = 1;
         CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), a_safe).status == RecordStatus::NotAnalyzed);
-        Profile b_safe = ProfileTestDoor::make("mode", CapQuery::at(8), Lens{});
+        Profile b_safe = second_record_profile();
         LensTestDoor::safe_paths(ProfileTestDoor::lens(b_safe)) = 1;
         CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), b_safe).status == RecordStatus::NotAnalyzed);
     }

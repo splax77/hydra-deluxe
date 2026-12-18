@@ -517,6 +517,7 @@ add_library(hydra_app STATIC
     src/app/game_flag.h
     src/app/ini_errors.h
     src/app/job_base.h
+    src/app/parked_jobs.h
     src/app/preview_clock.h
     src/app/report_export.h
     src/app/time_left.h

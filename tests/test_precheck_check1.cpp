@@ -492,15 +492,15 @@ TEST_CASE("precheck declarations: named_places still finds no place on a declare
 TEST_CASE("precheck named places: an operator overload is a place, named as written") {
     const std::string text =
         "struct Opts {\n"                                                 // 1
-        "    int pro = 0;\n"                                              // 2
+        "    int num = 0;\n"                                              // 2
         "    friend bool operator==(const Opts& a, const Opts& b) {\n"    // 3
-        "        return a.pro == b.pro;\n"                                // 4
+        "        return a.num == b.num;\n"                                // 4
         "    }\n"                                                         // 5
         "    int operator()(int x) const {\n"                             // 6
-        "        return x + pro;\n"                                       // 7
+        "        return x + num;\n"                                       // 7
         "    }\n"                                                         // 8
         "    explicit operator bool() const {\n"                          // 9
-        "        return pro != 0;\n"                                      // 10
+        "        return num != 0;\n"                                      // 10
         "    }\n"                                                         // 11
         "    bool operator<(const Opts& o) const;\n"                      // 12
         "};\n";
