@@ -54,7 +54,7 @@ namespace {
 
 // The fixture's profile with the lens Settings::lens files `mode` under, and
 // nothing else changed.
-Profile profile_under(DepthMode mode) {
+Profile profile_with_mode(DepthMode mode) {
     Settings s;
     s.depth_mode = mode;
     Profile profile = at4();
@@ -108,7 +108,7 @@ TEST_CASE("the store writes points as 1 and scores as 0 in the depth_mode column
         std::remove(path.c_str());
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(c.mode), record_under_mode(c.mode)));
+            store.save(prepare_record("h", profile_with_mode(c.mode), record_under_mode(c.mode)));
         }
         CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM profiles") == 1);
         CHECK(scalar_on_file(path, "SELECT depth_mode FROM profiles") == c.column);
@@ -132,13 +132,13 @@ TEST_CASE("the store reads 1 in the depth_mode column as points and 0 as scores"
         const DepthMode saved_under = other_mode(c.mode);
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(saved_under), record_under_mode(saved_under)));
+            store.save(prepare_record("h", profile_with_mode(saved_under), record_under_mode(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
             RecordStore reopened(path);
-            CHECK(reopened.lookup_one("h", profile_under(c.mode)).status == RecordStatus::Ready);
-            CHECK(reopened.lookup_one("h", profile_under(saved_under)).status ==
+            CHECK(reopened.lookup_one("h", profile_with_mode(c.mode)).status == RecordStatus::Ready);
+            CHECK(reopened.lookup_one("h", profile_with_mode(saved_under)).status ==
                   RecordStatus::NotAnalyzed);
         }
         std::remove(path.c_str());
