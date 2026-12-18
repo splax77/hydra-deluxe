@@ -20,7 +20,6 @@
 #include "pathbuilder/pb_menu.h"
 #include "pathbuilder/pb_open.h"
 #include "pathbuilder/pb_text.h"
-#include "search/graph.h"  // fill_rule_for
 #include "ui/fonts.h"  // rem
 #include "ui/list_scroll.h"  // scroll_block_into_view
 #include "ui/preview_controller.h"
@@ -426,7 +425,7 @@ bool PbApp::open_preview(const OpenChart& chart, const Path* shown) {
     // A Stage Tour song has no chart file: the Preview reads it from the install
     // the builder opened it from (empty for a chart file).
     preview_->set_stage_tour_finder(state.stage_tour_finder());
-    preview_->open(chart.entry, s.reading(), fill_rule_for(s.legacy_fills), shown, overlay_key_,
+    preview_->open(chart.entry, s.reading(), s.fill_rule, shown, overlay_key_,
                    s.sp_cap, s.rules);
     // Hydra's best path as faint outlines, when the player asks for it; the
     // controller does nothing when it already has this one.

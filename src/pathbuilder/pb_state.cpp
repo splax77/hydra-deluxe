@@ -52,7 +52,7 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
         [](const std::string& p) { return read_file_bytes(p); }, notespath);
     auto chart = std::make_unique<OpenChart>(
         app::resolve_preview_song(notespath, container, run.reading(), run.rules,
-                                  fill_rule_for(run.legacy_fills))
+                                  run.fill_rule)
             .song);
     OpenChart& c = *chart;
     c.chart_path = notespath;

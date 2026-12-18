@@ -1527,11 +1527,11 @@ void test_settings_change_holds_preview(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     check_preview_held_through(ctx, "1.0 rules and Note Shuffle", [&] {
-        IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
         IM_CHECK_NO_RET(!h.app->settings.view_noteshuffle);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##legacyfills");
-        IM_CHECK_NO_RET(h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##noteshuffle");
         IM_CHECK_NO_RET(h.app->settings.view_noteshuffle);

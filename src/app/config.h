@@ -18,9 +18,9 @@
 #include "app/analysis.h"
 #include "core/app_version.h"
 #include "core/error_kind.h"
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "core/game_rules.h"
 #include "core/rules.h"
-#include "search/graph.h"  // FillDeadlineRule
 #include "store/record_store.h"
 
 namespace hydra::app {
@@ -127,7 +127,7 @@ std::string legacy_fills_flag_error(GameMode game);
 // fill rule reads.
 bool without_early_fill(GameMode mode);
 
-// The two fill settings' keys in hydra_settings.ini: Settings::legacy_fills
+// The two fill settings' keys in hydra_settings.ini: Settings::fill_rule
 // and Settings::early_fill_window_ms. The key table in config.cpp and
 // kRetiredSettingsKeys both name them.
 inline constexpr char kLegacyFillsKey[] = "legacy_fills";
@@ -294,12 +294,12 @@ struct Settings {
     // The keys it replaced are in kRetiredSettingsKeys.
     int sp_cap = kCloneHeroSpCap;
 
-    // Spawn fills by Clone Hero 1.0's deadline instead of 1.1's (search/graph.h
-    // FillDeadlineRule). Off by default: 1.1 is the game people play now. Part
-    // of a result's key, like the SP cap. INI line: legacy_fills=0.
-    // A tool that takes its own kLegacyFillsFlag ignores it: see
-    // load_for_command_line. (The path report follows it, docs/adr/0010.)
-    bool legacy_fills = false;
+    // The fill version (FillDeadlineRule, core/fill_rule.h). 1.1 by default:
+    // it is the game people play now. Part of a result's key, like the SP cap.
+    // Its INI line is kLegacyFillsKey with fill_rule_text's value. A tool that
+    // takes its own kLegacyFillsFlag ignores it: see load_for_command_line.
+    // (The path report follows it, docs/adr/0010.)
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
 
     // The early-fill window in whole ms, on both sides of a fill's deadline
     // (the early-fill rule in core/model.h). Its default is
@@ -356,7 +356,7 @@ struct Settings {
     // the app's kLegacyFillsName setting. So a run means the same thing whatever
     // the app was left on. The tools with that flag reach it through
     // load_tool_settings.
-    static Settings load_for_command_line(bool legacy_fills_flag);
+    static Settings load_for_command_line(FillDeadlineRule run_rule);
     // False when the INI can't be written (the GUI surfaces this; the CLIs
     // never call save()).
     bool save() const;
@@ -488,13 +488,14 @@ struct Settings {
 };
 
 // How a command-line tool loads its settings: Settings::load_for_command_line
-// when the tool has a fill-rule flag of its own (`legacy_fills_flag`), else
+// when the tool has a fill-rule flag of its own (`run_rule`, the rule its
+// kLegacyFillsFlag names), else
 // Settings::load. On success it fills `out` and returns 0. A refused file
 // prints ini_file_tool_text (app/user_messages.h) on stderr and returns the
 // tool's exit code, before the tool opens anything (D270 call 4). It is the
 // settings file's twin of load_tool_rules (app/rules_file.h). The app does not
 // call this: it keeps running on the defaults instead (AppState::settings_error).
-int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag);
+int load_tool_settings(Settings& out, std::optional<FillDeadlineRule> run_rule);
 
 // The last release that started Safe paths off. Every save writes the
 // safe_paths line, so a file that release or an earlier one saved holds
@@ -532,7 +533,7 @@ inline constexpr const char* kResetToDefaultsLabel = "Reset to defaults";
 // window that reads short all print it.
 inline constexpr const char* kSafePathsName = "Safe paths";
 
-// The Settings::legacy_fills switch's name, as the panel row, the settings
+// The Settings::fill_rule switch's name, as the panel row, the settings
 // button's phrase and the leaderboard comparison's refusal all print it.
 inline constexpr const char* kLegacyFillsName = "1.0 rules";
 
@@ -540,7 +541,9 @@ inline constexpr const char* kLegacyFillsName = "1.0 rules";
 // belongs to and the key part it is filed under. Its default is the one
 // Settings::defaults holds for the open mode.
 struct AnalysisField {
-    std::variant<std::string Settings::*, bool Settings::*, int Settings::*> member;
+    std::variant<std::string Settings::*, bool Settings::*, int Settings::*,
+                 FillDeadlineRule Settings::*>
+        member;
     AnalysisSetting setting;
     KeyPart part;
 };
@@ -557,7 +560,7 @@ inline const std::array<AnalysisField, 13> kAnalysisFields{{
     {&Settings::view_bass2x, AnalysisSetting::Bass2x, KeyPart::ChartMode},
     {&Settings::view_noteshuffle, AnalysisSetting::NoteShuffle, KeyPart::ChartMode},
     {&Settings::sp_cap, AnalysisSetting::SpCap, KeyPart::Cap},
-    {&Settings::legacy_fills, AnalysisSetting::Fills, KeyPart::Lens},
+    {&Settings::fill_rule, AnalysisSetting::Fills, KeyPart::Lens},
     {&Settings::early_fill_window_ms, AnalysisSetting::EarlyFillWindow, KeyPart::Lens},
     {&Settings::speed_percent, AnalysisSetting::SongSpeed, KeyPart::Lens},
     {&Settings::depth_value, AnalysisSetting::ScoreRange, KeyPart::Lens},
