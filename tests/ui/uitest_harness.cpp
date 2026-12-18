@@ -604,7 +604,7 @@ std::string state_text(Harness& h) {
         const auto& r = a.library_row_at(i);
         // The status chip's word: "Analyzed", "Stale" or "Not analyzed".
         out.appendf("    row[%zu] \"%s\" - %s (%s) md5=%s status=%s\n", i, r.title.c_str(),
-                    r.artist.c_str(), r.charter.c_str(), r.entry.md5.c_str(),
+                    r.artist.c_str(), r.charter.c_str(), r.entry.md5.text().c_str(),
                     hydra::ui::status_label(r.status));
     }
     out.appendf("  selected=%s panel_open=%s viewed_record=%s paths=%zu\n",

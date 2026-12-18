@@ -30,6 +30,7 @@
 #include "imgui_internal.h"
 #include "parse/song.h"  // no_notes_message
 #include "render/overlay_layout.h"
+#include "store/chart_hash.h"
 #include "ui/app_state.h"
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
@@ -1188,7 +1189,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
         std::fclose(f);
     }
     h.app->selected->notespath = chart;
-    h.app->selected->md5 = "0123456789abcdef0123456789abcdef";
+    h.app->selected->md5 =
+        hydra::store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
     if (ctx->IsError()) return;
     ctx->Yield(3);
