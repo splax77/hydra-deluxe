@@ -78,6 +78,13 @@ const Activation& last_act(const std::vector<Path>& paths) {
     return paths.front().activations.back();
 }
 
+// Every SP end step the activation stores, first to last, as one list a
+// check can compare whole (Activation::sp_end_walk).
+std::vector<SpEndStep> stored_steps(const Activation& act) {
+    const SpEndStepWalk walk = act.sp_end_walk();
+    return std::vector<SpEndStep>(walk.begin(), walk.end());
+}
+
 // The tick `bars` SP bars after `from_tick` on the song's own measure count:
 // the SP end that much SP in force at `from_tick` gives. SongTiming::plusmeasure
 // and sp_bars_to_measures own the arithmetic.
@@ -426,7 +433,7 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
             const Activation& act = last_act(paths);
             CHECK(act.sp_meter() == kOverfillCap);
             CHECK(act.timecode.ticks() == kOverfillActTick);
-            CHECK(act.sp_end_steps == want);
+            CHECK(stored_steps(act) == want);
 
             // The clamp note is the last phrase whose step clamped, and each
             // step's end is anchored on the last clamp at or before it, or on
@@ -450,7 +457,7 @@ TEST_CASE("collected phrases: none when no phrase lands during the activation") 
     const std::vector<Path> paths = run_search(graph, EngineOptions{});
     const Activation& act = last_act(paths);
     CHECK(act.collected_phrase_ticks().empty());
-    CHECK_FALSE(act.sqout_tick.has_value());
+    CHECK_FALSE(act.squeezed_out_tick().has_value());
 }
 
 TEST_CASE("collected phrases: one phrase mid-activation is recorded") {
@@ -488,15 +495,17 @@ TEST_CASE("collected phrases: the corpus agrees with the squeezes and the SP end
                 bool took_sqout = false;
                 for (const SPSqueeze& sq : act.sqinouts)
                     if (sq.kind == SqueezeKind::SqOut) took_sqout = true;
-                // sqout_tick is set exactly when the activation squeezed out.
-                CHECK(act.sqout_tick.has_value() == took_sqout);
-                if (act.sqout_tick) ++sqouts_seen;
+                // The squeezed-out tick is set exactly when the activation
+                // squeezed out.
+                const std::optional<int64_t> sqout = act.squeezed_out_tick();
+                CHECK(sqout.has_value() == took_sqout);
+                if (sqout) ++sqouts_seen;
 
                 // A squeezed-out phrase, and anything after it, was never
                 // collected. (Ascending order from the activation is checked
                 // by "SP end history: every corpus activation is consistent".)
-                if (act.sqout_tick)
-                    for (int64_t t : act.collected_phrase_ticks()) CHECK(t < *act.sqout_tick);
+                if (sqout)
+                    for (int64_t t : act.collected_phrase_ticks()) CHECK(t < *sqout);
             }
         }
     }
@@ -519,7 +528,7 @@ TEST_CASE("SP end history: a late squeeze-in is a SqIn step on its phrase") {
     REQUIRE(!paths.empty());
     REQUIRE(paths.front().activations.size() == 1);
     const Activation& act = paths.front().activations.front();
-    CHECK((act.sp_end_steps == std::vector<SpEndStep>{
+    CHECK((stored_steps(act) == std::vector<SpEndStep>{
                {act_tick, old_end, SpEndKind::Activation},
                {sqin_phrase, new_end, SpEndKind::SqIn}}));
     REQUIRE(act.sqinouts.size() == 1);
@@ -551,7 +560,7 @@ TEST_CASE("SP end history: an early squeeze-in measures from the end before it")
         return false;
     });
     REQUIRE(act != nullptr);
-    CHECK((act->sp_end_steps == std::vector<SpEndStep>{
+    CHECK((stored_steps(*act) == std::vector<SpEndStep>{
                {act_tick, x, SpEndKind::Activation},
                {sqin_phrase, after_sqin, SpEndKind::SqIn},
                {collected_phrase, after_collect, SpEndKind::Collected}}));
@@ -584,11 +593,11 @@ TEST_CASE("SP end history: a squeeze-out measures from the deact node") {
     opts.target_act_ticks = std::vector<int64_t>{act_tick, second_fill};
     const std::vector<Path> paths = run_search(graph, opts);
     const Activation* act = test::find_act(
-        paths, [](const Activation& a) { return a.sqout_tick.has_value(); });
+        paths, [](const Activation& a) { return a.squeezed_out_tick().has_value(); });
     REQUIRE(act != nullptr);
     CHECK(act->timecode.ticks() == act_tick);
-    CHECK(act->sqout_tick == std::optional<int64_t>(sqout_phrase));
-    CHECK((act->sp_end_steps ==
+    CHECK(act->squeezed_out_tick() == std::optional<int64_t>(sqout_phrase));
+    CHECK((stored_steps(*act) ==
            std::vector<SpEndStep>{{act_tick, act_end, SpEndKind::Activation}}));
     size_t sqouts = 0;
     for (size_t i = 0; i < act->sqinouts.size(); ++i) {
@@ -742,12 +751,12 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
                     CHECK(i + 1 == act.sqinouts.size());  // always the last squeeze
                 }
                 CHECK(n <= 1);
-                CHECK(act.sqout_tick.has_value() == (n == 1));
-                if (n != 1 || !act.sqout_tick) continue;
+                CHECK(act.squeezed_out_tick().has_value() == (n == 1));
+                if (n != 1 || !act.squeezed_out_tick()) continue;
                 ++sqouts;
                 const BackendSqueeze* row = nullptr;
                 for (const BackendSqueeze& b : act.backends)
-                    if (b.timecode.ticks() == *act.sqout_tick) row = &b;
+                    if (b.timecode.ticks() == *act.squeezed_out_tick()) row = &b;
                 CHECK(row != nullptr);
                 if (row == nullptr) continue;
                 CHECK(row->has_offset());
@@ -782,11 +791,11 @@ TEST_CASE("SP end history: no activation squeezes a phrase it banked before it s
             CAPTURE(p.pathstring());
             ++acts;
             CHECK(act.timecode.ticks() == 2304);
-            CHECK_FALSE(act.sqout_tick.has_value());
+            CHECK_FALSE(act.squeezed_out_tick().has_value());
             CHECK(act.sqinouts.empty());
             // The history is never empty, and SP ends where the banked bars
             // put it.
-            CHECK((act.sp_end_steps ==
+            CHECK((stored_steps(act) ==
                    std::vector<SpEndStep>{{2304, 6912, SpEndKind::Activation}}));
             CHECK(act.deact_tick() == std::optional<int64_t>(6912));
         }
@@ -810,9 +819,9 @@ TEST_CASE("SP end history: a variant never takes a squeeze on a phrase it banked
         std::string windows;
         for (const Activation& act : p->walk_activations()) {
             CAPTURE(p->pathstring());
-            CHECK_FALSE(act.sp_end_steps.empty());
-            if (act.sp_end_steps.empty()) continue;
-            if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
+            CHECK_FALSE(act.sp_end_step_count() == 0);
+            if (act.sp_end_step_count() == 0) continue;
+            if (act.squeezed_out_tick()) CHECK(*act.squeezed_out_tick() > act.timecode.ticks());
             windows += std::to_string(act.timecode.ticks()) + ":" +
                        std::to_string(*act.deact_tick());
             for (const SPSqueeze& s : act.sqinouts)
@@ -849,16 +858,16 @@ TEST_CASE("SP end history: every corpus activation is consistent") {
                 CAPTURE(act.timecode.ticks());
                 ++acts;
                 // No fresh record leaves the history out.
-                CHECK_FALSE(act.sp_end_steps.empty());
-                if (act.sp_end_steps.empty()) continue;
-                CHECK(act.sp_end_steps.front().is_activation());
-                CHECK(act.sp_end_steps.front().tick == act.timecode.ticks());
+                CHECK_FALSE(act.sp_end_step_count() == 0);
+                if (act.sp_end_step_count() == 0) continue;
+                CHECK(act.sp_end_step(0).is_activation());
+                CHECK(act.sp_end_step(0).tick == act.timecode.ticks());
                 // A phrase at or before the activation chord was banked
                 // before SP started: no activation squeezes it out.
-                if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
-                for (size_t k = 1; k < act.sp_end_steps.size(); ++k) {
-                    const SpEndStep& prev = act.sp_end_steps[k - 1];
-                    const SpEndStep& st = act.sp_end_steps[k];
+                if (act.squeezed_out_tick()) CHECK(*act.squeezed_out_tick() > act.timecode.ticks());
+                for (size_t k = 1; k < act.sp_end_step_count(); ++k) {
+                    const SpEndStep& prev = act.sp_end_step(k - 1);
+                    const SpEndStep& st = act.sp_end_step(k);
                     CHECK_FALSE(st.is_activation());
                     CHECK(st.tick > prev.tick);
                 }
@@ -883,7 +892,7 @@ TEST_CASE("Bank: a squeezed-out bar arrives on the squeezed chord") {
     const std::vector<Path> paths = run_search(graph, opts);
     const Path* found = nullptr;
     for (const Path& p : paths)
-        if (!p.activations.empty() && p.activations.front().sqout_tick) found = &p;
+        if (!p.activations.empty() && p.activations.front().squeezed_out_tick()) found = &p;
     REQUIRE(found != nullptr);
     const Path& path = *found;
     REQUIRE(path.activations.size() == 2);
@@ -892,10 +901,11 @@ TEST_CASE("Bank: a squeezed-out bar arrives on the squeezed chord") {
     // squeeze-out), and its bar arrives on its own chord, then the phrase at
     // 14400. Both ticks are read off the record.
     const Activation& first = path.activations[0];
-    REQUIRE(first.sqout_tick.has_value());
+    REQUIRE(first.squeezed_out_tick().has_value());
     REQUIRE(first.deact_tick().has_value());
-    REQUIRE(*first.sqout_tick < *first.deact_tick());
-    CHECK((path.activations[1].bank_rise_ticks == std::vector<int64_t>{*first.sqout_tick, 14400}));
+    REQUIRE(*first.squeezed_out_tick() < *first.deact_tick());
+    CHECK((path.activations[1].bank_rise_ticks ==
+           std::vector<int64_t>{*first.squeezed_out_tick(), 14400}));
     CHECK(path.trailing_bank_ticks.empty());
 }
 
@@ -926,13 +936,13 @@ TEST_CASE("Bank: after every corpus squeeze-out the next bar is stored on the sq
                 const std::vector<int64_t>& stored =
                     i == acts.size() ? p->trailing_bank_ticks : acts[i].bank_rise_ticks;
                 CHECK(p->bank_arrivals(i) == stored);
-                if (i == 0 || !acts[i - 1].sqout_tick) continue;
+                if (i == 0 || !acts[i - 1].squeezed_out_tick()) continue;
                 const Activation& prev = acts[i - 1];
                 CAPTURE(prev.timecode.ticks());
                 const std::optional<int64_t> d = prev.deact_tick();
                 CHECK(d.has_value());
                 if (!d.has_value()) continue;
-                const int64_t chord = *prev.sqout_tick;
+                const int64_t chord = *prev.squeezed_out_tick();
                 CAPTURE(chord);
                 CAPTURE(*d);
                 if (core::after_sp_end(chord, *d)) ++late;

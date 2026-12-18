@@ -81,20 +81,20 @@ TEST_CASE("far-squeezes: corpus charts analyze, and some phrase sits past the sq
 
 TEST_CASE("far-squeezes: a squeeze-out for every phrase the window collected, measured from the end its step moved") {
     each_far_activation(kDefaultFarReachMs, [](const FarChart& c, const Activation& act, const FarActivation& fa) {
-        const std::vector<SpEndStep>& steps = act.sp_end_steps;
+        const size_t step_count = act.sp_end_step_count();
         std::vector<const FarPhrase*> outs;
         for (const FarPhrase& p : fa.phrases)
             if (p.kind == SqueezeKind::SqOut) outs.push_back(&p);
-        CHECK(outs.size() == (steps.empty() ? 0 : steps.size() - 1));
+        CHECK(outs.size() == (step_count == 0 ? 0 : step_count - 1));
         for (size_t k = 0; k < outs.size(); ++k) {
             const FarPhrase& p = *outs[k];
             INFO(c.path << " activation " << fa.number << " step " << k + 1);
             CHECK(p.step.has_value());
             if (!p.step.has_value()) continue;
             CHECK(*p.step == k + 1);
-            CHECK(p.phrase_tick == steps[k + 1].tick);
+            CHECK(p.phrase_tick == act.sp_end_step(k + 1).tick);
             CHECK(p.end_step == k);
-            CHECK(p.end_tick == steps[k].end_tick);
+            CHECK(p.end_tick == act.sp_end_step(k).end_tick);
             CHECK(p.anchor_tick == act.end_anchor_tick(k));
         }
     });
