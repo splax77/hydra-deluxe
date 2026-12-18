@@ -278,10 +278,16 @@ double steady_seconds() {
 void set_scan_hold_for_test(std::function<void()> hold) { g_scan_hold = std::move(hold); }
 
 ScanJob::ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store)
-    : rootfolders_(std::move(rootfolders)), store_(store), hold_(g_scan_hold) {}
+    : rootfolders_(std::move(rootfolders)), store_(&store), hold_(g_scan_hold) {}
 
 ScanJob::ScanJob(StageTourPlace songs, store::RecordStore& store)
-    : stage_tour_(std::move(songs)), store_(store), hold_(g_scan_hold) {}
+    : stage_tour_(std::move(songs)), store_(&store), hold_(g_scan_hold) {}
+
+ScanJob::ScanJob(std::vector<std::string> rootfolders, ScanStoreToOpen target)
+    : rootfolders_(std::move(rootfolders)), to_open_(std::move(target)), hold_(g_scan_hold) {}
+
+ScanJob::ScanJob(StageTourPlace songs, ScanStoreToOpen target)
+    : stage_tour_(std::move(songs)), to_open_(std::move(target)), hold_(g_scan_hold) {}
 
 void ScanJob::start() {
     started_s_ = steady_seconds();
@@ -314,13 +320,24 @@ void ScanJob::run() {
 
 void ScanJob::scan() {
     if (hold_) hold_();
+    if (to_open_) {
+        // A stop asked during the open (the app closing) ends it as the
+        // store's Cancelled, which run() lists like any failed open.
+        const store::OpenProgressFn on_step = [this](const store::OpenProgress&) {
+            return !cancel_.load();
+        };
+        owned_store_ = std::make_unique<store::RecordStore>(
+            to_open_->db_path, store::OldFilePolicy::Refuse, to_open_->rules, on_step,
+            to_open_->results);
+        store_ = owned_store_.get();
+    }
     if (stage_tour_) {
         save(scan_stage_tour());
         return;
     }
     // The previous scan's rows: any chart whose files are unchanged
     // (sig_unchanged) reuses its md5/metadata without being read again.
-    const store::ChartLibraryCache cache = app::load_scan_cache(store_);
+    const store::ChartLibraryCache cache = app::load_scan_cache(*store_);
 
     app::ScanCallbacks callbacks;
     callbacks.on_folders = [this](int n) {
@@ -373,7 +390,7 @@ void ScanJob::save(const std::vector<app::ScanItem>& items) {
         progress_.phase = ScanProgress::Phase::Writing;
     }
 
-    const std::optional<std::string> problem = app::save_scan_as_library(store_, items);
+    const std::optional<std::string> problem = app::save_scan_as_library(*store_, items);
 
     std::lock_guard<std::mutex> lock(mu_);
     if (problem) progress_.errors.push_back(*problem);

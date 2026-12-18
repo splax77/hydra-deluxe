@@ -81,6 +81,13 @@ StageTourPlace stage_tour_place_of(const stagetour::InstallSearch& install) {
     return StageTourPlace{install.folder, app::stage_tour_decrypt(), install.build_id};
 }
 
+// The rules stamp a library opens under: a bad rules file gates it on
+// RulesStamp::none(), so no row reads Ready under the defaults the settings
+// still hold.
+core::RulesStamp open_rules_stamp(const app::Settings& settings, const std::string& rules_error) {
+    return rules_error.empty() ? core::RulesStamp::of(settings.rules) : core::RulesStamp::none();
+}
+
 }  // namespace
 
 void set_steam_folder_for_test(std::string folder) { g_steam_folder_for_test = std::move(folder); }
@@ -93,11 +100,14 @@ AppState::AppState(StartupSettings start)
     set_stage_tour_install(std::move(start.install));
     start_store_open(game_mode(), settings, rules_error, stage_tour_install_);
     startup_open_pending_ = jobs_.held(JobKind::StoreOpen);
+    // "auto scan both libraries on startup" (session
+    // e9d7e7c6-8e21-4827-88e2-8b996d90625e): tick() scans the other mode's
+    // library once the open one's own startup scan is done.
+    other_library_scan_due_ = true;
 }
 
 // The store opens on its own thread, so the window draws while an old file
-// upgrades. A bad rules file gates the store on RulesStamp::none(), so no row
-// reads Ready under the defaults the settings still hold.
+// upgrades, under open_rules_stamp.
 void AppState::start_store_open(app::GameMode mode, const app::Settings& open_settings,
                                 const std::string& open_rules_error,
                                 const stagetour::InstallSearch& install) {
@@ -105,11 +115,64 @@ void AppState::start_store_open(app::GameMode mode, const app::Settings& open_se
     // With no Stage Tour install the mode holds no store, and the window shows
     // the install's reason instead (stage_tour_without_install).
     if (stage_tour && !install.found()) return;
-    jobs_.start_store_open(
-        app::db_path(mode), mode,
-        open_rules_error.empty() ? core::RulesStamp::of(open_settings.rules) : core::RulesStamp::none(),
-        open_settings);
+    jobs_.start_store_open(app::db_path(mode), mode, open_rules_stamp(open_settings, open_rules_error),
+                           open_settings);
 }
+
+void AppState::start_other_library_scan() {
+    if (!other_library_scan_due_) return;
+    // One after the other: the open library's startup scan goes first, and a
+    // switch still under way settles which library is the other one.
+    if (jobs_.held(JobKind::StoreOpen) || pending_mode_ || scan_coming()) return;
+    other_library_scan_due_ = false;
+    using Skip = OtherLibraryScanSkip;
+    OtherLibraryScan& other = other_library_scan_.emplace();
+    other.mode = game_mode() == app::GameMode::StageTour ? app::GameMode::CloneHero
+                                                         : app::GameMode::StageTour;
+    // That mode's own settings and rules, as its open would read them.
+    const StartupSettings start = load_startup_settings(other.mode);
+    // can_scan's rule: a refused settings file scans nothing (D276 item 1).
+    if (!start.settings_error.empty()) {
+        other.skip = Skip::SettingsFileError;
+        other.reason = start.settings_error;
+        return;
+    }
+    ScanStoreToOpen target{app::db_path(other.mode),
+                           open_rules_stamp(start.settings, start.rules_error),
+                           app::store_results(other.mode)};
+    if (other.mode == app::GameMode::StageTour) {
+        const stagetour::InstallSearch install = search_stage_tour_install();
+        if (!install.found()) {
+            other.skip = Skip::NoStageTourInstall;
+            other.reason = install.reason;
+            return;
+        }
+        jobs_.start_other_library_scan(stage_tour_place_of(install), std::move(target));
+        return;
+    }
+    if (start.settings.chartfolders.empty()) {
+        other.skip = Skip::NoChartFolders;
+        return;
+    }
+    // The open library's scan refuses on the same answer
+    // (scan_blocked_by_missing_folder).
+    if (const std::optional<std::string> missing =
+            app::first_missing_chart_folder(start.settings.chartfolders)) {
+        other.skip = Skip::MissingChartFolder;
+        other.reason = *missing;
+        return;
+    }
+    jobs_.start_other_library_scan(start.settings.chartfolders, std::move(target));
+}
+
+void AppState::collect_other_library_scan() {
+    if (!jobs_.finished(JobKind::OtherLibraryScan)) return;
+    std::optional<ScanProgress> done = jobs_.other_library_scan_snapshot();
+    if (other_library_scan_) other_library_scan_->result = std::move(done);
+    jobs_.drop(JobKind::OtherLibraryScan);
+}
+
+bool AppState::other_library_scan_held() const { return jobs_.held(JobKind::OtherLibraryScan); }
 
 AppState::AppState(app::Settings initial_settings,
                    std::unique_ptr<store::RecordStore> initial_store)
@@ -815,7 +878,8 @@ bool AppState::can_scan() const {
 
 bool AppState::can_switch_mode() const {
     return (store_ready() || stage_tour_without_install()) &&
-           settings_lock() == SettingsLock::None && !scan_running() && !pending_mode_;
+           settings_lock() == SettingsLock::None && !scan_running() && !other_library_scan_held() &&
+           !pending_mode_;
 }
 
 bool AppState::stage_tour_without_install() const {
@@ -834,7 +898,7 @@ bool AppState::set_game_mode(app::GameMode mode) {
     if (mode == game_mode() && !pending_mode_) return true;
     if (!can_switch_mode()) {
         if (batch_running()) set_status(kBatchRunningStatus);
-        else if (scan_running()) set_status(kScanRunningStatus);
+        else if (scan_running() || other_library_scan_held()) set_status(kScanRunningStatus);
         return false;
     }
     // A switch to Stage Tour goes through with no install found: the mode
@@ -881,6 +945,8 @@ std::vector<AppState::BackgroundJob> AppState::background_jobs() const {
         // Opens a store of its own, never the one in `store`.
         {jobs_.working(JobKind::StoreOpen), Store::Unused, Place::Current},
         {scan_running(), Store::Held, Place::Current},
+        // Opens and holds the other mode's file, never the one in `store`.
+        {jobs_.working(JobKind::OtherLibraryScan), Store::Unused, Place::Current},
         {batch_running(), Store::Held, Place::Current},
         // The click's job works until it exits, even when cancelled: tick()
         // still has to collect it, and start a request that waits for it.
@@ -1013,6 +1079,8 @@ void AppState::tick(double now) {
     frame_clock_ = now;
     deadlines.clear();  // the views add theirs again as they draw
     collect_store_open();
+    collect_other_library_scan();
+    start_other_library_scan();
     if (!show_details && details_ui.prev_open) close_details();
     details_ui.prev_open = show_details;
     update_view_job();

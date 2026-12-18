@@ -524,7 +524,8 @@ public:
     // through the new mode's open, until the swap in tick() puts it in place.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
     // Whether the mode may change now: the same lock as the analysis
-    // settings (settings_lock), plus no scan running (scan_running) and a
+    // settings (settings_lock), plus no scan running (scan_running), no
+    // other-library scan held (other_library_scan_held), and a
     // store that is open or a mode that holds none
     // (stage_tour_without_install).
     bool can_switch_mode() const;
@@ -539,7 +540,7 @@ public:
     // install the switch still goes through and the mode holds no store
     // (stage_tour_without_install). Refused while can_switch_mode says no,
     // with kBatchRunningStatus during a batch and kScanRunningStatus during
-    // a scan, which runs on.
+    // either scan, which runs on.
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
@@ -793,6 +794,32 @@ public:
     // The one sentence for a request a running scan turns away
     // (start_scan, set_game_mode).
     static constexpr const char* kScanRunningStatus = "A scan is running.";
+    // The window's startup scans both libraries: the open one through
+    // request_rescan_on_open, then the other mode's through
+    // start_other_library_scan. Why the other one did not run, when it could
+    // not be scanned at all.
+    enum class OtherLibraryScanSkip {
+        None,
+        NoStageTourInstall,  // the install search found none
+        SettingsFileError,   // its settings file was refused (can_scan's rule)
+        NoChartFolders,      // Clone Hero with no chart folder set
+        MissingChartFolder,  // a chart folder that does not exist
+    };
+    struct OtherLibraryScan {
+        app::GameMode mode{};
+        OtherLibraryScanSkip skip = OtherLibraryScanSkip::None;
+        // NoStageTourInstall: the search's reason. SettingsFileError: the
+        // settings error. MissingChartFolder: the folder. Empty otherwise.
+        std::string reason;
+        // The finished scan's last snapshot, its errors included; empty while
+        // it runs and when it was skipped.
+        std::optional<ScanProgress> result;
+    };
+    // Empty until the startup's other-library scan starts or is skipped.
+    const std::optional<OtherLibraryScan>& other_library_scan() const { return other_library_scan_; }
+    // True while the other library's scan job is held, running or finished
+    // and not collected yet (its file stays open until it is let go).
+    bool other_library_scan_held() const;
     // Whether a library scan may start now (the conditions are in its body;
     // settings_error is one, because a scan rewrites the saved library).
     // start_scan enforces it; the toolbar button reads it.
@@ -1287,6 +1314,18 @@ private:
     // startup's. A start in Stage Tour with no install opens nothing, so it
     // is never set.
     bool startup_open_pending_ = false;
+    // Set by the AppState(StartupSettings) constructor, the window's startup
+    // only; cleared when start_other_library_scan starts or skips the scan.
+    bool other_library_scan_due_ = false;
+    std::optional<OtherLibraryScan> other_library_scan_;
+    // Called by tick(). Once the startup open is collected, no switch waits
+    // and the open library's own scan is neither asked for nor held
+    // (scan_coming), scans the mode that is not open into its own file, or
+    // records why it cannot (OtherLibraryScanSkip).
+    void start_other_library_scan();
+    // Called by tick(): keeps a finished other-library scan's snapshot and
+    // lets the job, and the file it opened, go.
+    void collect_other_library_scan();
     // Clears scan_started_by_open and scan_for_older_version.
     void clear_open_scan_marks();
     // Asks app::first_missing_chart_folder before every scan starts

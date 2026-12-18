@@ -20,6 +20,7 @@ ResultJobBase* BackgroundJobs::result_slot(JobKind kind) const {
         case JobKind::UpdateCheck: return update_check_job_.get();
         case JobKind::UpdateDownload: return update_download_job_.get();
         case JobKind::Scan:
+        case JobKind::OtherLibraryScan:
         case JobKind::Batch: return nullptr;
     }
     return nullptr;
@@ -28,6 +29,7 @@ ResultJobBase* BackgroundJobs::result_slot(JobKind kind) const {
 JobBase* BackgroundJobs::slot(JobKind kind) const {
     switch (kind) {
         case JobKind::Scan: return scan_job_.get();
+        case JobKind::OtherLibraryScan: return other_library_scan_job_.get();
         case JobKind::Batch: return batch_job_.get();
         case JobKind::StoreOpen:
         case JobKind::View:
@@ -45,6 +47,8 @@ bool BackgroundJobs::held(JobKind kind) const { return slot(kind) != nullptr; }
 bool BackgroundJobs::finished(JobKind kind) const {
     switch (kind) {
         case JobKind::Scan: return scan_job_ && scan_job_->snapshot().finished;
+        case JobKind::OtherLibraryScan:
+            return other_library_scan_job_ && other_library_scan_job_->snapshot().finished;
         case JobKind::Batch: return batch_job_ && batch_job_->snapshot().finished;
         case JobKind::StoreOpen:
         case JobKind::View:
@@ -71,6 +75,7 @@ void BackgroundJobs::drop(JobKind kind) {
         case JobKind::StoreOpen: store_open_job_.reset(); return;
         case JobKind::View: view_job_.reset(); return;
         case JobKind::Scan: scan_job_.reset(); return;
+        case JobKind::OtherLibraryScan: other_library_scan_job_.reset(); return;
         case JobKind::Batch: batch_job_.reset(); return;
         case JobKind::Report: report_job_.reset(); return;
         case JobKind::DmFetch: dm_fetch_job_.reset(); return;
@@ -171,6 +176,24 @@ void BackgroundJobs::start_scan(StageTourPlace songs, store::RecordStore& store)
 std::optional<ScanProgress> BackgroundJobs::scan_snapshot() const {
     if (!scan_job_) return std::nullopt;
     return scan_job_->snapshot();
+}
+
+// ---- the other library's scan ------------------------------------------------
+
+void BackgroundJobs::start_other_library_scan(const std::vector<std::string>& folders,
+                                              ScanStoreToOpen target) {
+    other_library_scan_job_ = std::make_unique<ScanJob>(folders, std::move(target));
+    other_library_scan_job_->start();
+}
+
+void BackgroundJobs::start_other_library_scan(StageTourPlace songs, ScanStoreToOpen target) {
+    other_library_scan_job_ = std::make_unique<ScanJob>(std::move(songs), std::move(target));
+    other_library_scan_job_->start();
+}
+
+std::optional<ScanProgress> BackgroundJobs::other_library_scan_snapshot() const {
+    if (!other_library_scan_job_) return std::nullopt;
+    return other_library_scan_job_->snapshot();
 }
 
 // ---- the batch -------------------------------------------------------------

@@ -119,6 +119,10 @@ struct ModePaths {
           stage_tour([this](hydra::app::PathOverrides& o) {
               o.stagetour_db_path = hydra::join_folder(folder.path, "hydra_stagetour.db");
               o.stagetour_ini_path = hydra::join_folder(folder.path, "hydra_stagetour_settings.ini");
+              // These tests find their install through the Steam seam
+              // (set_steam_folder_for_test), which only an empty folder
+              // override lets through (search_stage_tour_install).
+              o.stagetour_install_folder.clear();
           }) {}
 };
 
