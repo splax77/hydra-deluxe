@@ -10,7 +10,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // IsPopupOpen by id, SetKeyOwner
 #include "parse/song.h"    // display_title
-#include "search/graph.h"  // fill_rule_name
+#include "search/graph.h"  // fill_rule_name, fill_rule_for, legacy_fills_for
 #include "ui/app_state.h"
 #include "ui/fonts.h"
 #include "ui/library_parts.h"
@@ -208,8 +208,13 @@ void render_sp_cap_row(AppState& app, bool locked) {
 // fills (has_early_fill).
 void render_fill_rows(AppState& app, bool locked) {
     begin_row(kLegacyFillsName, legacy_fills_help_text().c_str());
-    if (setting_checkbox("##legacyfills", &app.settings.legacy_fills, locked))
+    // The checkbox draws a true/false; legacy_fills_for and fill_rule_for
+    // (search/graph.h) are the crossings between it and the rule.
+    bool on = legacy_fills_for(app.settings.fill_rule);
+    if (setting_checkbox("##legacyfills", &on, locked)) {
+        app.settings.fill_rule = fill_rule_for(on);
         app.commit_settings();
+    }
 
     begin_row(kEarlyFillWindowName, early_fill_window_help_text().c_str());
     ImGui::SetNextItemWidth(px(100));

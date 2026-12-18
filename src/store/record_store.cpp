@@ -21,7 +21,7 @@
 #include "core/little_endian.h"
 #include "core/stars.h"
 #include "core/winstr.h"
-#include "search/graph.h"  // fill_rule_for, fill_rule_name
+#include "search/graph.h"  // fill_rule_name
 #include "store/chart_index.h"
 #include "store/stored_versions.h"
 #include "store/upgrade_files.h"
@@ -455,12 +455,24 @@ constexpr size_t kHashesPerQuery = 10000;
 std::string lens_match(const char* a) {
     return "(" + each_column(kLensColumnList, a, "=?", " AND ") + ")";
 }
+// The fill version's one encode for the legacy_fills column: 1 for Clone Hero
+// 1.0, 0 for 1.1, the integers the column has always held.
+int fill_rule_column(FillDeadlineRule rule) {
+    return rule == FillDeadlineRule::Ch10 ? 1 : 0;
+}
+// fill_rule_column read backwards, its one decode. Any other integer names
+// neither rule, so the caller decides what such a row is.
+std::optional<FillDeadlineRule> fill_rule_of_column(int value) {
+    if (value == fill_rule_column(FillDeadlineRule::Ch10)) return FillDeadlineRule::Ch10;
+    if (value == fill_rule_column(FillDeadlineRule::Ch11)) return FillDeadlineRule::Ch11;
+    return std::nullopt;
+}
 int bind_lens(sqlite3_stmt* s, int idx, const Lens& lens) {
     sqlite3_bind_int(s, idx, lens.ms_enabled);
     sqlite3_bind_int(s, idx + 1, lens.ms_value);
     sqlite3_bind_int(s, idx + 2, lens.depth_mode);
     sqlite3_bind_int(s, idx + 3, lens.depth_value);
-    sqlite3_bind_int(s, idx + 4, lens.legacy_fills);
+    sqlite3_bind_int(s, idx + 4, fill_rule_column(lens.fill_rule));
     sqlite3_bind_int(s, idx + 5, lens.efill_window_ms);
     sqlite3_bind_int(s, idx + 6, lens.speed_percent);
     sqlite3_bind_int(s, idx + 7, lens.safe_paths);
@@ -749,14 +761,11 @@ void check_profile_fits(const Profile& profile, const HydraRecord& record, const
                                     (profile.lens.safe_paths ? "on" : "off") +
                                     " but the record was analyzed with it " +
                                     (record.safe_paths ? "on" : "off"));
-    // The record's own fill rule as a lens stores it (Lens::from).
-    const Lens record_fills = Lens::from(std::nullopt, 0, 0, record.legacy_fills);
-    if (profile.lens.legacy_fills != record_fills.legacy_fills)
+    if (profile.lens.fill_rule != record.fill_rule)
         throw std::invalid_argument(
-            w + "key asks for " +
-            fill_rule_name(fill_rule_for(profile.lens.legacy_fills != 0), FillRuleNameStyle::Long) +
+            w + "key asks for " + fill_rule_name(profile.lens.fill_rule, FillRuleNameStyle::Long) +
             " fills but the record was analyzed under the " +
-            fill_rule_name(fill_rule_for(record.legacy_fills), FillRuleNameStyle::Long) + " rule");
+            fill_rule_name(record.fill_rule, FillRuleNameStyle::Long) + " rule");
     // Both sides come from the same int (the early-fill setting, widened to
     // the engine's double), so an exact comparison is the right one.
     if (static_cast<double>(profile.lens.efill_window_ms) != record.early_fill_window_ms)
@@ -1282,7 +1291,7 @@ void RecordStore::add_failure_columns() {
 }
 
 // The meta row where a Convertible file keeps one fill-rule label for the
-// whole file. Each record's profile carries its own rule (Lens::legacy_fills),
+// whole file. Each record's profile carries its own rule (Lens::fill_rule),
 // so one file holds both rules and the label is retired (D115): the
 // conversion deletes the row, and nothing reads it.
 constexpr const char* kRetiredFillLabelKey = "engine_mode";
@@ -1323,7 +1332,16 @@ void RecordStore::convert_results() {
                 profile.lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
                 profile.lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
                 profile.lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
-                profile.lens.legacy_fills = sqlite3_column_int(s, kFirstLens + 4);
+                // Lens::from wrote this column as 0 or 1. A row holding any
+                // other integer matched no lookup's lens, so nothing could
+                // read it; it is not carried over.
+                const std::optional<FillDeadlineRule> fill_rule =
+                    fill_rule_of_column(sqlite3_column_int(s, kFirstLens + 4));
+                if (!fill_rule) {
+                    report(OpenStep::ConvertingRecords, ++rows_done, rows_total);
+                    continue;
+                }
+                profile.lens.fill_rule = *fill_rule;
                 const int64_t profile_id =
                     profile_id_for(profile, column_text(s, 3), column_blob(s, 4));
                 write_record(profile_id, record_from_summary(column_text(s, 0), column_text(s, 5),
