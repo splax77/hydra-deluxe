@@ -328,7 +328,8 @@ TEST_CASE("a 2.8.0 file without the failure columns opens and gains them in plac
     // A store this build writes from a real analysis. No file a 2.8.0 release
     // wrote is checked in, so the two columns it lacked are taken out below.
     const PreparedRecord real = scanned_record(profile);
-    const std::string real_id = scanned_chart().row.md5;
+    const ChartHash real_id = scanned_chart().row.md5;
+    const ChartHash failed = ChartHash::from_digest_hex("failed");
     {
         RecordStore seed(path);
         seed.save(real);
@@ -346,8 +347,8 @@ TEST_CASE("a 2.8.0 file without the failure columns opens and gains them in plac
         CHECK(got.record == real.record);
         CHECK(store.record_count() == 1);
         // And a failure can be stored beside it.
-        store.save(failure_record("failed", profile, ErrorKind::NoNotes, "No notes."));
-        CHECK(store.lookup_one("failed", profile).status == RecordStatus::CantAnalyze);
+        store.save(failure_record(failed, profile, ErrorKind::NoNotes, "No notes."));
+        CHECK(store.lookup_one(failed, profile).status == RecordStatus::CantAnalyze);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM records WHERE failure_kind IS NULL"
@@ -357,7 +358,7 @@ TEST_CASE("a 2.8.0 file without the failure columns opens and gains them in plac
     {
         RecordStore reopened(path);
         CHECK(reopened.lookup_one(real_id, profile).status == RecordStatus::Ready);
-        CHECK(reopened.lookup_one("failed", profile).status == RecordStatus::CantAnalyze);
+        CHECK(reopened.lookup_one(failed, profile).status == RecordStatus::CantAnalyze);
     }
     remove_db(path);
 }
@@ -398,7 +399,7 @@ bool charts_have_album(const std::string& path) {
 // (scanned_chart), written by this build and closed, then given back the
 // charts table and a scan stamp this build does not accept, as a build from
 // before the album wrote them. Returns the chart's song id.
-std::string seed_without_album(const std::string& path, const Profile& profile) {
+ChartHash seed_without_album(const std::string& path, const Profile& profile) {
     remove_db(path);
     {
         RecordStore seed(path);
@@ -419,7 +420,7 @@ std::string seed_without_album(const std::string& path, const Profile& profile) 
 TEST_CASE("a file whose charts table has no album column opens and gains it in place") {
     const std::string path = testtemp::temp_path("lacks_album_column", ".db");
     const Profile profile = at4();
-    const std::string id = seed_without_album(path, profile);
+    const ChartHash id = seed_without_album(path, profile);
     REQUIRE(classify_library_file(path) == LibraryFileKind::LacksAlbumColumn);
     // The row a scan of the chart writes again, album and all.
     const ChartLibraryEntry& rescanned = scanned_chart().row;
@@ -449,7 +450,7 @@ TEST_CASE("a file whose charts table has no album column opens and gains it in p
 TEST_CASE("a 2.8.0 file gains the failure columns and the album column in one open") {
     const std::string path = testtemp::temp_path("lacks_failure_and_album", ".db");
     const Profile profile = at4();
-    const std::string id = seed_without_album(path, profile);
+    const ChartHash id = seed_without_album(path, profile);
     exec_on_file(path, "ALTER TABLE records DROP COLUMN failure_text;"
                        "ALTER TABLE records DROP COLUMN failure_kind;");
     REQUIRE(classify_library_file(path) == LibraryFileKind::LacksFailureColumns);
@@ -520,7 +521,7 @@ std::string sql_text(const std::string& text) {
 // this build does not accept. The file is never opened by this build's store
 // first, so its tables stay as the 3.6.4 code left them. Returns the chart's
 // song id.
-std::string seed_v364_chart_row(const std::string& path) {
+ChartHash seed_v364_chart_row(const std::string& path) {
     const ChartLibraryEntry& row = scanned_chart().row;
     REQUIRE(row.timing.has_value());
     const auto real = [](const std::optional<double>& v) {
@@ -530,10 +531,10 @@ std::string seed_v364_chart_row(const std::string& path) {
     REQUIRE_FALSE(kChartMetaStamp.is_current(older_stamp));
     exec_on_file(path, ("INSERT INTO charts (md5, name, artist, charter, album, path, folder, sig,"
                         " stated_length_ms, delay_ms) VALUES (" +
-                        sql_text(row.md5) + ", " + sql_text(row.title) + ", " +
+                        sql_text(row.md5.text()) + ", " + sql_text(row.title) + ", " +
                         sql_text(row.artist) + ", " + sql_text(row.charter) + ", " +
                         sql_text(row.album) + ", " + sql_text(row.notespath) + ", " +
-                        sql_text(row.rootfolder) + ", " + sql_text(row.sig) + ", " +
+                        sql_text(row.rootfolder) + ", " + sql_text(row.sig.stored_text()) + ", " +
                         real(row.timing->length_ms) + ", " + real(row.timing->delay_ms) +
                         ");"
                         "INSERT INTO meta (key, value) VALUES ('chart_meta_version', '" +
@@ -548,7 +549,7 @@ std::string seed_v364_chart_row(const std::string& path) {
 // is the upgrade a 3.6.4 user's first open of this build makes.
 TEST_CASE("a library file the 3.6.4 code wrote opens and gains the song.ini columns in place") {
     const std::string path = copy_of_old_database("v3.6.4_library.db", "v364_library");
-    const std::string id = seed_v364_chart_row(path);
+    const ChartHash id = seed_v364_chart_row(path);
     const size_t columns = song_ini_column_names().size();
     REQUIRE(columns > 0);
     REQUIRE(song_ini_columns_in(path) == 0);
@@ -600,12 +601,14 @@ namespace {
 // charts. Every chart is under kMode8; "ready" is under kOtherMode8 as well.
 const Profile kMode8{"mode", CapQuery::at(8), Lens{}};
 const Profile kOtherMode8{"other mode", CapQuery::at(8), Lens{}};
-constexpr const char* kReady = "ready";
-constexpr const char* kNoPaths = "empty";
-constexpr const char* kBuild = "build";
-constexpr const char* kRules = "rules";
-constexpr const char* kBoth = "both";
-constexpr const char* kNoStars = "nostars";
+// Each chart's id stands in for a scanned chart file's hash, so it is made the
+// way the scan makes one: a digest.
+const ChartHash kReady = ChartHash::from_digest_hex("ready");
+const ChartHash kNoPaths = ChartHash::from_digest_hex("empty");
+const ChartHash kBuild = ChartHash::from_digest_hex("build");
+const ChartHash kRules = ChartHash::from_digest_hex("rules");
+const ChartHash kBoth = ChartHash::from_digest_hex("both");
+const ChartHash kNoStars = ChartHash::from_digest_hex("nostars");
 
 // What the seed file holds, read from it before any open. The conversion
 // keeps every result but the one the seed left a score and no stars
@@ -638,7 +641,7 @@ constexpr const char* kSeedLabelCountSql = "SELECT COUNT(*) FROM meta WHERE key 
 // Returns what the file holds (V220Seed).
 V220Seed seed_v220_layout(const std::string& path) {
     remove_db(path);
-    const std::vector<std::string> ids{kReady, kRules, kBoth, kBuild, kNoPaths, kNoStars};
+    const std::vector<ChartHash> ids{kReady, kRules, kBoth, kBuild, kNoPaths, kNoStars};
     const HydraRecord& analysis = analysis_at8();
     // The same analysis with every path taken out: analyzed, and nothing
     // survived.
@@ -659,7 +662,8 @@ V220Seed seed_v220_layout(const std::string& path) {
         seed.save(prepare_record(kReady, kMode8, analysis));
         seed.save(prepare_record(kReady, kOtherMode8, analysis));
         seed.save(prepare_record(kNoPaths, kMode8, no_paths));
-        test::add_stale_records(seed, analysis, kMode8, kBuild, kRules, kBoth);
+        test::add_stale_records(seed, analysis, kMode8, kBuild.text(), kRules.text(),
+                                kBoth.text());
         seed.save(prepare_record(kNoStars, kMode8, analysis));
     }
     // What the store this build wrote holds before it is turned back into the
@@ -733,7 +737,7 @@ void check_converted_rows(RecordStore& store, const V220Seed& seed) {
     CHECK(store.record_count() == seed.kept);
     CHECK(store.chart_library_count() == seed.charts);
     // The library row stored in capitals reads lowercase, as its record does.
-    CHECK(store.list_chart_library_copies("ready").size() == 1);
+    CHECK(store.list_chart_library_copies(kReady).size() == 1);
     // The scan cache reads only under a current reader stamp, so a full one
     // shows the stamp stayed in meta.
     CHECK(store.chart_library_cache().size() == static_cast<size_t>(seed.charts));
@@ -1001,9 +1005,13 @@ std::vector<std::string> texts_on_file(const std::string& path, const char* sql)
     return out;
 }
 
-// The song ids of every record in the file at `path`, in id order.
-std::vector<std::string> record_song_ids(const std::string& path) {
-    return texts_on_file(path, "SELECT song_id FROM records ORDER BY song_id");
+// The song ids of every record in the file at `path`, in id order. Each is
+// read back from the database, so it is kept as stored text.
+std::vector<ChartHash> record_song_ids(const std::string& path) {
+    std::vector<ChartHash> out;
+    for (std::string& id : texts_on_file(path, "SELECT song_id FROM records ORDER BY song_id"))
+        out.push_back(ChartHash::from_stored_text(std::move(id)));
+    return out;
 }
 
 // Every table in the file at `path`, by name, with its rows (table_rows):
@@ -1062,7 +1070,7 @@ TEST_CASE("a library file v2.12.1 wrote opens, gains the album column, and keeps
     const std::multiset<std::string> records_before = table_rows(path, "records");
     const std::multiset<std::string> paths_before = table_rows(path, "record_paths");
     const int64_t library_rows_before = scalar_on_file(path, "SELECT COUNT(*) FROM charts");
-    const std::vector<std::string> ids = record_song_ids(path);
+    const std::vector<ChartHash> ids = record_song_ids(path);
     REQUIRE_FALSE(ids.empty());
     const Profile batch_profile = file_profile(path);
     // The file's stamp against this build's: a stamp this build does not
@@ -1078,7 +1086,7 @@ TEST_CASE("a library file v2.12.1 wrote opens, gains the album column, and keeps
         const std::vector<RecordLookup> got = store.lookup(ids, batch_profile);
         REQUIRE(got.size() == ids.size());
         for (size_t i = 0; i < got.size(); ++i) {
-            INFO(ids[i]);
+            INFO(ids[i].text());
             CHECK(got[i].status == (stamp_current ? RecordStatus::Ready : RecordStatus::Stale));
             CHECK(got[i].stale_build == !stamp_current);
         }
@@ -1180,8 +1188,8 @@ void seed_without_early_fill(const std::string& path) {
     const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
     {
         RecordStore seed(path);
-        seed.save(prepare_record("a", at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record("b", Profile{"mode", CapQuery::at(8), Lens{}},
+        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
+        seed.save(prepare_record(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}},
                                  fixture_chart_at(8, window)));
     }
     drop_early_fill_column(path);
@@ -1200,7 +1208,7 @@ TEST_CASE("the v2.12.1 file's profiles table is rebuilt with the early-fill wind
     REQUIRE(records_under_profiles(path) == records_before);
     const int64_t profiles_before = scalar_on_file(path, "SELECT COUNT(*) FROM profiles");
     const Profile batch_profile = file_profile(path);
-    const std::string song = record_song_ids(path).front();
+    const ChartHash song = record_song_ids(path).front();
     const bool stamp_current = kResultsStamp.is_current(
         std::string_view(text_on_file(path, "SELECT hyversion FROM profiles")));
     { RecordStore store(path, OldFilePolicy::SetAside, core::default_stamp()); }
@@ -1227,10 +1235,11 @@ TEST_CASE("the v2.12.1 file's profiles table is rebuilt with the early-fill wind
         Profile mode_at_85 = at4();
         mode_at_85.lens.efill_window_ms = kMaxEarlyFillWindowMs;
         store.save(prepare_record(
-            "h", at4(), fixture_chart_at(4, static_cast<int>(kDefaultEarlyFillWindowMs))));
-        store.save(prepare_record("h", mode_at_85, fixture_chart_at(4, kMaxEarlyFillWindowMs)));
-        CHECK(store.lookup_one("h", at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one("h", mode_at_85).status == RecordStatus::Ready);
+            ChartHash::from_digest_hex("h"), at4(),
+            fixture_chart_at(4, static_cast<int>(kDefaultEarlyFillWindowMs))));
+        store.save(prepare_record(ChartHash::from_digest_hex("h"), mode_at_85, fixture_chart_at(4, kMaxEarlyFillWindowMs)));
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("h"), at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("h"), mode_at_85).status == RecordStatus::Ready);
     }
     CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM profiles WHERE chartmode = 'mode'") == 2);
     remove_db(path);
@@ -1247,8 +1256,8 @@ TEST_CASE("a file whose profiles table lacks the early-fill window opens and gai
     {
         RecordStore store(path);
         // Both records read as they did, each under its own profile.
-        CHECK(store.lookup_one("a", at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one("b", Profile{"mode", CapQuery::at(8), Lens{}}).status ==
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}}).status ==
               RecordStatus::Ready);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
@@ -1297,8 +1306,8 @@ TEST_CASE("a file whose profiles table lacks the song speed opens, gains it, and
     const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
     {
         RecordStore seed(path);
-        seed.save(prepare_record("a", at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record("b", Profile{"mode", CapQuery::at(8), Lens{}},
+        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
+        seed.save(prepare_record(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}},
                                  fixture_chart_at(8, window)));
     }
     drop_speed_column(path);
@@ -1308,13 +1317,13 @@ TEST_CASE("a file whose profiles table lacks the song speed opens, gains it, and
     {
         RecordStore store(path);
         // Both records read as they did, each under its own profile at 100.
-        CHECK(store.lookup_one("a", at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one("b", Profile{"mode", CapQuery::at(8), Lens{}}).status ==
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}}).status ==
               RecordStatus::Ready);
         // At another speed the chart has no result.
         Profile at150 = at4();
         at150.lens.speed_percent = 150;
-        CHECK(store.lookup_one("a", at150).status == RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at150).status == RecordStatus::NotAnalyzed);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(older_profile_columns(path) == before);
@@ -1334,10 +1343,10 @@ TEST_CASE("a file older than both the early-fill window and the song speed reads
     REQUIRE(classify_library_file(path) == LibraryFileKind::LacksEarlyFillColumn);
     {
         RecordStore store(path);
-        CHECK(store.lookup_one("a", at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
         Profile at150 = at4();
         at150.lens.speed_percent = 150;
-        CHECK(store.lookup_one("a", at150).status == RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at150).status == RecordStatus::NotAnalyzed);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(profiles_at_default_speed(path) == 2);
@@ -1395,8 +1404,8 @@ void seed_without_safe_paths(const std::string& path, bool keep_key = true) {
     const int window = static_cast<int>(kDefaultEarlyFillWindowMs);
     {
         RecordStore seed(path);
-        seed.save(prepare_record("a", at4(), fixture_chart_at(4, window)));
-        seed.save(prepare_record("b", Profile{"mode", CapQuery::at(8), Lens{}},
+        seed.save(prepare_record(ChartHash::from_digest_hex("a"), at4(), fixture_chart_at(4, window)));
+        seed.save(prepare_record(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}},
                                  fixture_chart_at(8, window)));
     }
     drop_safe_paths_column(path, keep_key);
@@ -1415,16 +1424,16 @@ TEST_CASE("a file whose profiles table lacks Safe paths opens, gains it, and fil
         RecordStore store(path);
         // With the option off, a lookup finds both old records, each under
         // its own profile.
-        CHECK(store.lookup_one("a", at4()).status == RecordStatus::Ready);
-        CHECK(store.lookup_one("b", Profile{"mode", CapQuery::at(8), Lens{}}).status ==
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), Profile{"mode", CapQuery::at(8), Lens{}}).status ==
               RecordStatus::Ready);
         // With it on, a lookup finds neither.
         Profile a_safe = at4();
         a_safe.lens.safe_paths = 1;
-        CHECK(store.lookup_one("a", a_safe).status == RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), a_safe).status == RecordStatus::NotAnalyzed);
         Profile b_safe{"mode", CapQuery::at(8), Lens{}};
         b_safe.lens.safe_paths = 1;
-        CHECK(store.lookup_one("b", b_safe).status == RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("b"), b_safe).status == RecordStatus::NotAnalyzed);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(older_profile_columns(path) == before);
@@ -1443,10 +1452,10 @@ TEST_CASE("a file older than the early-fill window files every old row under Saf
     REQUIRE(classify_library_file(path) == LibraryFileKind::LacksEarlyFillColumn);
     {
         RecordStore store(path);
-        CHECK(store.lookup_one("a", at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), at4()).status == RecordStatus::Ready);
         Profile a_safe = at4();
         a_safe.lens.safe_paths = 1;
-        CHECK(store.lookup_one("a", a_safe).status == RecordStatus::NotAnalyzed);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("a"), a_safe).status == RecordStatus::NotAnalyzed);
     }
     CHECK(classify_library_file(path) == LibraryFileKind::Current);
     CHECK(profiles_with_safe_paths_off(path) == 2);
@@ -1595,7 +1604,7 @@ TEST_CASE("a save that fails leaves nothing behind and reads as a save error") {
         const Profile profile{"mode", CapQuery::at(4), Lens{}};
         const auto tables_before = every_table_rows(path);
         try {
-            store.save(prepare_record("boom", profile, at_cap(4)));
+            store.save(prepare_record(ChartHash::from_digest_hex("boom"), profile, at_cap(4)));
             FAIL("the refused save went through");
         } catch (const KindedError& e) {
             // A save error, read as the sentence its kind owns.
@@ -1607,8 +1616,8 @@ TEST_CASE("a save that fails leaves nothing behind and reads as a save error") {
         // table.
         CHECK(every_table_rows(path) == tables_before);
         // The store is still usable: no transaction was left open.
-        store.save(prepare_record("ok", profile, at_cap(4)));
-        CHECK(store.lookup_one("ok", profile).status == RecordStatus::Ready);
+        store.save(prepare_record(ChartHash::from_digest_hex("ok"), profile, at_cap(4)));
+        CHECK(store.lookup_one(ChartHash::from_digest_hex("ok"), profile).status == RecordStatus::Ready);
     }
     std::remove(path.c_str());
 }
@@ -1698,9 +1707,10 @@ TEST_CASE("a read on a failing database throws instead of answering empty") {
     const Profile profile{"mode", CapQuery::at(4), Lens{}};
     {
         RecordStore store(path);
-        store.save(prepare_record("h", profile, at_cap(4)));
+        store.save(prepare_record(ChartHash::from_digest_hex("h"), profile, at_cap(4)));
         REQUIRE(store.settled_song_ids(profile) ==
-                std::unordered_map<std::string, RecordStatus>{{"h", RecordStatus::Ready}});
+                std::unordered_map<ChartHash, RecordStatus>{
+                    {ChartHash::from_digest_hex("h"), RecordStatus::Ready}});
         exec_on_file(path, "DROP TABLE records;");
         // The first read fails when it steps; by then the connection has
         // reloaded the schema, so the second fails when it compiles.
@@ -1720,8 +1730,8 @@ TEST_CASE("each store read named in the test throws a database read error when i
     std::remove(path.c_str());
     const Profile profile{"mode", CapQuery::at(4), Lens{}};
     const std::pair<const char*, std::function<void(RecordStore&)>> reads[] = {
-        {"lookup", [&](RecordStore& s) { s.lookup({"h"}, profile); }},
-        {"lookup_one", [&](RecordStore& s) { s.lookup_one("h", profile); }},
+        {"lookup", [&](RecordStore& s) { s.lookup({ChartHash::from_digest_hex("h")}, profile); }},
+        {"lookup_one", [&](RecordStore& s) { s.lookup_one(ChartHash::from_digest_hex("h"), profile); }},
         {"settled_song_ids", [&](RecordStore& s) { s.settled_song_ids(profile); }},
         {"rows_missing_hardest", [&](RecordStore& s) { s.rows_missing_hardest(profile); }},
         {"hardest_figure_filled", [&](RecordStore& s) { s.hardest_figure_filled(profile); }},
@@ -1732,7 +1742,7 @@ TEST_CASE("each store read named in the test throws a database read error when i
         {"chart_library_out_of_date", [](RecordStore& s) { s.chart_library_out_of_date(); }},
         {"list_chart_library", [](RecordStore& s) { s.list_chart_library(0, 10); }},
         {"list_chart_library_copies",
-         [](RecordStore& s) { s.list_chart_library_copies("h"); }},
+         [](RecordStore& s) { s.list_chart_library_copies(ChartHash::from_digest_hex("h")); }},
     };
     for (const auto& [name, read] : reads) {
         INFO(std::string(name));
@@ -1798,7 +1808,7 @@ TEST_CASE("the batch guard moves the checkpoints to its own thread and truncates
             // The saving connection's own automatic checkpoint is off, so no
             // save waits for one.
             CHECK(store.wal_autocheckpoint_for_test() == 0);
-            store.save(prepare_record("h", Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
+            store.save(prepare_record(ChartHash::from_digest_hex("h"), Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
             CHECK(std::filesystem::file_size(wal) > 0);
             // One record is far below the threshold, so nothing is folded in.
             CHECK(store.wait_for_batch_checkpoints_for_test() == 0);
@@ -1830,7 +1840,7 @@ TEST_CASE("a save during a batch waits out a lock another connection holds for a
             });
         };
         const auto save_one = [&] {
-            store.save(prepare_record("w", Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
+            store.save(prepare_record(ChartHash::from_digest_hex("w"), Profile{"mode", CapQuery::at(4), Lens{}}, at_cap(4)));
         };
         {
             const RecordStore::BatchWrites batch(store);
@@ -1869,7 +1879,7 @@ PathRow hand_path(int rank, std::optional<double> hardest_ms, int sqin_count) {
 }
 
 // A record for chart `id` under `profile` that holds `paths`, ready to save.
-PreparedRecord hand_record(const std::string& id, const Profile& profile,
+PreparedRecord hand_record(const ChartHash& id, const Profile& profile,
                            std::vector<PathRow> paths) {
     PreparedRecord prepared =
         prepare_record(id, profile, hydra::test::empty_analysis_under(profile));
@@ -2051,7 +2061,7 @@ TEST_CASE("set_hardest fills only a record's empty figures and ignores a rank it
     RecordStore store(":memory:");
     const Profile profile = hydra::test::at4();
     store.rebuild_chart_library({library_row("a", "A")});
-    store.save(hand_record("a", profile,
+    store.save(hand_record(ChartHash::from_digest_hex("a"), profile,
                            {hand_path(1, std::nullopt, 1), hand_path(2, std::nullopt, 2),
                             hand_path(3, held, 1)}));
     const std::vector<MissingHardestRow> before = store.rows_missing_hardest(profile);
@@ -2061,7 +2071,7 @@ TEST_CASE("set_hardest fills only a record's empty figures and ignores a rank it
 
     // Rank 3 already holds a figure, which the write leaves alone, and the
     // record has no rank 9.
-    store.set_hardest("a", before[0].profile_id,
+    store.set_hardest(ChartHash::from_digest_hex("a"), before[0].profile_id,
                       {{1, for_rank_1}, {2, for_rank_2}, {3, for_held_rank}, {9, for_missing_rank}});
     CHECK(store.rows_missing_hardest(profile).empty());
     CHECK(hydra::test::saved_figures(store, "a", profile) ==

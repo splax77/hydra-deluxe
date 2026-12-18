@@ -57,10 +57,10 @@ namespace {
 
 // How many copies the library lists of each chart it lists, by song id, as
 // the store's chart index reads them.
-std::map<std::string, int> listed_copies(RecordStore& store) {
+std::map<ChartHash, int> listed_copies(RecordStore& store) {
     const ChartIndex index = store.chart_index();
-    std::map<std::string, int> out;
-    for (const std::string& id : index.song_ids()) out[id] = index.copies(id);
+    std::map<ChartHash, int> out;
+    for (const ChartHash& id : index.song_ids()) out[id] = index.copies(id);
     return out;
 }
 
@@ -69,7 +69,7 @@ std::map<std::string, int> listed_copies(RecordStore& store) {
 struct ChartNames {
     std::string title, artist, charter, album;
 };
-ChartNames names_of(RecordStore& store, const std::string& id) {
+ChartNames names_of(RecordStore& store, const ChartHash& id) {
     const ChartIndex index = store.chart_index();
     const ChartLibraryEntry* naming = index.naming(id);
     REQUIRE(naming != nullptr);
@@ -86,7 +86,7 @@ const std::vector<ChartLibraryEntry>& scanned_corpus() {
         if (!scan.second.empty())
             throw std::runtime_error("corpus scan error: " + scan.second.front());
         std::vector<ChartLibraryEntry> out;
-        std::set<std::string> md5s;
+        std::set<ChartHash> md5s;
         for (ChartLibraryEntry& e : scan.first)
             if (sig_can_show_unchanged(e.sig) && md5s.insert(e.md5).second)
                 out.push_back(std::move(e));
@@ -104,10 +104,10 @@ std::vector<ChartLibraryEntry> different_corpus_rows(size_t n) {
 }
 
 // The first scanned_corpus row of a chart other than `md5`.
-ChartLibraryEntry corpus_row_other_than(const std::string& md5) {
+ChartLibraryEntry corpus_row_other_than(const ChartHash& md5) {
     for (const ChartLibraryEntry& e : scanned_corpus())
         if (e.md5 != md5) return e;
-    FAIL("the corpus scan lists no chart but " << md5);
+    FAIL("the corpus scan lists no chart but " << md5.text());
     return ChartLibraryEntry{};
 }
 
@@ -164,10 +164,10 @@ std::vector<ChartLibraryEntry> scan_folder(const std::string& root) {
 
 // The first of `rows` that lists chart `md5`: the copy the scan listed first.
 const ChartLibraryEntry& first_listed(const std::vector<ChartLibraryEntry>& rows,
-                                      const std::string& md5) {
+                                      const ChartHash& md5) {
     for (const ChartLibraryEntry& e : rows)
         if (e.md5 == md5) return e;
-    FAIL("the scan lists no copy of " << md5);
+    FAIL("the scan lists no copy of " << md5.text());
     return rows.front();
 }
 
@@ -209,7 +209,7 @@ TEST_CASE("a failed library rebuild keeps the previous scan") {
         store.rebuild_chart_library({rows[0], rows[1]});
     }
     const std::string trigger = "CREATE TRIGGER refuse_one BEFORE INSERT ON charts WHEN NEW.md5 = '" +
-                                rows[3].md5 + "' BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+                                rows[3].md5.text() + "' BEGIN SELECT RAISE(ABORT, 'refused'); END;";
     exec_on_file(path, trigger.c_str());
     {
         RecordStore store(path);
@@ -242,7 +242,7 @@ TEST_CASE("a result's names follow the latest scan") {
                                "Second Album"}}});
     const std::vector<ChartLibraryEntry> scanned = scan_folder(root);
     REQUIRE(scanned.size() == 2);
-    const std::string id = scanned[0].md5;
+    const ChartHash id = scanned[0].md5;
     REQUIRE(scanned[1].md5 == id);  // one chart, two copies
     REQUIRE(scanned[0].title != scanned[1].title);
     RecordStore store(":memory:");
@@ -300,8 +300,8 @@ TEST_CASE("the scan's first copy names a chart whatever copy was analyzed") {
     const std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(hydra::test::store_fixture_settings(), 2);
     REQUIRE(charts.size() == 2);
-    const std::string twice = hydra::app::hash_chart_file(charts[0].chart);
-    const std::string once = hydra::app::hash_chart_file(charts[1].chart);
+    const ChartHash twice = hydra::app::hash_chart_file(charts[0].chart);
+    const ChartHash once = hydra::app::hash_chart_file(charts[1].chart);
     REQUIRE(twice != once);
     const std::string root = write_song_folders(
         "first_copy_names",
@@ -315,15 +315,15 @@ TEST_CASE("the scan's first copy names a chart whatever copy was analyzed") {
     REQUIRE(scanned.size() == 3);
     RecordStore store(":memory:");
     store.rebuild_chart_library(scanned);
-    REQUIRE(listed_copies(store) == std::map<std::string, int>{{twice, 2}, {once, 1}});
+    REQUIRE(listed_copies(store) == std::map<ChartHash, int>{{twice, 2}, {once, 1}});
 
     store.save(prepare_record(twice, at4(), charts[0].result.record));
     store.save(prepare_record(once, at4(), charts[1].result.record));
-    std::map<std::string, std::string> names;
+    std::map<ChartHash, std::string> names;
     for (const auto& [id, status] : store.settled_song_ids(at4()))
         if (status == RecordStatus::Ready) names[id] = names_of(store, id).title;
-    CHECK(names == std::map<std::string, std::string>{{twice, first_listed(scanned, twice).title},
-                                                      {once, first_listed(scanned, once).title}});
+    CHECK(names == std::map<ChartHash, std::string>{{twice, first_listed(scanned, twice).title},
+                                                    {once, first_listed(scanned, once).title}});
     testtemp::remove_dir(root);
 }
 
@@ -332,8 +332,9 @@ TEST_CASE("the scan's first copy names a chart whatever copy was analyzed") {
 namespace {
 
 // How many records one chart holds, read straight out of the file.
-int64_t results_of(const std::string& path, const std::string& hash) {
-    return scalar_on_file(path, "SELECT COUNT(*) FROM records WHERE song_id = '" + hash + "'");
+int64_t results_of(const std::string& path, const ChartHash& hash) {
+    return scalar_on_file(path,
+                          "SELECT COUNT(*) FROM records WHERE song_id = '" + hash.text() + "'");
 }
 
 // The engine's record of the corpus chart `row` lists, at `cap` bars under
@@ -341,7 +342,8 @@ int64_t results_of(const std::string& path, const std::string& hash) {
 const HydraRecord& analysis_of(const ChartLibraryEntry& row, int cap = 4,
                                const core::Rules& rules = core::default_rules()) {
     return corpus::analyzed(row.notespath,
-                            hydra::test::store_fixture_settings(cap, std::nullopt, false, rules));
+                            hydra::test::store_fixture_settings(cap, std::nullopt,
+                                                                FillDeadlineRule::Ch11, rules));
 }
 
 // The first `n` scanned_corpus rows whose charts the engine analyzes to at
@@ -385,7 +387,7 @@ std::vector<ChartLibraryEntry> two_copies(const std::string& tag) {
 
 // The fixture's chart, the one two_copies lists, saved as the click saves
 // it: the engine's record of it at 4 bars.
-void save_fixture_chart(RecordStore& store, const std::string& md5) {
+void save_fixture_chart(RecordStore& store, const ChartHash& md5) {
     store.save(prepare_record(md5, at4(), hydra::test::fixture().record));
 }
 
@@ -426,7 +428,7 @@ TEST_CASE("a scan that drops a chart deletes its stored rows") {
 
 TEST_CASE("a chart with two library copies keeps its rows when one copy leaves") {
     const std::vector<ChartLibraryEntry> copies = two_copies("scan_drops_copy_charts");
-    const std::string id = copies[0].md5;
+    const ChartHash id = copies[0].md5;
     const std::string path = testtemp::temp_path("scan_drops_copy", ".db");
     std::remove(path.c_str());
     {
@@ -438,7 +440,7 @@ TEST_CASE("a chart with two library copies keeps its rows when one copy leaves")
     {
         RecordStore store(path);
         store.rebuild_chart_library({copies[1]});
-        CHECK(listed_copies(store) == std::map<std::string, int>{{id, 1}});
+        CHECK(listed_copies(store) == std::map<ChartHash, int>{{id, 1}});
     }
     CHECK(results_of(path, id) == 1);
     std::remove(path.c_str());
@@ -491,7 +493,7 @@ TEST_CASE("reidentify_chart moves the library row to the new md5 and deletes the
     {
         RecordStore store(path);
         store.reidentify_chart(a.notespath, c.md5, c.sig);
-        CHECK(listed_copies(store) == std::map<std::string, int>{{c.md5, 1}, {b.md5, 1}});
+        CHECK(listed_copies(store) == std::map<ChartHash, int>{{c.md5, 1}, {b.md5, 1}});
         const ChartLibraryCache cache = store.chart_library_cache();
         REQUIRE(cache.count(a.notespath) == 1);
         CHECK(cache.at(a.notespath).md5 == c.md5);
@@ -532,7 +534,7 @@ TEST_CASE("reidentify_chart empties the row's drum keys and song.ini path") {
 
 TEST_CASE("reidentify_chart keeps the old md5's rows while another library row has it") {
     const std::vector<ChartLibraryEntry> copies = two_copies("reidentify_keeps_charts");
-    const std::string id = copies[0].md5;
+    const ChartHash id = copies[0].md5;
     const ChartLibraryEntry other = corpus_row_other_than(id);
     const std::string path = testtemp::temp_path("reidentify_keeps", ".db");
     std::remove(path.c_str());
@@ -545,7 +547,7 @@ TEST_CASE("reidentify_chart keeps the old md5's rows while another library row h
     {
         RecordStore store(path);
         store.reidentify_chart(copies[1].notespath, other.md5, other.sig);
-        CHECK(listed_copies(store) == std::map<std::string, int>{{id, 1}, {other.md5, 1}});
+        CHECK(listed_copies(store) == std::map<ChartHash, int>{{id, 1}, {other.md5, 1}});
     }
     CHECK(results_of(path, id) == 1);
     std::remove(path.c_str());
@@ -583,7 +585,7 @@ namespace {
 // The md5s of `rows`, in the order they came.
 std::vector<std::string> md5s_of(const std::vector<ChartLibraryEntry>& rows) {
     std::vector<std::string> out;
-    for (const ChartLibraryEntry& e : rows) out.push_back(e.md5);
+    for (const ChartLibraryEntry& e : rows) out.push_back(e.md5.text());
     return out;
 }
 
@@ -680,7 +682,7 @@ TEST_CASE("store: the unsorted chart list read returns the rows the read by name
     CHECK(md5_set_of(unsorted) == md5_set_of(by_name));
     // The same rows, field for field, whichever order read them.
     for (const ChartLibraryEntry& e : unsorted) {
-        CAPTURE(e.md5);
+        CAPTURE(e.md5.text());
         bool found = false;
         for (const ChartLibraryEntry& n : by_name) {
             if (n.md5 != e.md5) continue;
@@ -747,7 +749,7 @@ TEST_CASE("store: the chart list read on threads returns the rows the one-connec
         CHECK(md5_set_of(threaded) == md5_set_of(one));
         // The same rows, field for field.
         for (const ChartLibraryEntry& e : threaded) {
-            CAPTURE(e.md5);
+            CAPTURE(e.md5.text());
             int found = 0;
             for (const ChartLibraryEntry& n : one) {
                 if (n.md5 != e.md5) continue;
@@ -1053,7 +1055,7 @@ TEST_CASE("store: rows read by name compare byte for byte, and one name keeps sc
     // walks the last root first, and the later root is given last. "song"
     // (lowercase sorts after every uppercase letter byte for byte) and "Alpha".
     const std::string chart = hydra::test::fixture_chart();
-    const std::string id = hydra::app::hash_chart_file(chart);
+    const ChartHash id = hydra::app::hash_chart_file(chart);
     const std::string other_chart = corpus_row_other_than(id).notespath;
     const std::string late_root = write_song_folders(
         "byte_order_z", {SongFolder{"z_song", chart, ChartNames{"Song", "A", "C", "Al"}}});
@@ -1106,7 +1108,7 @@ void check_same_list(const std::vector<ChartLibraryEntry>& got,
     REQUIRE(got.size() == want.size());
     CHECK(md5s_of(got) == md5s_of(want));
     for (size_t i = 0; i < got.size(); ++i) {
-        CAPTURE(want[i].md5);
+        CAPTURE(want[i].md5.text());
         CHECK(got[i].md5 == want[i].md5);
         check_same_entry(got[i], want[i]);
     }
@@ -1117,7 +1119,7 @@ void check_same_list(const std::vector<ChartLibraryEntry>& got,
 // scan read, so a current stamp shows it on every row.
 struct TimedLibrary {
     std::vector<ChartLibraryEntry> rows;
-    std::string twice;  // the md5 of the chart in two folders
+    ChartHash twice;  // the md5 of the chart in two folders
 };
 const TimedLibrary& timed_library() {
     static const TimedLibrary library = [] {
@@ -1340,8 +1342,8 @@ namespace {
 // same copies and the same naming row for each.
 void check_same_index(const ChartIndex& got, const ChartIndex& want) {
     CHECK(got.song_ids() == want.song_ids());
-    for (const std::string& id : want.song_ids()) {
-        CAPTURE(id);
+    for (const ChartHash& id : want.song_ids()) {
+        CAPTURE(id.text());
         CHECK(got.lists(id));
         CHECK(got.copies(id) == want.copies(id));
         const ChartLibraryEntry* got_name = got.naming(id);
