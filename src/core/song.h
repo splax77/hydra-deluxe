@@ -147,7 +147,7 @@ class SongMeter {
 public:
     // Records the time signature at `tick` in both maps together, at the
     // song's `resolution`. Its one caller is the free apply_timesig (below
-    // Song), which every chart reader and Song's constructor call.
+    // Song), the entry its callers use.
     void apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator);
 
     // Refuses maps that cannot measure time (check_timing_maps), then builds
