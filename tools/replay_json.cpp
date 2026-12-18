@@ -224,7 +224,7 @@ nlohmann::json result_json(const HydraRecord& rec) {
     // its text. The replay has no profile, so it builds the record unchecked.
     const std::optional<int64_t> best = rec.optimal_score();
     return nlohmann::json{{"score", best ? nlohmann::json(*best) : nlohmann::json(nullptr)},
-                          {"bestpath", store::record_of(std::string(), rec).best_path_text()}};
+                          {"bestpath", store::record_of(store::ChartHash(), rec).best_path_text()}};
 }
 
 nlohmann::json replay_note_json(const ReplayNote& n) {
