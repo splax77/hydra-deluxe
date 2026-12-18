@@ -1042,8 +1042,10 @@ Profile file_profile(const std::string& path) {
     p.lens.depth_mode = static_cast<int>(scalar_on_file(path, "SELECT depth_mode FROM profiles"));
     p.lens.depth_value =
         static_cast<int>(scalar_on_file(path, "SELECT depth_value FROM profiles"));
-    p.lens.legacy_fills =
-        static_cast<int>(scalar_on_file(path, "SELECT legacy_fills FROM profiles"));
+    const std::optional<FillDeadlineRule> fill_rule = fill_rule_of_column(
+        static_cast<int>(scalar_on_file(path, "SELECT legacy_fills FROM profiles")));
+    REQUIRE(fill_rule.has_value());
+    p.lens.fill_rule = *fill_rule;
     return p;
 }
 
