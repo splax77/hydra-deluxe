@@ -62,7 +62,7 @@ struct Config {
     DepthMode dmode;
     int dvalue;
     std::optional<double> ms;
-    bool legacy_fills = false;  // Clone Hero 1.0's fill deadline
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;  // the fill version
 };
 
 // The config matrix the GUI/CLI expose: score depth, points depth, the ms
@@ -118,8 +118,8 @@ std::set<std::string> ready_ids_listed(RecordStore& store, const Profile& profil
 // The fixture's chart really analyzed under store_fixture_settings(...): a
 // record that ran at the cap, ms limit and fill rule its profile names.
 const HydraRecord& analysis_at(int cap, std::optional<double> ms = std::nullopt,
-                               bool legacy_fills = false) {
-    return corpus::analyzed(fixture_chart(), store_fixture_settings(cap, ms, legacy_fills));
+                               FillDeadlineRule fill_rule = FillDeadlineRule::Ch11) {
+    return corpus::analyzed(fixture_chart(), store_fixture_settings(cap, ms, fill_rule));
 }
 
 // The fixture's chart analyzed at `cap` bars under other_rules()
@@ -127,7 +127,8 @@ const HydraRecord& analysis_at(int cap, std::optional<double> ms = std::nullopt,
 // a store running the defaults, it reads Stale for "other rules".
 const HydraRecord& other_rules_at(int cap) {
     return corpus::analyzed(fixture_chart(),
-                            store_fixture_settings(cap, std::nullopt, false, test::other_rules()));
+                            store_fixture_settings(cap, std::nullopt, FillDeadlineRule::Ch11,
+                                                   test::other_rules()));
 }
 
 // A second corpus chart's real analysis under store_fixture_settings(cap, ms):
@@ -390,13 +391,14 @@ TEST_CASE("Profile compares on every part of the identity") {
     CHECK(kLensA != Lens::from(10, 1, 20));
     CHECK(kLensA != Lens::from(10, 0, 21));
     CHECK(kLensA != Lens::from(std::nullopt, 0, 20));
-    CHECK(kLensA != Lens::from(10, 0, 20, /*legacy_fills=*/true));
-    CHECK(kLensA != Lens::from(10, 0, 20, false, kMaxEarlyFillWindowMs));
+    CHECK(kLensA != Lens::from(10, 0, 20, FillDeadlineRule::Ch10));
+    CHECK(kLensA != Lens::from(10, 0, 20, FillDeadlineRule::Ch11, kMaxEarlyFillWindowMs));
     // A lens left to its default names the setting's default window.
     CHECK(Lens{}.efill_window_ms == static_cast<int>(kDefaultEarlyFillWindowMs));
     CHECK(kLensA.efill_window_ms == static_cast<int>(kDefaultEarlyFillWindowMs));
     // Safe paths is part of it too, and a lens left to its default has it off.
-    CHECK(kLensA != Lens::from(10, 0, 20, false, static_cast<int>(kDefaultEarlyFillWindowMs),
+    CHECK(kLensA != Lens::from(10, 0, 20, FillDeadlineRule::Ch11,
+                               static_cast<int>(kDefaultEarlyFillWindowMs),
                                kNormalSpeedPercent, /*safe_paths=*/true));
     CHECK(Lens{}.safe_paths == 0);
     CHECK(kLensA.safe_paths == 0);
@@ -479,12 +481,14 @@ namespace {
 // twin in nothing else.
 const Lens kLegacy = [] {
     Lens lens;
-    lens.legacy_fills = 1;
+    lens.fill_rule = FillDeadlineRule::Ch10;
     return lens;
 }();
 
 // The fixture's chart analyzed at `cap` bars under Clone Hero 1.0's fill rule.
-const HydraRecord& legacy_at_cap(int cap) { return analysis_at(cap, std::nullopt, true); }
+const HydraRecord& legacy_at_cap(int cap) {
+    return analysis_at(cap, std::nullopt, FillDeadlineRule::Ch10);
+}
 
 }  // namespace
 
@@ -515,7 +519,8 @@ TEST_CASE("prepare_record refuses a profile that names the other fill rule") {
     const Profile ch11 = profile_at(4);
     CHECK_THROWS_AS(prepare_record("h", ch10, at_cap(4)), std::invalid_argument);
     CHECK_THROWS_AS(prepare_record("h", ch11, legacy_at_cap(4)), std::invalid_argument);
-    CHECK(prepare_record("h", ch10, legacy_at_cap(4)).profile.lens.legacy_fills == 1);
+    CHECK(prepare_record("h", ch10, legacy_at_cap(4)).profile.lens.fill_rule ==
+          FillDeadlineRule::Ch10);
 }
 
 TEST_CASE("lookups on one thread and saves on another share one store without error") {
