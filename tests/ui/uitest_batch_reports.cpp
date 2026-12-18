@@ -11,6 +11,7 @@
 #include "uitest_harness.h"
 
 #include "../db_file_sql.h"  // tests/ is not on the runner's include path
+#include "../doors/background_jobs_door.h"
 
 #include "app/analysis.h"
 #include "app/config.h"
@@ -54,6 +55,10 @@ int64_t scanned_rows(Harness& h) {
 // The running strip's progress words come from the strip's own function.
 using hydra::ui::detail::batch_strip_progress;
 
+// The background jobs, asked through the tests' door.
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
+
 // Start a whole-library batch from the main window, through the confirm.
 // Leaves the ref on the confirm. Shared with uitest_report_windows.cpp, which
 // declares it.
@@ -78,7 +83,7 @@ bool batch_search(ImGuiTestContext* ctx, const std::string& search) {
     ctx->SetRef("//Analyze library");
     ctx->ItemClick("Start analyzing");
     return wait_until(ctx, [&] {
-               return h.app->batch_job && h.app->batch_job->snapshot().finished;
+               return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch);
            }, 300) &&
            wait_report_landed(ctx);
 }
@@ -92,7 +97,7 @@ void dismiss_done(ImGuiTestContext* ctx) {
     ctx->SetRef(child_window(ctx, "//Hydra/##batchdone"));
     ctx->ItemClick("X##dismissdone");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     ctx->SetRef("//Hydra");
 }
 
@@ -130,7 +135,8 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
         while (frames_after > 0) {
             IM_CHECK(std::chrono::steady_clock::now() < deadline);
             ctx->Yield();
-            if (gate.started() > step && h.app->batch_job->snapshot().completed >= step)
+            if (gate.started() > step &&
+                BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->completed >= step)
                 --frames_after;
             else
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -146,7 +152,7 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
         // D76) and the next one is held, so the job's count and chart stay
         // put until the next allow(). The strip's drawn line names that count,
         // out of the rows the scan listed, and that chart.
-        const hydra::ui::BatchJob::Snapshot s = h.app->batch_job->snapshot();
+        const hydra::ui::BatchJob::Snapshot s = *BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot();
         IM_CHECK_EQ_NO_RET(static_cast<int64_t>(s.total), rows);
         IM_CHECK_NO_RET(!s.current_title.empty());
         const std::string text = visible_text(h);
@@ -154,8 +160,8 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
         IM_CHECK_NO_RET(text.find("Now: " + s.current_title) != std::string::npos);
         if (ctx->IsError()) return;
     }
-    h.app->batch_job->stop();
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    BackgroundJobsTestDoor::jobs(*h.app).stop_batch();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 300));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
@@ -261,7 +267,7 @@ void test_report_buttons(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
     if (ctx->IsError()) return;
     IM_CHECK(batch_search(ctx, title));
-    IM_CHECK_EQ_NO_RET(h.app->batch_job->snapshot().skipped, 0);  // nothing skipped: redone
+    IM_CHECK_EQ_NO_RET(BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->skipped, 0);  // nothing skipped: redone
 
     // With auto-open on, the new report opened its window by itself.
     IM_CHECK_NO_RET(h.app->path_report.window_open);
@@ -403,7 +409,7 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     if (ctx->IsError()) return;
 
     BatchGate gate;  // hold the run open, or it can end before the strip draws
@@ -411,13 +417,13 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
     ctx->ItemClick("Analyze library...");
     ctx->Yield(2);
     ctx->KeyPress(ImGuiKey_Enter);
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job != nullptr; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch); }, 5));
     IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // no modal while it runs
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return child_window(ctx, "//Hydra/##batchstrip") != nullptr; }, 10));
-    h.app->batch_job->stop();
+    BackgroundJobsTestDoor::jobs(*h.app).stop_batch();
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 300));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
@@ -478,7 +484,8 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     // are held again and two are counted.
     gate.allow(2);
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->batch_job->snapshot().completed == 2 && gate.started() == 2 + kWorkers;
+        return BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->completed == 2 &&
+               gate.started() == 2 + kWorkers;
     }, 60));
     IM_CHECK_NO_RET(has(batch_strip_progress(false, false, 2, rows)));
     if (ctx->IsError()) return;
@@ -489,10 +496,12 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     // Pause with three charts running. They finish and are counted, but no
     // worker starts another.
     ctx->ItemClick("Pause");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().paused; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->paused; }, 5));
     gate.allow(2 + kWorkers);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().completed == 2 + kWorkers; }, 60));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+        return BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->completed == 2 + kWorkers;
+    }, 60));
     if (ctx->IsError()) return;
     settle();
     IM_CHECK_EQ_NO_RET(gate.started(), 2 + kWorkers);
@@ -511,8 +520,8 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     // Stop: the three held charts are dropped, not counted and not failed.
     if (ctx->IsError()) return;
     ctx->ItemClick("Stop");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300));
-    const hydra::ui::BatchJob::Snapshot done = h.app->batch_job->snapshot();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 300));
+    const hydra::ui::BatchJob::Snapshot done = *BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot();
     IM_CHECK_EQ_NO_RET(done.completed, 2 + kWorkers);
     IM_CHECK_EQ_NO_RET(done.failed, 0);
     if (ctx->IsError()) return;
@@ -521,7 +530,7 @@ void test_batch_strip_workers(ImGuiTestContext* ctx) {
     // A stopped run builds no path report. The wait above ran frames after
     // the finish, so update_background_jobs has already made that choice.
     IM_CHECK_NO_RET(!h.app->report_started);
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
 }
@@ -563,7 +572,7 @@ void test_batch_done_strip(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("Open report");
     IM_CHECK_NO_RET(h.app->path_report.window_open);
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
     h.app->close_path_report();
     if (ctx->IsError()) return;
@@ -584,7 +593,7 @@ void test_batch_done_strip(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("X##dismissdone");
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Open path report"); }, 5));
@@ -640,7 +649,7 @@ void test_analyze_db_fails(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.frame_text.text.find(sentence) != std::string::npos);
     IM_CHECK_NO_RET(h.app->status_is_problem);
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     // Still running: the next frames draw.
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -709,11 +718,11 @@ void test_batch_chip_count(ImGuiTestContext* ctx) {
     const int64_t rows = scanned_rows(h);
     start_library_batch(ctx);
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->batch_job && h.app->batch_job->snapshot().finished;
+        return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch);
     }, 300));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_report_landed(ctx));
-    const hydra::ui::BatchJob::Snapshot done = h.app->batch_job->snapshot();
+    const hydra::ui::BatchJob::Snapshot done = *BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot();
     // The run went through every row the scan listed (a fresh store skips
     // none), and the finished strip draws its counts.
     IM_CHECK_EQ_NO_RET(static_cast<int64_t>(done.analyzed + done.failed + done.skipped), rows);

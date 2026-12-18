@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "../doors/background_jobs_door.h"
 #include "../scoped_hook.h"
 #include "../wait_util.h"
 #include "imgui_internal.h"
@@ -59,6 +60,8 @@ void start_library_batch(ImGuiTestContext* ctx);
 namespace {
 
 using hydra::app::report::GeneratedReport;
+using hydra::ui::BackgroundJobsTestDoor;  // the background jobs, asked through the tests' door
+using hydra::ui::JobKind;
 using hydra::ui::DmReportInput;
 using hydra::ui::PathReportInput;
 using hydra::ui::ReportOutOfDate;
@@ -239,7 +242,7 @@ bool batch_whole_corpus(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return false;
     start_library_batch(ctx);
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return h.app->batch_job && h.app->batch_job->snapshot().finished;
+        return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch);
     }, 300), false);
     dismiss_done(ctx);
     return !ctx->IsError();
@@ -257,7 +260,7 @@ bool real_path_fixture(ImGuiTestContext* ctx,
     if (!batch(ctx)) return false;
     if (ctx->IsError()) return false;
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return h.app->report_job == nullptr && h.app->path_report.result != nullptr;
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) && h.app->path_report.result != nullptr;
     }, 60), false);
     IM_CHECK_RETV(!h.app->path_report.window_open, false);  // auto-open is off
     reset_fixture();
@@ -441,7 +444,7 @@ void test_states(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (ctx->IsError()) return;
     reset_app(h, "max_tied_paths = 0\n");
-    IM_CHECK_RETV(h.app->analysis_blocked(), );
+    IM_CHECK_RETV(!h.app->analysis_off_lines().empty(), );
     f.path = hydra::ui::path_report_input(*h.app);
     IM_CHECK_NO_RET(f.path.state == ReportBuild::None);
     f.path_open = true;
@@ -1314,7 +1317,7 @@ void press_escape_on(ImGuiTestContext* ctx, ImGuiWindow* window) {
 void held_build_then_rows(ImGuiTestContext* ctx, ReportHold& hold) {
     Harness& h = harness(ctx);
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return h.app->report_job != nullptr &&
+        return BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Building;
     }, 10), );
     ctx->Yield(2);
@@ -1323,7 +1326,7 @@ void held_build_then_rows(ImGuiTestContext* ctx, ReportHold& hold) {
     hold.release();
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->report_job == nullptr &&
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 60));
     if (ctx->IsError()) return;
@@ -1355,7 +1358,7 @@ void open_path_report_declining_batch(ImGuiTestContext* ctx, bool refresh) {
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
     IM_CHECK_NO_RET(!h.app->path_report_awaits_confirm());
-    IM_CHECK_NO_RET(h.app->path_report_batch() == nullptr);
+    IM_CHECK_NO_RET(!h.app->path_report_waits_on_batch());
     IM_CHECK_NO_RET(h.app->path_report_build() != hydra::ui::ReportBuild::Cancelled);
     h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
 }
@@ -1396,7 +1399,7 @@ void test_open_asks(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
     IM_CHECK_RETV(h.app->path_report_awaits_confirm(), );
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     IM_CHECK_NO_RET(on_screen(h, h.app->batch_question(false)));
     IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);
 
@@ -1404,8 +1407,9 @@ void test_open_asks(ImGuiTestContext* ctx) {
     BatchGate gate;
     ctx->SetRef(path_window());
     ctx->ItemClick("Analyze");
-    IM_CHECK_RETV(h.app->batch_job != nullptr, );
-    IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
+    IM_CHECK_RETV(BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch), );
+    IM_CHECK_NO_RET(h.app->path_report_waits_on_batch() ==
+                    BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     if (ctx->IsError()) return;
     held_batch_count_shows(ctx, gate);
     if (ctx->IsError()) return;
@@ -1417,10 +1421,10 @@ void test_open_asks(ImGuiTestContext* ctx) {
     ctx->SetRef(path_window());
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->batch_job->is_cancelled());
+    IM_CHECK_NO_RET(BackgroundJobsTestDoor::jobs(*h.app).batch_cancelled());
     IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Cancelled);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 60));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 60));
     h.app->close_path_report();
     if (ctx->IsError()) return;
     ctx->Yield(2);
@@ -1432,7 +1436,7 @@ void test_open_asks(ImGuiTestContext* ctx) {
 bool path_report_ready(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     const bool ended = wait_until(ctx, [&] {
-        return h.app->report_job == nullptr &&
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() != hydra::ui::ReportBuild::Building;
     }, 60);
     ctx->Yield(2);
@@ -1481,7 +1485,7 @@ void test_open_path(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/Open path report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
     IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
     // Its Refresh, the batch declined, so the second chart below still has
@@ -1529,8 +1533,9 @@ void test_open_analyzes(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     BatchGate gate;
     ctx->ItemClick("**/Open path report");
-    IM_CHECK_RETV(h.app->batch_job != nullptr, );
-    IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
+    IM_CHECK_RETV(BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch), );
+    IM_CHECK_NO_RET(h.app->path_report_waits_on_batch() ==
+                    BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     // The window shows the batch's own count over its bar.
     if (ctx->IsError()) return;
     held_batch_count_shows(ctx, gate);
@@ -1541,7 +1546,7 @@ void test_open_analyzes(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     gate.allow(static_cast<int>(h.app->library.rows().size()));
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->report_job == nullptr &&
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 300));
     if (ctx->IsError()) return;
@@ -1665,7 +1670,7 @@ bool open_batch_report(ImGuiTestContext* ctx) {
     h.app->show_path_report();
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, false);
-    IM_CHECK_RETV(h.app->report_job == nullptr, false);  // the batch's report, kept while shut
+    IM_CHECK_RETV(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report), false);  // the batch's report, kept while shut
     IM_CHECK_RETV(h.app->path_report.result != nullptr, false);
     return true;
 }
@@ -1691,7 +1696,7 @@ void test_reopen(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/Open path report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
     IM_CHECK_NO_RET(!on_screen(h, hydra::app::kPathReportBuilding));
     IM_CHECK_NO_RET(h.app->path_report.result.get() == rows);
@@ -1711,7 +1716,7 @@ void test_hidden_lets_go(ImGuiTestContext* ctx) {
     open_path_report_declining_batch(ctx, /*refresh=*/true);
     if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return h.app->report_job != nullptr &&
+        return BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Building;
     }, 10), );
     press_escape_on(ctx, path_window());
@@ -1868,7 +1873,7 @@ void test_fresh_state(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     IM_CHECK_NO_RET(on_screen(h, hydra::app::html::path_report_search_hint()));
     IM_CHECK_NO_RET(!on_screen(h, typed));
     if (ctx->IsError()) return;
@@ -1904,11 +1909,11 @@ void test_out_of_date(ImGuiTestContext* ctx) {
         BatchGate gate;
         start_library_batch(ctx);
         IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
-        h.app->batch_job->stop();
-        IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300), );
+        BackgroundJobsTestDoor::jobs(*h.app).stop_batch();
+        IM_CHECK_RETV(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 300), );
     }
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report));
     IM_CHECK_RETV(h.app->path_report.batch_finished.has_value(), );
     if (ctx->IsError()) return;
     dismiss_done(ctx);
@@ -1946,7 +1951,7 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     ctx->SetRef(path_window());
     ctx->ItemClick("**/Refresh##outofdate");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->report_job == nullptr &&
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report) &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 60));
     if (ctx->IsError()) return;
@@ -1992,7 +1997,8 @@ void test_scan_out_of_date(ImGuiTestContext* ctx) {
         h.app->request_scan = true;
     };
     const auto scan_collected = [&] {
-        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
+        return !h.app->request_scan && !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan) &&
+               h.app->last_scan.has_value();
     };
     ask_for_scan();
     IM_CHECK_RETV(wait_until(ctx, scan_collected, 60), );
