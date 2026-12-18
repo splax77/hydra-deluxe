@@ -37,7 +37,8 @@ using json = nlohmann::json;
 
 // The library row a scan would write for the chart file at `notespath`: its
 // md5 and fingerprint come from the scan's own owners (hash_chart_file and
-// chart_files_sig). The sig is empty for a chart whose folder has no song.ini.
+// chart_files_sig). A chart whose folder has no song.ini gets no fingerprint
+// (the default one, which store::sig_can_show_unchanged turns down).
 inline hydra::store::ChartLibraryEntry scanned_entry(
     const std::string& notespath, const std::string& title = "Preview controller test") {
     hydra::store::ChartLibraryEntry e;
