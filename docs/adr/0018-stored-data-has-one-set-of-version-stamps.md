@@ -4,7 +4,7 @@
 > 2026-10-07.** Four stamps are gone with the data they stamped: the path
 > format stamp, the two dynamics stamps (counting and blob layout) and the
 > song length stamp. A row's Ready check now reads its results stamp and its
-> `rules_fp` column. `kResultsStamp` and `kChartMetaStamp` stay, and the rule
+> `rules_fp` column. `kResultsStamp` stays (the scan's stamp, `kChartMetaStamp`, was removed later: a library row is read as its scan wrote it), and the rule
 > below about when to bump `kResultsStamp` stands. The removed stamps' names
 > below are left unformatted, since the code no longer has them.
 > `src/store/stored_versions.h` is the list of what is left. Where the text

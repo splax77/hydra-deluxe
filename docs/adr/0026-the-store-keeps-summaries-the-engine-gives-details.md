@@ -50,7 +50,7 @@ the moment it is needed.
 **The chart library (charts).** Names, file paths, and the size and date pair
 a rescan uses to skip unchanged files. The library shows and sorts these
 without opening any chart. A scan writes it (`rebuild_chart_library`), and
-`kChartMetaStamp` says whether a scan's rows are still current.
+a row keeps what its scan wrote; no stamp says otherwise.
 
 **One summary row per chart and settings (results).** The score, stars,
 counts, hardest timing and best path text, under the settings key ADR 0009
@@ -59,7 +59,7 @@ comparison and the fill comparison. Getting them any other way means
 analyzing the whole library.
 
 **meta.** A few labels on the file itself, such as the fill rule a batch ran
-under (`engine_mode`) and the scan's stamp (`chart_meta_version`).
+under (`engine_mode`). Older files may still hold a `chart_meta_version` row; nothing reads it.
 
 Everything else comes from the engine's normal analysis (`analyze_chart`, run
 through `app::analyze_chart_file`). Nothing is worked out a second way:

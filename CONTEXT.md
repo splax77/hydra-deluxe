@@ -46,8 +46,6 @@ are not read (D263). The scan trims each name once in `discover_charts`,
 before `title_or_unknown`, `artist_or_unknown` and `charter_or_unknown` fill in
 a blank one (D114 item 15). The album has no such fallback: a blank album stays
 blank, and `display_album` in src/parse/song.h cleans it for the screen.
-`kChartMetaStamp` in src/store/stored_versions.h marks which reading of the
-names a stored row has.
 
 **Library row**:
 One copy of a chart in one folder: a row of the `charts` table, and one line
