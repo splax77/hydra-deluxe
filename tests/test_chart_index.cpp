@@ -29,8 +29,9 @@ using namespace hydra::store;
 
 namespace {
 
-// A chart id as a library row holds it once the store has read it back.
-ChartHash chart_id(const char* text) { return ChartHash::from_stored_text(text); }
+// A chart id as library_row makes one: standing in for a chart file's hash,
+// so made as the scan makes one, a digest.
+ChartHash chart_id(const char* text) { return ChartHash::from_digest_hex(text); }
 
 // The same chart (same md5) found again in another folder.
 ChartLibraryEntry copy_in_other_folder(const ChartLibraryEntry& row) {
