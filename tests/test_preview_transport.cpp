@@ -23,7 +23,10 @@
 #include "ui/preview_transport.h"
 #include "audio_util.h"
 
+using hydra::audio::AudioFileMs;
+using hydra::audio::AudioOffsetMs;
 using hydra::audio::DecodedAudio;
+using hydra::audio::Frames;
 using hydra::audio::Playhead;
 using hydra::audio::StretchSource;
 using hydra::ui::PreviewTransport;
@@ -104,14 +107,14 @@ TEST_CASE("set_song_length_ms moves the end and pulls the clock back to it") {
     transport.set_song_length_ms(800.0);
     CHECK(transport.length_ms() == doctest::Approx(800.0));
     CHECK(transport.now_ms() == doctest::Approx(800.0));  // pulled back from 1200
-    CHECK(playhead->position_ms() == doctest::Approx(800.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(800.0));
     CHECK(transport.has_audio());  // the audio was never dropped
 
     // Inside the end nothing moves.
     transport.seek_ms(500.0);
     transport.set_song_length_ms(900.0);
     CHECK(transport.now_ms() == doctest::Approx(500.0));
-    CHECK(playhead->position_ms() == doctest::Approx(500.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(500.0));
 }
 
 // Playback ends at the song's length (app::song_length_ms; D255, the user's
@@ -151,16 +154,16 @@ TEST_CASE("play seeks the playhead to the clock and both run") {
     PreviewTransport transport([&] { return t; });
 
     auto* playhead = new Playhead(ramp_source(48000));  // 1000 ms
-    transport.load(std::unique_ptr<Playhead>(playhead), 0.0);
+    transport.load(std::unique_ptr<Playhead>(playhead), AudioOffsetMs{0.0});
     CHECK_FALSE(playhead->playing());
 
     transport.seek_ms(250.0);
-    CHECK(playhead->position_ms() == doctest::Approx(250.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(250.0));
 
     transport.play();
     CHECK(transport.playing());
     CHECK(playhead->playing());
-    CHECK(playhead->position_ms() == doctest::Approx(250.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(250.0));
 
     transport.pause();
     CHECK_FALSE(transport.playing());
@@ -216,7 +219,7 @@ TEST_CASE("a seek while playing brings the audio back after it ran out") {
     const double seek_to_ms = 500.0;
     transport.seek_ms(seek_to_ms);
     CHECK(playhead->playing());
-    CHECK(playhead->position_ms() == doctest::Approx(seek_to_ms));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(seek_to_ms));
     CHECK(transport.read_frames(out.data(), 4) == 4);
     // make_ramp's frame i holds L = i and R = i + 0.5, so the first frame
     // served is the one at the seek's time, at the audio's own rate.
@@ -240,7 +243,7 @@ TEST_CASE("seek clamps to [0, length]") {
 
 TEST_CASE("read_frames serves audio while playing and silence while paused") {
     PreviewTransport transport([] { return 0.0; });
-    transport.load(std::make_unique<Playhead>(ramp_source(5)), 0.0);
+    transport.load(std::make_unique<Playhead>(ramp_source(5)), AudioOffsetMs{0.0});
 
     std::vector<float> out(8, -1.0f);  // 4 stereo frames, sentinel-filled
     CHECK(transport.read_frames(out.data(), 4) == 0);  // paused: silence
@@ -269,7 +272,7 @@ TEST_CASE("gain set before load applies to the next playhead") {
     CHECK(transport.gain() == doctest::Approx(0.5f));
 
     auto* playhead = new Playhead(ramp_source(100));
-    transport.load(std::unique_ptr<Playhead>(playhead), 0.0);
+    transport.load(std::unique_ptr<Playhead>(playhead), AudioOffsetMs{0.0});
     CHECK(playhead->gain() == doctest::Approx(0.5f));
 
     transport.play();
@@ -288,14 +291,14 @@ TEST_CASE("an audio offset seeks the playhead ahead of the clock") {
     PreviewTransport transport([&] { return t; });
 
     auto* playhead = new Playhead(ramp_source(96000));  // 2000 ms
-    transport.load(std::unique_ptr<Playhead>(playhead), /*audio_offset_ms=*/500.0);
+    transport.load(std::unique_ptr<Playhead>(playhead), AudioOffsetMs{500.0});
 
     transport.seek_ms(250.0);
     CHECK(transport.now_ms() == doctest::Approx(250.0));
-    CHECK(playhead->position_ms() == doctest::Approx(750.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(750.0));
 
     transport.play();
-    CHECK(playhead->position_ms() == doctest::Approx(750.0));
+    CHECK(playhead->position_ms().ms() == doctest::Approx(750.0));
 }
 
 // At another song speed the playhead plays the stretched mix, which counts
@@ -306,7 +309,7 @@ TEST_CASE("an audio offset seeks the playhead ahead of the clock") {
 // play each seek the playhead, so each is checked.
 TEST_CASE("at 200% the transport seeks the stretched audio to file time 2t plus the delay") {
     constexpr double kRatio = 2.0;
-    constexpr double kDelayMs = 500.0;
+    constexpr AudioOffsetMs kDelayMs{500.0};
     constexpr int kRate = 48000;
     constexpr int kChannels = 2;
     // Chart 1500 ms is where play() starts below. Its file time holds an
@@ -314,7 +317,7 @@ TEST_CASE("at 200% the transport seeks the stretched audio to file time 2t plus 
     constexpr double kPlayChartMs = 1500.0;
     constexpr int64_t kAfter = 100;
     const int64_t play_file_frame =
-        hydra::audio::frames_of_ms(kRatio * kPlayChartMs + kDelayMs, kRate);
+        hydra::audio::frames_of_ms(AudioFileMs{kRatio * kPlayChartMs + kDelayMs.ms()}, kRate).count();
 
     DecodedAudio file;  // 10 s of stereo silence with that one impulse
     file.channels = kChannels;
@@ -334,19 +337,19 @@ TEST_CASE("at 200% the transport seeks the stretched audio to file time 2t plus 
     // The file time the playhead sits at, through the stretched source's own
     // map from played frames to file frames.
     const auto file_ms = [&] {
-        return hydra::audio::ms_of_frames(stretch->file_frame_of(playhead->position_frames()),
-                                          kRate);
+        return hydra::audio::ms_of_frames<AudioFileMs>(
+            Frames{stretch->file_frame_of(playhead->position_frames())}, kRate);
     };
     // One frame of file time either way: the playhead holds whole frames.
-    const double frame_ms = hydra::audio::ms_of_frames(1, kRate);
+    const double frame_ms = hydra::audio::ms_of_frames<AudioFileMs>(Frames{1}, kRate).ms();
 
     // Loaded: chart time 0 is the delay.
-    CHECK(std::abs(file_ms() - kDelayMs) <= frame_ms);
+    CHECK(std::abs(file_ms().ms() - kDelayMs.ms()) <= frame_ms);
 
     for (const double chart_ms : {1000.0, 2750.0, 0.0, 4000.0}) {
         CAPTURE(chart_ms);
         transport.seek_ms(chart_ms);
-        CHECK(std::abs(file_ms() - (kRatio * chart_ms + kDelayMs)) <= frame_ms);
+        CHECK(std::abs(file_ms().ms() - (kRatio * chart_ms + kDelayMs.ms())) <= frame_ms);
         CHECK(std::abs(hydra::app::chart_ms_of_audio_ms(file_ms(), kDelayMs, kRatio) - chart_ms) <=
               frame_ms);
     }
@@ -358,7 +361,7 @@ TEST_CASE("at 200% the transport seeks the stretched audio to file time 2t plus 
     transport.pause();
     REQUIRE(transport.now_ms() == doctest::Approx(kPlayChartMs));
     transport.play();
-    CHECK(std::abs(file_ms() - (kRatio * kPlayChartMs + kDelayMs)) <= frame_ms);
+    CHECK(std::abs(file_ms().ms() - (kRatio * kPlayChartMs + kDelayMs.ms())) <= frame_ms);
     // The first played frames after a seek are copied straight through
     // (stretch_mix.cpp, kProbeFrame, says why), so the impulse kAfter file
     // frames past the seek comes out kAfter played frames in.
@@ -380,13 +383,13 @@ TEST_CASE("at 200% the transport seeks the stretched audio to file time 2t plus 
 // through the sync rule, as it always has: the playhead sits at the sync
 // rule's file time with no stretch in between.
 TEST_CASE("at 100% the transport seeks the plain playhead to the sync rule's file time") {
-    constexpr double kDelayMs = 500.0;
+    constexpr AudioOffsetMs kDelayMs{500.0};
     PreviewTransport transport([] { return 0.0; });
     auto* playhead = new Playhead(ramp_source(96000));  // 2000 ms
     transport.load(std::unique_ptr<Playhead>(playhead), kDelayMs, 1.0);
     transport.seek_ms(250.0);
-    CHECK(playhead->position_ms() ==
-          doctest::Approx(hydra::app::audio_ms_of_chart_ms(250.0, kDelayMs, 1.0)));
+    CHECK(playhead->position_ms().ms() ==
+          doctest::Approx(hydra::app::audio_ms_of_chart_ms(250.0, kDelayMs, 1.0).ms()));
 }
 
 // A reload at another song speed keeps the place in the song, which is the
@@ -395,12 +398,12 @@ TEST_CASE("at 100% the transport seeks the plain playhead to the sync rule's fil
 // it back at the next load's speed: the same file place, at that speed's own
 // clock time, clamped to the new end like any seek.
 TEST_CASE("the place in the file survives a reload at another speed") {
-    constexpr double kDelayMs = 500.0;
+    constexpr AudioOffsetMs kDelayMs{500.0};
     PreviewTransport transport([] { return 0.0; });
     transport.load(make_playhead(20000.0), kDelayMs, 1.0);
     transport.seek_ms(8000.0);
-    const double place = transport.file_ms();
-    CHECK(place == doctest::Approx(hydra::app::audio_ms_of_chart_ms(8000.0, kDelayMs, 1.0)));
+    const AudioFileMs place = transport.file_ms();
+    CHECK(place.ms() == doctest::Approx(hydra::app::audio_ms_of_chart_ms(8000.0, kDelayMs, 1.0).ms()));
 
     // The next load at 200% starts at chart time 0; seek_file_ms goes back.
     transport.load(make_playhead(10000.0), kDelayMs, 2.0);
@@ -409,7 +412,7 @@ TEST_CASE("the place in the file survives a reload at another speed") {
     transport.seek_file_ms(place);
     CHECK(transport.now_ms() ==
           doctest::Approx(hydra::app::chart_ms_of_audio_ms(place, kDelayMs, 2.0)));
-    CHECK(transport.file_ms() == doctest::Approx(place));
+    CHECK(transport.file_ms().ms() == doctest::Approx(place.ms()));
     CHECK_FALSE(transport.playing());  // a seek never starts playback
 
     // A place past the new end lands on the end, as seek_ms clamps.
@@ -425,7 +428,7 @@ TEST_CASE("the place in the file survives a reload at another speed") {
 // at the new speed; the place in the file stays, at the new speed's clock
 // time; the end is the new length; and playing stays playing.
 TEST_CASE("set_timing at another speed keeps the playhead, the mix and the place in the file") {
-    constexpr double kDelayMs = 500.0;
+    constexpr AudioOffsetMs kDelayMs{500.0};
     constexpr int kFileFrames = 20 * 48000;  // 20 s
     double t = 0.0;
     PreviewTransport transport([&] { return t; });
@@ -433,38 +436,38 @@ TEST_CASE("set_timing at another speed keeps the playhead, the mix and the place
     transport.load(std::unique_ptr<Playhead>(playhead), kDelayMs, 1.0);
     transport.set_song_length_ms(19000.0);
     transport.seek_ms(8000.0);
-    const double place = transport.file_ms();
+    const AudioFileMs place = transport.file_ms();
 
     // Paused, then twice as fast: still paused, at the same file place.
     transport.set_timing(2.0, 9500.0);
     CHECK(transport.speed_ratio() == 2.0);
     CHECK_FALSE(transport.playing());
     CHECK(transport.length_ms() == doctest::Approx(9500.0));
-    CHECK(transport.file_ms() == doctest::Approx(place));
+    CHECK(transport.file_ms().ms() == doctest::Approx(place.ms()));
     CHECK(transport.now_ms() ==
           doctest::Approx(hydra::app::chart_ms_of_audio_ms(place, kDelayMs, 2.0)));
     // The same playhead now plays the mix stretched to 200%.
     CHECK(transport.has_audio());
     CHECK(playhead->length_frames() ==
           StretchSource(ramp_source(kFileFrames), 2.0).length_frames());
-    CHECK(playhead->position_ms() ==
-          doctest::Approx(hydra::app::played_ms_of_chart_ms(transport.now_ms(), kDelayMs, 2.0)));
+    CHECK(playhead->position_ms().ms() ==
+          doctest::Approx(hydra::app::played_ms_of_chart_ms(transport.now_ms(), kDelayMs, 2.0).ms()));
 
     // Playing, then back to normal speed: it plays on from the same place.
     transport.play();
     t += 1.0;
-    const double left = transport.file_ms();
+    const AudioFileMs left = transport.file_ms();
     transport.set_timing(1.0, 19000.0);
     CHECK(transport.speed_ratio() == 1.0);
     CHECK(transport.playing());
     CHECK(playhead->playing());
-    CHECK(transport.file_ms() == doctest::Approx(left));
+    CHECK(transport.file_ms().ms() == doctest::Approx(left.ms()));
     CHECK(playhead->length_frames() == kFileFrames);
     // The plain mix came back unstretched: the ramp's own frame at the place
     // plays first (make_ramp's frame i holds L = i).
     std::vector<float> out(4 * 2, -1.0f);
     REQUIRE(transport.read_frames(out.data(), 4) == 4);
-    CHECK(out[0] == doctest::Approx(static_cast<float>(hydra::audio::frames_of_ms(left, 48000))));
+    CHECK(out[0] == doctest::Approx(static_cast<float>(hydra::audio::frames_of_ms(left, 48000).count())));
 
     // At the loaded speed it only moves the end, as set_song_length_ms does.
     transport.set_timing(1.0, 1000.0);

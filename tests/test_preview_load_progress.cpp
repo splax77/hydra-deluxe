@@ -345,7 +345,7 @@ TEST_CASE("a Preview load turns a negative chart offset into front silence") {
         wait_finished(job);
         REQUIRE(job.ok());
         PreviewLoadJob::Result r = job.take_result();
-        CHECK(r.audio_offset_ms == 0.0);
+        CHECK(r.audio_offset_ms.ms() == 0.0);
         REQUIRE(r.audio != nullptr);
         CHECK(r.audio->sample_rate() == 48000);
         CHECK(r.audio->channels() == 2);
