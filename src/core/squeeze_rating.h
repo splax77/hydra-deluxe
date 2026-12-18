@@ -66,8 +66,6 @@ private:
     friend std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
                                                                      const SongTiming& timing);
     friend std::optional<ActTransferScales> stored_transfer_scales(const Activation& act);
-    // The one other place that reads it: tests/doors/sp_squeeze_door.h.
-    friend struct ActTransferScalesTestDoor;
 
     std::vector<TransferScale> sqins;
 };
