@@ -106,7 +106,7 @@ inline std::vector<uint8_t> concat(
 // A drum chart file for the song parser: a timing track holding `timing` (a
 // tick-0 tempo unless a test gives its own tempo or meter events), then the
 // drum track's raw bytes. The parser takes tempo and meter only from
-// hydra::MidiFile::kTimingTrack and never takes that track as the drum track
+// hydra::MidiFile::timing_track and never takes that track as the drum track
 // (hydra::MidiFile::drums_track), so a drum track needs a track in front of it.
 inline std::vector<uint8_t> smf_drums(const std::vector<uint8_t>& drums,
                                       const std::vector<uint8_t>& timing = set_tempo()) {

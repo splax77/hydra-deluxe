@@ -20,8 +20,41 @@ constexpr int kTrackNameMeta = 0x03;
 constexpr int kSetTempoMeta = 0x51;
 constexpr int kTimeSignatureMeta = 0x58;
 
+// The track names the song parser finds its tracks by. is_drums_track_name
+// and is_events_track_name are the only tests of them: MidiFile::drums_track
+// and MidiFile::events_track ask them, and so does the reader when it picks a
+// track's name (TrackNamePick, D78), so the lookups and that choice always
+// agree.
+//
+// The names are spelled as Clone Hero 1.1 spells them.
+constexpr std::string_view kDrumsTrackNames[] = {"part drums", "part drum"};
+constexpr std::string_view kEventsTrackName = "events";
+
+// Whether `name` is a drum track name (kDrumsTrackNames) in any ASCII case.
+// Case is ignored because Clone Hero 1.1 lowercases each track name
+// (ToLowerInvariant at 0x2155FDF) before it compares it (0x2156134 and
+// 0x21564A8), with no trim, so the game plays "PART DRUM" and "Part Drums"
+// alike (D252). ASCII lowering gives the same answer for these names: track
+// names are UTF-8 (decode_chart_text), and no non-ASCII character lowercases
+// to one of their letters.
+bool is_drums_track_name(std::string_view name) {
+    return std::any_of(std::begin(kDrumsTrackNames), std::end(kDrumsTrackNames),
+                       [&](std::string_view drums) { return equals_ci(name, drums); });
+}
+
+// Whether `name` is the events track name (kEventsTrackName) in any ASCII
+// case. Case is ignored because Clone Hero 1.1 compares each track name with
+// it using OrdinalIgnoreCase (String.Equals with comparison type 5 at
+// 0x2155F30 and 0x2155F36), so the game reads "EVENTS" and "Events" alike
+// (D253). ASCII case folding gives the same answer for this name: track names
+// are UTF-8 (decode_chart_text), and no non-ASCII character changes case to
+// one of its letters.
+bool is_events_track_name(std::string_view name) {
+    return equals_ci(name, kEventsTrackName);
+}
+
 // The names TrackNamePick lets win (D78): a drum or events track name, by the
-// owners in the header.
+// two name tests above.
 bool recognized_track_name(const std::string& name) {
     return is_drums_track_name(name) || is_events_track_name(name);
 }
@@ -159,7 +192,7 @@ bool meta_message(int meta_type, const uint8_t* payload, size_t len,
 // format and ticks per beat, then hands each MTrk chunk's byte range to
 // on_track in file order. Throws MidiError on a file that is not MIDI, counts
 // time in SMPTE frames, or holds no MTrk chunk (the song parser reads the
-// timing track by index, MidiFile::kTimingTrack).
+// timing track, MidiFile::timing_track, by its index).
 template <class OnTrack>
 void walk_chunks(const uint8_t* data, size_t size, int& format, int& ticks_per_beat,
                  OnTrack&& on_track) {
@@ -343,7 +376,7 @@ struct LeanRole {
 // settled gives neither role.
 LeanRole lean_role(const MidiFile& mf, const MidiTrack& track) {
     LeanRole role;
-    role.timing = &track == &mf.tracks[MidiFile::kTimingTrack];
+    role.timing = &track == &mf.timing_track();
     role.drums = &track == mf.drums_track();
     role.events = &track == mf.events_track();
     return role;
@@ -452,15 +485,6 @@ MidiFile MidiFile::lean(const uint8_t* data, size_t size, const MidiLeanFilter& 
     return mf;
 }
 
-bool is_drums_track_name(std::string_view name) {
-    return std::any_of(std::begin(kDrumsTrackNames), std::end(kDrumsTrackNames),
-                       [&](std::string_view drums) { return equals_ci(name, drums); });
-}
-
-bool is_events_track_name(std::string_view name) {
-    return equals_ci(name, kEventsTrackName);
-}
-
 bool is_other_instrument_track_name(std::string_view name) {
     return std::any_of(std::begin(kOtherInstrumentTrackNames), std::end(kOtherInstrumentTrackNames),
                        [&](std::string_view other) { return equals_ci(name, other); });
@@ -493,6 +517,10 @@ std::optional<int64_t> MidiFile::last_note_end_tick() const {
         if (first == tracks.begin() + i) consider(track);
     }
     return last;
+}
+
+const MidiTrack& MidiFile::timing_track() const {
+    return tracks[kTimingTrack];
 }
 
 const MidiTrack* MidiFile::drums_track() const {

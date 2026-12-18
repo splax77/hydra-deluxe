@@ -1571,7 +1571,7 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
 
     // Pass 1: tempo/time-signature marks from the timing track.
     int64_t elapsed = 0;
-    for (const Message& msg : mid.tracks[MidiFile::kTimingTrack].messages) {
+    for (const Message& msg : mid.timing_track().messages) {
         elapsed += msg.time;
         MOp op = optype(msg, elapsed);
         if (op.phase == MPhase::Time && op.runs()) run(op);
