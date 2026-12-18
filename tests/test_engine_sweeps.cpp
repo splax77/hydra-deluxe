@@ -38,6 +38,7 @@
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
 #include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "load_util.h"  // load_songbytes_chart
 #include "overlap_chart.h"  // overlap_song
 #include "parse/chart_reading.h"
@@ -307,7 +308,7 @@ TEST_CASE("the graph finds the chart's multiplier squeezes once in chart order")
             if (MultSqueeze::applies(song.sequence[i].chord, table.rows[i].combo_before))
                 want.emplace_back(song.sequence[i].chord, table.rows[i].combo_before);
 
-        ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         CHECK_MESSAGE(graph.multsqueezes() == want, path);
         // The record holds the graph's one list, on every chart. Depth 0 is
         // the invariants case's shallow record, so this reuses its cache.
@@ -508,7 +509,7 @@ TEST_CASE("search_allzero finds the best all-0 path the full search holds") {
         ++charts;
         if (!loads_notes(song, path)) continue;
 
-        ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         const std::vector<Path> allzero = search_allzero(graph);
         std::optional<int64_t> allzero_best;
         for (const Path& p : allzero)
@@ -625,7 +626,7 @@ TEST_CASE("score graph: one backend row per chord, in chart order") {
         const Song& song = corpus::song(path, ChartReading{});
         ++charts;
         if (!loads_notes(song, path)) continue;
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         const std::vector<BackendSqueeze>& rows = graph.all_backends();
         CHECK_MESSAGE(rows.size() == song.sequence.size(), path);
         if (rows.size() != song.sequence.size()) continue;
@@ -662,7 +663,7 @@ TEST_CASE("run_search: EngineOptions carries each knob to the engine") {
         ++charts;
         if (!loads_notes(song, path)) continue;
         CAPTURE(path);
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
 
         for (const Path& p : search_allzero(graph))
             CHECK_MESSAGE(p.within_ms_limit(0.0), "all-0 path past 0 ms: " << p.pathstring());
@@ -750,8 +751,8 @@ TEST_CASE("a 4-bar graph built at the song's phrase count stores the same paths"
         const int build_cap = graph_build_cap(kCloneHeroSpCap, song.sp_phrase_count());
         CHECK_MESSAGE(build_cap < kCloneHeroSpCap, name);
 
-        ScoreGraph g_tall(song, kCloneHeroSpCap);
-        ScoreGraph g_built(song, build_cap);
+        const ScoreGraph g_tall = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
+        const ScoreGraph g_built = ScoreGraphTestDoor::build(song, build_cap);
         // The app's default depth, so each record keeps alternate paths too.
         EngineOptions options;
         options.depth_value = kDefaultDepthValue;
@@ -1017,7 +1018,7 @@ TEST_CASE("safe paths: off changes nothing") {
         ++charts;
         if (!loads_notes(song, path)) continue;
         CAPTURE(path);
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         EngineOptions explicit_off;
         explicit_off.safe_paths = false;
         const std::vector<Path> plain = run_search(graph, EngineOptions{});

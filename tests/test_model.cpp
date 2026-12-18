@@ -31,6 +31,7 @@
 #include "corpus_util.h"
 #include "doors/activation_door.h"
 #include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/graph.h"
@@ -516,7 +517,7 @@ TEST_CASE("early-fill window: every default is kDefaultEarlyFillWindowMs") {
     CHECK(Activation{}.e_window_ms == kDefaultEarlyFillWindowMs);
     CHECK(HydraRecord{}.early_fill_window_ms == kDefaultEarlyFillWindowMs);
     const Song song = test::ready_time_fold_song();
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     CHECK(graph.early_fill_window_ms() == kDefaultEarlyFillWindowMs);
     // The default is inside the setting's range, 0 to the timing step.
     CHECK(kDefaultEarlyFillWindowMs >= 0.0);

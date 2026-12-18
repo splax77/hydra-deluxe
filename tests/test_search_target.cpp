@@ -24,6 +24,7 @@
 #include "core/replay.h"
 #include "doors/engine_options_door.h"
 #include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "fast_tempo_charts.h"
 #include "parse/song.h"
 #include "pathbuilder/pb_coach.h"
@@ -532,7 +533,7 @@ TEST_CASE("free after: fills past the last pin branch, fills before it follow th
     const std::vector<int64_t> best = act_ticks(*allies.best);
     REQUIRE(best.size() >= 3);
 
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const std::vector<Path> got =
         run_search(graph, best_finish_options(cfg, {PinnedWindow{best.front()}}));
     REQUIRE_FALSE(got.empty());
@@ -562,7 +563,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
     for (const std::string& chart : corpus::chart_paths()) {
         const Song& song = corpus::song(chart, cfg.reading());
         if (song.is_empty()) continue;
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         const std::vector<Path> unlimited = run_search(graph, EngineOptions{});
         if (unlimited.empty()) continue;
         const Path& best = unlimited.front();

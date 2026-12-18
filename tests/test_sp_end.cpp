@@ -30,6 +30,7 @@
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "doors/sp_end_step_door.h"
 #include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
@@ -111,7 +112,7 @@ TEST_CASE("SP past the last note: backends measured from the tracked SP end") {
     // SP ends 4 measures later at tick 5376. The chart stops at 5280.
     Song song = past_last_note_song();
 
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     std::vector<Path> paths =
         run_search(graph, EngineOptions{});
 
@@ -153,7 +154,7 @@ TEST_CASE("SP past the last note: a mid-activation phrase extends the end") {
     // from a meter still recorded as 2, cannot see.
     Song song = mid_sp_phrase_song();
 
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     std::vector<Path> paths =
         run_search(graph, EngineOptions{});
 
@@ -186,7 +187,7 @@ TEST_CASE("SP past the last note: a mid-activation phrase extends the end") {
 // must not copy it into the activation.
 TEST_CASE("SP past the last note: tail rows use the 500 ms window from the SP end") {
     Song song = past_last_note_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> paths = run_search(graph, EngineOptions{});
     const Activation& act = last_act(paths);
 
@@ -212,7 +213,7 @@ TEST_CASE("graph: every deactivation edge lists the chords squeeze_window_phrase
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
         const Song& song = corpus_song_with_notes(path, ChartReading{});
-        const ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
 
         std::set<const ScoreGraphEdge*> seen;
         for (const ScoreGraphNode* sp = test::sp_track_start(graph); sp;
@@ -256,7 +257,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
         const Song song = test::make_early_sqout_song();
         const int64_t end = beat_song_end(song);
         const int64_t phrase = end - song.tick_resolution();
-        const ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         const ScoreGraphEdge* e = deact_edge_at(graph, end);
         REQUIRE(e != nullptr);
         REQUIRE(e->squeeze_choices.size() == 1);
@@ -281,7 +282,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
         const Song song = test::make_late_sqin_song();
         const int64_t end = beat_song_end(song);
         const int64_t phrase = end + song.tick_resolution();
-        const ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         const ScoreGraphEdge* e = deact_edge_at(graph, end);
         REQUIRE(e != nullptr);
         REQUIRE(e->squeeze_choices.size() == 1);
@@ -298,7 +299,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
     SUBCASE("no phrase in the window: the path just ends at the SP end") {
         // The next phrase after the two banked ones is well past the window.
         const Song song = test::beat_song({480, 1920, 15360}, {kBeatActTick}, 21120);
-        const ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         const ScoreGraphEdge* e = deact_edge_at(graph, beat_song_end(song));
         REQUIRE(e != nullptr);
         CHECK(e->squeeze_choices.empty());
@@ -335,7 +336,7 @@ TEST_CASE("graph: the tick and ms tests of 'after the SP end' agree across a tem
 
     // The graph lists the three phrases at that end, each late exactly when
     // it is after the end tick, and its offset answers the same way.
-    const ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const ScoreGraphEdge* at_end = deact_edge_at(graph, end_tick);
     REQUIRE(at_end != nullptr);
     std::vector<int64_t> listed;
@@ -429,7 +430,7 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
                 want_kinds.push_back(SpEndStepTestDoor::kind(want[i]));
             CHECK(want_kinds == c.kinds);
 
-            ScoreGraph graph(song, kOverfillCap);
+            const ScoreGraph graph = ScoreGraphTestDoor::build(song, kOverfillCap);
             const std::vector<Path> paths = run_search(graph, EngineOptions{});
             const Activation& act = last_act(paths);
             CHECK(act.sp_meter() == kOverfillCap);
@@ -452,7 +453,7 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
 
 TEST_CASE("collected phrases: none when no phrase lands during the activation") {
     Song song = past_last_note_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     // The paths are held in a named vector: last_act returns a reference into
     // it, so it has to outlive the checks below.
     const std::vector<Path> paths = run_search(graph, EngineOptions{});
@@ -465,7 +466,7 @@ TEST_CASE("collected phrases: one phrase mid-activation is recorded") {
     // The fixture of "SP past the last note: a mid-activation phrase extends
     // the end": the phrase ending at 3840 is collected while SP is active.
     Song song = mid_sp_phrase_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> paths = run_search(graph, EngineOptions{});
     const Activation& act = last_act(paths);
     CHECK(act.collected_phrase_ticks() == std::vector<int64_t>{3840});
@@ -476,7 +477,7 @@ TEST_CASE("collected phrases: two phrases under a full meter are both recorded, 
     // the second is the note the cap pinned the end to. A clamped phrase
     // counts as collected.
     Song song = build_tail_song(double_clamp_notes());
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     std::vector<Path> paths = run_search(graph, EngineOptions{});
     REQUIRE(!paths.empty());
     const Activation& act = paths.front().activations.front();
@@ -490,7 +491,7 @@ TEST_CASE("collected phrases: the corpus agrees with the squeezes and the SP end
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
         const Song& song = corpus_song_with_notes(path, ChartReading{});
-        ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         for (const Path& p : run_search(graph, EngineOptions{DepthMode::Scores, 1})) {
             for (const Activation& act : p.all_activations()) {
                 bool took_sqout = false;
@@ -524,7 +525,7 @@ TEST_CASE("SP end history: a late squeeze-in is a SqIn step on its phrase") {
     Song song = test::make_late_sqin_song();
     const int64_t old_end = beat_song_end(song);
     const int64_t new_end = end_after_bars(song, old_end, 1);
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> paths = run_search(graph, EngineOptions{});
     REQUIRE(!paths.empty());
     REQUIRE(paths.front().activations.size() == 1);
@@ -553,7 +554,7 @@ TEST_CASE("SP end history: an early squeeze-in measures from the end before it")
     const int64_t x = end_after_bars(song, act_tick, banked_bars);
     const int64_t after_sqin = end_after_bars(song, x, 1);
     const int64_t after_collect = end_after_bars(song, after_sqin, 1);
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> paths = run_search(graph, test::wide_search());
     const Activation* act = test::find_act(paths, [](const Activation& a) {
         for (const SPSqueeze& s : a.sqinouts)
@@ -587,7 +588,7 @@ TEST_CASE("SP end history: a squeeze-out measures from the deact node") {
     const int64_t second_fill = 17280;
     Song song = test::make_early_sqout_song();
     const int64_t act_end = beat_song_end(song);
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     // The best path collects the phrase instead and keeps SP running over the
     // second fill, so search wide and pick the activation that squeezed out.
     EngineOptions opts = test::wide_search();
@@ -634,7 +635,7 @@ TEST_CASE("search: scales anchor on the collecting note and the SqIn's own end")
         const int64_t clamp_phrase = 3072;
         Song song = test::clamp_song();
         const int64_t end = end_after_bars(song, clamp_phrase, cap);
-        ScoreGraph graph(song, cap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, cap);
         std::vector<Path> paths = run_search(graph, test::wide_search());
         const Activation* act = test::find_act(
             paths, [&](const Activation& a) { return a.timecode.ticks() == act_tick; });
@@ -656,7 +657,7 @@ TEST_CASE("search: scales anchor on the collecting note and the SqIn's own end")
         const int64_t banked_bars = 2;
         Song song = test::sqin_then_collect_song();
         const int64_t x = end_after_bars(song, act_tick, banked_bars);
-        ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         std::vector<Path> paths = run_search(graph, test::wide_search());
         const Activation* act = test::find_act(paths, [](const Activation& a) {
             return !a.sqinouts.empty() && a.sqinouts.front().kind == SqueezeKind::SqIn;
@@ -710,7 +711,7 @@ TEST_CASE("search: no fresh record stores an unknown transfer scale (constructed
 
     int acts = 0, sqins = 0, sqouts = 0, clamps = 0;
     for (const Case& c : cases) {
-        ScoreGraph graph(c.song, c.cap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(c.song, c.cap);
         for (const Path& p : run_search(graph, test::wide_search())) {
             for (const Activation& a : p.all_activations()) {
                 ++acts;
@@ -741,7 +742,7 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
         const Song& song = corpus_song_with_notes(path, ChartReading{});
-        ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         std::vector<Path> paths;
         bool searched = false;
         CHECK_NOTHROW(paths = run_search(graph, EngineOptions{DepthMode::Scores, 4}), searched = true);
@@ -786,7 +787,7 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
 // activation cannot squeeze them in or out.
 TEST_CASE("SP end history: no activation squeezes a phrase it banked before it started") {
     Song song = test::banked_phrase_window_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     std::vector<Path> paths;
     REQUIRE_NOTHROW(paths = run_search(graph, test::wide_search()));
     int acts = 0;
@@ -812,7 +813,7 @@ TEST_CASE("SP end history: no activation squeezes a phrase it banked before it s
 // never had, and store the leader's score under its own windows.
 TEST_CASE("SP end history: a variant never takes a squeeze on a phrase it banked") {
     Song song = test::banked_phrase_fold_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     std::vector<Path> paths;
     REQUIRE_NOTHROW(paths = run_search(graph, test::wide_search()));
     const std::vector<const Path*> all = flatten_paths(paths);
@@ -888,7 +889,7 @@ TEST_CASE("SP end history: every corpus activation is consistent") {
 
 TEST_CASE("Bank: a squeezed-out bar arrives on the squeezed chord") {
     Song song = test::make_early_sqout_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     // The best path collects 12960 instead and keeps SP running over the
     // second fill, so search wide and pick the path that squeezed out.
     EngineOptions opts = test::wide_search();
@@ -992,7 +993,7 @@ TEST_CASE("graph: a deactivation edge's rows are a range of the graph's rows") {
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
         const Song& song = corpus_song_with_notes(path, ChartReading{});
-        const ScoreGraph graph(song, 4);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
         const size_t all = graph.all_backends().size();
         CHECK(all == song.sequence.size());
 

@@ -25,6 +25,7 @@
 #include "core/scoring.h"
 #include "core/stars.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "passed_fill_charts.h"
 #include "record_fixtures.h"
@@ -63,7 +64,7 @@ TEST_CASE("search: a later-ready path never knocks out one an upcoming fill stil
     REQUIRE(fills.size() >= 2);
     const int64_t first_fill = fills.front()->timecode.ticks();
     const int64_t last_fill = fills.back()->timecode.ticks();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     std::vector<Path> best;
     REQUIRE_NOTHROW(best = run_search(graph, EngineOptions{}));
     REQUIRE_FALSE(best.empty());
@@ -91,7 +92,7 @@ TEST_CASE("search: a later-ready path never knocks out one an upcoming fill stil
 // the early-fill window, not before SP came ready) and none it refuses.
 TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
     Song song = test::make_ch10_fill_song();
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     const std::vector<const SongTimestamp*> fills = fill_chords(song);
     REQUIRE(!fills.empty());
     const int64_t act_tick = fills.back()->timecode.ticks();
@@ -147,7 +148,8 @@ using test::kEfFillC;
 TEST_CASE("Skipped fills: under the 1.1 rule a fill exactly at the reach edge is stored") {
     auto passed_over = [](int64_t ready, double window_ms) {
         const Song song = early_fill_song(ready, /*second_fill=*/true);
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules(), window_ms);
+        const ScoreGraph graph =
+            ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, core::default_rules(), window_ms);
         EngineOptions opts;
         pin_windows(opts, activation_pins({kEfFillC}));
         const std::vector<Path> paths = run_search(graph, opts);
@@ -450,7 +452,7 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
 TEST_CASE("Skipped fills: each passed-over fill keeps its own e_offset, not the first one's") {
     constexpr int64_t kReadyTick = 18048;
     const Song song = test::make_ch10_fill_song(kReadyTick);
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
 
     const std::vector<const SongTimestamp*> fills = fill_chords(song);
     REQUIRE(fills.size() == 3);

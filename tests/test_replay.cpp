@@ -36,6 +36,7 @@
 #include "core/squeeze_rating.h"  // frontend_transfer_scales, the copy-out's stamp
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "doors/song_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -737,7 +738,7 @@ TEST_CASE("replay: the carried window values price forced points as the replay d
         testchart::chart_bytes(testchart::section("ExpertDrums", lines), 192, "",
                                "  0 = TS 4\n  0 = B 6000000\n"),
         ChartReading{});
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     CarriedPriceSeen seen;
     for (const Path& p : run_search(graph, test::wide_search())) {
         CAPTURE(p.pathstring());
@@ -1352,7 +1353,7 @@ TEST_CASE("result block: an empty record writes a null score and an empty bestpa
 // the activation (24960), so a dump that guessed would print the wrong tick.
 TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     const Song song = test::make_ch10_fill_song();
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
     pin_windows(opts, activation_pins({28800}));
     HydraRecord rec;

@@ -26,6 +26,7 @@
 #include "core/timing.h"   // MeasureIndex: Clone Hero's measure grid
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "doors/timing_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
@@ -353,7 +354,7 @@ TEST_CASE("build_preview_scene: under the 1.0 rule the offered fill is the one t
         if (ts.has_activation()) fill_chords.push_back(ts.timecode.ticks());
     REQUIRE(fill_chords.size() == 3);
 
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
     pin_windows(opts, activation_pins({fill_chords[2]}));
     std::vector<Path> paths = run_search(graph, opts);

@@ -27,6 +27,7 @@
 #include "chart_text.h"
 #include "corpus_util.h"
 #include "core/model.h"
+#include "doors/score_graph_door.h"
 #include "doors/sp_end_step_door.h"
 #include "fast_tempo_charts.h"
 #include "core/replay.h"
@@ -115,7 +116,7 @@ TEST_CASE("fast tempo: graph tracks run forward and every phrase sits on its own
         for (int cap : {2, 3, 4}) {
             CAPTURE(name);
             CAPTURE(cap);
-            ScoreGraph graph(song, cap);
+            const ScoreGraph graph = ScoreGraphTestDoor::build(song, cap);
             for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr)
                 if (n->adv_edge) CHECK(n->adv_edge->dest->timecode.ticks() > n->timecode.ticks());
             const ScoreGraphNode* sp_start = test::sp_track_start(graph);
@@ -185,8 +186,9 @@ TEST_CASE("fast tempo: a phrase a SqIn spent banks no bar when SP ends before it
     // It checks squeezed-in paths Safe paths drops.
     cfg.safe_paths = false;
 
-    const ScoreGraph graph(song, std::optional<int>(graph_build_cap(cfg.sp_cap, song.sp_phrase_count())),
-                           FillDeadlineRule::Ch11, cfg.rules);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(
+        song, std::optional<int>(graph_build_cap(cfg.sp_cap, song.sp_phrase_count())), FillDeadlineRule::Ch11,
+        cfg.rules);
     // Does the graph's track hold a node strictly between `from` and `to`?
     const auto node_between = [&graph](int64_t from, int64_t to) {
         for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr) {

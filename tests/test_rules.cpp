@@ -32,6 +32,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file
 #include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -517,7 +518,7 @@ TEST_CASE("rules: the leeway changes what the engine counts") {
     const Song& song = corpus::song(chart, ChartReading{});
     REQUIRE_FALSE(song.is_empty());
     auto best = [&](const core::Rules& r) {
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, r);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, r);
         std::vector<Path> paths = run_search(graph, EngineOptions{});
         REQUIRE_FALSE(paths.empty());
         return paths.front();
@@ -680,7 +681,7 @@ TEST_CASE("rules: the engine's tied count matches the recount") {
             ++skipped;
             continue;
         }
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules());
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, core::default_rules());
         std::vector<Path> paths;
         bool searched = false;
         CHECK_NOTHROW(paths = run_search(graph, EngineOptions{}), searched = true);
