@@ -26,6 +26,7 @@
 #include "app/analysis.h"
 #include "app/config.h"  // Settings: the Preview volume's owner
 #include "chart_text.h"
+#include "app/preview_source.h"  // resolve_preview_stems: the no-audio test's finder
 #include "app/preview_view.h"
 #include "app/song_length.h"  // kSongEndPadMs
 #include "app/stagetour_song.h"  // open_stage_tour_songs
@@ -1896,4 +1897,30 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     CHECK(pc.skipped_stems().empty());
     CHECK(pc.stopped_stem_labels().empty());
     CHECK_FALSE(pc.has_audio_warning());
+}
+
+// A chart with no audio at all (a corpus chart folder: notes.mid and song.ini,
+// no audio file beside them) still previews with no sound, and the Preview
+// keeps the reason as the whole song's sound failure rather than playing
+// silent with nothing said. Nothing is a fatal error or a device warning.
+TEST_CASE("a chart with no audio names the whole song's sound as missing, with no fatal error") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    const std::string chart = corpus::chart_named("Allister - Overrated");
+    REQUIRE_FALSE(chart.empty());
+    // The load's own finder, on the same chart, finds no audio for it.
+    REQUIRE(hydra::app::resolve_preview_stems(chart, nullptr).empty());
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    pc.set_audio_device_factory(headless_device_factory(spy));
+    pc.open(entry_for(chart), {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    CHECK_FALSE(pc.has_audio());
+    CHECK_FALSE(pc.scene().notes.empty());
+    CHECK(pc.song_audio_error() == hydra::app::kNoChartAudio);
+    CHECK(pc.skipped_stems().empty());
+    CHECK_FALSE(pc.has_audio_warning());
+
+    pc.close();
+    CHECK(pc.song_audio_error().empty());
 }

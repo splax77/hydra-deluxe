@@ -15,6 +15,7 @@
 #include "app/preview_view.h"
 #include "app/song_length.h"   // preview_song_length_ms
 #include "app/stagetour_song.h"  // open_stage_tour_songs
+#include "app/user_messages.h"   // kNoChartAudio
 #include "audio/song_audio.h"  // map_labelled_stems, open_labelled_stems, mix_labelled_stems
 #include "core/model.h"
 #include "core/winstr.h"
@@ -275,6 +276,12 @@ void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool ch
                           std::string song_audio_error) {
     throw_if_cancelled();
     app::PreviewSong& ps = notes.ps;
+    // A song whose load found no audio at all (no track opened and none
+    // skipped) plays silent; the Preview says so on the line it keeps for
+    // the whole song's sound, with the reason. A skipped track already has
+    // its own line, so this is only the case nothing names.
+    if (song_audio_error.empty() && opened.readers.empty() && opened.skipped.empty())
+        song_audio_error = app::kNoChartAudio;
     // The skipped stems leave with the result; the readers go to the mix.
     std::vector<audio::SkippedStem> skipped = std::move(opened.skipped);
     // The song's own mix step: what plays, with each stem's stopped-early flag.

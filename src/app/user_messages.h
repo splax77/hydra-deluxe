@@ -164,6 +164,19 @@ inline constexpr const char* kNotAnalyzedText =
 // What a result with no paths says in place of them.
 inline constexpr const char* kNoPathsFound = "No paths found.";
 
+// Why the Preview is silent when its load found no audio at all for the
+// chart (PreviewLoadJob::land): no stem in the chart's own file and no audio
+// file beside it (app::resolve_preview_stems).
+inline constexpr const char* kNoChartAudio = "Hydra found no audio for this chart.";
+
+// Why the Preview's score box reads "Score unavailable" when the replay ran
+// but cannot stand for the path (core::PathReplay, build_score in
+// preview_view.cpp): one sentence for each of PathReplay's two checks.
+inline constexpr const char* kScoreNoWindow =
+    "An activation on this path has no stored end, so it can't be replayed.";
+inline constexpr const char* kScoreTotalsDiffer =
+    "Replaying this path doesn't give its stored score.";
+
 // The batch's path report outcome, read by the batch's finished strip, the
 // status line and the path report window (D114 item 14).
 inline constexpr const char* kPathReportReady = "The path report is ready.";

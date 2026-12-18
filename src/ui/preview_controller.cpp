@@ -370,7 +370,8 @@ void PreviewController::keep_sound_on() {
 
 void PreviewController::open_audio_device() {
     // Open the output device only when there is audio to play; a chart with
-    // no locatable stems previews silently (the highway still draws).
+    // no locatable stems previews with no sound (the highway still draws),
+    // and the panel names that from song_audio_error (PreviewLoadJob::land).
     if (transport_.has_audio()) {
         AudioSource source = [this](float* out, int64_t frames) {
             return transport_.read_frames(out, frames);

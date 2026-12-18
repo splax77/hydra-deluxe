@@ -24,6 +24,7 @@
 #include "app/display_format.h"  // clock_str
 #include "app/preview_source.h"  // chart_ms_of_audio_ms
 #include "app/preview_view.h"
+#include "app/user_messages.h"  // kNoChartAudio: the no-audio test's reason
 #include "audio/device.h"  // PreviewAudioDevice, set_start_fails
 #include "core/model.h"  // kNormalSpeedPercent
 #include "core/stars.h"   // path_stars
@@ -2211,6 +2212,39 @@ void test_preview_healthy_sound(ImGuiTestContext* ctx) {
     check_key_bar_fits(ctx);
 }
 
+// A chart with no audio at all (a scratch copy of a corpus chart folder: its
+// notes.mid and song.ini, nothing beside them) never previews silent with
+// nothing said: the whole song's sound line shows under a highway that still
+// draws, the reason is the load's own, and no Preview error or device line
+// shows.
+void test_preview_no_audio(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_scratch_overrated(ctx, "no_audio");
+    if (ctx->IsError()) return;
+    const size_t shown = h.app->library_shown_count();
+    IM_CHECK_NO_RET(shown == (size_t)1);
+    if (ctx->IsError()) return;
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+    hydra::ui::PreviewController* pc = h.app->preview_controller();
+    IM_CHECK_NO_RET(pc != nullptr);
+    if (pc == nullptr) return;
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc->active() && !pc->busy(); }, 120));
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    IM_CHECK_STR_EQ_NO_RET(pc->error().c_str(), "");
+    IM_CHECK_NO_RET(!pc->has_audio());
+    IM_CHECK_STR_EQ_NO_RET(pc->song_audio_error().c_str(), hydra::app::kNoChartAudio);
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kAudioMutedLine));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/##highway_image"));
+    if (ctx->IsError()) return;
+    check_key_bar_fits(ctx);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& preview_tests() {
@@ -2242,6 +2276,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"preview-skipped-track", test_preview_skipped_track},
         {"preview-stopped-track", test_preview_stopped_track},
         {"preview-healthy-sound", test_preview_healthy_sound},
+        {"preview-no-audio", test_preview_no_audio},
     };
     return entries;
 }

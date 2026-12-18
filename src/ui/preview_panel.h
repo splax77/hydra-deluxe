@@ -33,8 +33,9 @@ inline constexpr const char* kAudioMutedLine =
 // The lines the panel draws under the highway when part or all of the song's
 // sound failed: one for each track the song plays without
 // (PreviewController::skipped_stems), one for each track that stopped early
-// (stopped_stem_labels), and one when a Stage Tour song's sound bank could
-// not be read at all (song_audio_error). The first two name the track:
+// (stopped_stem_labels), and one when the whole song is silent: a Stage Tour
+// sound bank that could not be read, or no audio found for the song
+// (song_audio_error, whose reason the line shows on hover). The first two name the track:
 // track_line puts its label where "%s" stands. They live here so a test
 // reads the real sentences.
 inline constexpr const char* kTrackSkippedLine =

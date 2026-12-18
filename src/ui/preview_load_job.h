@@ -199,8 +199,10 @@ public:
         // stem label (audio::SongMix::stopped and labels). Read on any thread.
         std::shared_ptr<const audio::StemsStopped> stopped_stems;
         std::vector<std::string> stem_labels;
-        // Why a Stage Tour song's sound bank gave no tracks at all
-        // (app::StageTourPreviewAudio::error). Empty otherwise.
+        // Why the whole song is silent: a Stage Tour song's sound bank that
+        // gave no tracks at all (app::StageTourPreviewAudio::error), or a
+        // load that found no audio for the song (app::kNoChartAudio, set in
+        // land). Empty otherwise.
         std::string song_audio_error;
     };
 

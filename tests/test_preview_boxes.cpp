@@ -23,6 +23,7 @@
 #include "app/preview_view.h"
 #include "app/path_view.h"
 #include "app/song_length.h"
+#include "app/user_messages.h"  // kScoreTotalsDiffer, kScoreNoWindow
 #include "core/model.h"
 #include "core/replay.h"
 #include "core/scoring.h"  // solo_note_count, solo_bonus
@@ -767,16 +768,18 @@ TEST_CASE("score box: a path the replay can't reproduce says so") {
     const PreviewScoreBox box = score_box_at(a, mid_ms);
     CHECK(box.shown);
     CHECK_FALSE(box.available);
-    // It says so in words, in place of the score the ready box shows, and
-    // shows no detail line and no star counter.
+    // It says so in words, in place of the score the ready box shows, with
+    // the reason on the line under it: the replay's totals are not the
+    // stored ones (PathReplay::totals_match). No star counter shows.
     CHECK_FALSE(box.score.empty());
     CHECK(box.score != ready.score);
-    CHECK(box.detail.empty());
+    CHECK(box.detail == app::kScoreTotalsDiffer);
     CHECK(box.stars == 0);
     CHECK(box.next_star.empty());
 
     // An activation with no deactivation node yields no window, so the replay
-    // can't stand for the path. It reads the same words.
+    // can't stand for the path. Its first line reads the same words; its
+    // reason is the missing window (PathReplay::all_windows), not the totals.
     Path old = best;
     old.activations.front().set_sp_end_steps({});
     const PreviewScene b = build_preview_scene(r.song, &old);
@@ -784,8 +787,14 @@ TEST_CASE("score box: a path the replay can't reproduce says so") {
     const PreviewScoreBox old_box = score_box_at(b, mid_ms);
     CHECK_FALSE(old_box.available);
     CHECK(old_box.score == box.score);
+    CHECK(old_box.detail == app::kScoreNoWindow);
     CHECK(old_box.stars == 0);
     CHECK(old_box.next_star.empty());
+
+    // The ready box's detail line is the multiplier and combo, never a
+    // reason.
+    CHECK(ready.detail != app::kScoreTotalsDiffer);
+    CHECK(ready.detail != app::kScoreNoWindow);
 }
 
 TEST_CASE("score box: the analyzed chart ends on the path's total") {
