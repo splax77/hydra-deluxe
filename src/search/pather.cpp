@@ -123,11 +123,10 @@ void keep_qualifying_variants(Path& p, const Keep& keep);
 
 // keep_target_paths' rescue for a dropped path (D45 addendum): its tied
 // variants, and theirs under a dropped variant, that pass `keep`, appended
-// to `out` in the search's order. Each comes out standalone: a variant
-// stores only the activations before its fold and reads the rest from its
-// parent (variant_tail), so its whole walk is copied into its own list and
-// the link to the parent cleared. Its own tied variants stay with it, kept
-// by the same rule; their tails index its walk, which is unchanged.
+// to `out` in the search's order. Each comes out standalone
+// (Path::make_standalone): a variant stores only the activations before its
+// fold and reads the rest from its parent. Its own tied variants stay with
+// it, kept by the same rule; their tails index its walk, which is unchanged.
 template <class Keep>
 void rescue_variants(Path& dropped, const Keep& keep, std::vector<Path>& out) {
     for (Path& v : dropped.variants) {
@@ -135,9 +134,7 @@ void rescue_variants(Path& dropped, const Keep& keep, std::vector<Path>& out) {
             rescue_variants(v, keep, out);
             continue;
         }
-        v.activations = v.all_activations();
-        v.variant_tail.clear();
-        v.var_point.reset();
+        v.make_standalone();
         keep_qualifying_variants(v, keep);
         out.push_back(std::move(v));
     }

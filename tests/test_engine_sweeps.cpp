@@ -37,6 +37,7 @@
 #include "core/squeeze_rating.h"
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
+#include "doors/path_door.h"
 #include "load_util.h"  // load_songbytes_chart
 #include "overlap_chart.h"  // overlap_song
 #include "parse/chart_reading.h"
@@ -152,7 +153,7 @@ TEST_CASE("search invariants hold across the corpus and config knobs") {
                 if (p.totalscore() > prev) add_reason(bad, "paths not sorted by score");
                 prev = p.totalscore();
                 if (p.notecount != notecount) add_reason(bad, "notecount varies between paths");
-                if (p.tied_pathcount() < 1) add_reason(bad, "tied_pathcount below 1");
+                if (PathTestDoor::tied_count(p) < 1) add_reason(bad, "stored tied count below 1");
                 if (!bad.empty()) {
                     add_reason(d, p.pathstring() + ": " + bad);
                     break;
