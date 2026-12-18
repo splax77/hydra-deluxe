@@ -130,7 +130,7 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
     }
     REQUIRE(rows_of[copied_md5] >= 2);  // the original and the scratch copy
 
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
     const ChartIndex index = store.chart_index();
     CHECK(index.song_ids() == first_seen);
@@ -161,7 +161,7 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
 }
 
 TEST_CASE("chart index: an empty library lists nothing") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const ChartIndex index = store.chart_index();
     CHECK(index.song_ids().empty());
     CHECK(index.count({"aa"}) == 1);
@@ -173,7 +173,7 @@ namespace {
 // chart analyzed at 4 bars, saved and read back.
 RecordRow saved_record() {
     const ChartLibraryEntry entry = corpus::scanned_entry(hydra::test::fixture_chart());
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     store.save(prepare_record(entry.md5, hydra::test::at4(), hydra::test::fixture().record));
     const RecordLookup found = store.lookup_one(entry.md5, hydra::test::at4());

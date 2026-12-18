@@ -52,7 +52,7 @@ inline constexpr int kChartCount = 60;
 // (see test_store_results.cpp), and these tests only care which row a lookup
 // finds.
 inline std::unique_ptr<hydra::store::RecordStore> seeded_store(const std::string& db) {
-    auto store = std::make_unique<hydra::store::RecordStore>(db);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(db);
 
     std::vector<hydra::store::ChartLibraryEntry> charts;
     for (int i = 0; i < kChartCount; ++i) charts.push_back(library_entry(i));
@@ -124,7 +124,7 @@ inline hydra::store::ChartLibraryEntry corpus_chart(const std::string& tag,
 inline std::unique_ptr<hydra::ui::AppState> app_with(
     const ScratchPaths& paths, const std::vector<hydra::store::ChartLibraryEntry>& charts,
     hydra::app::Settings settings = {}) {
-    auto store = std::make_unique<hydra::store::RecordStore>(paths.db);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(paths.db);
     hydra::store::RecordStoreTestDoor::rebuild_chart_library(*store, charts);
     return std::make_unique<hydra::ui::AppState>(std::move(settings), std::move(store));
 }

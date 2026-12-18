@@ -191,7 +191,7 @@ TEST_CASE("a Stale converted record is replaced on click") {
         hydra::app::analyze_chart_file(song.notespath, settings.to_analysis_settings());
     REQUIRE(fresh.record.paths.size() > 1);  // so the converted record lacks some paths
     {
-        RecordStore old(paths.db);
+        RecordStore old = RecordStoreTestDoor::open(paths.db);
         RecordStoreTestDoor::rebuild_chart_library(old, {song});
         hydra::test::save_old_build_record(
             old, hydra::store::prepare_record(song.md5, settings.profile(), fresh.record));
@@ -219,7 +219,7 @@ TEST_CASE("a Stale converted record is replaced on click") {
 TEST_CASE("clicking a Stale song turns its row Ready") {
     ScratchPaths paths("appstate_click_stale");
     const ChartLibraryEntry song = corpus_chart("click_stale");
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     RecordStoreTestDoor::rebuild_chart_library(*store, {song});
     const Settings settings;
     const Profile profile = settings.profile();
@@ -597,7 +597,7 @@ TEST_CASE("a click's save does not stop the window while a save group is open") 
     REQUIRE(app->viewed.ready());
     // The row reads what a second app on the same file reads for it.
     const std::unique_ptr<AppState> second = std::make_unique<AppState>(
-        Settings{}, std::make_unique<RecordStore>(paths.db));
+        Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
     CHECK(row_of(*app, song.md5).best_label() == row_of(*second, song.md5).best_label());
 }
@@ -909,7 +909,7 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     }
     const ChartLibraryEntry song = corpus_chart("click_badrules");
     {
-        RecordStore store(paths.db);
+        RecordStore store = RecordStoreTestDoor::open(paths.db);
         RecordStoreTestDoor::rebuild_chart_library(store, {song});
     }
 

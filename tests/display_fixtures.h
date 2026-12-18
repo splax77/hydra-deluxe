@@ -162,7 +162,7 @@ TEST_CASE("fixtures: audio runs 5 s past the last note") {
 }
 
 TEST_CASE("fixtures: a batch record saved for one chart") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = save_batch_record(db, "fixture-chart", app::Settings{}.sp_cap);
     CHECK(profile == app::Settings{}.profile());
     CHECK(db.lookup_one("fixture-chart", profile).status == store::RecordStatus::Ready);
@@ -170,7 +170,7 @@ TEST_CASE("fixtures: a batch record saved for one chart") {
 }
 
 TEST_CASE("fixtures: a Stale record for each cause") {
-    store::RecordStore db(":memory:");
+    store::RecordStore db = store::RecordStoreTestDoor::open(":memory:");
     const store::Profile profile = batch_profile(app::Settings{}.sp_cap);
     const HydraRecord record = empty_analysis_under(profile);
     add_stale_records(db, record, profile, "build", "rules", "both");
