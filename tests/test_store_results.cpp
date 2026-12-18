@@ -95,23 +95,23 @@ Profile config_profile(const Config& cfg) {
 }
 
 // Saves `analysis` for chart `id` under `profile`, the way every caller saves.
-void save_record(RecordStore& store, const std::string& id, const Profile& profile,
+void save_record(RecordStore& store, const ChartHash& id, const Profile& profile,
                  const HydraRecord& analysis) {
     store.save(prepare_record(id, profile, analysis));
 }
 
 // Saves `analysis` for chart `id` under `profile` as another Hydra build would
 // have, so it reads Stale for "another build".
-void save_old_build(RecordStore& store, const std::string& id, const Profile& profile,
+void save_old_build(RecordStore& store, const ChartHash& id, const Profile& profile,
                     const HydraRecord& analysis) {
     hydra::test::save_old_build_record(store, prepare_record(id, profile, analysis));
 }
 
-// The charts settled_song_ids answers Ready under `profile`, by song id.
+// The charts settled_song_ids answers Ready under `profile`, by song id's text.
 std::set<std::string> ready_ids_listed(RecordStore& store, const Profile& profile) {
     std::set<std::string> out;
     for (const auto& [id, status] : store.settled_song_ids(profile))
-        if (status == RecordStatus::Ready) out.insert(id);
+        if (status == RecordStatus::Ready) out.insert(id.text());
     return out;
 }
 
@@ -177,10 +177,12 @@ TEST_CASE("a saved record reads back whole across the corpus and config matrix")
                 settings.depth_value = cfg.dvalue;
                 settings.ms_filter = cfg.ms;
                 const HydraRecord& record = corpus::analyzed(path, settings);
-                entry.prepared = prepare_record(entry.id, config_profile(cfg), record);
+                entry.prepared = prepare_record(ChartHash::from_digest_hex(entry.id),
+                                                config_profile(cfg), record);
             } catch (const ChartFileError& e) {
                 entry.refused = true;
-                entry.prepared = app::prepare_failed_chart(entry.id, config_profile(cfg), e);
+                entry.prepared = app::prepare_failed_chart(ChartHash::from_digest_hex(entry.id),
+                                                           config_profile(cfg), e);
                 MESSAGE(entry.id << " refused: " << e.what());
             }
             if (entry.prepared) store.save(*entry.prepared);
@@ -190,9 +192,9 @@ TEST_CASE("a saved record reads back whole across the corpus and config matrix")
 
     // Every chart, refused or not, is read back under every setting.
     for (size_t c = 0; c < kMatrix.size(); ++c) {
-        std::vector<std::string> ids;
+        std::vector<ChartHash> ids;
         ids.reserve(saved[c].size());
-        for (const Saved& s : saved[c]) ids.push_back(s.id);
+        for (const Saved& s : saved[c]) ids.push_back(ChartHash::from_digest_hex(s.id));
         const std::vector<RecordLookup> found = store.lookup(ids, config_profile(kMatrix[c]));
         CHECK(found.size() == saved[c].size());
         if (found.size() != saved[c].size()) continue;
@@ -225,20 +227,21 @@ TEST_CASE("RecordStore maintenance: a lookup, the Ready list and the record coun
     REQUIRE(old_records > 0);
     for (const std::string& id : OldLibrary::song_ids()) {
         INFO(id);
-        CHECK(store.lookup_one(id, at4).status == RecordStatus::Stale);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex(id), at4).status == RecordStatus::Stale);
     }
     CHECK(store.settled_song_ids(at4).empty());
 
-    CHECK(store.lookup_one("h1", at4).status == RecordStatus::NotAnalyzed);
-    save_record(store, "h1", at4, record);
-    const RecordLookup saved = store.lookup_one("h1", at4);
+    const ChartHash h1 = ChartHash::from_digest_hex("h1");
+    CHECK(store.lookup_one(h1, at4).status == RecordStatus::NotAnalyzed);
+    save_record(store, h1, at4, record);
+    const RecordLookup saved = store.lookup_one(h1, at4);
     CHECK(saved.status == RecordStatus::Ready);
-    CHECK(store.lookup_one("h1", OldLibrary::profile(8)).status == RecordStatus::NotAnalyzed);
+    CHECK(store.lookup_one(h1, OldLibrary::profile(8)).status == RecordStatus::NotAnalyzed);
 
     CHECK(saved.record.best_path_text() == record.best_path().pathstring());
     CHECK(store.record_count() == old_records + 1);
     CHECK(store.settled_song_ids(at4) ==
-          std::unordered_map<std::string, RecordStatus>{{"h1", RecordStatus::Ready}});
+          std::unordered_map<ChartHash, RecordStatus>{{h1, RecordStatus::Ready}});
 }
 
 namespace {
@@ -256,24 +259,25 @@ const HydraRecord& at_cap_ms10(int cap) { return analysis_at(cap, 10.0); }
 
 TEST_CASE("records at different caps coexist; each lookup sees only its own cap") {
     RecordStore store(":memory:");
-    save_record(store, "h", profile_at(4), analysis_at(4));
-    save_record(store, "h", profile_at(8), analysis_at(8));
+    const ChartHash h = ChartHash::from_digest_hex("h");
+    save_record(store, h, profile_at(4), analysis_at(4));
+    save_record(store, h, profile_at(8), analysis_at(8));
     CHECK(store.record_count() == 2);
 
     // Exact lookups see exactly their cap.
-    CHECK(store.lookup_one("h", profile_at(4)).status == RecordStatus::Ready);
-    CHECK(store.lookup_one("h", profile_at(8)).status == RecordStatus::Ready);
-    CHECK(store.lookup_one("h", profile_at(5)).status == RecordStatus::NotAnalyzed);
+    CHECK(store.lookup_one(h, profile_at(4)).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, profile_at(8)).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, profile_at(5)).status == RecordStatus::NotAnalyzed);
 
     // A stale 6-bar record, analyzed under other rules, leaves the 8-bar
     // answer alone -- for single lookups and for settled_song_ids alike.
-    save_record(store, "h", profile_at(6), other_rules_at(6));
-    CHECK(store.lookup_one("h", profile_at(8)).status == RecordStatus::Ready);
+    save_record(store, h, profile_at(6), other_rules_at(6));
+    CHECK(store.lookup_one(h, profile_at(8)).status == RecordStatus::Ready);
     CHECK(ready_ids_listed(store, profile_at(8)) == std::set<std::string>{"h"});
 
     // Asked for cap 6 exactly, that stale record is reported as stale, with
     // no numbers handed out.
-    const RecordLookup stale_lookup = store.lookup_one("h", profile_at(6));
+    const RecordLookup stale_lookup = store.lookup_one(h, profile_at(6));
     CHECK(stale_lookup.status == RecordStatus::Stale);
     CHECK(stale_lookup.stale_rules);
     CHECK(stale_lookup.record.paths.empty());
@@ -282,7 +286,7 @@ TEST_CASE("records at different caps coexist; each lookup sees only its own cap"
     // again rather than skipping it on numbers this build cannot vouch for.
     CHECK(store.settled_song_ids(profile_at(6)).empty());
     CHECK(ready_ids_listed(store, profile_at(4)) == std::set<std::string>{"h"});
-    const RecordLookup at4 = store.lookup_one("h", profile_at(4));
+    const RecordLookup at4 = store.lookup_one(h, profile_at(4));
     REQUIRE(at4.status == RecordStatus::Ready);
     CHECK(at4.record.summary().score == analysis_at(4).best_path().totalscore());
 }
@@ -295,22 +299,27 @@ TEST_CASE("settled_song_ids and a lookup agree on which record is a chart's answ
     RecordStore store(":memory:");
     const std::vector<const char*> charts = {"two_caps", "over_stale", "all_stale"};
 
+    const ChartHash two_caps = ChartHash::from_digest_hex("two_caps");
+    const ChartHash over_stale = ChartHash::from_digest_hex("over_stale");
+    const ChartHash all_stale = ChartHash::from_digest_hex("all_stale");
+
     // Two current records at two caps.
-    save_record(store, "two_caps", profile_at(8), analysis_at(8));
-    save_record(store, "two_caps", profile_at(6), analysis_at(6));
+    save_record(store, two_caps, profile_at(8), analysis_at(8));
+    save_record(store, two_caps, profile_at(6), analysis_at(6));
 
     // A current record and a taller stale one, analyzed under other rules.
-    save_record(store, "over_stale", profile_at(4), analysis_at(4));
-    save_record(store, "over_stale", profile_at(8), other_rules_at(8));
+    save_record(store, over_stale, profile_at(4), analysis_at(4));
+    save_record(store, over_stale, profile_at(8), other_rules_at(8));
 
     // Nothing readable at all.
-    save_record(store, "all_stale", profile_at(6), other_rules_at(6));
+    save_record(store, all_stale, profile_at(6), other_rules_at(6));
 
     for (int cap : {4, 6, 8}) {
         const std::set<std::string> listed = ready_ids_listed(store, profile_at(cap));
         for (const char* id : charts) {
             INFO(id << " at " << cap);
-            const RecordLookup rec = store.lookup_one(id, profile_at(cap));
+            const RecordLookup rec =
+                store.lookup_one(ChartHash::from_digest_hex(id), profile_at(cap));
             CHECK(listed.count(id) == (rec.status == RecordStatus::Ready ? 1u : 0u));
         }
     }
@@ -321,33 +330,35 @@ TEST_CASE("settled_song_ids and a lookup agree on which record is a chart's answ
     CHECK(ready_ids_listed(store, profile_at(8)).count("two_caps") == 1);
     CHECK(ready_ids_listed(store, profile_at(4)).count("over_stale") == 1);
     CHECK(ready_ids_listed(store, profile_at(8)).count("over_stale") == 0);
-    CHECK(store.lookup_one("all_stale", profile_at(6)).status == RecordStatus::Stale);
+    CHECK(store.lookup_one(all_stale, profile_at(6)).status == RecordStatus::Stale);
 }
 
 TEST_CASE("prepare_record refuses a profile whose ms limit isn't the analysis's") {
     // The record would claim settings the search never ran under, and every
     // later lookup would believe it.
+    const ChartHash h = ChartHash::from_digest_hex("h");
     HydraRecord none = at_cap(4);  // analyzed with no ms limit
-    CHECK_THROWS_AS(prepare_record("h", profile_at(4, kLensA), none), std::invalid_argument);
+    CHECK_THROWS_AS(prepare_record(h, profile_at(4, kLensA), none), std::invalid_argument);
 
     HydraRecord ten = at_cap_ms10(4);
-    CHECK_THROWS_AS(prepare_record("h", profile_at(4, kLensC), ten), std::invalid_argument);
+    CHECK_THROWS_AS(prepare_record(h, profile_at(4, kLensC), ten), std::invalid_argument);
 
     // The matching lens is fine, and rides onto the prepared record.
-    CHECK(prepare_record("h", profile_at(4, kLensA), ten).profile.lens == kLensA);
+    CHECK(prepare_record(h, profile_at(4, kLensA), ten).profile.lens == kLensA);
 
     // The limit is checked both ways (finding 130): an analysis made with a
     // limit is refused under a lens that has the limit off, too.
-    CHECK_THROWS_AS(prepare_record("h", profile_at(4, kLensB), ten), std::invalid_argument);
+    CHECK_THROWS_AS(prepare_record(h, profile_at(4, kLensB), ten), std::invalid_argument);
 }
 
 TEST_CASE("prepare_record files the record under the analysis's own rules fingerprint") {
     // The rules_fp column is what rank_row compares against this process's
     // rules, so it must be the analysis's, never the store's.
+    const ChartHash h = ChartHash::from_digest_hex("h");
     const HydraRecord& own = analysis_at(4);
-    CHECK(prepare_record("h", profile_at(4), own).rules_fp == own.rules_fingerprint);
+    CHECK(prepare_record(h, profile_at(4), own).rules_fp == own.rules_fingerprint);
     const HydraRecord& foreign = other_rules_at(4);
-    CHECK(prepare_record("h", profile_at(4), foreign).rules_fp == foreign.rules_fingerprint);
+    CHECK(prepare_record(h, profile_at(4), foreign).rules_fp == foreign.rules_fingerprint);
     CHECK(foreign.rules_fingerprint != own.rules_fingerprint);
 }
 
@@ -358,9 +369,10 @@ TEST_CASE("the rules_fp column holds the bytes a lookup under the same rules rea
     const std::string db = testtemp::temp_path("rules_fp_bytes", ".db");
     const HydraRecord& rec = analysis_at(4);
     REQUIRE(rec.rules_fingerprint == core::default_stamp().fixed);
+    const ChartHash h = ChartHash::from_digest_hex("h");
     {
         RecordStore store(db);
-        save_record(store, "h", profile_at(4), rec);
+        save_record(store, h, profile_at(4), rec);
     }
     const std::vector<uint8_t> want = ready_rules_fp(core::default_stamp());
     REQUIRE_FALSE(want.empty());
@@ -369,7 +381,7 @@ TEST_CASE("the rules_fp column holds the bytes a lookup under the same rules rea
     {
         // A store opened on the file, under the same rules, reads it back.
         RecordStore reopened(db);
-        CHECK(reopened.lookup_one("h", profile_at(4)).status == RecordStatus::Ready);
+        CHECK(reopened.lookup_one(h, profile_at(4)).status == RecordStatus::Ready);
     }
     std::error_code ec;
     for (const char* suffix : {"", "-wal", "-shm"})
@@ -415,19 +427,20 @@ TEST_CASE("Profile compares on every part of the identity") {
 
 TEST_CASE("the same chart at the same cap keeps one result per lens") {
     RecordStore store(":memory:");
+    const ChartHash h = ChartHash::from_digest_hex("h");
 
     // The two analyses differ in the one field that says which search ran:
     // lens A's ms limit is 10, lens B's is off.
-    save_record(store, "h", profile_at(4, kLensA), at_cap_ms10(4));
-    save_record(store, "h", profile_at(4, kLensB), analysis_at(4));
+    save_record(store, h, profile_at(4, kLensA), at_cap_ms10(4));
+    save_record(store, h, profile_at(4, kLensB), analysis_at(4));
     CHECK(store.record_count() == 2);
 
-    CHECK(store.lookup_one("h", profile_at(4, kLensA)).status == RecordStatus::Ready);
-    CHECK(store.lookup_one("h", profile_at(4, kLensB)).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, profile_at(4, kLensA)).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, profile_at(4, kLensB)).status == RecordStatus::Ready);
 
     // A lens nobody ran under has no answer here, and no stored record stands
     // in for it -- this is what stops a batch run skipping the chart.
-    CHECK(store.lookup_one("h", profile_at(4, kLensC)).status == RecordStatus::NotAnalyzed);
+    CHECK(store.lookup_one(h, profile_at(4, kLensC)).status == RecordStatus::NotAnalyzed);
     CHECK(ready_ids_listed(store, profile_at(4, kLensA)) == std::set<std::string>{"h"});
     CHECK(ready_ids_listed(store, profile_at(4, kLensB)) == std::set<std::string>{"h"});
     CHECK(store.settled_song_ids(profile_at(4, kLensC)).empty());
@@ -436,14 +449,14 @@ TEST_CASE("the same chart at the same cap keeps one result per lens") {
     // re-run's record is a second chart's analysis, so it differs from the
     // first save in its paths.
     const HydraRecord redone = second_chart_at(4, 10.0);
-    const RecordRow first_a = prepare_record("h", profile_at(4, kLensA), at_cap_ms10(4)).record;
-    const RecordRow redone_a = prepare_record("h", profile_at(4, kLensA), redone).record;
+    const RecordRow first_a = prepare_record(h, profile_at(4, kLensA), at_cap_ms10(4)).record;
+    const RecordRow redone_a = prepare_record(h, profile_at(4, kLensA), redone).record;
     REQUIRE(redone_a != first_a);
-    save_record(store, "h", profile_at(4, kLensA), redone);
+    save_record(store, h, profile_at(4, kLensA), redone);
     CHECK(store.record_count() == 2);
-    CHECK(store.lookup_one("h", profile_at(4, kLensA)).record == redone_a);
-    CHECK(store.lookup_one("h", profile_at(4, kLensB)).record ==
-          prepare_record("h", profile_at(4, kLensB), analysis_at(4)).record);
+    CHECK(store.lookup_one(h, profile_at(4, kLensA)).record == redone_a);
+    CHECK(store.lookup_one(h, profile_at(4, kLensB)).record ==
+          prepare_record(h, profile_at(4, kLensB), analysis_at(4)).record);
 }
 
 TEST_CASE("a current-version save purges the chart's old-version records at every cap and lens") {
@@ -454,20 +467,23 @@ TEST_CASE("a current-version save purges the chart's old-version records at ever
     const int64_t before = store.record_count();
     for (const std::string& id : ids) {
         INFO(id);
-        CHECK(store.lookup_one(id, OldLibrary::profile()).status == RecordStatus::Stale);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex(id), OldLibrary::profile()).status ==
+              RecordStatus::Stale);
     }
 
     // A save at another cap, under the same lens.
-    save_record(store, ids[0], OldLibrary::profile(8), old_library_analysis(8));
+    const ChartHash first = ChartHash::from_digest_hex(ids[0]);
+    save_record(store, first, OldLibrary::profile(8), old_library_analysis(8));
 
     // This build cannot read what another version wrote for this chart, so
     // the save supersedes it -- at every cap and lens...
-    CHECK(store.lookup_one(ids[0], OldLibrary::profile()).status == RecordStatus::NotAnalyzed);
-    CHECK(store.lookup_one(ids[0], OldLibrary::profile(8)).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(first, OldLibrary::profile()).status == RecordStatus::NotAnalyzed);
+    CHECK(store.lookup_one(first, OldLibrary::profile(8)).status == RecordStatus::Ready);
     // ...while another chart's old record is none of this save's business.
     for (size_t i = 1; i < ids.size(); ++i) {
         INFO(ids[i]);
-        CHECK(store.lookup_one(ids[i], OldLibrary::profile()).status == RecordStatus::Stale);
+        CHECK(store.lookup_one(ChartHash::from_digest_hex(ids[i]), OldLibrary::profile()).status ==
+              RecordStatus::Stale);
     }
     // One old record gone, one current record in.
     CHECK(store.record_count() == before);
@@ -496,30 +512,32 @@ TEST_CASE("1.0 and 1.1 results for one chart sit side by side") {
     RecordStore store(":memory:");
     const Profile ch11 = profile_at(4);
     const Profile ch10 = profile_at(4, kLegacy);
+    const ChartHash h = ChartHash::from_digest_hex("h");
 
-    save_record(store, "h", ch11, analysis_at(4));
-    CHECK(store.lookup_one("h", ch10).status == RecordStatus::NotAnalyzed);
+    save_record(store, h, ch11, analysis_at(4));
+    CHECK(store.lookup_one(h, ch10).status == RecordStatus::NotAnalyzed);
     CHECK(store.settled_song_ids(ch10).empty());
 
     // Saving the 1.0 result keeps the 1.1 one, and each lookup finds its own.
-    save_record(store, "h", ch10, legacy_at_cap(4));
+    save_record(store, h, ch10, legacy_at_cap(4));
     CHECK(store.record_count() == 2);
-    CHECK(store.lookup_one("h", ch10).status == RecordStatus::Ready);
-    CHECK(store.lookup_one("h", ch11).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, ch10).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, ch11).status == RecordStatus::Ready);
     CHECK(ready_ids_listed(store, ch10) == std::set<std::string>{"h"});
 
     // Re-analyzing under 1.0 replaces only the 1.0 record.
-    save_record(store, "h", ch10, legacy_at_cap(4));
+    save_record(store, h, ch10, legacy_at_cap(4));
     CHECK(store.record_count() == 2);
-    CHECK(store.lookup_one("h", ch11).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, ch11).status == RecordStatus::Ready);
 }
 
 TEST_CASE("prepare_record refuses a profile that names the other fill rule") {
     const Profile ch10 = profile_at(4, kLegacy);
     const Profile ch11 = profile_at(4);
-    CHECK_THROWS_AS(prepare_record("h", ch10, at_cap(4)), std::invalid_argument);
-    CHECK_THROWS_AS(prepare_record("h", ch11, legacy_at_cap(4)), std::invalid_argument);
-    CHECK(prepare_record("h", ch10, legacy_at_cap(4)).profile.lens.fill_rule ==
+    const ChartHash h = ChartHash::from_digest_hex("h");
+    CHECK_THROWS_AS(prepare_record(h, ch10, at_cap(4)), std::invalid_argument);
+    CHECK_THROWS_AS(prepare_record(h, ch11, legacy_at_cap(4)), std::invalid_argument);
+    CHECK(prepare_record(h, ch10, legacy_at_cap(4)).profile.lens.fill_rule ==
           FillDeadlineRule::Ch10);
 }
 
@@ -537,14 +555,15 @@ TEST_CASE("lookups on one thread and saves on another share one store without er
     const Profile at4 = profile_at(4);
     const HydraRecord& first = analysis_at(4);
     const HydraRecord second = second_chart_at(4);
-    const RecordRow first_row = prepare_record("h", at4, first).record;
-    const RecordRow second_row = prepare_record("h", at4, second).record;
+    const ChartHash h = ChartHash::from_digest_hex("h");
+    const RecordRow first_row = prepare_record(h, at4, first).record;
+    const RecordRow second_row = prepare_record(h, at4, second).record;
     REQUIRE(first_row != second_row);
-    save_record(store, "h", at4, first);
+    save_record(store, h, at4, first);
 
     std::atomic<bool> stop{false};
     std::thread writer([&] {
-        for (int i = 0; i < 50; ++i) save_record(store, "h", at4, i % 2 ? first : second);
+        for (int i = 0; i < 50; ++i) save_record(store, h, at4, i % 2 ? first : second);
         stop.store(true);
     });
     int reads = 0;
@@ -552,7 +571,7 @@ TEST_CASE("lookups on one thread and saves on another share one store without er
     std::string failure;
     do {
         try {
-            const RecordLookup r = store.lookup_one("h", at4);
+            const RecordLookup r = store.lookup_one(h, at4);
             if (r.status != RecordStatus::Ready) all_whole = false;
             else if (r.record != first_row && r.record != second_row) all_whole = false;
             ++reads;
@@ -577,10 +596,11 @@ TEST_CASE("a save holds the store lock from its first sqlite step to after its c
     RecordStore store(":memory:");
     const Profile at4 = profile_at(4);
     const HydraRecord& analysis = analysis_at(4);
+    const ChartHash h = ChartHash::from_digest_hex("h");
     // The record has paths, so the save runs its path steps too.
-    REQUIRE_FALSE(prepare_record("h", at4, analysis).record.paths.empty());
+    REQUIRE_FALSE(prepare_record(h, at4, analysis).record.paths.empty());
     // A record already there, so the save's replace deletes real rows.
-    save_record(store, "h", at4, analysis);
+    save_record(store, h, at4, analysis);
 
     auto held_elsewhere = [&] {
         bool held = false;
@@ -594,7 +614,7 @@ TEST_CASE("a save holds the store lock from its first sqlite step to after its c
         ++steps;
         if (!held_elsewhere()) ++steps_unheld;
     });
-    save_record(store, "h", at4, analysis);
+    save_record(store, h, at4, analysis);
     store.set_after_save_step_for_test({});
 
     CHECK(steps > 0);
@@ -602,7 +622,7 @@ TEST_CASE("a save holds the store lock from its first sqlite step to after its c
     // Outside a save the probe gets the lock, so each true probe above was
     // the save's lock.
     CHECK_FALSE(held_elsewhere());
-    CHECK(store.lookup_one("h", at4).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(h, at4).status == RecordStatus::Ready);
 }
 
 // D79: the batch's skip list (settled_song_ids, which app::charts_with_result
@@ -615,11 +635,15 @@ TEST_CASE("settled_song_ids names exactly the charts a library page reads as Rea
     const Profile at8 = profile_at(8);
     const std::vector<std::string> charts = {"ready", "failed", "build", "rules",
                                              "both",  "mixed",  "other_mode", "none"};
-    save_record(store, "ready", at8, at_cap(8));
+    const ChartHash ready = ChartHash::from_digest_hex("ready");
+    const ChartHash mixed = ChartHash::from_digest_hex("mixed");
+    const ChartHash failed = ChartHash::from_digest_hex("failed");
+    save_record(store, ready, at8, at_cap(8));
     test::add_stale_records(store, at_cap(8), at8, "build", "rules", "both");
-    save_record(store, "mixed", at8, at_cap(8));
-    save_record(store, "mixed", at8, test::other_rules_record(at_cap(8)));
-    save_record(store, "other_mode", profile_at(8, Lens{}, "other"), at_cap(8));
+    save_record(store, mixed, at8, at_cap(8));
+    save_record(store, mixed, at8, test::other_rules_record(at_cap(8)));
+    save_record(store, ChartHash::from_digest_hex("other_mode"), profile_at(8, Lens{}, "other"),
+                at_cap(8));
 
     // A chart the analysis refuses, stored the app's way: the hand-written
     // parse_edge chart with no Expert Pro Drums notes (expected_expert.tsv).
@@ -629,42 +653,47 @@ TEST_CASE("settled_song_ids names exactly the charts a library page reads as Rea
     try {
         app::analyze_chart_file(no_notes, store_fixture_settings(8));
     } catch (const KindedError& e) {
-        failure = app::prepare_failed_chart("failed", at8, e);
+        failure = app::prepare_failed_chart(failed, at8, e);
     }
     REQUIRE_MESSAGE(failure.has_value(), "no failure record for " << no_notes);
     store.save(*failure);
 
     std::vector<std::string> library = charts;
     library.push_back("ready");  // a second folder's copy
-    const std::vector<RecordLookup> chips = store.lookup(library, at8);
+    std::vector<ChartHash> library_ids;
+    for (const std::string& id : library) library_ids.push_back(ChartHash::from_digest_hex(id));
+    const std::vector<RecordLookup> chips = store.lookup(library_ids, at8);
     REQUIRE(chips.size() == library.size());
-    const std::unordered_map<std::string, RecordStatus> settled = store.settled_song_ids(at8);
+    const std::unordered_map<ChartHash, RecordStatus> settled = store.settled_song_ids(at8);
     for (size_t i = 0; i < library.size(); ++i) {
         INFO(library[i]);
         const RecordStatus chip = chips[i].status;
         const bool chip_settled = chip == RecordStatus::Ready || chip == RecordStatus::CantAnalyze;
-        const auto it = settled.find(library[i]);
+        const auto it = settled.find(library_ids[i]);
         CHECK((it != settled.end()) == chip_settled);
         if (it != settled.end()) CHECK(it->second == chip);
     }
-    CHECK(settled == std::unordered_map<std::string, RecordStatus>{
-                         {"ready", RecordStatus::Ready},
-                         {"mixed", RecordStatus::Ready},
-                         {"failed", RecordStatus::CantAnalyze}});
+    CHECK(settled == std::unordered_map<ChartHash, RecordStatus>{
+                         {ready, RecordStatus::Ready},
+                         {mixed, RecordStatus::Ready},
+                         {failed, RecordStatus::CantAnalyze}});
 }
 
 TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
     RecordStore store(":memory:");
-    save_record(store, "ready", profile_at(4), analysis_at(4));
+    const ChartHash two_caps = ChartHash::from_digest_hex("two_caps");
+    save_record(store, ChartHash::from_digest_hex("ready"), profile_at(4), analysis_at(4));
     // Analyzed under other rules, so Stale in this store.
-    save_record(store, "stale", profile_at(4), other_rules_at(4));
-    save_record(store, "two_caps", profile_at(8), analysis_at(8));
-    save_record(store, "two_caps", profile_at(6), analysis_at(6));
+    save_record(store, ChartHash::from_digest_hex("stale"), profile_at(4), other_rules_at(4));
+    save_record(store, two_caps, profile_at(8), analysis_at(8));
+    save_record(store, two_caps, profile_at(6), analysis_at(6));
 
     // "ready" twice: a page can list the same chart from two folders. Each
     // page's answers are spelled out, since lookup_one is built on lookup and
     // agreeing with it alone proves nothing.
     const std::vector<std::string> page = {"ready", "stale", "none", "two_caps", "ready"};
+    std::vector<ChartHash> page_ids;
+    for (const std::string& id : page) page_ids.push_back(ChartHash::from_digest_hex(id));
     using S = RecordStatus;
     const std::vector<std::pair<int, std::vector<S>>> want = {
         {4, {S::Ready, S::Stale, S::NotAnalyzed, S::NotAnalyzed, S::Ready}},
@@ -672,13 +701,13 @@ TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
         {8, {S::NotAnalyzed, S::NotAnalyzed, S::NotAnalyzed, S::Ready, S::NotAnalyzed}},
     };
     for (const auto& [cap, statuses] : want) {
-        const std::vector<RecordLookup> got = store.lookup(page, profile_at(cap));
+        const std::vector<RecordLookup> got = store.lookup(page_ids, profile_at(cap));
         CHECK(got.size() == page.size());
         if (got.size() != page.size()) continue;
         for (size_t i = 0; i < page.size(); ++i) {
             INFO(page[i] << " at " << cap);
             CHECK(got[i].status == statuses[i]);
-            CHECK(got[i].status == store.lookup_one(page[i], profile_at(cap)).status);
+            CHECK(got[i].status == store.lookup_one(page_ids[i], profile_at(cap)).status);
             // Every Ready record here is the fixture's chart analyzed at the
             // page's cap, so its best path is that analysis's.
             CHECK(got[i].record.best_path_text() == (statuses[i] == S::Ready
@@ -694,16 +723,19 @@ TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
 TEST_CASE("a saved record stores its best path's star count") {
     RecordStore store(":memory:");
     const Profile at4 = profile_at(4);
-    save_record(store, "ready", at4, at_cap(4));
-    save_old_build(store, "stale", at4, at_cap(4));
+    const ChartHash ready = ChartHash::from_digest_hex("ready");
+    const ChartHash stale = ChartHash::from_digest_hex("stale");
+    save_record(store, ready, at4, at_cap(4));
+    save_old_build(store, stale, at4, at_cap(4));
 
     const Path& best = fixture().record.best_path();
     const int stars = path_stars(best);
 
-    const std::vector<RecordLookup> got = store.lookup({"ready", "stale", "none"}, at4);
+    const std::vector<RecordLookup> got =
+        store.lookup({ready, stale, ChartHash::from_digest_hex("none")}, at4);
     REQUIRE(got.size() == 3);
     CHECK(got[0].status == RecordStatus::Ready);
-    CHECK(got[0].record == prepare_record("ready", at4, at_cap(4)).record);
+    CHECK(got[0].record == prepare_record(ready, at4, at_cap(4)).record);
     CHECK(got[0].record.stars == stars);
     CHECK(got[0].record.summary().score == best.totalscore());
     // The saved figure is the engine's own; shown, it is the live path's
@@ -738,8 +770,10 @@ TEST_CASE("store: the saved hardest figure is the engine's, sign included") {
             continue;
         }
         INFO(path);
-        save_record(store, path, at4, *record);
-        const RecordLookup got = store.lookup_one(path, at4);
+        // The chart's path stands in for its hash.
+        const ChartHash id = ChartHash::from_digest_hex(path);
+        save_record(store, id, at4, *record);
+        const RecordLookup got = store.lookup_one(id, at4);
         CHECK(got.status == RecordStatus::Ready);
         // The saved paths, in rank order, are the first of all_paths.
         const std::vector<const Path*> kept = record->all_paths();
@@ -752,7 +786,7 @@ TEST_CASE("store: the saved hardest figure is the engine's, sign included") {
     }
     // fixture() is the first corpus chart with paths at these settings, so
     // the walk meets at least the paths its record saves.
-    const size_t fixture_rows = record_of("", fixture().record).paths.size();
+    const size_t fixture_rows = record_of(ChartHash{}, fixture().record).paths.size();
     REQUIRE(fixture_rows > 0);
     REQUIRE(compared >= fixture_rows);
 }
@@ -769,8 +803,9 @@ TEST_CASE("lookup answers a whole library in chunks") {
     REQUIRE(bind_limit > 0);
 
     RecordStore store(":memory:");
-    save_record(store, "ready", profile_at(4), at_cap(4));
-    const RecordRow saved = prepare_record("ready", profile_at(4), at_cap(4)).record;
+    const ChartHash ready_id = ChartHash::from_digest_hex("ready");
+    save_record(store, ready_id, profile_at(4), at_cap(4));
+    const RecordRow saved = prepare_record(ready_id, profile_at(4), at_cap(4)).record;
 
     // Every other id is a chart the store has no record for, as most of a
     // library is before its first batch.
@@ -782,7 +817,10 @@ TEST_CASE("lookup answers a whole library in chunks") {
     // in more than one chunk.
     for (size_t at : {size_t{0}, count / 2, count - 1}) ids[at] = "ready";
 
-    const std::vector<RecordLookup> got = store.lookup(ids, profile_at(4));
+    std::vector<ChartHash> chart_ids;
+    chart_ids.reserve(count);
+    for (const std::string& id : ids) chart_ids.push_back(ChartHash::from_digest_hex(id));
+    const std::vector<RecordLookup> got = store.lookup(chart_ids, profile_at(4));
     REQUIRE(got.size() == ids.size());
     int ready = 0;
     for (size_t i = 0; i < got.size(); ++i) {
@@ -802,13 +840,14 @@ TEST_CASE("PathSummary equality covers every field, stars included") {
     // as a change. The summary is a real one: the fixture's record saved and
     // read back, the way the library reads it.
     RecordStore store(":memory:");
-    save_record(store, "ready", profile_at(4), at_cap(4));
-    const RecordLookup got = store.lookup_one("ready", profile_at(4));
+    const ChartHash ready = ChartHash::from_digest_hex("ready");
+    save_record(store, ready, profile_at(4), at_cap(4));
+    const RecordLookup got = store.lookup_one(ready, profile_at(4));
     REQUIRE(got.status == RecordStatus::Ready);
     const PathSummary real = got.record.summary();
     REQUIRE(real.has_scored_best_path());
     // The read-back summary is the one the saved record makes.
-    CHECK(real == prepare_record("ready", profile_at(4), at_cap(4)).record.summary());
+    CHECK(real == prepare_record(ready, profile_at(4), at_cap(4)).record.summary());
 
     const PathSummary copy = real;
     CHECK(copy == real);
@@ -860,9 +899,9 @@ TEST_CASE("a record counts every kept path once") {
     // (HydraRecord::all_paths), on a real record and on one with a tied
     // variant under its first root.
     const HydraRecord& real = fixture().record;
-    CHECK(record_of("", real).pathcount == static_cast<int>(real.all_paths().size()));
+    CHECK(record_of(ChartHash{}, real).pathcount == static_cast<int>(real.all_paths().size()));
     const HydraRecord tied = test::tied_variant_record();
-    CHECK(record_of("", tied).pathcount == static_cast<int>(tied.all_paths().size()));
+    CHECK(record_of(ChartHash{}, tied).pathcount == static_cast<int>(tied.all_paths().size()));
     // all_paths lists the variant beside the roots, so a count of the roots
     // alone fails the check above.
     CHECK(tied.all_paths().size() > tied.paths.size());
