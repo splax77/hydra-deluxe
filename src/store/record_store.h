@@ -367,7 +367,9 @@ struct RecordRow {
     // columns. Every field is unset when there are no paths, so
     // PathSummary::has_scored_best_path keeps its meaning (D51 call 11).
     PathSummary summary() const;
-    bool has_scored_best_path() const { return !paths.empty(); }
+    // Does this record have a scored best path? Its summary's answer
+    // (PathSummary::has_scored_best_path), the one owner of the question.
+    bool has_scored_best_path() const { return summary().has_scored_best_path(); }
     // The record's best path as text: rank 1's, or empty when the record kept
     // no paths. Every screen and tool that shows a record's best path reads it
     // here.
