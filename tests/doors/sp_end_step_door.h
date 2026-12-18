@@ -8,8 +8,15 @@
 
 namespace hydra {
 
+// The door to the kind class itself: the one friend of SpEndStepKind.
+struct SpEndStepKindTestDoor {
+    static SpEndKind kind(const SpEndStepKind& k) { return k.kind_; }
+};
+
+// The door to the step: the one friend of SpEndStep. It hands the step's kind
+// class on to SpEndStepKindTestDoor.
 struct SpEndStepTestDoor {
-    static SpEndKind kind(const SpEndStep& step) { return step.kind_.kind_; }
+    static SpEndKind kind(const SpEndStep& step) { return SpEndStepKindTestDoor::kind(step.kind_); }
 };
 
 }  // namespace hydra
