@@ -25,6 +25,7 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "search/pather.h"
+#include "store/chart_fingerprint.h"
 #include "store/record_store.h"
 
 namespace hydra::app {
@@ -111,19 +112,20 @@ std::string hash_chart_file(const std::string& path);
 // a folder chart has no song.ini. chart_changed_since compares against it; a
 // click that finds an edited chart stores it with the new hash
 // (RecordStore::reidentify_chart).
-std::string chart_files_sig(const std::string& notespath);
+store::ChartFingerprint chart_files_sig(const std::string& notespath);
 
 // The same fingerprint for a folder chart whose song.ini path is already
 // known (a library row's ini_path), read from the two files' own entries
 // (file_entry) instead of a folder listing. Empty when either file is gone.
 // batch_known_keys asks it; chart_files_sig stays the answer when the
 // song.ini is not known.
-std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path);
+store::ChartFingerprint chart_files_sig_at(const std::string& notespath,
+                                           const std::string& ini_path);
 
 // What a chart's files are now, when they are not what a library row stored.
 struct ChartNow {
     std::string md5;  // hash_chart_file now; empty when the file cannot be read
-    std::string sig;  // chart_files_sig, read once before the hash, as the scan does
+    store::ChartFingerprint sig;  // chart_files_sig, read once before the hash, as the scan does
 
     // True when the file was read and hashes to something other than
     // `stored_md5`. An unreadable file (empty md5) is never "different" here;
@@ -143,7 +145,7 @@ struct ChartNow {
 // (the parse error speaks for it), and the click's ViewJob fails with
 // "could not read <path>".
 std::optional<ChartNow> chart_changed_since(const std::string& notespath,
-                                            const std::string& stored_sig);
+                                            const store::ChartFingerprint& stored_sig);
 
 // A chart hash in the one spelling used for matching: its ASCII letters
 // lowered. The scan already writes lowercase hex (see hash_chart_file), so

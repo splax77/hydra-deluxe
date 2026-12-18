@@ -175,7 +175,7 @@ struct PendingChart {
     std::string notes_path;  // the hashed file: notes.mid/.chart, .sng, or .srb
     std::string ini_path;    // empty for archives
     std::string rootfolder;
-    std::string sig;
+    store::ChartFingerprint sig;
     uint64_t size = 0;  // the hashed file's listed size: the read stage starts big files first
 };
 
@@ -183,16 +183,16 @@ struct PendingChart {
 // again. It only says the file is unchanged. Whether the rows read from it
 // still hold what this build's hash and name readers would read is the
 // stored kChartMetaStamp's answer (store/stored_versions.h), not this one's.
-std::string sig_of(const DirEntry& notes, const DirEntry* ini) {
+store::ChartFingerprint sig_of(const DirEntry& notes, const DirEntry* ini) {
     std::string sig = std::to_string(notes.size) + ":" + std::to_string(notes.mtime);
     if (ini) sig += ":" + std::to_string(ini->size) + ":" + std::to_string(ini->mtime);
-    return sig;
+    return store::ChartFingerprint::from_text(std::move(sig));
 }
 
 // The rescan cache's one "unchanged" test: a fingerprint was stored that can
 // show anything (store::sig_can_show_unchanged) and the files on disk still
 // give the same one. The scan's cache lookup and chart_changed_since both ask it.
-bool sig_unchanged(const std::string& stored, const std::string& now) {
+bool sig_unchanged(const store::ChartFingerprint& stored, const store::ChartFingerprint& now) {
     return store::sig_can_show_unchanged(stored) && stored == now;
 }
 
@@ -293,7 +293,7 @@ std::string hash_chart_file(const std::string& path) {
     }
 }
 
-std::string chart_files_sig(const std::string& notespath) {
+store::ChartFingerprint chart_files_sig(const std::string& notespath) {
     // The same listing the scan's walk reads, so the fingerprint comes from
     // the same find data the stored one was made from.
     const std::string dir = parent_folder(notespath);
@@ -301,12 +301,13 @@ std::string chart_files_sig(const std::string& notespath) {
     for (const DirEntry& e : entries)
         if (!e.is_dir && join_folder(dir, e.name) == notespath) {
             const std::optional<PendingChart> now = pending_chart_of(dir, e, entries);
-            return now ? now->sig : std::string();
+            return now ? now->sig : store::ChartFingerprint();
         }
     return {};
 }
 
-std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path) {
+store::ChartFingerprint chart_files_sig_at(const std::string& notespath,
+                                           const std::string& ini_path) {
     // Each file's own entry, the same find data a listing gives it, handed to
     // the one fingerprint rule. A folder found at either path is no file.
     const std::optional<DirEntry> notes = file_entry(notespath);
@@ -329,9 +330,9 @@ std::optional<ChartDrumKeys> batch_known_keys(const ScanItem& item, BatchItems f
 }
 
 std::optional<ChartNow> chart_changed_since(const std::string& notespath,
-                                            const std::string& stored_sig) {
+                                            const store::ChartFingerprint& stored_sig) {
     // One listing, and the sig before the hash, as the scan reads them.
-    const std::string now = chart_files_sig(notespath);
+    const store::ChartFingerprint now = chart_files_sig(notespath);
     if (sig_unchanged(stored_sig, now)) return std::nullopt;
     return ChartNow{hash_chart_file(notespath), now};
 }
