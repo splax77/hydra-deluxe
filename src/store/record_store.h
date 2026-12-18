@@ -787,8 +787,8 @@ public:
     friend void app::run_batch(const app::BatchPlan& plan, const app::BatchRun& run,
                                RecordStore& store, int worker_count, app::BatchItems from,
                                const app::BatchCallbacks& callbacks);
-    // Tests reach the rebuild and the save groups through this door
-    // (tests/doors/record_store_door.h).
+    // Tests reach the rebuild, the save groups and the tests' open through
+    // this door (tests/doors/record_store_door.h).
     friend struct RecordStoreTestDoor;
 
     // dbpath may be ":memory:" for an ephemeral store (used by tests).
@@ -812,7 +812,8 @@ public:
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
                 StoreResults results = {});
     // The tests' open, which never renames a file: Refuse. Shipped code names
-    // its policy with the constructor above.
+    // its policy with the constructor above; tests open through
+    // RecordStoreTestDoor::open and open_unique.
     explicit RecordStore(const std::string& dbpath,
                          core::RulesStamp rules_fingerprint = core::default_stamp(),
                          OpenProgressFn progress = {},
