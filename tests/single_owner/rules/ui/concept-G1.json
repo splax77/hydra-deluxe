@@ -93,7 +93,7 @@
         "    const bool analyze_off = analyzable == 0 || !app.can_analyze();",
         "    if (app.analysis_blocked()) {"
       ],
-      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. Found by: concept audit M80."
+      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. The rule reads only app_state.h and app_state.cpp: analysis_blocked and batch_running are private to AppState, so only a member there can still pair them, and can_analyze itself is skipped by name. Found by: concept audit M80."
     }
   ]
 }
