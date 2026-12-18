@@ -32,7 +32,7 @@ namespace bank_check {
 inline std::set<int64_t> phrase_ends(const hydra::Song& song) {
     std::set<int64_t> out;
     for (const hydra::SongTimestamp& ts : song.sequence)
-        if (ts.flag_sp) out.insert(ts.timecode.ticks());
+        if (ts.ends_sp_phrase()) out.insert(ts.timecode.ticks());
     return out;
 }
 

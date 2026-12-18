@@ -198,12 +198,12 @@ TEST_CASE("five-lane .mid: Star Power, a solo and a 2x kick read the same beside
     REQUIRE(with.sequence.size() == without.sequence.size());
     for (size_t i = 0; i < with.sequence.size(); ++i) {
         CAPTURE(i);
-        CHECK(with.sequence[i].flag_sp == without.sequence[i].flag_sp);
+        CHECK(with.sequence[i].ends_sp_phrase() == without.sequence[i].ends_sp_phrase());
         CHECK(with.sequence[i].flag_solo == without.sequence[i].flag_solo);
         CHECK(with.sequence[i].chord.at(NoteColor::Kick) ==
               without.sequence[i].chord.at(NoteColor::Kick));
     }
-    CHECK(with.sequence.back().flag_sp);
+    CHECK(with.sequence.back().ends_sp_phrase());
     REQUIRE(with.solo_sections.size() == 1);
     CHECK(with.solo_sections[0].first == 0);
     CHECK(with.solo_sections[0].last == 2);

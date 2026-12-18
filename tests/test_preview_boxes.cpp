@@ -32,6 +32,7 @@
 #include "core/timing.h"  // sp_bars_to_measures
 #include "analyzed_chart.h"
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -171,7 +172,7 @@ std::string score_detail(int multiplier, int combo) {
 // its ticks per measure from tick 0 over its ticks per beat, at 60000/bpm ms
 // a beat.
 double measure_ms_from_inputs(const Song& song, double bpm) {
-    const double beats_per_measure = static_cast<double>(song.tpm_changes.at(0)) /
+    const double beats_per_measure = static_cast<double>(SongTestDoor::tpm_changes(song).at(0)) /
                                      static_cast<double>(song.tick_resolution());
     return beats_per_measure * 60000.0 / bpm;
 }
@@ -935,7 +936,7 @@ TEST_CASE("drain box: the rate switches exactly at a tempo change") {
     // The engine's rule (engine_sp_ms) is the drain the box stands for. From
     // tick 0 one bar ends before the change, so the engine's bar there is the
     // old tempo's, the bar the box reads.
-    REQUIRE(sp_bars_to_measures(1) * song.tpm_changes.at(0) <= change_tick);
+    REQUIRE(sp_bars_to_measures(1) * SongTestDoor::tpm_changes(song).at(0) <= change_tick);
     CHECK(engine_sp_ms(song, 0, 1) == doctest::Approx(bar_before));
     CHECK(drain_box_at(scene, 0.0).rate == "1 bar / " + drain_seconds(engine_sp_ms(song, 0, 1)) + " s");
 

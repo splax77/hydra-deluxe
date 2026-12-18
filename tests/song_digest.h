@@ -28,6 +28,7 @@
 #include "app/dynamics_breakdown.h"
 #include "core/model.h"
 #include "doors/path_door.h"
+#include "doors/song_door.h"
 #include "doors/sp_end_step_door.h"
 #include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
@@ -203,7 +204,7 @@ inline uint64_t song_digest(const Song& s) {
     uint64_t h = kSeed;
     auto v = [&](const auto& x) { h = fnv(h, &x, sizeof x); };
     v(s.tick_resolution());
-    for (const auto& [k, x] : s.tpm_changes) {
+    for (const auto& [k, x] : SongTestDoor::tpm_changes(s)) {
         v(k);
         v(x);
     }
@@ -211,7 +212,7 @@ inline uint64_t song_digest(const Song& s) {
         v(k);
         v(x);
     }
-    for (const auto& [k, x] : s.timesig_changes) {
+    for (const auto& [k, x] : SongTestDoor::timesig_changes(s)) {
         v(k);
         v(x.first);
         v(x.second);
@@ -237,7 +238,7 @@ inline uint64_t song_digest(const Song& s) {
             }
         }
         v(ts.flag_solo);
-        v(ts.flag_sp);
+        v(ts.ends_sp_phrase());
         h = fnv_opt(h, ts.activation_length);
         h = fnv_opt(h, ts.sp_phrase_start);
     }

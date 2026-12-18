@@ -45,8 +45,7 @@ struct FixtureNote {
 // start of its own, so the phrase starts one beat (one resolution) before the
 // end, clamped at 0. That beat is this header's convention, not a game rule.
 inline void mark_phrase_end(SongTimestamp& ts, int64_t tick, int64_t resolution) {
-    ts.flag_sp = true;
-    ts.sp_phrase_start = tick >= resolution ? tick - resolution : 0;
+    ts.mark_sp_phrase_end(tick >= resolution ? tick - resolution : 0);
 }
 
 // One red note per entry, flat tempo and 4/4, timed at song speed

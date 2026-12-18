@@ -98,7 +98,7 @@ TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
 
     double ready_ms = -1.0;
     for (const SongTimestamp& ts : song.sequence)
-        if (ts.flag_sp && ts.timecode.ticks() < act_tick) ready_ms = ts.timecode.ms();
+        if (ts.ends_sp_phrase() && ts.timecode.ticks() < act_tick) ready_ms = ts.timecode.ms();
     REQUIRE(ready_ms >= 0.0);
 
     std::vector<int64_t> shown, refused;

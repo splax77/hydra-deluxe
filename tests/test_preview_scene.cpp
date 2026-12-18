@@ -118,7 +118,7 @@ TEST_CASE("build_preview_scene: the song length is the one handed in, never a no
 static void check_phrases_follow_song(const Song& song, const PreviewScene& scene) {
     size_t k = 0;
     for (const SongTimestamp& ts : song.sequence) {
-        if (!ts.flag_sp || !ts.sp_phrase_start.has_value()) continue;
+        if (!ts.ends_sp_phrase() || !ts.sp_phrase_start.has_value()) continue;
         CHECK(k < scene.sp_phrases.size());
         if (k >= scene.sp_phrases.size()) { ++k; continue; }
         const PreviewSpan& span = scene.sp_phrases[k++];
@@ -534,7 +534,7 @@ TEST_CASE("parser keeps the SP-phrase start on the flagged note, on every corpus
     int sp_notes = 0;
     for (const std::string& path : corpus::chart_paths()) {
         for (const SongTimestamp& ts : corpus::song(path, cfg.reading()).sequence) {
-            if (!ts.flag_sp) continue;
+            if (!ts.ends_sp_phrase()) continue;
             ++sp_notes;
             INFO(path << " | SP-phrase end at tick " << ts.timecode.ticks());
             CHECK(ts.sp_phrase_start.has_value());
