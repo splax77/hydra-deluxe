@@ -385,13 +385,14 @@ TEST_CASE("PathsTabCache: views are built once and rebuilt only when their input
 
     // The buttons: once per record generation and score range, however many
     // frames ask.
-    for (int frame = 0; frame < 5; ++frame) cache.buttons(rec, 7, 0, 10);
+    for (int frame = 0; frame < 5; ++frame) cache.buttons(rec, 7, hydra::DepthMode::Scores, 10);
     CHECK(cache.buttons_builds() == 1);
-    const PathButtonsView& list = cache.buttons(rec, 8, 0, 10);  // the record was re-read
+    // The record was re-read.
+    const PathButtonsView& list = cache.buttons(rec, 8, hydra::DepthMode::Scores, 10);
     CHECK(cache.buttons_builds() == 2);
     // Every button carries its path's own notation.
     for (const PathButtonView& b : list.buttons) CHECK(b.notation == b.path->pathstring());
-    cache.buttons(rec, 8, 0, 11);  // the score range moved
+    cache.buttons(rec, 8, hydra::DepthMode::Scores, 11);  // the score range moved
     CHECK(cache.buttons_builds() == 3);
 
     // The details: once per (path, record, backend limit).
