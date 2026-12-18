@@ -361,16 +361,13 @@ namespace {
 
 // The owner name, into r.owner_names, whose place in `rel` holds line `line`,
 // or nothing. A place holds every line from its head to its end, so a line in
-// a lambda inside a named function sits in that function too; place_at gives
-// only the innermost place of a kind, which is why each named span is read
-// here.
+// a lambda inside a named function sits in that function too, so each name is
+// asked on its own (place_named_at) rather than through the innermost place.
 std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places, const OwnerRule& r,
                                     const std::string& rel, int line) {
-    for (size_t k = 0; k < r.owner_names.size(); ++k) {
-        if (r.owner_names[k].file != rel) continue;
-        for (const precheck::NamedPlace& p : places)
-            if (p.name == r.owner_names[k].name && p.line <= line && line <= p.last_line) return k;
-    }
+    for (size_t k = 0; k < r.owner_names.size(); ++k)
+        if (r.owner_names[k].file == rel && precheck::place_named_at(places, r.owner_names[k].name, line))
+            return k;
     return std::nullopt;
 }
 

@@ -350,6 +350,19 @@ TEST_CASE("precheck named places: a line in a named lambda is in the lambda, and
     CHECK(test->name == "boxes add up");
 }
 
+TEST_CASE("precheck named places: a name is asked on its own, whatever smaller place also holds the line") {
+    const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
+    const int in_twice = places_line("        return b * 2;");
+    // The lambda is the innermost place here, and the function around it
+    // still holds the line.
+    const NamedPlace* around = place_named_at(places, "free_fn", in_twice);
+    REQUIRE(around != nullptr);
+    CHECK(around->kind == PlaceKind::Function);
+    CHECK(place_named_at(places, "twice", in_twice) != nullptr);
+    CHECK(place_named_at(places, "check_one", in_twice) == nullptr);
+    CHECK(place_named_at(places, "no such place", in_twice) == nullptr);
+}
+
 TEST_CASE("precheck named places: a line between two named places is in none") {
     const std::vector<NamedPlace> places = named_places(make_view(kPlacesText, codelex::Lang::Cpp));
     CHECK(place_name(places, "// Between two places.") == "(none)");
