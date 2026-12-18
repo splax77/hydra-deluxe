@@ -28,6 +28,7 @@
 #include "core/rules.h"
 #include "stagetour/install.h"  // InstallSearch
 #include "store/record_store.h"
+#include "ui/background_jobs.h"
 #include "ui/column_widths.h"
 #include "ui/dm_jobs.h"
 #include "ui/frame_pacing.h"
@@ -308,7 +309,7 @@ public:
     // Opens in the mode used last (saved_game_mode), Stage Tour included when
     // its install is not found (stage_tour_without_install). Reads that
     // mode's settings and the rules file, then starts opening its database on
-    // store_open_job: the window draws while it opens.
+    // a background job (StoreOpenJob): the window draws while it opens.
     AppState();
     // Injecting form, for tests and harnesses: same startup work as the
     // default constructor, but on a caller-supplied settings struct and store
@@ -322,11 +323,11 @@ public:
     // ready.
     std::unique_ptr<store::RecordStore> store;
 
-    // The startup open, or a mode switch's open of the new mode
-    // (StoreOpenJob). tick() collects it once it finishes: the store and the
-    // library move in, and the job goes. A switch's open runs while the old
-    // mode's store and library stay in place (set_game_mode).
-    std::unique_ptr<StoreOpenJob> store_open_job;
+    // The startup open, or a mode switch's open of the new mode, runs on a
+    // StoreOpenJob that jobs_ holds. tick() collects it once it finishes
+    // (collect_store_open): the store and the library move in, and the job
+    // goes. A switch's open runs while the old mode's store and library stay
+    // in place (set_game_mode).
     // Whether the store is open and the library read: the one gate run_frame
     // asks before drawing the main window.
     bool store_ready() const { return store != nullptr; }
@@ -590,14 +591,14 @@ public:
     void cancel_view();
     // The panel's Continue under an error: the panel goes back to empty.
     void dismiss_view_error();
-    // The click's one job, and the generation of the latest request. A
-    // finished job whose generation is not the latest is dropped, never
-    // compared by address. The job is held until it exits, even once
-    // cancelled: joining it on the UI thread would freeze the window until
-    // its next progress tick.
-    std::unique_ptr<ViewJob> view_job;
+    // The generation of the latest request. The click's one job (JobKind::View
+    // in jobs_) carries the generation it was started with; a finished job
+    // whose generation is not the latest is dropped, never compared by
+    // address. The job is held until it exits, even once cancelled: joining
+    // it on the UI thread would freeze the window until its next progress
+    // tick.
     Generation view_generation;
-    // A request that waits for the cancelled view_job to exit; tick() then
+    // A request that waits for the cancelled click job to exit; tick() then
     // starts it under the settings and song current at that moment.
     bool view_pending = false;
     // Whether the latest request is still working (its job runs, or it waits
@@ -622,7 +623,7 @@ public:
     bool view_holds_space() const;
     // True once the click's job has been collected and nothing waits: the
     // click has settled. The one spelling tests wait on.
-    bool view_settled() const { return !view_job && !view_pending; }
+    bool view_settled() const { return !jobs_.held(JobKind::View) && !view_pending; }
 
     // 3D Preview (Phase 5). The GUI's shared D3D11 device is injected once at
     // startup (set_render_device, mirroring load_icons); the controller is
@@ -632,16 +633,34 @@ public:
     PreviewController* preview_controller();
     std::unique_ptr<PreviewController> preview;
 
-    // Background jobs (at most one of each kind runs at a time).
-    // start_scan makes the scan's; tick_library lets it go once it has
+    // Background jobs (at most one of each kind runs at a time), held in
+    // jobs_. start_scan starts the scan; tick_library lets it go once it has
     // finished and its rows are read (collect_scan). No drawing code does.
-    std::unique_ptr<ScanJob> scan_job;
     // How the last collected scan ended: its final ScanProgress, for the
     // screen. Empty before any scan ends, from the start of the next one, and
     // after a mode switch.
     std::optional<ScanProgress> last_scan;
-    std::unique_ptr<BatchJob> batch_job;
-    std::unique_ptr<ReportJob> report_job;
+
+    // ---- the scan and the batch, for the screens ----
+    // A job finishes on its own thread, so two reads in one frame can
+    // disagree: a strip reads its snapshot once per frame.
+    // The held scan's snapshot; none when no scan is held.
+    std::optional<ScanProgress> scan_progress() const;
+    // Whether a scan job is held, running or finished and not yet collected.
+    bool scan_held() const;
+    // The scan strip's Cancel: the held scan stops at its next check.
+    void cancel_scan();
+    // The held batch's snapshot; none when no batch is held.
+    std::optional<BatchJob::Snapshot> batch_progress() const;
+    // Whether the held batch was stopped; false when none is held.
+    bool batch_cancelled() const;
+    // The batch strip's Pause, Resume and Stop.
+    void pause_batch();
+    void resume_batch();
+    void stop_batch();
+    // The finished strip's X: lets the batch go. update_background_jobs
+    // collects its report after this.
+    void dismiss_batch();
 
     // True while a batch is running. The analysis settings are locked then: a
     // result is filed under the settings it ran with. A click's analysis
@@ -656,7 +675,7 @@ public:
     // line's, and the greyed Scan and Analyze buttons' tooltip (D51 call 24,
     // D114 item 12).
     static constexpr const char* kBatchRunningStatus = "A batch is running.";
-    // True while a library scan is running: scan_job exists and has not
+    // True while a library scan is running: a scan job is held and has not
     // finished.
     bool scan_running() const;
     // True from the moment a scan is asked for until its rows are read in: a
@@ -801,10 +820,8 @@ public:
     // opened from the window that draws it.
     bool dm_picker_popup_pending = false;
     std::vector<net::DmUser> dm_users;
-    std::unique_ptr<DmFetchUsersJob> dm_fetch_job;
-    std::unique_ptr<DmReportJob> dm_report_job;
 
-    // Starts scan_job, or refuses and starts nothing: when can_scan says no,
+    // Starts a scan job, or refuses and starts nothing: when can_scan says no,
     // with kBatchRunningStatus or kScanRunningStatus on the status line when
     // one of those is why, or when scan_blocked_by_missing_folder does. The
     // scan runs on its own thread until tick_library collects it.
@@ -899,13 +916,10 @@ public:
 
     // Leaderboard jobs cancelled while a request was in flight. WinHTTP only
     // checks the cancel flag between reads, so joining one on the spot could
-    // freeze the window for up to two minutes. They wait here instead, and
-    // update_background_jobs() drops each once it has finished. A path
-    // report replaced while it builds waits the same way, since it stops
-    // only once its read of the store is done.
-    std::vector<std::unique_ptr<DmFetchUsersJob>> parked_dm_fetches;
-    std::vector<std::unique_ptr<DmReportJob>> parked_dm_reports;
-    std::vector<std::unique_ptr<ReportJob>> parked_reports;
+    // freeze the window for up to two minutes. They wait in jobs_'s parked
+    // lists instead, and update_background_jobs() drops each once it has
+    // finished. A path report replaced while it builds waits the same way,
+    // since it stops only once its read of the store is done.
     void cancel_dm_fetch();
     void cancel_dm_report();
 
@@ -962,9 +976,8 @@ public:
     // the first start after a version change lands in Updated, the leftover
     // download folder goes, and check_updates_on_start runs.
     UpdateState update;
-    // The check and the download; at most one of each, collected by tick().
-    std::unique_ptr<UpdateCheckJob> update_check_job;
-    std::unique_ptr<UpdateDownloadJob> update_download_job;
+    // The check and the download run on jobs_, at most one of each, and
+    // tick() collects them.
     // The key a download is checked against: the shipped one.
     std::array<uint8_t, 64> update_public_key;
     // The start-up check: starts one when this is the installed exe
@@ -1002,6 +1015,9 @@ public:
     std::string update_megabytes_text() const;
 
 private:
+    // The tests' one way to the jobs (tests/doors/background_jobs_door.h).
+    friend struct BackgroundJobsTestDoor;
+
     explicit AppState(StartupSettings start);
     // The injecting form's work, with settings_error set before it starts:
     // start_updates saves, and save_settings must already know the file was
@@ -1018,8 +1034,8 @@ private:
     void collect_store_open();
     // Moves a finished, working open's store and library in, with its
     // problem line, its notice and its scan request.
-    void take_opened_store(StoreOpenJob& job);
-    // Starts store_open_job on `mode`'s database, under `open_settings` and
+    void take_opened_store(StoreOpenResult& opened);
+    // Starts the store's open job on `mode`'s database, under `open_settings` and
     // the rules (none when `open_rules_error` is set), for `install`'s build
     // id in Stage Tour; in Stage Tour with no install it starts none. The
     // startup open passes the open mode's own; a switch passes the new
@@ -1160,9 +1176,10 @@ private:
     // row, and the next row click looks its chart up by the row's hash), and
     // after a save the chart's row is read again and both open reports are
     // marked out of date (D115 question 4). Every place a finished click job
-    // is let go calls it, so no row says less than the store holds.
-    ViewOutcome take_view_outcome(ViewJob& job);
-    // Starts view_job for the latest request. view_job must be empty.
+    // is let go calls it, so no row says less than the store holds. It moves
+    // the outcome out of `result`.
+    ViewOutcome take_view_outcome(ViewResult& result);
+    // Starts the click's job for the latest request. None may be held.
     void launch_view_job();
     // When the latest request was made (start_view), for view_progress_shown.
     std::chrono::steady_clock::time_point view_requested_at_{};
@@ -1294,6 +1311,11 @@ private:
     void offer_update(const app::UpdateRelease& release);
     // The started installer's "has it ended" check; empty when none runs.
     InstallerEnded installer_ended_;
+
+    // Every background job and parked list (ui/background_jobs.h). Declared
+    // last, after `store`, so the jobs, five of which read the store, are let
+    // go before it.
+    BackgroundJobs jobs_;
 };
 
 }  // namespace hydra::ui
