@@ -81,6 +81,11 @@ struct DmReportRow {
 // first rule they break. collect_dm_rows asks it of the profile it lists.
 std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fills,
                                bool note_shuffle);
+// The same question for the profile a page is listed under. Of the gate's
+// four inputs, the cap and the fill rule arrive in `profile`, and the
+// difficulty and Note Shuffle in its chart mode, read back through its owner
+// (which throws for a mode no settings spell).
+std::string why_not_comparable(const store::Profile& profile);
 // The same question for the profile a comparison under `settings` lists
 // (Settings::profile_at_clone_hero_cap), so the library toolbar's button asks
 // what collect_dm_rows will ask: the cap setting never refuses (D271 item 8).

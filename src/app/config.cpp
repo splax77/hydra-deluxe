@@ -568,8 +568,10 @@ store::Lens Settings::lens() const {
 
 store::Profile Settings::profile() const { return profile(game_mode()); }
 
-store::Profile Settings::profile(GameMode mode) const {
-    return {chartmode_key(mode), cap_query(), lens()};
+store::Profile Settings::profile(GameMode mode) const { return join_profile(*this, mode); }
+
+store::Profile join_profile(const Settings& settings, GameMode mode) {
+    return {settings.chartmode_key(mode), settings.cap_query(), settings.lens()};
 }
 
 // The two variants change one setting on a copy and ask profile() again, so

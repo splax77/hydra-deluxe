@@ -161,6 +161,18 @@ struct Lens {
         return lens;
     }
 
+    // The fields, read-only. Code outside the store reads a lens through
+    // these, never through the fields, so the fields can go private with only
+    // Lens::from and the store writing them.
+    int ms_limit_on() const { return ms_enabled; }
+    int ms_limit_value() const { return ms_value; }
+    int depth_unit() const { return depth_mode; }
+    int depth_amount() const { return depth_value; }
+    int legacy_fills_on() const { return legacy_fills; }
+    int early_fill_window_ms() const { return efill_window_ms; }
+    int song_speed_percent() const { return speed_percent; }
+    int safe_paths_on() const { return safe_paths; }
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
@@ -171,14 +183,38 @@ struct Lens {
     bool operator!=(const Lens& other) const { return !(*this == other); }
 };
 
+struct Profile;
+
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct Settings;
+enum class GameMode;
+// Settings::profile's one helper, defined beside it in app/config.cpp. It is
+// declared here so Profile can name it as its friend.
+store::Profile join_profile(const Settings& settings, GameMode mode);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 // A profile: the settings a record is filed under, without the chart. That
 // is the chart mode, the SP cap (ADR-0003) and the lens. The store adds the
 // results stamp and the rules fingerprint itself when it files or looks up a
-// record. A lookup asks with this and the charts' ids.
+// record. A lookup asks with this and the charts' ids. app::join_profile is
+// the one function that puts the three parts together.
 struct Profile {
     std::string chartmode;
     CapQuery cap;
     Lens lens;
+
+    // The three parts, read-only. Code outside the store reads a profile
+    // through these, never through the fields.
+    const std::string& chart_mode() const { return chartmode; }
+    const CapQuery& cap_query() const { return cap; }
+    const Lens& lens_part() const { return lens; }
+
+    friend Profile app::join_profile(const app::Settings& settings, app::GameMode mode);
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Profile& other) const {
         return chartmode == other.chartmode && cap == other.cap && lens == other.lens;

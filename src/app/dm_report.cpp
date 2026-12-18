@@ -25,16 +25,6 @@ void count_status(DmReportStats& stats, const DmReportRow& r) {
     ++(stats.*status_words(r.status).count);
 }
 
-// why_not_comparable for the profile a page is listed under. Of the gate's
-// four inputs, the cap and the fill rule arrive in `profile`, and the
-// difficulty and Note Shuffle in its chart mode, read back through its owner
-// (which throws for a mode no settings spell).
-std::string why_not_comparable_profile(const store::Profile& profile) {
-    const Settings mode = Settings{}.with_known_chartmode(profile.chartmode);
-    return why_not_comparable(mode.difficulty(), profile.cap.exact,
-                              profile.lens.legacy_fills != 0, mode.view_noteshuffle);
-}
-
 }  // namespace
 
 std::string clone_hero_cap_phrase() {
@@ -72,8 +62,14 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
     return std::string();
 }
 
+std::string why_not_comparable(const store::Profile& profile) {
+    const Settings mode = Settings{}.with_known_chartmode(profile.chart_mode());
+    return why_not_comparable(mode.difficulty(), profile.cap_query().exact,
+                              profile.lens_part().legacy_fills_on() != 0, mode.view_noteshuffle);
+}
+
 std::string why_not_comparable(const Settings& settings) {
-    return why_not_comparable_profile(settings.profile_at_clone_hero_cap());
+    return why_not_comparable(settings.profile_at_clone_hero_cap());
 }
 
 std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
@@ -83,7 +79,7 @@ std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
     // cap is refused: a what-if cap's score would read as "above optimal"
     // nonsense. The window's rebuild buttons reach here without the toolbar's
     // check, so this call is the gate for them (D114 item 6).
-    const std::string refused = why_not_comparable_profile(profile);
+    const std::string refused = why_not_comparable(profile);
     if (!refused.empty()) throw KindedError(ErrorKind::AlreadyPlain, refused);
     // The page compares library charts only, as the path report does (D92).
     if (report::lacks_chart_library(store))
@@ -222,7 +218,7 @@ GeneratedDmReport generate_dm_report(store::StoreReads& store,
                                      const std::string& username) {
     GeneratedDmReport out;
     out.username = username;
-    const std::string& chartmode = profile.chartmode;
+    const std::string& chartmode = profile.chart_mode();
     std::vector<DmReportRow> rows = collect_dm_rows(store, scores, profile);
     out.stats = tally_dm_rows(rows);
     if (rows.empty()) return out;
