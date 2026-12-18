@@ -21,6 +21,7 @@
 #include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"          // replace_all
 #include "core/winstr.h"           // join_folder, os_path
+#include "db_file_util.h"          // exec_on_file
 #include "doors/background_jobs_door.h"
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -686,31 +687,72 @@ void save_settings_with_empty_chart_folder(const ModePaths& paths) {
 
 }  // namespace
 
-// Every open of a library scans it, the one a mode switch opens included.
-// The swap drops the old mode's request, so each one seen here is the new
-// open's own.
-TEST_CASE("app mode: a switch's open asks for a scan, as a start's does") {
+// "why does the auto scan trigger every time i switch between clone hero and
+// stage tour? i asked for one scan at startup" (session
+// a505b79b-415b-4b61-a1ae-a62148a29284). The window's startup open asks for a
+// scan; a mode switch's open, either way, asks for none, even on a library an
+// older Hydra scanned. The swap drops the old mode's request, so a request
+// seen after a switch could only be the new open's own.
+TEST_CASE("app mode: the startup open asks for a scan, and a switch's open asks for none") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_switch_scans");
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     save_settings_with_empty_chart_folder(paths);
+    bool older = false;
+    SUBCASE("a current library") {}
+    SUBCASE("a Clone Hero library an older Hydra scanned") {
+        // A scan stamp this build does not accept, as an older Hydra's
+        // library has (RecordStore::chart_library_out_of_date).
+        seeded_store(paths.clone_hero.db).reset();
+        hydra::test::exec_on_file(paths.clone_hero.db,
+                                  "UPDATE meta SET value = '5' WHERE key = 'chart_meta_version'");
+        older = true;
+    }
 
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
     CHECK(app.request_scan);
+    CHECK(app.scan_started_by_open);
+    CHECK(app.scan_for_older_version == older);
 
     for (const GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
-        app.request_scan = false;
-        app.scan_started_by_open = false;
         switch_and_wait(app, mode);
         REQUIRE(app.store_ready());
         REQUIRE(app.game_mode() == mode);
-        CHECK(app.request_scan);
-        CHECK(app.scan_started_by_open);
+        // The startup open's scan never ran, so Clone Hero's library is
+        // still out of date when the switch opens it again.
+        if (older && mode == GameMode::CloneHero) REQUIRE(app.store->chart_library_out_of_date());
+        CHECK_FALSE(app.request_scan);
+        CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
     }
+}
+
+// A start whose saved mode is Stage Tour, with a Stage Tour store that fails
+// to open, goes back to Clone Hero through the switch's steps
+// (AppState::begin_mode_switch). That Clone Hero open is still the window's
+// startup open, so it asks for the scan.
+TEST_CASE("app mode: a failed Stage Tour start's Clone Hero open asks for the startup's scan") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_failed_start_scans");
+    const UnopenableStageTourDb unopenable(paths);
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    save_settings_with_empty_chart_folder(paths);
+    hydra::ui::remember_game_mode(GameMode::StageTour);
+    // A new process opens with the open mode at its default.
+    hydra::app::set_game_mode(GameMode::CloneHero);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.stage_tour_open_error() != nullptr);
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    CHECK(app.request_scan);
+    CHECK(app.scan_started_by_open);
+    CHECK_FALSE(app.scan_for_older_version);
 }
 
 // "just dont allow the switch between clone hero and stage tour while scan is
