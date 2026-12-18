@@ -26,6 +26,7 @@
 #include "core/timing.h"   // MeasureIndex: Clone Hero's measure grid
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/timing_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -752,7 +753,8 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
         const MeasureIndex& my = y.measure_index();
         if (mx.count() != my.count()) return "timing (meter sections)";
         for (int i = 0; i < mx.count(); ++i)
-            if (mx.restart_at(i) != my.restart_at(i) || mx.step_at(i) != my.step_at(i) ||
+            if (MeasureIndexTestDoor::restart_at(mx, i) != MeasureIndexTestDoor::restart_at(my, i) ||
+                mx.step_at(i) != my.step_at(i) ||
                 mx.numerator_at(i) != my.numerator_at(i) ||
                 mx.denominator_at(i) != my.denominator_at(i) ||
                 mx.lines_before_at(i) != my.lines_before_at(i))

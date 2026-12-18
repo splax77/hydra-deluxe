@@ -21,6 +21,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/timing_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -165,7 +166,7 @@ TEST_CASE("timing: the grid restarts at a mid-measure change (D115)") {
     std::map<int64_t, std::pair<int, int>> sigs{{0, {4, 4}}, {2880, {7, 8}}};
     hydra::MeasureIndex mi(sigs, 480);
     REQUIRE(mi.count() == 2);
-    CHECK(mi.restart_at(1) == 2880);
+    CHECK(hydra::MeasureIndexTestDoor::restart_at(mi, 1) == 2880);
     CHECK(mi.step_at(1) == 240);
     CHECK(mi.length_at(1) == 1680);
     CHECK(mi.lines_before_at(1) == 2);
@@ -215,7 +216,7 @@ TEST_CASE("timing: the same meter again makes no new grid span; a change between
     std::map<int64_t, std::pair<int, int>> off{{0, {4, 4}}, {1000, {3, 4}}};
     hydra::MeasureIndex mi(off, 480);
     REQUIRE(mi.count() == 2);
-    CHECK(mi.restart_at(1) == 1440);
+    CHECK(hydra::MeasureIndexTestDoor::restart_at(mi, 1) == 1440);
     CHECK(mi.lines_before_at(1) == 1);
     CHECK(measure_lines(mi, 2880) == std::vector<int64_t>{0, 1440, 2880});
 
@@ -224,7 +225,7 @@ TEST_CASE("timing: the same meter again makes no new grid span; a change between
     std::map<int64_t, std::pair<int, int>> two{{0, {4, 4}}, {1000, {7, 8}}, {1200, {3, 4}}};
     hydra::MeasureIndex m2(two, 480);
     REQUIRE(m2.count() == 2);
-    CHECK(m2.restart_at(1) == 1440);
+    CHECK(hydra::MeasureIndexTestDoor::restart_at(m2, 1) == 1440);
     CHECK(m2.numerator_at(1) == 3);
     // And when the later one is the meter already in force, nothing changes.
     std::map<int64_t, std::pair<int, int>> back{{0, {4, 4}}, {1000, {7, 8}}, {1200, {4, 4}}};
@@ -332,7 +333,7 @@ TEST_CASE("timing: the sub-tick ms helpers match the scoring path and invert eac
     for (double tick : {0.0, 1234.5, 57599.9, 57600.0, 68880.25, 100000.75}) {
         CAPTURE(tick);
         const double ms_at_tick = ms_index.ms_at_tick_f(tick);
-        const double tick_back = ms_index.tick_at_ms(ms_at_tick);
+        const double tick_back = hydra::MsIndexTestDoor::tick_at_ms(ms_index, ms_at_tick);
         CHECK(tick_back == doctest::Approx(tick).epsilon(1e-9));
     }
 }
@@ -539,8 +540,8 @@ TEST_CASE("song speed: at 200% a tick's time is half its 100% time, at 50% twice
             if (at200.at(t) * 2.0 != at100.at(t) || at50.at(t) != at100.at(t) * 2.0)
                 scaled = false;
             const double tick = static_cast<double>(t);
-            if (at200.tick_at_ms(at200.at(t)) != doctest::Approx(tick) ||
-                at50.tick_at_ms(at50.at(t)) != doctest::Approx(tick))
+            if (hydra::MsIndexTestDoor::tick_at_ms(at200, at200.at(t)) != doctest::Approx(tick) ||
+                hydra::MsIndexTestDoor::tick_at_ms(at50, at50.at(t)) != doctest::Approx(tick))
                 inverse = false;
         }
         CHECK(scaled);
@@ -582,7 +583,7 @@ TEST_CASE("song speed: the 1.1 fill deadline falls on the same tick at every spe
     const hydra::SongTiming at100(480, tpm, bpm, {{0, {4, 4}}});
     const double deadline100 = hydra::activation_fill_deadline_ms(
         at100, fill_end, fill_length, hydra::FillDeadlineRule::Ch11);
-    const double tick100 = at100.ms_index().tick_at_ms(deadline100);
+    const double tick100 = hydra::MsIndexTestDoor::tick_at_ms(at100.ms_index(), deadline100);
     for (const int percent : {kHalfSpeed, kDoubleSpeed}) {
         CAPTURE(percent);
         hydra::Song song(480);
@@ -593,7 +594,8 @@ TEST_CASE("song speed: the 1.1 fill deadline falls on the same tick at every spe
         const double deadline = hydra::activation_fill_deadline_ms(
             timing, fill_end, fill_length, hydra::FillDeadlineRule::Ch11);
         CHECK(deadline != deadline100);
-        CHECK(timing.ms_index().tick_at_ms(deadline) == doctest::Approx(tick100));
+        CHECK(hydra::MsIndexTestDoor::tick_at_ms(timing.ms_index(), deadline) ==
+              doctest::Approx(tick100));
     }
 }
 

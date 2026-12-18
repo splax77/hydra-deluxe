@@ -38,7 +38,7 @@ double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double
     const double press_ms = ms.at(anchor_tick) + (press == Press::Early ? -lead_ms : lead_ms);
     const double past = timing.measures_at_tick_f(static_cast<double>(end_tick)) -
                         timing.measures_at_tick_f(static_cast<double>(anchor_tick));
-    const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;
+    const double at = timing.measures_at_ms_f(press_ms) + past;
     return ms.ms_at_tick_f(timing.measure_count().ticks_at(at));
 }
 
