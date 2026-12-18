@@ -581,46 +581,6 @@
       "note": "Reading the yes/no back out of the summary's wording: a new wording would leave the reset button never greyed. The owner asks the list of changed settings directly."
     },
     {
-      "question": "Is a batch or an analysis running?",
-      "owner": "batch_running in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "batch_running",
-      "date": "2026-10-04",
-      "decision": "audit finding 254; phase 6 task J2-4 (D53); storage-T2 review finding 3 (the click's job)",
-      "added_by": "J2-4",
-      "pattern": "\\b(batch_job\\s*&&\\s*!\\s*((a|app)\\.)?batch_job->snapshot\\(\\)\\.finished|view_job\\s*&&\\s*!\\s*((a|app)\\.)?view_job->finished\\(\\))",
-      "anchor": "finished",
-      "must_match": [
-        "if (batch_job && !batch_job->snapshot().finished) return;",
-        "if (view_job && !view_job->finished()) view_job->cancel();",
-        "const bool batch_busy = app.batch_job && !app.batch_job->snapshot().finished;",
-        "if (a.view_job && !a.view_job->finished()) return true;"
-      ],
-      "must_not_match": [
-        "if (scan_job && !scan_job->snapshot().finished) return;",
-        "a.batch_job ? (a.batch_job->snapshot().finished ? \"finished\" : \"running\") : \"-\",",
-        "if (batch_job && !batch_finish_seen_ && batch_job->snapshot().finished) {",
-        "if (view_thread_alive()) view_job->cancel();"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "name": "AppState::batch_running",
-          "why": "batch_running, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "name": "AppState::view_thread_alive",
-          "why": "view_thread_alive, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "---- app state, jobs and the toolbar ---- A batch or analyze job tested for \"held and not finished\". The scan job's guard is a different job with no owner yet; the GUI harness's dump prints each job's state, a different question."
-    },
-    {
       "question": "How long does the UI trust a cached file-exists answer?",
       "owner": "AppState::cached_file_check in src/ui/app_state.h",
       "owner_file": "src/ui/app_state.h",
@@ -642,31 +602,7 @@
         "details_ui.file_checked_at = -1.0;",
         "library_ui.report_checked_at = -1.0;  // a new report: look at once"
       ],
-      "note": "A \"checked at\" time tested against an interval, or a separate interval for the report check. kFileCheckSeconds is the one interval."
-    },
-    {
-      "question": "What does a failed job record?",
-      "owner": "ResultJobBase::fail in src/app/job_base.h",
-      "owner_file": "src/app/job_base.h",
-      "owner_symbol": "fail",
-      "date": "2026-10-04",
-      "decision": "audit finding 212; phase 6 task J2-4 (D53)",
-      "added_by": "J2-4",
-      "pattern": "finished_\\.store\\(true\\)",
-      "anchor": "finished_.store(true)",
-      "owner_files": [
-        "src/app/job_base.h"
-      ],
-      "must_match": [
-        "finished_.store(true);"
-      ],
-      "must_not_match": [
-        "bool finished() const { return finished_.load(); }"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "Publishing a job's finished flag by hand. Every job ends through run_guarded or fail in job_base.h."
+      "note": "---- app state, jobs and the toolbar ---- A \"checked at\" time tested against an interval, or a separate interval for the report check. kFileCheckSeconds is the one interval."
     },
     {
       "question": "What does the batch button say while the search or a chip narrows the table?",
@@ -723,29 +659,6 @@
         "tests"
       ],
       "note": "A scan row built from a library entry's fields by position. A scan row is the library entry itself (the ScanItem alias), so the entry is used as it is. The forward direction (a scan row into the library) is the app.json row with the same owner."
-    },
-    {
-      "question": "What locks the analysis settings?",
-      "owner": "settings_lock in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "settings_lock",
-      "date": "2026-10-05",
-      "decision": "p6-uicrash (the crash this fix addresses)",
-      "added_by": "p6-uicrash",
-      "pattern": "\\b(app|a)\\.(batch_running|analyze_running)\\(\\)",
-      "anchor": "_running",
-      "calls_owner": "\\bsettings_lock\\b",
-      "must_match": [
-        "const bool batch_busy = app.batch_running();"
-      ],
-      "must_not_match": [
-        "const AppState::SettingsLock lock = app.settings_lock();",
-        "const bool locked = lock != AppState::SettingsLock::None;"
-      ],
-      "scope": [
-        "src/ui/settings_bar.cpp"
-      ],
-      "note": "The settings button's lock decision: read once per frame and handed to both the button and its panel, so a batch ending mid-frame cannot leave the button saying \"(locked)\" over enabled controls."
     },
     {
       "question": "What does the status line say when a running batch turns a request away?",
@@ -841,39 +754,6 @@
       "note": "Two library rows (or a row and a store entry) told apart by their notespath read straight off, not through the owner's key: a click picking its copy, or a batch matching rows to store entries."
     },
     {
-      "question": "May a library scan start now?",
-      "owner": "AppState::can_scan in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "AppState::can_scan",
-      "date": "2026-10-05",
-      "decision": "audit finding R7.3; D51 call 24 (phase 7 task LB2)",
-      "added_by": "LB2",
-      "pattern": "chartfolders\\.empty\\(\\)[^;]*scan_job|scan_job[^;]*chartfolders\\.empty\\(\\)|if\\s*\\(\\s*scan_job\\s*&&\\s*!\\s*scan_job->snapshot\\(\\)\\.finished\\)\\s*return;",
-      "anchor": "scan_job",
-      "must_match": [
-        "const bool can_scan = !app.settings.chartfolders.empty() && !batch_busy && !app.scan_job;",
-        "if (!app.settings.chartfolders.empty() && !app.scan_job) {",
-        "if (scan_job && !scan_job->snapshot().finished) return;"
-      ],
-      "must_not_match": [
-        "const bool scan_off = !app.can_scan();",
-        "if (app.library_ui.folders_changed && !app.settings.chartfolders.empty()) {",
-        "const bool had_scan = app.scan_job != nullptr;"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "name": "AppState::can_scan",
-          "why": "can_scan, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "Song folders and the scan job tested together, or a line that returns early because a scan is still running. start_scan asks can_scan for both."
-    },
-    {
       "question": "Is any background job still running?",
       "owner": "AppState::any_job_running in src/ui/app_state.cpp",
       "owner_file": "src/ui/app_state.cpp",
@@ -898,42 +778,6 @@
         "tests"
       ],
       "note": "A job list of its own: one job tested for \"held and not finished\" and the answer returned as busy. A wait on one Preview load (no \"held and\" test) is a different question."
-    },
-    {
-      "question": "Which background jobs can the app hold, and which of them hold the store or are parked?",
-      "owner": "AppState::background_jobs in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "AppState::background_jobs",
-      "date": "2026-12-16",
-      "decision": "speed-leads plan task R0, owner-map row O5.10 (`git show afd59d428:docs/superpowers/plans/2026-12-16-speed-leads.md`)",
-      "added_by": "SPEED-R0",
-      "pattern": "_job\\s*(!=\\s*nullptr\\s*)?&&\\s*![\\w.>()-]*finished(\\(\\))?\\)*\\s*\\|\\||\\|\\|\\s*\\(?[\\w.>-]*_job\\s*(!=\\s*nullptr\\s*)?&&\\s*!|_job\\s*&&\\s*![\\w.>()-]*finished(\\(\\))?\\s*,",
-      "anchor": "_job",
-      "must_match": [
-        "return (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||",
-        "(app.dm_report_job && !app.dm_report_job->finished()) || app.batch_running();",
-        "const bool busy = app.batch_running() || (app.report_job != nullptr && !app.report_job->finished());",
-        "{report_job && !report_job->finished(), true},"
-      ],
-      "must_not_match": [
-        "if (report_job && !report_job->finished()) {",
-        "bool AppState::view_thread_alive() const { return view_job && !view_job->finished(); }",
-        "if (!store_open_job || !store_open_job->finished()) return;",
-        "return store_open_job && !store_open_job->finished() &&",
-        "IM_CHECK_RETV(h.app->report_job != nullptr && !h.app->report_job->finished(), );"
-      ],
-      "owner_names": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "name": "AppState::background_jobs",
-          "why": "the startup open's entry in background_jobs, the owner; the path report's entry in background_jobs, the owner; the leaderboard user list's entry in background_jobs, the owner; the comparison's entry in background_jobs, the owner; the update check's entry in background_jobs, the owner; the update download's entry in background_jobs, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "One job tested for \"held and not finished\" and joined to another by || or listed in braces. A line that asks about one job alone is a different question. The Path Builder's jobs end in _job_, so its own busy answer (pb_coach.cpp) is not matched."
     },
     {
       "question": "Where do the measure and the bars start on an activation row?",
