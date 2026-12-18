@@ -23,6 +23,7 @@
 #include "core/winstr.h"
 #include "corpus_util.h"
 #include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/song_door.h"
 #include "load_util.h"
 #include "parse/chart_files.h"
 #include "parse/song.h"
@@ -85,12 +86,20 @@ std::optional<double> length_of(const ChartTimingMeta& meta, const std::vector<u
 // map: a tick in chart ms, the last note's end, and the end event.
 double ms_at(const hydra::Song& song, int64_t tick) { return song.timecode(tick).ms(); }
 double last_note_ms(const hydra::Song& song) {
-    REQUIRE(song.last_note_end_tick.has_value());
-    return ms_at(song, *song.last_note_end_tick);
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::last_note_end_tick(song);
+    REQUIRE(tick.has_value());
+    return ms_at(song, *tick);
 }
 double end_event_ms(const hydra::Song& song) {
-    REQUIRE(song.end_event_tick.has_value());
-    return ms_at(song, *song.end_event_tick);
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::end_event_tick(song);
+    REQUIRE(tick.has_value());
+    return ms_at(song, *tick);
+}
+// The stored tick where `song`'s last note ends, which must be set.
+int64_t last_note_tick(const hydra::Song& song) {
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::last_note_end_tick(song);
+    REQUIRE(tick.has_value());
+    return *tick;
 }
 
 // `meta`'s stated length moved into `song`'s chart time by the delay rule's
@@ -167,7 +176,7 @@ std::vector<EndCase> corpus_end_cases() {
         if (!item.timing.has_value()) continue;
         if (!hydra::app::stated_length_ms(item.timing->length_ms)) continue;
         const hydra::Song& song = corpus::song(item.notespath, kExpert2x);
-        if (!song.last_note_end_tick || !hydra::app::end_event_counts(song)) continue;
+        if (!hydra::SongTestDoor::last_note_end_tick(song) || !song.counted_end_event_ms()) continue;
         const double stated = stated_chart_ms(*item.timing, song);
         if (stated < last_note_ms(song)) continue;
         out.push_back(EndCase{item.notespath, hydra::app::song_length_ms(*item.timing, song),
@@ -358,12 +367,11 @@ TEST_CASE("song length: with no stated length, the end event stands in") {
 TEST_CASE("song length: an end event inside one beat of the last note is ignored") {
     // The end event counts from one beat past the last note's end on.
     const hydra::Song bare = song_of(drums_and(""));
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t edge = *bare.last_note_end_tick + bare.tick_resolution();
+    const int64_t edge = last_note_tick(bare) + bare.tick_resolution();
     const hydra::Song counts = song_of(drums_and(end_event_at(edge)));
     const hydra::Song ignored = song_of(drums_and(end_event_at(edge - 1)));
-    CHECK(hydra::app::end_event_counts(counts));
-    CHECK_FALSE(hydra::app::end_event_counts(ignored));
+    CHECK(counts.counted_end_event_ms().has_value());
+    CHECK_FALSE(ignored.counted_end_event_ms().has_value());
 
     // With no stated length: the event at the edge, else the last note.
     std::optional<double> length = length_of({}, drums_and(end_event_at(edge)));
@@ -500,12 +508,12 @@ TEST_CASE("song length: at 200% the end event counts only two file beats past th
     // resolution times the speed, cut to a whole number. At 200% that is two
     // of the file's beats.
     const hydra::Song bare = song_of(drums_and(""));
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t last = *bare.last_note_end_tick;
+    const int64_t last = last_note_tick(bare);
     const int64_t file_beat = bare.tick_resolution();
     const auto counts_at = [&](int speed_percent, int64_t end_tick) {
-        return hydra::app::end_event_counts(
-            song_of_at_speed(drums_and(end_event_at(end_tick)), speed_percent));
+        return song_of_at_speed(drums_and(end_event_at(end_tick)), speed_percent)
+            .counted_end_event_ms()
+            .has_value();
     };
     // At 100%, one file beat, as today.
     CHECK(counts_at(100, last + file_beat));
@@ -532,11 +540,9 @@ TEST_CASE("song length: the end event's margin is the working resolution cut to 
     // 63.36 ticks; the game cuts it to 63 (CR-41), never rounds it up to 64.
     const hydra::Song bare = song_of_at_speed(drums_and(""), 33);
     REQUIRE(bare.tick_resolution() == 192);
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t last = *bare.last_note_end_tick;
-    CHECK(hydra::app::end_event_counts(song_of_at_speed(drums_and(end_event_at(last + 63)), 33)));
-    CHECK_FALSE(
-        hydra::app::end_event_counts(song_of_at_speed(drums_and(end_event_at(last + 62)), 33)));
+    const int64_t last = last_note_tick(bare);
+    CHECK(song_of_at_speed(drums_and(end_event_at(last + 63)), 33).counted_end_event_ms().has_value());
+    CHECK_FALSE(song_of_at_speed(drums_and(end_event_at(last + 62)), 33).counted_end_event_ms().has_value());
 }
 
 TEST_CASE("chart sync rule: song_length_ms's audio-to-chart step runs both ways at 50%, 100% and 200%") {

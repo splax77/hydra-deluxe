@@ -25,7 +25,7 @@ constexpr int64_t kFirstChord = 480, kLastChord = 2400, kStep = 480;
 constexpr int64_t kPhraseStart = 1440;
 
 struct Flags {
-    std::vector<int64_t> ticks;   // chords with flag_sp
+    std::vector<int64_t> ticks;   // chords that end an SP phrase
     std::vector<int64_t> starts;  // their sp_phrase_start
     // Written out: the code is C++17, which has no defaulted ==.
     bool operator==(const Flags& o) const { return ticks == o.ticks && starts == o.starts; }
@@ -34,7 +34,7 @@ struct Flags {
 Flags flags_of(const Song& song) {
     Flags f;
     for (const SongTimestamp& ts : song.sequence) {
-        if (!ts.flag_sp) continue;
+        if (!ts.ends_sp_phrase()) continue;
         f.ticks.push_back(ts.timecode.ticks());
         f.starts.push_back(ts.sp_phrase_start.value_or(-1));
     }

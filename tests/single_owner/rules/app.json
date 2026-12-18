@@ -449,40 +449,6 @@
       "note": "The timing step handed to a cast or a formatter for the words the reports print (the footer's and the Timing tooltip's \"steps of N ms\") is a second way of writing it. D278 item 4 words both from the one constant."
     },
     {
-      "question": "Which timing_tiers entries are the open ones?",
-      "owner": "beyond_tier and none_tier in src/core/squeeze_rating.cpp",
-      "owner_file": "src/core/squeeze_rating.cpp",
-      "owner_symbol": "beyond_tier",
-      "date": "2026-10-08",
-      "decision": "derive-once review of RW-T3, finding 3 (2026-10-08)",
-      "added_by": "RW-J1",
-      "pattern": "\\btiers\\[\\s*\\w+\\.size\\(\\)\\s*-\\s*[12]\\s*\\]|\\btiers\\.back\\(\\)",
-      "anchor": "tiers",
-      "must_match": [
-        "if (tier_name == tiers[tiers.size() - 2].name)",
-        "if (tier_name == tiers.back().name) return \"No squeezes\";",
-        "const TimingTier& none = tiers.back();"
-      ],
-      "must_not_match": [
-        "if (tier_name == beyond_tier(tiers).name)",
-        "if (tier_name == none_tier(tiers).name) return \"No squeezes\";",
-        "CHECK(choices[i + 1].tier == std::optional<std::string>(tiers[i].name));"
-      ],
-      "owner_names": [
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "name": "beyond_tier",
-          "why": "beyond_tier, the owner"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "name": "none_tier",
-          "why": "none_tier, the owner"
-        }
-      ],
-      "note": "Picking an open band out of a timing_tiers table by its place in the table. beyond_tier and none_tier are the one answer."
-    },
-    {
       "question": "Which table says what a Dynamics row holds?",
       "owner": "kDynamicsRows in src/app/dynamics_breakdown.cpp",
       "owner_file": "src/app/dynamics_breakdown.cpp",
@@ -1424,50 +1390,6 @@
         "src"
       ],
       "note": "The owner is apply_preview_overlay's mark, which stores the fill on the activation (PreviewActivation::taken_fill); readers take it from there instead of searching the fills again."
-    },
-    {
-      "question": "Where does the chart's end event sit, and does it count?",
-      "owner": "end_event_counts and song_length_ms in src/app/song_length.cpp; the two parsers in src/parse/song.cpp store the end event and the last note's end it is measured from",
-      "owner_file": "src/app/song_length.cpp",
-      "owner_symbol": "end_event_counts",
-      "date": "2026-10-18",
-      "decision": "D255 (the user's answers 1 to 5, 2026-10-18); task SONGEND-T2a",
-      "added_by": "SONGEND-T2a",
-      "pattern": "\\.(end_event_tick|last_note_end_tick)\\b",
-      "owner_files": [
-        "src/app/song_length.cpp"
-      ],
-      "must_match": [
-        "if (!song.end_event_tick) return false;",
-        "const double end_ms = song.timecode(*song.end_event_tick).ms();",
-        "const int64_t last = song.last_note_end_tick.value_or(0);"
-      ],
-      "must_not_match": [
-        "std::optional<int64_t> end_event_tick;",
-        "std::optional<int64_t> MidiFile::last_note_end_tick() const {",
-        "if (note_end.has_value() && (!last_note_end_tick_.has_value() || *note_end > *last_note_end_tick_))"
-      ],
-      "owner_names": [
-        {
-          "file": "src/parse/song.cpp",
-          "name": "MidiParser::parse",
-          "why": "the .mid reader keeps the first end event; the .mid reader stores the end event; the .mid reader stores the last note's end"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "name": "ChartParser::parse",
-          "why": "the .chart reader stores the end event; the .chart reader stores the last note's end"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "name": "ch10_last_line_tick",
-          "why": "ch10_last_line_tick reads the stored value as F10 of the 1.0 game's fill generator does (the end of the latest note plus one beat of the timing resolution, 0 with no note); it does not decide whether an end counts"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The end event and the last note's end are read by app::song_length_ms, through end_event_counts for the one-beat margin, and by core's ch10_last_line_tick, which takes the stored last note's end plus one beat as the end of 1.0's measure-line walk (F10) and decides nothing about whether an end counts, so no second place decides where a song ends. The parsers store both; nothing else in src reads them."
     },
     {
       "question": "How many ticks per quarter note does the Preview scene have?",

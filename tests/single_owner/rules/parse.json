@@ -1,42 +1,6 @@
 {
   "rules": [
     {
-      "question": "Who writes a meter or a signature into Song's maps?",
-      "owner": "apply_timesig in src/core/song.cpp",
-      "owner_file": "src/core/song.cpp",
-      "owner_symbol": "apply_timesig",
-      "date": "2026-10-04",
-      "decision": "decision D27 (audit findings 258 and 319: the meter is written once, through apply_timesig); widened to signatures and tools by the step-2 derive-once review of 11b9d44",
-      "added_by": "step-2 derive-once fixes",
-      "pattern": "(tpm_changes|timesig_changes)\\[[^\\]]*\\]\\s*=[^=]",
-      "anchor": "_changes",
-      "must_match": [
-        "song.tpm_changes[0] = 768;",
-        "fixture.tpm_changes[2880] = 1440;",
-        "s.tpm_changes[t]=960;",
-        "song.timesig_changes[0] = {4, 4};"
-      ],
-      "must_not_match": [
-        "CHECK(song.tpm_changes[0] == 768);",
-        "CHECK(fixture.tpm_changes.at(2880) == 1440);",
-        "apply_timesig(fixture, 2880, 3, 4);",
-        "CHECK(song.timesig_changes.at(0) == std::make_pair(4, 4));"
-      ],
-      "owner_names": [
-        {
-          "file": "src/core/song.cpp",
-          "name": "apply_timesig",
-          "why": "apply_timesig, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A hand write into the meter or signature map is `tpm_changes[...] =` or `timesig_changes[...] =` followed by anything but a second `=`."
-    },
-    {
       "question": "Does the Preview type its own 4/4 meter?",
       "owner": "kDefaultTimeSigNumerator and kDefaultTimeSigDenominator in src/core/song.h",
       "owner_file": "src/core/song.h",

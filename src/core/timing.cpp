@@ -110,6 +110,17 @@ double MsIndex::tick_at_ms(double ms) const {
     return static_cast<double>(keys_[i]) + (ms - elapsed_[i]) * tps_[i] / 1000.0;
 }
 
+int64_t MsIndex::ch10_tick_at_second(float second) const {
+    if (second < 0.0f) second = 0.0f;
+    const double tick = tick_at_ms(static_cast<double>(second) * 1000.0);
+    const std::vector<int64_t>& changes = change_ticks();
+    const int64_t tempo_tick = *last_at_or_before(
+        changes.begin(), changes.end(), static_cast<int64_t>(std::floor(tick)),
+        [](int64_t t) { return t; });
+    // std::nearbyint rounds a half to even in the default rounding mode.
+    return tempo_tick + static_cast<int64_t>(std::nearbyint(tick - static_cast<double>(tempo_tick)));
+}
+
 // ---- MeasureIndex (the grid) --------------------------------------------
 
 MeasureIndex::MeasureIndex(const std::map<int64_t, std::pair<int, int>>& sig_map,
@@ -155,6 +166,10 @@ MeasureIndex::MeasureIndex(const std::map<int64_t, std::pair<int, int>>& sig_map
 
 int MeasureIndex::span_at(int64_t ticks) const {
     return index_at(spans_, ticks, [](const Span& s) { return s.restart; });
+}
+
+bool MeasureIndex::is_span_first_line(int64_t ticks) const {
+    return ticks == restart_at(span_at(ticks));
 }
 
 MeasureIndex::Position MeasureIndex::at(int64_t ticks) const {
@@ -347,6 +362,10 @@ double SongTiming::ms_per_measure_at(int64_t ticks) const {
 }
 
 double SongTiming::measures_at_tick_f(double ticks) const { return count_.measures_at(ticks); }
+
+double SongTiming::measures_at_ms_f(double ms) const {
+    return measures_at_tick_f(ms_.tick_at_ms(ms));
+}
 
 int64_t SongTiming::display_tick_at_ms(double ms) const {
     const int64_t tick = std::llround(ms_.tick_at_ms(ms));

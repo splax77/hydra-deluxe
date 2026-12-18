@@ -154,16 +154,28 @@ struct SqueezeChoice {
     bool late = false;
 };
 
+class ScoreGraph;
+struct EngineGraphWalk;  // search/engine.cpp
+
 struct ScoreGraphNode {
     Timecode timecode;
     ScoreGraphEdge* adv_edge = nullptr;
-    ScoreGraphEdge* branch_edge = nullptr;
     bool is_sp = false;
     std::optional<Chord> chord;
     // Where this node sits in its graph's node pool, below
     // ScoreGraph::node_pool_size; ScoreGraph::new_node sets it. The engine
     // looks a node up by it instead of hashing its address.
     int32_t pool_index = -1;
+
+private:
+    // The edge that toggles SP here: an activation edge on the base track, a
+    // deactivation edge on the SP track. ScoreGraph builds it and answers the
+    // tests' questions about it (sp_track_start, deact_edges, deact_edge_at);
+    // the engine's graph walk is its one other reader.
+    ScoreGraphEdge* branch_edge_ = nullptr;
+
+    friend class ScoreGraph;
+    friend struct EngineGraphWalk;
 };
 
 struct ScoreGraphEdge {
@@ -222,20 +234,10 @@ inline double edge_row_offset(const ScoreGraphEdge& e, const BackendSqueeze& row
     return offset_from_sp_end(row.timecode.ms(), e.dest->timecode.ms());
 }
 
+struct SearchSettings;  // search/pather.h; search_graph's friend line names it
+
 class ScoreGraph {
 public:
-    // sp_meter_cap: bars the meter holds, or nullopt for no ceiling.
-    // rule: which game version decides when a fill spawns (default Ch11).
-    // rules: the user's rule choices; the graph prices squeeze-outs by
-    // rules.sqout_rule and hands the rest to the engine through rules().
-    // early_fill_window_ms: the early-fill window the search runs under
-    // (SearchSettings::early_fill_window_ms). The graph does not read it; it
-    // carries it to every engine run on this graph (run_search).
-    ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
-               FillDeadlineRule rule = FillDeadlineRule::Ch11,
-               const core::Rules& rules = core::default_rules(),
-               double early_fill_window_ms = kDefaultEarlyFillWindowMs);
-
     ScoreGraphNode* start() const { return start_; }
     // How many nodes and edges the graph made: every pool_index is below
     // these.
@@ -282,7 +284,33 @@ public:
         return same_pad_inputs_ ? &*same_pad_inputs_ : nullptr;
     }
 
+    // Where the SP track starts: the SP track is one chain, opened by the
+    // first branch edge on the base track (the first activation). nullptr
+    // when the base track has no branch edge.
+    const ScoreGraphNode* sp_track_start() const;
+    // Every deactivation edge, walking the SP track from sp_track_start: each
+    // SP-track node's branch edge, in track order.
+    std::vector<const ScoreGraphEdge*> deact_edges() const;
+    // The deactivation edge whose SP end is `end_tick`: the first of
+    // deact_edges whose destination sits at that tick. nullptr when there is
+    // none.
+    const ScoreGraphEdge* deact_edge_at(int64_t end_tick) const;
+
 private:
+    // Only the two friends at the end of the class call this: search_graph
+    // (search/pather.cpp) and the tests' door.
+    // sp_meter_cap: bars the meter holds, or nullopt for no ceiling.
+    // rule: which game version decides when a fill spawns (default Ch11).
+    // rules: the user's rule choices; the graph prices squeeze-outs by
+    // rules.sqout_rule and hands the rest to the engine through rules().
+    // early_fill_window_ms: the early-fill window the search runs under
+    // (SearchSettings::early_fill_window_ms). The graph does not read it; it
+    // carries it to every engine run on this graph (run_search).
+    ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
+               FillDeadlineRule rule = FillDeadlineRule::Ch11,
+               const core::Rules& rules = core::default_rules(),
+               double early_fill_window_ms = kDefaultEarlyFillWindowMs);
+
     // Graph construction.
     void build();
 
@@ -375,6 +403,11 @@ private:
     // before its chord; build then fills same_pad_inputs_.
     bool sqin_end_by_phrase_seen_ = false;
     std::optional<SamePadInputs> same_pad_inputs_;
+
+    // The one builder of a graph (search/pather.cpp), and the door tests use
+    // (tests/doors/score_graph_door.h).
+    friend ScoreGraph search_graph(const Song& song, const SearchSettings& settings);
+    friend struct ScoreGraphTestDoor;
 };
 
 }  // namespace hydra

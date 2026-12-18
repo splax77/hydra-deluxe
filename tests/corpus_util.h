@@ -21,6 +21,7 @@
 #include "app/config.h"  // chartmode_key
 #include "core/fill_rule.h"  // fill_rule_text
 #include "core/rules.h"
+#include "core/squeeze_rating.h"  // stored_scale
 #include "core/strutil.h"
 #include "core/winstr.h"  // os_path
 #include "json.hpp"
@@ -288,8 +289,9 @@ inline std::string unknown_scale_reason(const hydra::Activation& a) {
         if (a.sqinouts[k].kind != hydra::SqueezeKind::SqIn) continue;
         if (!a.squeeze_end_tick(k) || !a.squeeze_anchor_tick(k))
             return "SqIn without its SqIn step";
-        if (!a.sqinouts[k].transfer) return "SqIn transfer unknown";
-        if (!good(*a.sqinouts[k].transfer)) return "SqIn transfer not a positive finite number";
+        const std::optional<hydra::TransferScale>& own = hydra::stored_scale(a, k);
+        if (!own) return "SqIn transfer unknown";
+        if (!good(*own)) return "SqIn transfer not a positive finite number";
     }
     return {};
 }

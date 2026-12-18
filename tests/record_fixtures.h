@@ -5,8 +5,8 @@
 // The fixture helpers are where a test writes a single stored fact onto a
 // hand-built Activation or Path, so when that fact changes shape only the
 // helper's body changes. The exception is a multi-step SP-end history: a test
-// that needs one assigns `sp_end_steps` directly, writing the steps as literal
-// ticks. A few small test helpers several files share sit at the end.
+// that needs one passes the whole list to `set_sp_end_steps`, writing the steps
+// as literal ticks. A few small test helpers several files share sit at the end.
 #ifndef HYDRA_TESTS_RECORD_FIXTURES_H
 #define HYDRA_TESTS_RECORD_FIXTURES_H
 
@@ -24,6 +24,7 @@
 #include "app/config.h"
 #include "app/display_format.h"
 #include "core/model.h"
+#include "doors/sp_end_step_door.h"
 #include "parse/song.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -44,8 +45,7 @@ struct FixtureNote {
 // start of its own, so the phrase starts one beat (one resolution) before the
 // end, clamped at 0. That beat is this header's convention, not a game rule.
 inline void mark_phrase_end(SongTimestamp& ts, int64_t tick, int64_t resolution) {
-    ts.flag_sp = true;
-    ts.sp_phrase_start = tick >= resolution ? tick - resolution : 0;
+    ts.mark_sp_phrase_end(tick >= resolution ? tick - resolution : 0);
 }
 
 // One red note per entry, flat tempo and 4/4, timed at song speed
@@ -277,32 +277,12 @@ inline EngineOptions wide_search() {
     return o;
 }
 
-// Where the graph's SP track starts: the SP track is one chain, opened by
-// the first branch edge on the base track (the first activation). nullptr
-// when the base track has no branch edge.
-inline const ScoreGraphNode* sp_track_start(const ScoreGraph& graph) {
-    for (const ScoreGraphNode* b = graph.start(); b; b = b->adv_edge ? b->adv_edge->dest : nullptr)
-        if (b->branch_edge) return b->branch_edge->dest;
-    return nullptr;
-}
-
-// The deactivation edge on the SP track whose SP end is `end_tick`: the
-// first branch edge, walking the SP track, whose destination sits at that
-// tick. nullptr when there is none.
-inline const ScoreGraphEdge* deact_edge_at(const ScoreGraph& graph, int64_t end_tick) {
-    for (const ScoreGraphNode* sp = sp_track_start(graph); sp;
-         sp = sp->adv_edge ? sp->adv_edge->dest : nullptr)
-        if (sp->branch_edge && sp->branch_edge->dest->timecode.ticks() == end_tick)
-            return sp->branch_edge;
-    return nullptr;
-}
-
 // Where collecting the phrase on `phrase_tick` moves the SP end `from_tick`,
 // as the SP track's advance edge records it (the step the engine writes),
 // or nullopt.
 inline std::optional<SpExtension> extension_of(const ScoreGraph& graph, int64_t phrase_tick,
                                                int64_t from_tick) {
-    for (const ScoreGraphNode* sp = sp_track_start(graph); sp && sp->adv_edge;
+    for (const ScoreGraphNode* sp = graph.sp_track_start(); sp && sp->adv_edge;
          sp = sp->adv_edge->dest)
         for (const auto& [tc, ext] : sp->adv_edge->sp_times)
             if (tc.ticks() == phrase_tick && ext.count(from_tick)) return ext.at(from_tick);
@@ -320,14 +300,15 @@ inline std::string windows_text(const Path& p) {
     o.precision(17);
     for (const Activation& a : p.walk_activations()) {
         o << a.timecode.ticks() << " [steps";
-        for (const SpEndStep& s : a.sp_end_steps)
-            o << ' ' << s.tick << '>' << s.end_tick << ':' << static_cast<int>(s.kind);
+        for (const SpEndStep& s : a.sp_end_walk())
+            o << ' ' << s.tick << '>' << s.end_tick << ':'
+              << static_cast<int>(SpEndStepTestDoor::kind(s));
         o << " | sq";
         for (const SPSqueeze& q : a.sqinouts) o << ' ' << q.symbol() << q.offset_ms;
-        o << " | out " << a.sqout_tick.value_or(-1) << " | backends";
+        o << " | out " << a.squeezed_out_tick().value_or(-1) << " | backends";
         for (const BackendSqueeze& b : a.backends)
             o << ' ' << b.timecode.ticks() << '/' << b.sp_points << '/' << b.sqout_sp_points << '/'
-              << (b.offset_ms ? *b.offset_ms : -1.0);
+              << (b.has_offset() ? b.offset() : -1.0);
         o << " | bank";
         for (const int64_t t : a.bank_rise_ticks) o << ' ' << t;
         o << " | e ";
@@ -441,15 +422,15 @@ const Activation* find_act(const std::vector<Path>& paths, Pred pred) {
 
 // A window that collected nothing: SP ends where the banked bars put it.
 inline void set_plain_window(Activation& a, int64_t end_tick) {
-    a.sp_end_steps = {{a.timecode.ticks(), end_tick, SpEndKind::Activation}};
+    a.set_sp_end_steps({{a.timecode.ticks(), end_tick, SpEndKind::Activation}});
 }
 
 // A window the cap clamped at `clamp_tick`, ending at `end_tick`. A display
 // test that states only those two facts gets a plain end equal to the final
 // one; nothing it checks reads the plain end.
 inline void set_clamped_window(Activation& a, int64_t clamp_tick, int64_t end_tick) {
-    a.sp_end_steps = {{a.timecode.ticks(), end_tick, SpEndKind::Activation},
-                      {clamp_tick, end_tick, SpEndKind::Clamped}};
+    a.set_sp_end_steps({{a.timecode.ticks(), end_tick, SpEndKind::Activation},
+                        {clamp_tick, end_tick, SpEndKind::Clamped}});
 }
 
 // The bank an activation spends, for a test that needs only the count: one
@@ -487,7 +468,7 @@ inline void set_leftover(Path& p, int bars) {
 // the activation's squeezes are pushed, so each SqIn takes its scale.
 inline void set_transfer(Activation& a, TransferScale squeeze, TransferScale post) {
     for (SPSqueeze& sq : a.sqinouts)
-        if (sq.kind == SqueezeKind::SqIn) sq.transfer = squeeze;
+        if (sq.kind == SqueezeKind::SqIn) sq.set_transfer(squeeze);
     a.transfer_post = post;
 }
 
@@ -497,7 +478,7 @@ inline void set_sqin_transfers(Activation& a, const std::vector<TransferScale>& 
                                TransferScale post) {
     for (auto it = a.sqinouts.begin(); it != a.sqinouts.end(); ++it)
         if (is_sqin_squeeze(*it))
-            it->transfer = per_sqin.at(sqin_rank(a.sqinouts.begin(), it, is_sqin_squeeze));
+            it->set_transfer(per_sqin.at(sqin_rank(a.sqinouts.begin(), it, is_sqin_squeeze)));
     a.transfer_post = post;
 }
 

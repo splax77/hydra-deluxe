@@ -29,6 +29,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"  // format_measure
 #include "analyzed_chart.h"
+#include "doors/activation_door.h"
 #include "doors/backend_row_view_door.h"  // BackendRowViewTestDoor: a row's built texts
 #include "overlap_chart.h"  // overlap_song
 #include "record_fixtures.h"
@@ -64,7 +65,7 @@ void check_word_agrees_with_badge(Activation act) {
     for (const SPSqueeze& sq : act.sqinouts)
         if (sq.kind == SqueezeKind::SqOut) sqout = &sq;
     REQUIRE(sqout != nullptr);
-    const std::string first_tier = timing_tiers().front().name;
+    const std::string first_tier = timing_tiers().first().name;
     int rows = 0;
     for (const BackendRating& br : rate_activation(act).backends) {
         if (!br.squeezed_out) continue;
@@ -281,7 +282,7 @@ Activation scale_base() {
 // A backend row `offset_ms` from the SP end (negative = inside SP).
 BackendSqueeze backend_at(double offset_ms) {
     BackendSqueeze row;
-    row.offset_ms = offset_ms;
+    row.set_offset(offset_ms);
     return row;
 }
 
@@ -314,16 +315,14 @@ TEST_CASE("build_activations: on every corpus activation the scale line names th
         if (early || late) ++scaled_lines;
 
         // A SqIn line needs a SqIn that read a scaled side. rate_activation
-        // pairs sqins_read with scales->sqins entry for entry.
-        CHECK(rate.sqins_read.size() == rate.scales->sqins.size());
-        if (rate.sqins_read.size() != rate.scales->sqins.size()) return;
+        // pairs sqins_read with the SqIn scales entry for entry.
+        CHECK(rate.sqins_read.size() == rate.scales->sqin_count());
+        if (rate.sqins_read.size() != rate.scales->sqin_count()) return;
         bool sqin_scaled = false;
-        auto read = rate.sqins_read.begin();
-        for (const TransferScale& s : rate.scales->sqins) {
-            sqin_scaled = sqin_scaled || (read->early && is_scaled(s.early)) ||
-                          (read->late && is_scaled(s.late));
-            ++read;
-        }
+        rate.scales->each_sqin_with(rate.sqins_read, [&](const TransferScale& s, const SidesRead& read) {
+            sqin_scaled = sqin_scaled || (read.early && is_scaled(s.early)) ||
+                          (read.late && is_scaled(s.late));
+        });
         if (!sqin_scaled) CHECK(av.sqin_scale_warning.empty());
 
         CHECK_FALSE(av.scale_unknown);
@@ -356,10 +355,16 @@ TEST_CASE("build_activations: Pitch Dark's first scale line names both sides and
     REQUIRE(rate.post_read.late);
     REQUIRE(is_scaled(rate.scales->post.early));
     REQUIRE(is_scaled(rate.scales->post.late));
-    REQUIRE(rate.scales->sqins.size() == 1);
+    REQUIRE(rate.scales->sqin_count() == 1);
     REQUIRE(rate.sqins_read.size() == 1);
     REQUIRE(rate.sqins_read[0].late);
-    REQUIRE(is_scaled(rate.scales->sqins[0].late));
+    const auto sqin_at =
+        std::find_if(acts[0].sqinouts.begin(), acts[0].sqinouts.end(), is_sqin_squeeze);
+    REQUIRE(sqin_at != acts[0].sqinouts.end());
+    const std::optional<TransferScale> sqin_scale =
+        rate.scales->sqin(acts[0], static_cast<size_t>(sqin_at - acts[0].sqinouts.begin()));
+    REQUIRE(sqin_scale.has_value());
+    REQUIRE(is_scaled(sqin_scale->late));
 
     const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());
@@ -631,15 +636,15 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
     for (const auto& [ms, tick] : rows_at) {
         BackendSqueeze row;
         row.timecode = Timecode::raw(tick);
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
-    // sqout_tick names the +60 row (tick 300), so that row is the
+    // The squeezed-out tick names the +60 row (tick 300), so that row is the
     // squeezed-out one. It has to be the last row in chart order: nothing can
     // be a backend past the note squeezed out of SP, and display_backends
     // drops any row that claims to be.
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 60.0});
-    act.sqout_tick = 300;
+    ActivationTestDoor::set_sqout_tick(act, 300);
 
     Path p;
     p.activations.push_back(act);
@@ -694,7 +699,7 @@ TEST_CASE("build_activations: the backend limit says how many rows it hides on e
         for (double ms : offsets) {
             BackendSqueeze row;
             row.timecode = Timecode::raw(tick);
-            row.offset_ms = ms;
+            row.set_offset(ms);
             act.backends.push_back(row);
             tick += 100;
         }
@@ -753,10 +758,10 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     far_row.timecode = Timecode::raw(3256);
     far_row.sp_points = 460;
     far_row.sqout_sp_points = 260;
-    far_row.offset_ms = 479.999;
+    far_row.set_offset(479.999);
     past_leeway.backends.push_back(far_row);
     past_leeway.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
-    past_leeway.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_leeway, 3256);
 
     Path p;
     p.activations.push_back(past_leeway);
@@ -772,7 +777,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     // The same chord squeezed out 5 ms inside SP really costs 200, and
     // that row keeps its warning colour.
     Activation inside_sp = past_leeway;
-    inside_sp.backends[0].offset_ms = -5.0;
+    inside_sp.backends[0].set_offset(-5.0);
     inside_sp.sqinouts[0].offset_ms = -5.0;
     Path q;
     q.activations.push_back(inside_sp);
@@ -808,7 +813,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         row.timecode = Timecode::raw(tick);
         row.sp_points = full_points;
         row.sqout_sp_points = sqout_points;
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
 
@@ -818,7 +823,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
     REQUIRE(v.acts.size() == 1);
     const std::vector<BackendRowView>& b = v.acts[0].backends;
     REQUIRE(b.size() == std::size(rows_at));
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int counted = 0;
     int uncounted = 0;
     for (size_t i = 0; i < b.size(); ++i) {
@@ -830,7 +835,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         CHECK(BackendRowViewTestDoor::points(b[i]) == std::to_string(pays));
         if (core::counted_without_squeeze(ms, leeway)) {
             // A counted plain row needs no timing, so it reads the first tier.
-            CHECK(BackendRowViewTestDoor::rating(b[i]) == tiers.front().name);
+            CHECK(BackendRowViewTestDoor::rating(b[i]) == tiers.first().name);
             ++counted;
         } else {
             CHECK(pays == 0);
@@ -1385,10 +1390,10 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     row.chord.add_note(NoteColor::Yellow);
     row.sp_points = 460;
     row.sqout_sp_points = 260;
-    row.offset_ms = 479.999;
+    row.set_offset(479.999);
     past_end.backends.push_back(row);
     past_end.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
-    past_end.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_end, 3256);
     Path p;
     p.activations.push_back(past_end);
     HydraRecord rec;
@@ -1497,7 +1502,7 @@ TEST_CASE("backend table: a costing squeezed-out row keeps its orange, its eff. 
     row.sqout_sp_points = 260;
     act.backends.push_back(row);
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, -5.0});
-    act.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(act, 3256);
     const ActivationRowView av = scale_row_of(act);
     REQUIRE(av.backends.size() == 1);
     const BackendRowView& out = av.backends[0];
@@ -1559,7 +1564,7 @@ Path near_one_path(const TransferScale& post) {
     BackendSqueeze row = backend_at(-187.5);
     row.timecode = Timecode::raw(5000);
     act.backends.push_back(row);
-    act.sqout_tick = 5000;
+    ActivationTestDoor::set_sqout_tick(act, 5000);
     Path p;
     p.activations.push_back(act);
     return p;

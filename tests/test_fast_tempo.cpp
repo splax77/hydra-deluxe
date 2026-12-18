@@ -27,6 +27,8 @@
 #include "chart_text.h"
 #include "corpus_util.h"
 #include "core/model.h"
+#include "doors/score_graph_door.h"
+#include "doors/sp_end_step_door.h"
 #include "fast_tempo_charts.h"
 #include "core/replay.h"
 #include "parse/song.h"
@@ -114,10 +116,10 @@ TEST_CASE("fast tempo: graph tracks run forward and every phrase sits on its own
         for (int cap : {2, 3, 4}) {
             CAPTURE(name);
             CAPTURE(cap);
-            ScoreGraph graph(song, cap);
+            const ScoreGraph graph = ScoreGraphTestDoor::build(song, cap);
             for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr)
                 if (n->adv_edge) CHECK(n->adv_edge->dest->timecode.ticks() > n->timecode.ticks());
-            const ScoreGraphNode* sp_start = test::sp_track_start(graph);
+            const ScoreGraphNode* sp_start = graph.sp_track_start();
             CHECK(sp_start != nullptr);
             for (const ScoreGraphNode* n = sp_start; n && n->adv_edge; n = n->adv_edge->dest) {
                 const int64_t from = n->timecode.ticks(), to = n->adv_edge->dest->timecode.ticks();
@@ -184,8 +186,9 @@ TEST_CASE("fast tempo: a phrase a SqIn spent banks no bar when SP ends before it
     // It checks squeezed-in paths Safe paths drops.
     cfg.safe_paths = false;
 
-    const ScoreGraph graph(song, std::optional<int>(graph_build_cap(cfg.sp_cap, song.sp_phrase_count())),
-                           FillDeadlineRule::Ch11, cfg.rules);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(
+        song, std::optional<int>(graph_build_cap(cfg.sp_cap, song.sp_phrase_count())), FillDeadlineRule::Ch11,
+        cfg.rules);
     // Does the graph's track hold a node strictly between `from` and `to`?
     const auto node_between = [&graph](int64_t from, int64_t to) {
         for (const ScoreGraphNode* n = graph.start(); n; n = n->adv_edge ? n->adv_edge->dest : nullptr) {
@@ -201,8 +204,8 @@ TEST_CASE("fast tempo: a phrase a SqIn spent banks no bar when SP ends before it
     for (const Path* p : rec.all_paths()) {
         CAPTURE(p->pathstring());
         for (const Activation& a : p->walk_activations())
-            for (const SpEndStep& s : a.sp_end_steps) {
-                if (!is_sqin_kind(s.kind) || s.end_tick >= s.tick) continue;
+            for (const SpEndStep& s : a.sp_end_walk()) {
+                if (!s.is_sqin() || s.end_tick >= s.tick) continue;
                 CAPTURE(a.timecode.ticks());
                 CAPTURE(s.tick);
                 CAPTURE(s.end_tick);
@@ -250,13 +253,13 @@ TEST_CASE("fast tempo: an SP end offers the next phrase after a banked or spent 
             const Activation* a = window_at(*p, 12288);
             if (!a) continue;
             if (has_sqin_step(*a, w.next)) next_in = true;
-            if (a->sqout_tick && *a->sqout_tick == w.next) next_out = true;
+            if (a->squeezed_out_tick() && *a->squeezed_out_tick() == w.next) next_out = true;
             // The banked phrase is never squeezed by this window. The spent
             // one is squeezed in at most once, and never out after that
             // (check_one_step_per_sqin).
             if (w.name == "banked_then_next.chart") {
                 CHECK_FALSE(has_sqin_step(*a, w.skipped));
-                CHECK(a->sqout_tick.value_or(-1) != w.skipped);
+                CHECK(a->squeezed_out_tick().value_or(-1) != w.skipped);
             }
         }
         CHECK(next_in);
@@ -288,15 +291,15 @@ TEST_CASE("fast tempo: a squeeze-out at an SP end gives back only the newest phr
     for (const Path* p : rec.all_paths()) {
         CAPTURE(p->pathstring());
         for (const Activation& a : p->walk_activations()) {
-            if (!a.sqout_tick) continue;
+            if (!a.squeezed_out_tick()) continue;
             CAPTURE(a.timecode.ticks());
-            CAPTURE(*a.sqout_tick);
+            CAPTURE(*a.squeezed_out_tick());
             bool collected_any = false;
-            for (const SpEndStep& s : a.sp_end_steps) {
-                if (s.kind != SpEndKind::Collected && !is_clamp_kind(s.kind)) continue;
+            for (const SpEndStep& s : a.sp_end_walk()) {
+                if (!s.is_collected() && !s.is_clamp()) continue;
                 collected_any = true;
                 CAPTURE(s.tick);
-                CHECK(s.tick < *a.sqout_tick);
+                CHECK(s.tick < *a.squeezed_out_tick());
             }
             if (collected_any) ++after_collected;
         }
@@ -327,17 +330,18 @@ TEST_CASE("fast tempo: early_sqin_twice offers each SP end one squeeze, in or ou
     for (const Path* p : rec.all_paths()) {
         for (const Activation& a : p->walk_activations()) {
             StateKey state{a.timecode.ticks(), {}};
-            for (const SpEndStep& s : a.sp_end_steps) {
-                if (is_sqin_kind(s.kind)) {
+            for (const SpEndStep& s : a.sp_end_walk()) {
+                if (s.is_sqin()) {
                     Offer& o = offers[state];
                     o.phrases.insert(s.tick);
                     o.in = true;
                 }
-                state.second.emplace_back(s.tick, s.end_tick, static_cast<int>(s.kind));
+                state.second.emplace_back(s.tick, s.end_tick,
+                                          static_cast<int>(SpEndStepTestDoor::kind(s)));
             }
-            if (!a.sqout_tick) continue;
+            if (!a.squeezed_out_tick()) continue;
             Offer& o = offers[state];
-            o.phrases.insert(*a.sqout_tick);
+            o.phrases.insert(*a.squeezed_out_tick());
             o.out = true;
         }
     }
@@ -441,15 +445,16 @@ TEST_CASE("fast tempo: two spent phrases ahead, with or without a banked one, pr
                 const auto spent_ahead = std::count_if(sqins.begin(), sqins.end(),
                                                        [&d](int64_t t) { return t > *d; });
                 if (spent_ahead < 2) continue;
-                const bool banked_ahead = a.sqout_tick && *a.sqout_tick > *d;
-                if (banked_ahead != c.banked || (!c.banked && a.sqout_tick)) continue;
+                const std::optional<int64_t> out = a.squeezed_out_tick();
+                const bool banked_ahead = out && *out > *d;
+                if (banked_ahead != c.banked || (!c.banked && out)) continue;
                 ++shown;
                 CAPTURE(p->pathstring());
                 CAPTURE(a.timecode.ticks());
                 if (banked_ahead) {
                     const std::vector<int64_t>& next =
                         i + 1 < walk.size() ? walk[i + 1].bank_rise_ticks : p->trailing_bank_ticks;
-                    CHECK(std::count(next.begin(), next.end(), *a.sqout_tick) == 1);
+                    CHECK(std::count(next.begin(), next.end(), *out) == 1);
                 }
                 const std::string diff = lone_mismatch(song, cfg, *p);
                 CHECK_MESSAGE(diff.empty(), diff);

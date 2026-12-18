@@ -195,7 +195,7 @@ public:
     const MidiTrack* events_track() const;
 
     // The latest tick any note ends on over the instrument tracks (the song
-    // parser's Song::last_note_end_tick), or nullopt when they hold no note.
+    // parser's Song::last_note_end_tick_), or nullopt when they hold no note.
     // A note ends at its note-off, so the latest note message on a track is
     // its latest end (a note left open counts at its note-on). A track counts
     // from kFirstInstrumentTrack when is_other_instrument_track_name accepts

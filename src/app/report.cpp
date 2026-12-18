@@ -44,7 +44,7 @@ size_t rows_of(const store::RecordRow& record, int64_t max_paths) {
 // page's one turn of a record into rows.
 void place_record(std::vector<ReportRow>& out, const store::RecordRow& record,
                   int64_t max_paths, const store::ChartLibraryEntry& naming, int copies,
-                  const std::vector<TimingTier>& tiers) {
+                  const TimingLadder& tiers) {
     const size_t shown = rows_of(record, max_paths);
     for (size_t i = 0; i < shown; ++i) {
         const store::PathRow& p = record.paths[i];
@@ -217,7 +217,7 @@ CollectedRows collect_rows(store::StoreReads& store, const ReportOptions& option
     out.library = store.chart_index();
     LibraryLookup found = library_lookup(store, options.run->profile, out.library);
     // Built once for the whole report, not once per row.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     // The Ready records the page lists, in the library's scan order, so the
     // page's rows come out the same way every time.
     std::vector<const std::pair<const store::ChartHash, store::RecordRow>*> listed;

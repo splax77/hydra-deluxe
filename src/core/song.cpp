@@ -56,18 +56,28 @@ void check_timing_maps(int64_t tick_resolution,
 // does one whose beat the grid cannot step (beat_under_a_tick in
 // core/timing.h). Anything else that
 // makes a measure last no time is refused by check_timing_maps.
-void apply_timesig(Song& song, int64_t tick, int numerator, int denominator) {
+void SongMeter::apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator) {
     if (numerator == 0) return;
     // A resolution of 0 or below is check_timing_maps' to refuse, with its
     // own sentence.
-    if (denominator <= 0 ||
-        (song.tick_resolution() > 0 && beat_under_a_tick(song.tick_resolution(), denominator)))
+    if (denominator <= 0 || (resolution > 0 && beat_under_a_tick(resolution, denominator)))
         throw ChartFileError(ErrorKind::ChartTimingRefused,
                              std::string(kTimeSignatureRefusalPrefix) + std::to_string(tick) +
                                  " has a bottom number that is out of range");
-    song.tpm_changes[tick] = song.tick_resolution() * static_cast<int64_t>(numerator) * 4 /
-                             static_cast<int64_t>(denominator);
-    song.timesig_changes[tick] = {numerator, denominator};
+    tpm_changes_[tick] =
+        resolution * static_cast<int64_t>(numerator) * 4 / static_cast<int64_t>(denominator);
+    timesig_changes_[tick] = {numerator, denominator};
+}
+
+void SongMeter::build_timing(std::optional<SongTiming>& timing, int64_t resolution,
+                             const std::map<int64_t, double>& bpm_changes,
+                             double speed_ratio) const {
+    check_timing_maps(resolution, tpm_changes_, bpm_changes);
+    timing.emplace(resolution, tpm_changes_, bpm_changes, timesig_changes_, speed_ratio);
+}
+
+void apply_timesig(Song& song, int64_t tick, int numerator, int denominator) {
+    song.meter_.apply_timesig(song.tick_resolution(), tick, numerator, denominator);
 }
 
 bool cymbal_counts(NoteColor pad, bool pro) {
@@ -83,7 +93,7 @@ Song::Song(int64_t resolution) : tick_resolution_(resolution) {
 int Song::sp_phrase_count() const {
     int n = 0;
     for (const SongTimestamp& ts : sequence)
-        if (ts.flag_sp) ++n;
+        if (ts.ends_sp_phrase()) ++n;
     return n;
 }
 
@@ -190,25 +200,6 @@ float ch10_second_at_tick(const MsIndex& ms, int64_t tick) {
     return static_cast<float>(ms.at(tick) / 1000.0);
 }
 
-// The game's seconds-to-tick (F9, fill_generator.cs lines 601 to 623): a
-// negative second reads as 0; the tempo in force is the last one starting
-// strictly before the second; the ticks since that tempo are rounded half to
-// even (Math.Round, F13) and added to its tick. MsIndex::tick_at_ms gives the
-// unrounded tick, from the last tempo starting at or before the second. On a
-// second exactly at a tempo's start the two tempos give that tempo's own tick,
-// so only the rounding is copied here, on the ticks since the tempo
-// tick_at_ms read.
-int64_t ch10_tick_at_second(const MsIndex& ms, float second) {
-    if (second < 0.0f) second = 0.0f;
-    const double tick = ms.tick_at_ms(static_cast<double>(second) * 1000.0);
-    const std::vector<int64_t>& changes = ms.change_ticks();
-    const int64_t tempo_tick = *last_at_or_before(
-        changes.begin(), changes.end(), static_cast<int64_t>(std::floor(tick)),
-        [](int64_t t) { return t; });
-    // std::nearbyint rounds a half to even in the default rounding mode.
-    return tempo_tick + static_cast<int64_t>(std::nearbyint(tick - static_cast<double>(tempo_tick)));
-}
-
 }  // namespace
 
 // Clone Hero 1.0 mode's generator, the game's F1 loop. It walks 1.0's measure
@@ -238,7 +229,7 @@ void Song::place_fills_ch10() {
         // Float arithmetic in the game's order (line 44).
         const float start_s = before_s + (line_s - before_s) / 2.0f;
         const ChordsAround around =
-            chords_around(sequence, ch10_tick_at_second(ms, line_s),
+            chords_around(sequence, ms.ch10_tick_at_second(line_s),
                           std::numeric_limits<int64_t>::min(),
                           std::numeric_limits<int64_t>::max(), last_used);
         // F4's first search returns chord 0 when no chord follows (line 182).
@@ -250,7 +241,7 @@ void Song::place_fills_ch10() {
             continue;
         }
         last_used = chord;
-        const int64_t start = ch10_tick_at_second(ms, start_s);
+        const int64_t start = ms.ch10_tick_at_second(start_s);
         sequence[chord].activation_length = chord_tick - start;
         i += kLinesAfterFill;
     }
@@ -308,15 +299,31 @@ void Song::place_fills_ch11(const core::Rules& rules) {
     }
 }
 
-// ---- Clone Hero 1.0's measure lines ----------------------------------------
+// ---- the last note and the end event ---------------------------------------
+
+std::optional<double> Song::last_note_end_ms() const {
+    if (!last_note_end_tick_) return std::nullopt;
+    return timecode(*last_note_end_tick_).ms();
+}
+
+std::optional<double> Song::counted_end_event_ms() const {
+    if (!end_event_tick_ || *end_event_tick_ < beat_past_last_note_tick()) return std::nullopt;
+    return timecode(*end_event_tick_).ms();
+}
 
 // The game adds one beat of its timing resolution (F9 and F10 of
-// fill_generator.md), which SongTiming::working_resolution owns, cut to a
-// whole tick by the game's `(uint)` cast (fill_generator.cs line 638; FL-49 on
+// fill_generator.md; CR-41 for the end event), which
+// SongTiming::working_resolution owns, cut to a whole tick by the game's
+// `(uint)` cast (fill_generator.cs line 638; FL-49 on
 // docs/clone-hero/04-fills.md).
+int64_t Song::beat_past_last_note_tick() const {
+    return last_note_end_tick_.value_or(0) + static_cast<int64_t>(timing().working_resolution());
+}
+
+// ---- Clone Hero 1.0's measure lines ----------------------------------------
+
 int64_t ch10_last_line_tick(const Song& song) {
-    return song.last_note_end_tick.value_or(0) +
-           static_cast<int64_t>(song.timing().working_resolution());
+    return song.beat_past_last_note_tick();
 }
 
 // MeasureIndex::walk already restarts the grid where the game's walk does
@@ -328,8 +335,7 @@ std::vector<int64_t> ch10_measure_lines(const MeasureIndex& grid, int64_t last_t
     std::vector<int64_t> lines;
     grid.walk(last_tick, [&](int64_t tick, MeasureIndex::Line line) {
         if (line != MeasureIndex::Line::Measure) return;
-        const int span = grid.span_at(tick);
-        if (grid.numerator_at(span) == 1 && tick != grid.restart_at(span)) return;
+        if (grid.numerator_at(grid.span_at(tick)) == 1 && !grid.is_span_first_line(tick)) return;
         lines.push_back(tick);
     });
     return lines;

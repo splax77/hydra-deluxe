@@ -22,6 +22,7 @@
 #include "parse/song.h"
 #include "corpus_util.h"
 #include "doors/midi_file_door.h"
+#include "doors/song_door.h"
 #include "midi_util.h"
 
 // Every track a read produced, in file order: MidiFileTestDoor::tracks.
@@ -977,7 +978,7 @@ TEST_CASE("midi: [prc__ENDOFSONG] stays a section") {
     CHECK(song.practice_sections[1].name == hydra::section_display_name("prc__ENDOFSONG"));
 }
 
-// ---- the end event (Song::end_event_tick) ---------------------------------
+// ---- the end event (Song::end_event_tick_) --------------------------------
 
 TEST_CASE("midi: [end] on the events track is the end event, first one wins") {
     using namespace testmidi;
@@ -990,7 +991,7 @@ TEST_CASE("midi: [end] on the events track is the end event, first one wins") {
                 after(10, text_event("[end]")), after(10, text_event("[end]")), end_of_track()}),
     });
     const hydra::Song song = hydra::load_songbytes_mid(file, hydra::ChartReading{});
-    CHECK(song.end_event_tick == std::optional<int64_t>(30));
+    CHECK(hydra::SongTestDoor::end_event_tick(song) == std::optional<int64_t>(30));
 
     // An events track with no [end] leaves it unset.
     const std::vector<uint8_t> none = smf_tracks({
@@ -998,7 +999,8 @@ TEST_CASE("midi: [end] on the events track is the end event, first one wins") {
         concat({track_name("PART DRUMS"), note_on(96, 100), end_of_track()}),
         concat({track_name("EVENTS"), after(10, text_event("[section Intro]")), end_of_track()}),
     });
-    CHECK_FALSE(hydra::load_songbytes_mid(none, hydra::ChartReading{}).end_event_tick.has_value());
+    CHECK_FALSE(hydra::SongTestDoor::end_event_tick(hydra::load_songbytes_mid(none, hydra::ChartReading{}))
+                    .has_value());
 }
 
 TEST_CASE("midi: the lean read keeps the end event") {
@@ -1012,14 +1014,14 @@ TEST_CASE("midi: the lean read keeps the end event") {
     // is the lean read's answer, through the tests' short loader and the full
     // one with the rules and fill rule named.
     const hydra::Song full = hydra::load_songbytes_mid(file, hydra::ChartReading{});
-    CHECK(full.end_event_tick == std::optional<int64_t>(1920));
+    CHECK(hydra::SongTestDoor::end_event_tick(full) == std::optional<int64_t>(1920));
     const hydra::Song named = hydra::load_songbytes_mid(file, hydra::ChartReading{},
                                                         hydra::core::default_rules(),
                                                         hydra::kTestFillRule);
-    CHECK(named.end_event_tick == std::optional<int64_t>(1920));
+    CHECK(hydra::SongTestDoor::end_event_tick(named) == std::optional<int64_t>(1920));
 }
 
-// ---- the last note end (Song::last_note_end_tick) -------------------------
+// ---- the last note end (Song::last_note_end_tick_) ------------------------
 
 TEST_CASE("midi: a bass sustain past the last drum note is the last note end; BEAT, VENUE and EVENTS don't count") {
     using namespace testmidi;
@@ -1046,12 +1048,12 @@ TEST_CASE("midi: a bass sustain past the last drum note is the last note end; BE
         CHECK(MidiFileTestDoor::tracks(read)[3].last_low_note_tick == std::optional<int64_t>(5010));
         CHECK(read.last_note_end_tick() == std::optional<int64_t>(2000));
     }
-    CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}).last_note_end_tick ==
+    CHECK(hydra::SongTestDoor::last_note_end_tick(hydra::load_songbytes_mid(file, hydra::ChartReading{})) ==
           std::optional<int64_t>(2000));
     // The full loader, with the rules and fill rule named, gives the same tick.
-    CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}, hydra::core::default_rules(),
-                                    hydra::kTestFillRule)
-              .last_note_end_tick == std::optional<int64_t>(2000));
+    CHECK(hydra::SongTestDoor::last_note_end_tick(hydra::load_songbytes_mid(
+              file, hydra::ChartReading{}, hydra::core::default_rules(), hydra::kTestFillRule)) ==
+          std::optional<int64_t>(2000));
 }
 
 TEST_CASE("midi: the last note end reads each instrument once, from track 1, by instrument name") {
@@ -1071,7 +1073,7 @@ TEST_CASE("midi: the last note end reads each instrument once, from track 1, by 
     });
     for (const hydra::MidiFile& read : both_reads(file))
         CHECK(read.last_note_end_tick() == std::optional<int64_t>(310));
-    CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}).last_note_end_tick ==
+    CHECK(hydra::SongTestDoor::last_note_end_tick(hydra::load_songbytes_mid(file, hydra::ChartReading{})) ==
           std::optional<int64_t>(310));
 
     CHECK(hydra::is_instrument_track_name("PART KEYS"));
@@ -1112,7 +1114,8 @@ TEST_CASE("midi: the last note end reads each instrument once, from track 1, by 
         concat({track_name("PART DRUMS"), end_of_track()}),
         concat({track_name("BEAT"), note_on(12, 100), end_of_track()}),
     });
-    CHECK_FALSE(hydra::load_songbytes_mid(empty, hydra::ChartReading{}).last_note_end_tick.has_value());
+    CHECK_FALSE(hydra::SongTestDoor::last_note_end_tick(hydra::load_songbytes_mid(empty, hydra::ChartReading{}))
+                    .has_value());
 }
 
 // ---- drum lanes (Song::drum_lanes) ----------------------------------------

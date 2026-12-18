@@ -81,20 +81,20 @@ TEST_CASE("far-squeezes: corpus charts analyze, and some phrase sits past the sq
 
 TEST_CASE("far-squeezes: a squeeze-out for every phrase the window collected, measured from the end its step moved") {
     each_far_activation(kDefaultFarReachMs, [](const FarChart& c, const Activation& act, const FarActivation& fa) {
-        const std::vector<SpEndStep>& steps = act.sp_end_steps;
+        const size_t step_count = act.sp_end_step_count();
         std::vector<const FarPhrase*> outs;
         for (const FarPhrase& p : fa.phrases)
             if (p.kind == SqueezeKind::SqOut) outs.push_back(&p);
-        CHECK(outs.size() == (steps.empty() ? 0 : steps.size() - 1));
+        CHECK(outs.size() == (step_count == 0 ? 0 : step_count - 1));
         for (size_t k = 0; k < outs.size(); ++k) {
             const FarPhrase& p = *outs[k];
             INFO(c.path << " activation " << fa.number << " step " << k + 1);
             CHECK(p.step.has_value());
             if (!p.step.has_value()) continue;
             CHECK(*p.step == k + 1);
-            CHECK(p.phrase_tick == steps[k + 1].tick);
+            CHECK(p.phrase_tick == act.sp_end_step(k + 1).tick);
             CHECK(p.end_step == k);
-            CHECK(p.end_tick == steps[k].end_tick);
+            CHECK(p.end_tick == act.sp_end_step(k).end_tick);
             CHECK(p.anchor_tick == act.end_anchor_tick(k));
         }
     });
@@ -121,7 +121,7 @@ TEST_CASE("far-squeezes: a squeeze-in for every phrase past the deactivation nod
             const Song& song = c.analysis.song;
             const double d_ms = song.timing().timecode(*d).ms();
             for (const SongTimestamp& ts : song.sequence) {
-                if (!ts.flag_sp || !core::after_sp_end(ts.timecode.ticks(), *d)) continue;
+                if (!ts.ends_sp_phrase() || !core::after_sp_end(ts.timecode.ticks(), *d)) continue;
                 if (offset_from_sp_end(ts.timecode.ms(), d_ms) > reach) continue;
                 CHECK(std::find(listed.begin(), listed.end(), ts.timecode.ticks()) != listed.end());
             }
@@ -147,7 +147,7 @@ TEST_CASE("far-squeezes: every in-window phrase is one squeeze_window_phrases gi
 }
 
 TEST_CASE("far-squeezes: each tier is tier_for on the listed effective ms, and Beyond is the engine's") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     bool rated = false;
     each_far_activation(kDefaultFarReachMs, [&](const FarChart& c, const Activation&, const FarActivation& fa) {
         for (const FarPhrase& p : fa.phrases) {
@@ -167,7 +167,7 @@ TEST_CASE("far-squeezes: each tier is tier_for on the listed effective ms, and B
 }
 
 TEST_CASE("far_tier: a squeeze exactly on a tier's edge gets the band below the edge") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int edges = 0;
     for (const TimingTier& t : tiers) {
         if (!t.cutoff) continue;

@@ -27,6 +27,10 @@
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
 #include "core/model.h"
+#include "doors/path_door.h"
+#include "doors/song_door.h"
+#include "doors/sp_end_step_door.h"
+#include "doors/sp_squeeze_door.h"
 #include "parse/song.h"
 #include "store/record_store.h"
 
@@ -100,21 +104,25 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
         g = fnv_str(g, b.chord.code());
         g = fnv(g, &b.sp_points, sizeof b.sp_points);
         g = fnv(g, &b.sqout_sp_points, sizeof b.sqout_sp_points);
-        return fnv_opt(g, b.offset_ms);
+        return fnv_opt(g, b.has_offset() ? std::optional<double>(b.offset()) : std::nullopt);
     });
     h = fnv_list(h, a.sqinouts, [](uint64_t g, const SPSqueeze& q) {
         g = fnv(g, &q.kind, sizeof q.kind);
         g = fnv(g, &q.offset_ms, sizeof q.offset_ms);
-        return fnv_scale(g, q.transfer);
+        return fnv_scale(g, SPSqueezeTestDoor::transfer(q));
     });
     if (a.e_offset) v(*a.e_offset);
     h = fnv_scale(h, a.transfer_post);
-    h = fnv_opt(h, a.sqout_tick);
-    h = fnv_list(h, a.sp_end_steps, [](uint64_t g, const SpEndStep& s) {
-        g = fnv(g, &s.tick, sizeof s.tick);
-        g = fnv(g, &s.end_tick, sizeof s.end_tick);
-        return fnv(g, &s.kind, sizeof s.kind);
-    });
+    h = fnv_opt(h, a.squeezed_out_tick());
+    // The steps hash as fnv_list would hash them: the count, then each step.
+    const uint64_t steps = a.sp_end_step_count();
+    h = fnv(h, &steps, sizeof steps);
+    for (const SpEndStep& s : a.sp_end_walk()) {
+        h = fnv(h, &s.tick, sizeof s.tick);
+        h = fnv(h, &s.end_tick, sizeof s.end_tick);
+        const SpEndKind kind = SpEndStepTestDoor::kind(s);
+        h = fnv(h, &kind, sizeof kind);
+    }
     auto ticks = [](uint64_t g, const int64_t& t) { return fnv(g, &t, sizeof t); };
     h = fnv_list(h, a.bank_rise_ticks, ticks);
     h = fnv_list(h, a.skipped_fill_ticks, ticks);
@@ -126,7 +134,7 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
 inline uint64_t path_hash(uint64_t h, const Path& p) {
     auto v = [&](const auto& x) { h = fnv(h, &x, sizeof x); };
     h = fnv_list(h, p.activations, activation_hash);
-    h = fnv_list(h, p.variant_tail, activation_hash);
+    h = fnv_list(h, PathTestDoor::variant_tail(p), activation_hash);
     v(p.notecount);
     h = fnv_list(h, p.trailing_bank_ticks,
                  [](uint64_t g, const int64_t& t) { return fnv(g, &t, sizeof t); });
@@ -136,7 +144,7 @@ inline uint64_t path_hash(uint64_t h, const Path& p) {
     v(p.score_solo);
     v(p.score_accents);
     v(p.score_ghosts);
-    v(p.tied_count);
+    v(PathTestDoor::tied_count(p));
     h = fnv_opt(h, p.var_point);
     return fnv_list(h, p.variants, path_hash);
 }
@@ -199,7 +207,7 @@ inline uint64_t song_digest(const Song& s) {
     uint64_t h = kSeed;
     auto v = [&](const auto& x) { h = fnv(h, &x, sizeof x); };
     v(s.tick_resolution());
-    for (const auto& [k, x] : s.tpm_changes) {
+    for (const auto& [k, x] : SongTestDoor::tpm_changes(s)) {
         v(k);
         v(x);
     }
@@ -207,7 +215,7 @@ inline uint64_t song_digest(const Song& s) {
         v(k);
         v(x);
     }
-    for (const auto& [k, x] : s.timesig_changes) {
+    for (const auto& [k, x] : SongTestDoor::timesig_changes(s)) {
         v(k);
         v(x.first);
         v(x.second);
@@ -233,7 +241,7 @@ inline uint64_t song_digest(const Song& s) {
             }
         }
         v(ts.flag_solo);
-        v(ts.flag_sp);
+        v(ts.ends_sp_phrase());
         h = fnv_opt(h, ts.activation_length);
         h = fnv_opt(h, ts.sp_phrase_start);
     }

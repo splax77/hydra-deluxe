@@ -49,7 +49,7 @@ constexpr const char* kAvgMultNumberFormat = "0.000";
 }  // namespace
 
 std::string tier_label(const std::string& tier_name) {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     if (tier_name == beyond_tier(tiers).name)
         return "Beyond " + report::beyond_edge_text() + " ms";
     if (tier_name == none_tier(tiers).name) return "No timing needed";
@@ -128,8 +128,8 @@ std::vector<Column<ReportRow>> path_columns(GameMode game) {
                        report::timing_step_text() +
                        " ms. Beyond means more than two of those steps.";
         c.sort_key = [tiers = timing_tiers()](const ReportRow& r) {
-            for (size_t i = 0; i < tiers.size(); ++i)
-                if (tiers[i].name == r.tier) return SortKey{static_cast<double>(i)};
+            if (const std::optional<std::size_t> at = tiers.place(r.tier))
+                return SortKey{static_cast<double>(*at)};
             return SortKey{};
         };
         c.cell = [](const ReportRow& r) { return tier_label(r.tier); };

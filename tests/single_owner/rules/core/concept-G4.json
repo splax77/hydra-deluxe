@@ -1,37 +1,6 @@
 {
   "rules": [
     {
-      "question": "Which code reads the last stored SP-end step (the deact node D)?",
-      "owner": "Activation::deact_tick in src/core/model.cpp",
-      "owner_file": "src/core/model.cpp",
-      "owner_symbol": "deact_tick",
-      "date": "2026-10-11",
-      "decision": "D114 (concept audit finding M44)",
-      "added_by": "concept-G4",
-      "pattern": "sp_end_steps\\.back\\(\\)",
-      "anchor": "sp_end_steps.back()",
-      "owner_names": [
-        {
-          "file": "src/core/model.cpp",
-          "name": "Activation::deact_tick",
-          "why": "Activation::deact_tick, the owner"
-        }
-      ],
-      "must_match": [
-        "const int64_t end = act.sp_end_steps.back().end_tick;",
-        "if (std::optional<int64_t> d = a.sp_end_steps.back().end_tick) {"
-      ],
-      "must_not_match": [
-        "if (std::optional<int64_t> d = a.deact_tick()) {",
-        "const std::optional<int64_t> window_end = a.window_end_tick();"
-      ],
-      "scope": [
-        "src",
-        "tools"
-      ],
-      "note": "A second reader of the last SP-end step. Call Activation::deact_tick. Where Star Power ends as played is Activation::window_end_tick, not this node. Tests are out of scope because a few of them move the last step's end on purpose to make a different path."
-    },
-    {
       "question": "What does squeezing out this row cost?",
       "owner": "core::sqout_cost in src/core/backend_value.h",
       "owner_file": "src/core/backend_value.h",

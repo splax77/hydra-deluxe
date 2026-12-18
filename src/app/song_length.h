@@ -6,8 +6,8 @@
 // No audio is opened here, and nothing measured from audio is an input. The
 // length comes from the chart's own metadata, read by the library scan with
 // the names (store::ChartTimingMeta), and from three facts the parsers store
-// on the Song: the end event (Song::end_event_tick), the last note's end over
-// every instrument (Song::last_note_end_tick) and the tempo map. Clone Hero
+// on the Song: the end event (Song::counted_end_event_ms), the last note's end
+// over every instrument (Song::last_note_end_ms) and the tempo map. Clone Hero
 // works out a song's end from the same facts, with the audio's length where
 // Hydra uses the stated length (D255).
 
@@ -42,14 +42,6 @@ inline constexpr double kSongEndPadMs = 1000.0;
 // RVA 0x6105E80 (docs/stage-tour/README.md, "What ends the song").
 inline constexpr double kStageTourEndDelayMs = 2000.0;
 
-// Does `song`'s end event count toward its length? Only when the parser
-// stored one and it sits at least one beat past Song::last_note_end_tick,
-// compared in ticks, as Clone Hero compares it (D255, the user's answer 4).
-// The beat is the game's: SongTiming::working_resolution cut to a whole
-// number (CR-41 on docs/clone-hero/01-reading-a-chart.md). A song with no
-// notes measures from tick 0. `song`'s timing must be built.
-bool end_event_counts(const Song& song);
-
 // The song's one length, in chart time (D255, amending D75 items 1 and 2).
 // Three candidates:
 // - the stated length, `meta.length_ms` through stated_length_ms, moved from
@@ -58,8 +50,8 @@ bool end_event_counts(const Song& song);
 //   `song.chart_offset_s`, then app/preview_source.h chart_ms_of_audio_ms at
 //   the timing's SongTiming::speed_ratio). It is dropped when it ends before
 //   the last note's end;
-// - the end event, when end_event_counts says so, through the tempo map;
-// - the last note's end (Song::last_note_end_tick), through the tempo map.
+// - the end event, when it counts (Song::counted_end_event_ms);
+// - the last note's end (Song::last_note_end_ms).
 // Which one wins is the user's answer 1 in D255; the code below is its one
 // statement. kSongEndPadMs is then added, through the same speed ratio, as
 // the game's clock divides it (CR-46). Empty when no candidate gives a

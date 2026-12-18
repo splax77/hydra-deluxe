@@ -69,87 +69,6 @@
       ]
     },
     {
-      "question": "Does a test run its own targeted search?",
-      "owner": "search_target in src/search/pather.cpp",
-      "owner_file": "src/search/pather.cpp",
-      "owner_symbol": "search_target",
-      "date": "2026-10-04",
-      "decision": "step-1 derive-once review of fb1189b, finding 1 (2026-10-04)",
-      "added_by": "step-1 derive-once fixes round 2",
-      "pattern": "\\.target_act_ticks\\s*=",
-      "anchor": ".target_act_ticks",
-      "must_match": [
-        "o.target_act_ticks = want;",
-        "options.target_act_ticks = ticks;"
-      ],
-      "must_not_match": [
-        "const std::vector<Path> kept = search_target(song, cfg, activation_pins(want)).paths;"
-      ],
-      "owner_names": [
-        {
-          "file": "src/search/pather.cpp",
-          "name": "pin_windows",
-          "why": "pin_windows, which search_target and best_finish both pin through"
-        },
-        {
-          "file": "tests/test_engine_sweeps.cpp",
-          "name": "run_search: EngineOptions carries each knob to the engine",
-          "why": "tests EngineOptions' plumbing, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_end.cpp",
-          "name": "SP end history: a squeeze-out measures from the deact node",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_end.cpp",
-          "name": "Bank: a squeezed-out bar arrives on the squeezed chord",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "name": "search: a later-ready path never knocks out one an upcoming fill still spawns for",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "name": "Skipped fills: the 1.0 rule's offered fill is the one stored",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "name": "Skipped fills: under the 1.1 rule a fill exactly at the reach edge is stored",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_preview_scene.cpp",
-          "name": "build_preview_scene: under the 1.0 rule the offered fill is the one the engine charged",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_meter_curve.cpp",
-          "name": "sp meter curve: an early squeeze-out ends above empty and its bar arrives on the chord",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_replay.cpp",
-          "name": "paths_json prints the stored passed-over fills, not a guess",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_search_target.cpp",
-          "name": "unfiltered_target",
-          "why": "unfiltered_target: the engine's answer before search_target filters it, the oracle search_target's filter is checked against; search_target does not return it"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A test that sets EngineOptions' target ticks runs the engine's targeted search itself. The lines listed test the engine's target mode on hand-built songs (each pins its own answer); a test that wants search_target's answer calls search_target."
-    },
-    {
       "question": "How does a list of activation ticks become pins?",
       "owner": "activation_pins in src/search/pather.cpp",
       "owner_file": "src/search/pather.cpp",
@@ -412,37 +331,6 @@
         }
       ],
       "note": "A struct default, not a test input: the leading int keeps lines that set a depth on a built options struct out."
-    },
-    {
-      "question": "Which options make the all-0 search?",
-      "owner": "allzero_options in src/search/pather.cpp",
-      "owner_file": "src/search/pather.cpp",
-      "owner_symbol": "allzero_options",
-      "date": "2026-10-05",
-      "decision": "audit finding 284; phase 6 task J4-1 (D53, D54); D85",
-      "added_by": "J4-1",
-      "pattern": "\\bhard_ms_filter\\s*=\\s*true",
-      "anchor": "hard_ms_filter",
-      "must_match": [
-        "options.hard_ms_filter = true;",
-        "allzero.hard_ms_filter = true;"
-      ],
-      "must_not_match": [
-        "const std::vector<Path> z = run_search(graph, allzero_options());",
-        "hard_ms_filter_(options.hard_ms_filter),"
-      ],
-      "owner_names": [
-        {
-          "file": "src/search/pather.cpp",
-          "name": "allzero_options",
-          "why": "allzero_options, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ]
     },
     {
       "question": "Does this path need any timing, and what is the all-0 list's 0 ms limit?",

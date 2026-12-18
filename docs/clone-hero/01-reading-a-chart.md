@@ -456,7 +456,7 @@ Rule: an end event counts only when its tick is at least the last note end plus 
 Label: Proven in the game's code
 Evidence: `code/6142/end_event_usable_212C7E0.asm` lines 2 to 6 (no end event gives false) and 7 to 13 (end tick greater than or equal to the length); `code/6142/chart_length_212E130.asm` lines 88 to 91 (the flag adds the double at +0xB0, cut to an integer). Decompile lines 14779 to 14791 agree.
 Game code (6142): methods of the chart class #8538, RVAs `0x212C7E0` and `0x212E130`, the listings above.
-Hydra: `end_event_counts` in src/app/song_length.cpp line 22, whose beat is `SongTiming::working_resolution` cut to a whole number (line 27), the game's +0xB0 (CR-42).
+Hydra: `Song::counted_end_event_ms` in src/core/song.cpp line 309, whose beat is `SongTiming::working_resolution` cut to a whole number in `Song::beat_past_last_note_tick` (line 319), the game's +0xB0 (CR-42).
 Ruling: D255 item 4: "Copy the margin (Recommended)".
 Found: 2026-10-18, session c433b17f; listed 2026-10-30 in session b02ab3e6 (the reference build).
 
@@ -466,7 +466,7 @@ Rule: the setter for chart field +0xB0 accepts only a positive finite number and
 Label: Proven in the game's code
 Evidence: decompile lines 14456 to 14483 (FUN_18212c0b0: the guard at line 14465, the stores at lines 14466 to 14470) and its caller at line 42845, read on 2026-10-30. A listing is committed as docs/audit/note-shuffle/step0/open1/song_set_resolution_212C0B0.asm, not re-read for this row. The float's source was traced on 2026-11-23: `code/6142/songentry_load_35C110.asm` lines 141 to 174 pass the speed ratio to the chart-read settings, which `code/6142/chart_settings_ctor_20E73E0.asm` stores at +0x14 (line 32), and `code/6142/song_resolution_set_212C0B0.asm` lines 12 to 19 multiply by that +0x14.
 Game code (6142): RVA `0x212C0B0`, decompile lines 14456 to 14483.
-Hydra: `SongTiming::working_resolution` in src/core/timing.h line 300 is +0xB0, the file's resolution times `SongTiming::speed_ratio`, and `SongTiming::tick_resolution` (line 292) is +0xB8; `end_event_counts` (src/app/song_length.cpp line 27) cuts the working resolution to a whole number for its margin, as CR-41's flag does.
+Hydra: `SongTiming::working_resolution` in src/core/timing.h line 300 is +0xB0, the file's resolution times `SongTiming::speed_ratio`, and `SongTiming::tick_resolution` (line 292) is +0xB8; `Song::beat_past_last_note_tick` (src/core/song.cpp line 319, the margin `Song::counted_end_event_ms` uses) cuts the working resolution to a whole number for its margin, as CR-41's flag does.
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build); the float traced 2026-11-23, session 46353d99.
 
@@ -476,7 +476,7 @@ Rule: the chart's length is the largest note start plus sustain over every track
 Label: Proven in the game's code
 Evidence: `code/6142/chart_length_212E130.asm` lines 33 to 63 (the loop over the track list and the running maximum); the helper's decompile, lines 50458 to 50507, reads only the list at +0x60.
 Game code (6142): RVA `0x212E130`, the listing above; helper RVA `0x215FED0`, decompile lines 50474 to 50507.
-Hydra: `Song::last_note_end_tick` in src/core/song.h line 147, set in src/parse/song.cpp lines 1190 (.mid) and 1947 (.chart).
+Hydra: `Song::last_note_end_tick_` (private) in src/core/song.h line 356, set in src/parse/song.cpp lines 1674 (.mid) and 2512 (.chart), and read through `Song::last_note_end_ms` and `Song::beat_past_last_note_tick`.
 Ruling: D255 item 3: "All instruments".
 Found: 2026-10-18, session c433b17f; listed 2026-10-30 in session b02ab3e6 (the reference build).
 

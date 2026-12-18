@@ -22,6 +22,7 @@
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -117,23 +118,23 @@ int check_each_prices_alone(const Song& song, const SearchSettings& settings,
 // close: the leader's steps from that tick, its squeezes, its squeezed-out
 // note and its backend rows.
 void check_takes_leaders_close(const Activation& mine, const Activation& lead) {
-    REQUIRE(mine.sp_end_steps.size() >= 2);  // it folded with SP still running
-    CHECK(mine.sp_end_steps.front().tick == mine.timecode.ticks());
-    CHECK(mine.sp_end_steps.front().kind == SpEndKind::Activation);
-    const int64_t fold = mine.sp_end_steps[1].tick;
+    REQUIRE(mine.sp_end_step_count() >= 2);  // it folded with SP still running
+    CHECK(mine.sp_end_step(0).tick == mine.timecode.ticks());
+    CHECK(mine.sp_end_step(0).is_activation());
+    const int64_t fold = mine.sp_end_step(1).tick;
     CHECK(core::activation_can_squeeze(mine.timecode.ticks(), fold));
     std::vector<SpEndStep> leaders_after;
-    for (const SpEndStep& s : lead.sp_end_steps)
+    for (const SpEndStep& s : lead.sp_end_walk())
         if (s.tick >= fold) leaders_after.push_back(s);
-    const std::vector<SpEndStep> mine_after(mine.sp_end_steps.begin() + 1,
-                                            mine.sp_end_steps.end());
+    std::vector<SpEndStep> mine_after;
+    for (size_t k = 1; k < mine.sp_end_step_count(); ++k) mine_after.push_back(mine.sp_end_step(k));
     CHECK(mine_after == leaders_after);
     REQUIRE(mine.sqinouts.size() == lead.sqinouts.size());
     for (size_t i = 0; i < mine.sqinouts.size(); ++i) {
         CHECK(mine.sqinouts[i].kind == lead.sqinouts[i].kind);
         CHECK(mine.sqinouts[i].offset_ms == lead.sqinouts[i].offset_ms);
     }
-    CHECK(mine.sqout_tick == lead.sqout_tick);
+    CHECK(mine.squeezed_out_tick() == lead.squeezed_out_tick());
     CHECK(mine.backends == lead.backends);
 }
 
@@ -177,11 +178,9 @@ std::optional<std::vector<int64_t>> lone_trailing_fills(const ScoreGraph& graph,
 
 }  // namespace
 
-using test::deact_edge_at;
-
 TEST_CASE("tied variants: a variant folded mid-SP takes its leader's steps after the fold") {
     const Song song = build_tail_song(midsp_notes(false));
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 6});
 
     const Path* leader = test::path_named(roots, "1");
@@ -202,7 +201,7 @@ TEST_CASE("tied variants: a variant folded mid-SP takes its leader's steps after
 
 TEST_CASE("tied variants: a variant folded mid-SP takes its leader's closing SqIn or SqOut") {
     const Song song = build_tail_song(midsp_notes(true));
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 6});
 
     const Path* in_lead = test::path_named(roots, "1+");
@@ -222,7 +221,7 @@ TEST_CASE("tied variants: a variant folded mid-SP takes its leader's closing SqI
     CHECK(in_close.sqinouts[0].kind == SqueezeKind::SqIn);
     REQUIRE(out_close.sqinouts.size() == 1);
     CHECK(out_close.sqinouts[0].kind == SqueezeKind::SqOut);
-    CHECK(out_close.sqout_tick.has_value());
+    CHECK(out_close.squeezed_out_tick().has_value());
     CHECK_FALSE(out_close.backends.empty());  // 16032 and the squeezed-out 16224
 
     // The leader collected 11328 in SP; the variant banked it before its own
@@ -264,8 +263,8 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     const Activation& lead = in_lead->activations.back();
     // The phrase the leader squeezed in: its SqIn step.
     const SpEndStep* sqin = nullptr;
-    for (const SpEndStep& s : lead.sp_end_steps)
-        if (is_sqin_kind(s.kind)) sqin = &s;
+    for (const SpEndStep& s : lead.sp_end_walk())
+        if (s.is_sqin()) sqin = &s;
     REQUIRE(sqin != nullptr);
 
     // The path that activates at 13824 ties the leader and hangs off it.
@@ -279,9 +278,9 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     // It was never folded into '1+' while SP ran (the group key keeps them
     // apart): its window is its own activation step alone, with no squeeze,
     // and it folded where both SP ends fall, after SP.
-    REQUIRE(a.sp_end_steps.size() == 1);
-    CHECK(a.sp_end_steps.front().tick == a.timecode.ticks());
-    CHECK(a.sp_end_steps.front().kind == SpEndKind::Activation);
+    REQUIRE(a.sp_end_step_count() == 1);
+    CHECK(a.sp_end_step(0).tick == a.timecode.ticks());
+    CHECK(a.sp_end_step(0).is_activation());
     CHECK(a.sqinouts.empty());
     CHECK(a.deact_tick() == lead.deact_tick());
     check_each_prices_alone(song, cfg, {banked});
@@ -306,10 +305,10 @@ TEST_CASE("tied variants: the banked-phrase charts analyze and every variant pri
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             for (const Activation& act : p->walk_activations()) {
-                CHECK_FALSE(act.sp_end_steps.empty());
-                if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
-                for (size_t k = 1; k < act.sp_end_steps.size(); ++k)
-                    CHECK(act.sp_end_steps[k].tick > act.timecode.ticks());
+                CHECK_FALSE(act.sp_end_step_count() == 0);
+                if (act.squeezed_out_tick()) CHECK(*act.squeezed_out_tick() > act.timecode.ticks());
+                for (size_t k = 1; k < act.sp_end_step_count(); ++k)
+                    CHECK(act.sp_end_step(k).tick > act.timecode.ticks());
             }
         }
         compared += check_each_prices_alone(song, cfg, test::all_tied(rec.paths));
@@ -342,15 +341,15 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             for (const Activation& a : p->walk_activations()) {
-                if (!a.sqout_tick) continue;
+                if (!a.squeezed_out_tick()) continue;
                 ++sqouts;
                 // The squeezed-out row's offset is measured from the node SP
                 // really ended on; the record's end must be that node.
                 CHECK(a.deact_tick().has_value());
                 CHECK(a.sqout_row() != nullptr);
                 if (!a.deact_tick().has_value() || a.sqout_row() == nullptr) continue;
-                CHECK(*a.sqout_row()->offset_ms ==
-                      offset_from_sp_end(song.timecode(*a.sqout_tick).ms(),
+                CHECK(a.sqout_row()->offset() ==
+                      offset_from_sp_end(song.timecode(*a.squeezed_out_tick()).ms(),
                                          song.timecode(*a.deact_tick()).ms()));
             }
         }
@@ -397,7 +396,7 @@ TEST_CASE("banked_phrase_in_reach banks exactly what activation_can_squeeze refu
 // itself or skips back past the phrase before it; one off at the song's first
 // chords names a chord that is not before them.
 TEST_CASE("previous_phrases names the last phrase chord before each chord, with its number") {
-    const auto is_phrase = [](const SongTimestamp& ts) { return ts.flag_sp; };
+    const auto is_phrase = [](const SongTimestamp& ts) { return ts.ends_sp_phrase(); };
     int named_at_phrase_chord = 0;
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
@@ -424,10 +423,10 @@ TEST_CASE("previous_phrases names the last phrase chord before each chord, with 
             const std::ptrdiff_t j = p.chord - seq.data();
             REQUIRE(j >= 0);
             REQUIRE(static_cast<std::size_t>(j) < i);
-            CHECK(p.chord->flag_sp);
+            CHECK(p.chord->ends_sp_phrase());
             CHECK(std::none_of(seq.begin() + j + 1, asked, is_phrase));
             CHECK(p.ordinal == flagged_through[static_cast<std::size_t>(j)]);
-            if (i < seq.size() && seq[i].flag_sp) ++named_at_phrase_chord;
+            if (i < seq.size() && seq[i].ends_sp_phrase()) ++named_at_phrase_chord;
         }
     }
     // A floor, so the corpus reaches the phrase-chord case: a phrase chord
@@ -475,9 +474,9 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart squeeze one phrase in once") 
 TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own path") {
     const Song song = load_songpath(twin_end_chart(), ChartReading{});
     const app::AnalysisSettings cfg = test::scores_settings(2);
-    const ScoreGraph graph(song, 2);
-    CHECK(deact_edge_at(graph, 30720) != nullptr);
-    CHECK(deact_edge_at(graph, 30721) != nullptr);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
+    CHECK(graph.deact_edge_at(30720) != nullptr);
+    CHECK(graph.deact_edge_at(30721) != nullptr);
     // 1200 BPM at 480 ticks a beat is 5/48 ms a tick: 26000 sits 4720 ticks
     // (491.667 ms) before 30720 and 4721 ticks (491.771 ms) before 30721, so
     // each window's squeeze sits that far before its own end.
@@ -499,7 +498,7 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own p
                     ++squeezes;
                     CHECK(q.offset_ms == own_ms);
                 }
-                if (a.sqout_tick) CHECK(a.deact_tick() == std::optional<int64_t>(own_end));
+                if (a.squeezed_out_tick()) CHECK(a.deact_tick() == std::optional<int64_t>(own_end));
             }
         }
         CHECK(squeezes > 0);
@@ -522,7 +521,7 @@ TEST_CASE("tied variants: a variant that finished the song keeps its own bank") 
     const Song song = build_tail_song({{0, true, false}, {768, true, false},
                                        {2304, false, true}, {3072, false, true},
                                        {5760, true, false}, {8448}});
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 3});
 
     const std::vector<TiedPair> pairs = tied_pairs(roots);
@@ -561,7 +560,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own banked 
     // the two windows meet only on the SP node after both activate at 10752,
     // a fold mid-SP.
     const Song song = fold_between_windows_song();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
 
     const SearchSettings settings = scores_search(2, 10);
@@ -591,7 +590,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own banked 
 // each path alone lists the same.
 TEST_CASE("tied variants: a variant's trailing fills are its own") {
     const Song song = fold_between_windows_song();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
 
     int differing = 0;
@@ -633,7 +632,7 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own early f
                                        {9619, true, false}, {9984, false, true},
                                        {10752, false, true},
                                        {11520}, {12288}, {16128}});
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> roots = run_search(graph, EngineOptions{DepthMode::Scores, 10});
     const SearchSettings settings = scores_search(2, 10);
     int differing = 0;

@@ -26,12 +26,14 @@ namespace hydra {
 
 // A timecode paired with a chord and gameplay modifiers.
 struct SongTimestamp {
+    SongTimestamp() = default;
+    SongTimestamp(Timecode at, Chord notes) : timecode(at), chord(std::move(notes)) {}
+
     Timecode timecode;
     Chord chord;
     bool flag_solo = false;
-    bool flag_sp = false;
     std::optional<int64_t> activation_length;
-    // On the note that ends an SP phrase (flag_sp == true), the tick the phrase
+    // On the note that ends an SP phrase (ends_sp_phrase()), the tick the phrase
     // began at. The parser otherwise discards the phrase start once the end
     // flag is set; the Preview needs the whole span to shade the phrase, so it
     // is kept here. nullopt on every other note. Not part of the search or the
@@ -39,6 +41,19 @@ struct SongTimestamp {
     std::optional<int64_t> sp_phrase_start;
 
     bool has_activation() const { return activation_length.has_value(); }
+
+    // Whether this chord ends an SP phrase, so hitting it awards the phrase.
+    // Which chord that is: close_sp_phrase in parse/song.cpp.
+    bool ends_sp_phrase() const { return flag_sp_; }
+    // Marks this chord as the end of the SP phrase that began at `start_tick`:
+    // the end flag and the phrase start, written together.
+    void mark_sp_phrase_end(int64_t start_tick) {
+        flag_sp_ = true;
+        sp_phrase_start = start_tick;
+    }
+
+private:
+    bool flag_sp_ = false;
 };
 
 // The chords either side of a tick, and the one a fill takes there. Each is
@@ -115,9 +130,48 @@ void check_timing_maps(int64_t tick_resolution,
 inline constexpr int kDefaultTimeSigNumerator = 4;
 inline constexpr int kDefaultTimeSigDenominator = 4;
 
+class Song;
+
+// A song's two meter maps, both keyed by tick: ticks per measure, and the
+// chart's own time signatures as (numerator, denominator). std::map keeps
+// them sorted, which the timing indexes rely on. The signature map is display
+// only (the Preview's time box): the engine reads the ticks per measure, and a
+// length alone cannot tell 6/8 from 3/4. Nothing hands either map out.
+// apply_timesig is the one writer and build_timing the one reader; the test
+// door (tests/doors/song_door.h) is the only other place that reads them.
+class SongMeter {
+public:
+    // Refuses maps that cannot measure time (check_timing_maps), then builds
+    // `timing` from these maps and `bpm_changes` at `speed_ratio`. Its one
+    // caller is Song::build_timing.
+    void build_timing(std::optional<SongTiming>& timing, int64_t resolution,
+                      const std::map<int64_t, double>& bpm_changes, double speed_ratio) const;
+
+private:
+    friend struct SongMeterTestDoor;
+    // The free apply_timesig (below Song) is the only caller of the writer.
+    friend void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
+
+    // Records the time signature at `tick` in both maps together, at the
+    // song's `resolution`.
+    void apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator);
+
+    std::map<int64_t, int64_t> tpm_changes_;
+    std::map<int64_t, std::pair<int, int>> timesig_changes_;
+};
+
 // The feature name Song::check_activations adds to Song::features when it
 // places fills for a chart that has none of its own.
 inline constexpr const char* kGeneratedFillsFeature = "Auto-Generated Fills";
+
+// Declared here only so Song can name the Stage Tour reader as a friend; both
+// live in parse/stagetour_chart.h, and ChartReading in parse/chart_reading.h.
+struct ChartReading;
+namespace stagetour {
+struct StageTourChart;
+StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const ChartReading& reading,
+                                    const core::Rules& rules, FillDeadlineRule fills);
+}  // namespace stagetour
 
 // A parsed chart: the timestamp sequence plus the tempo/meter maps it was built
 // from. Timing is snapshotted once the maps are complete (build_timing).
@@ -134,15 +188,9 @@ public:
     // has set is Clone Hero's.
     const GameRules* game_rules = &kCloneHeroRules;
 
-    // Tick-keyed meter (ticks per measure) and tempo (BPM) maps, filled during
-    // parsing. std::map keeps them sorted, which the timing indexes rely on.
-    std::map<int64_t, int64_t> tpm_changes;
+    // Tick-keyed tempo (BPM) map, filled during parsing. std::map keeps it
+    // sorted, which the timing indexes rely on. The meter maps are SongMeter's.
     std::map<int64_t, double> bpm_changes;
-    // The chart's own time signatures, tick -> (numerator, denominator),
-    // recorded by the same parser call that writes tpm_changes. Display only
-    // (the Preview's time box): the engine reads tpm_changes, and a length
-    // alone cannot tell 6/8 from 3/4.
-    std::map<int64_t, std::pair<int, int>> timesig_changes;
 
     std::vector<SongTimestamp> sequence;
     std::vector<std::string> features;
@@ -163,19 +211,6 @@ public:
     // Practice sections in tick order. A section marker can sit past the last
     // note, so these ticks are not bounded by the sequence.
     std::vector<SongSection> practice_sections;
-
-    // The tick of the chart's end event, the first one in file order, or
-    // nullopt when it has none. Which text counts is is_end_event in
-    // parse/song.cpp. Its one reader is app::song_length_ms.
-    std::optional<int64_t> end_event_tick;
-
-    // The tick where the file's last note ends, over every instrument chart
-    // at every difficulty, not only the drums parsed into `sequence`; nullopt
-    // when the file has no such note. Clone Hero measures a song's last note
-    // this way. In a .mid, MidiFile::last_note_end_tick says which tracks
-    // count; in a .chart, ChartParser::load_sections reads every section's
-    // note lines. Its readers are app::song_length_ms and ch10_last_line_tick.
-    std::optional<int64_t> last_note_end_tick;
 
     // Solo sections in song order. Both parsers fill it once the sequence is
     // finished; see find_solo_sections in parse/song.cpp. Display and replay
@@ -225,11 +260,7 @@ public:
     // Called once the tempo track has been fully mapped and before any
     // timecode is made. Timing that can't measure time is refused here
     // (check_timing_maps).
-    void build_timing() {
-        check_timing_maps(tick_resolution_, tpm_changes, bpm_changes);
-        timing_.emplace(tick_resolution_, tpm_changes, bpm_changes, timesig_changes,
-                        speed_ratio_);
-    }
+    void build_timing() { meter_.build_timing(timing_, tick_resolution_, bpm_changes, speed_ratio_); }
     const SongTiming& timing() const { return *timing_; }
     Timecode timecode(int64_t ticks) const { return timing_->timecode(ticks); }
     Timecode start_time() const { return timing_->timecode(0); }
@@ -259,33 +290,83 @@ public:
     // column), and the Dynamics tab's Totals are pinned against it by test.
     int note_count() const;
 
+    // Where the file's last note ends (last_note_end_tick_), in chart time;
+    // nullopt when the file has no note. Its reader is app::song_length_ms.
+    // The song's timing must be built.
+    std::optional<double> last_note_end_ms() const;
+
+    // Where the chart's end event sits, in chart time, when it counts toward
+    // the song's length; nullopt when it does not count or the chart has
+    // none. It counts only when it sits at or past beat_past_last_note_tick,
+    // compared in ticks, as Clone Hero compares it (D255, the user's answer
+    // 4). The one answer to "does the end event count"; its reader is
+    // app::song_length_ms. The song's timing must be built.
+    std::optional<double> counted_end_event_ms() const;
+
+    // One beat past the tick where the file's last note ends, that end read
+    // as 0 when the file has no note. The beat is the game's:
+    // SongTiming::working_resolution cut to a whole tick, as the game's
+    // (uint) cast does (CR-41 on docs/clone-hero/01-reading-a-chart.md, FL-49
+    // on docs/clone-hero/04-fills.md), so it follows the song speed. Its
+    // readers are counted_end_event_ms and ch10_last_line_tick. The song's
+    // timing must be built.
+    int64_t beat_past_last_note_tick() const;
+
+private:
+    // The test door to the meter maps, the two stored ticks below and
+    // check_activations: tests/doors/song_door.h.
+    friend struct SongTestDoor;
+    // The one writer of the meter maps, through SongMeter::apply_timesig.
+    friend void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
+    // The three chart readers. Each stores the two ticks below and then calls
+    // check_activations: the .mid and .chart parsers in parse/song.cpp, and
+    // the Stage Tour reader.
+    friend class MidiParser;
+    friend class ChartParser;
+    friend stagetour::StageTourChart stagetour::read_stagetour_chart(
+        const std::vector<uint8_t>& song_file, const ChartReading& reading, const core::Rules& rules,
+        FillDeadlineRule fills);
+
     // If the chart has no drum fills, synthesize them as the game version
     // `fills` names would. No default: a caller names the game version.
     void check_activations(const core::Rules& rules, FillDeadlineRule fills);
 
-private:
     // The two generators check_activations chooses between. 1.0's reads no
     // rule: its numbers are the game's own literals.
     void place_fills_ch10();
     void place_fills_ch11(const core::Rules& rules);
 
+    // The tick of the chart's end event, the first one in file order, or
+    // nullopt when it has none. Which text counts is is_end_event in
+    // parse/song.cpp. Read through counted_end_event_ms.
+    std::optional<int64_t> end_event_tick_;
+
+    // The tick where the file's last note ends, over every instrument chart
+    // at every difficulty, not only the drums parsed into `sequence`; nullopt
+    // when the file has no such note. Clone Hero measures a song's last note
+    // this way. In a .mid, MidiFile::last_note_end_tick says which tracks
+    // count; in a .chart, ChartParser::load_sections reads every section's
+    // note lines. Read through last_note_end_ms and beat_past_last_note_tick.
+    std::optional<int64_t> last_note_end_tick_;
+
     int64_t tick_resolution_;
+    SongMeter meter_;
     int speed_percent_ = kNormalSpeedPercent;
     double speed_ratio_ = 1.0;
     std::optional<SongTiming> timing_;
 };
 
 // A time signature at `tick`: ticks per measure = resolution * 4 * num / den,
-// and the signature itself for display, written together. The one owner of
-// the meter rule: both parsers, Song's default and test fixtures call it. A
-// numerator of 0 is ignored; a bottom number of 0 or less refuses the chart.
+// and the signature itself for display, written together. The one way in to
+// the meter rule, which SongMeter::apply_timesig works out: both parsers,
+// Song's default and test fixtures call it. A numerator of 0 is ignored; a
+// bottom number of 0 or less refuses the chart.
 void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
 
 // The last tick of Clone Hero 1.0's measure-line walk, which the walk
-// includes: F10 of docs/clone-hero/code/4045/fill_generator.md. The chart's
-// last note end is Song::last_note_end_tick, the one answer to it, read as 0
-// when the chart has no note, as the game's F10 does. The resolution it adds
-// is SongTiming::working_resolution(), so it follows the song speed.
+// includes: F10 of docs/clone-hero/code/4045/fill_generator.md, the chart's
+// last note end plus one beat. Song::beat_past_last_note_tick is the one
+// answer to that tick.
 int64_t ch10_last_line_tick(const Song& song);
 
 // Clone Hero 1.0's measure lines, in tick order: the list its fill generator

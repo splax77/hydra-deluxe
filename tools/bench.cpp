@@ -327,10 +327,7 @@ static void engine_mode(const std::string& folder, const app::Settings& st,
         t_parse += secs_since(t);
         t = clk::now();
         {
-            ScoreGraph g(*song,
-                         std::optional<int>(graph_build_cap(settings.sp_cap, song->sp_phrase_count())),
-                         settings.fill_rule, settings.rules,
-                         settings.early_fill_window_ms);
+            const ScoreGraph g = search_graph(*song, settings);
             t_graph += secs_since(t);
             t = clk::now();
         }

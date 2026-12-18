@@ -19,15 +19,6 @@ std::optional<double> stated_length_ms_of_text(std::string_view text) {
     return stated_length_ms(parse_finite_number(text));
 }
 
-bool end_event_counts(const Song& song) {
-    if (!song.end_event_tick) return false;
-    const int64_t last_note_end = song.last_note_end_tick.value_or(0);
-    // The game's beat here is its working resolution cut to a whole number
-    // (CR-41 on docs/clone-hero/01-reading-a-chart.md).
-    const auto beat = static_cast<int64_t>(song.timing().working_resolution());
-    return *song.end_event_tick >= last_note_end + beat;
-}
-
 namespace {
 
 // Stage Tour's end (song_length_ms, in the header).
@@ -45,13 +36,8 @@ std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& me
 std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
     if (song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay)
         return stage_tour_song_length_ms(meta, song);
-    const auto chart_ms = [&](int64_t tick) { return song.timecode(tick).ms(); };
-    const std::optional<double> last_note =
-        song.last_note_end_tick ? std::optional<double>(chart_ms(*song.last_note_end_tick))
-                                : std::nullopt;
-    const std::optional<double> end_event =
-        end_event_counts(song) ? std::optional<double>(chart_ms(*song.end_event_tick))
-                               : std::nullopt;
+    const std::optional<double> last_note = song.last_note_end_ms();
+    const std::optional<double> end_event = song.counted_end_event_ms();
 
     // Read only once a candidate needs it, so a song with nothing to measure
     // needs no timing.

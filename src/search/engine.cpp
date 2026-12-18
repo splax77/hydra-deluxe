@@ -15,11 +15,18 @@
 
 #include "core/backend_value.h"
 #include "core/note_window.h"
+#include "core/replay.h"  // sqin_phrase_ticks
 #include "core/scoring.h"  // forced_sp_points, ForcedSpRow
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 
 namespace hydra {
+
+// How the engine's graph walk (enumerate, below) reads a node's branch edge,
+// which ScoreGraphNode keeps private. It is defined here and nowhere else.
+struct EngineGraphWalk {
+    static const ScoreGraphEdge* branch_edge(const ScoreGraphNode& n) { return n.branch_edge_; }
+};
 
 namespace {
 
@@ -141,7 +148,7 @@ Enum enumerate(const ScoreGraph& graph) {
             const ScoreGraphNode* n = pend_nodes.back();
             pend_nodes.pop_back();
             eid(n->adv_edge);
-            eid(n->branch_edge);
+            eid(EngineGraphWalk::branch_edge(*n));
         }
         while (!pend_edges.empty()) {
             const ScoreGraphEdge* e = pend_edges.back();
@@ -169,7 +176,7 @@ Enum enumerate(const ScoreGraph& graph) {
         NodeView v{};
         v.tick = o->timecode.ticks();
         v.adv_edge = edge_of(o->adv_edge);
-        v.branch_edge = edge_of(o->branch_edge);
+        v.branch_edge = edge_of(EngineGraphWalk::branch_edge(*o));
         v.is_sp = o->is_sp ? 1 : 0;
         en.node_views.push_back(v);
     }
@@ -445,7 +452,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                                out_ticks.begin() + oa.bank_end);
     act.skipped_fill_ticks.assign(out_ticks.begin() + oa.skip_begin,
                                   out_ticks.begin() + oa.skip_end);
-    act.frontend_sp_points = node->branch_edge->frontend_sp_points;
+    // The activation edge leaving this node, as enumerate indexed it.
+    act.frontend_sp_points =
+        en.edges[(size_t)en.node_views[(size_t)oa.act_node].branch_edge]->frontend_sp_points;
     // A game with no early fill has no offsets to record: the activation's
     // stays empty, and so does the list beside its skipped fills.
     if (has_early_fill(*graph.song().game_rules)) {
@@ -473,7 +482,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
             // activation's own SP end, not from the song's last note.
             if (!within_squeeze_window(off)) continue;
             BackendSqueeze copy = b;
-            copy.offset_ms = off;
+            copy.set_offset(off);
             act.backends.push_back(copy);
         }
     }
@@ -522,8 +531,8 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // every backend row's offset was measured against (graph.cpp
     // add_deact_edge), or, when SP outlasted the chart, the end the
     // search tracked. Nothing here invents a value.
-    act.sp_end_steps.assign(out_ends.begin() + oa.end_begin,
-                            out_ends.begin() + oa.end_end);
+    act.set_sp_end_steps(std::vector<SpEndStep>(out_ends.begin() + oa.end_begin,
+                                                out_ends.begin() + oa.end_end));
     // D36: a closed window's record ends on its deactivation node, tied
     // variants included (close_folded_act).
     if (oa.deact_edge >= 0 &&
@@ -534,12 +543,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // The rows the same-pad order forces this window to pay, as the search
     // paid them where the window closed (create_deactivated_path).
     if (oa.deact_edge >= 0) {
-        std::vector<int64_t> sqin_ticks;
-        for (const SpEndStep& s : act.sp_end_steps)
-            if (is_sqin_kind(s.kind)) sqin_ticks.push_back(s.tick);
         const std::vector<ForcedSpRow> forced = window_forced_sp(
-            graph, sqin_ticks, en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
-            act.sqout_tick);
+            graph, sqin_phrase_ticks(act), en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
+            act.squeezed_out_tick());
         for (BackendSqueeze& row : act.backends)
             row.forced_sp_points = forced_on(forced, row.timecode.ticks());
     }
@@ -551,10 +557,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // record stores an unknown transfer scale'.
     if (auto scales = frontend_transfer_scales(act, timing)) {
         act.transfer_post = scales->post;
-        const auto first = act.sqinouts.begin();
-        for (auto sq = first; sq != act.sqinouts.end(); ++sq)
-            if (is_sqin_squeeze(*sq))
-                sq->transfer = scales->sqins[sqin_rank(first, sq, is_sqin_squeeze)];
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            if (const std::optional<TransferScale> own = scales->sqin(act, k))
+                act.sqinouts[k].set_transfer(own);
     }
     return act;
 }
@@ -649,11 +654,11 @@ public:
           has_ms_filter_(options.ms_filter.has_value()),
           ms_filter_(options.ms_filter.value_or(0.0)),
           no_skips_(options.no_skips),
-          hard_ms_filter_(options.hard_ms_filter),
-          target_act_ticks_(options.target_act_ticks ? &*options.target_act_ticks
-                                                     : nullptr),
-          target_deact_ticks_(options.target_act_ticks ? &options.target_deact_ticks
+          hard_ms_filter_(options.hard_ms_filter()),
+          target_act_ticks_(options.target_act_ticks() ? &*options.target_act_ticks()
                                                        : nullptr),
+          target_deact_ticks_(options.target_act_ticks() ? &options.target_deact_ticks
+                                                         : nullptr),
           free_after_(options.free_after),
           graph_(graph),
           safe_paths_(options.safe_paths),
@@ -746,8 +751,8 @@ private:
     // (extreme tempos only); the step stays SqIn. Never the Activation step, which stays
     // first in the window's history. The one statement of that rule:
     // relabel_sqin and close_folded_act both ask it.
-    static bool is_sqin_step(int64_t step_tick, SpEndKind step_kind, int64_t sqin_tick) {
-        return step_tick == sqin_tick && step_kind != SpEndKind::Activation;
+    static bool is_sqin_step(int64_t step_tick, bool step_is_activation, int64_t sqin_tick) {
+        return step_tick == sqin_tick && !step_is_activation;
     }
     // The chain without the steps a squeeze-out at `tick` gives back.
     int32_t trim_ends(int32_t tail, int64_t tick) const {
@@ -769,7 +774,8 @@ private:
             after.push_back(ends_[(size_t)t]);
             t = ends_[(size_t)t].prev;
         }
-        if (t < 0 || !is_sqin_step(ends_[(size_t)t].tick, ends_[(size_t)t].kind, tick))
+        if (t < 0 ||
+            !is_sqin_step(ends_[(size_t)t].tick, is_activation_kind(ends_[(size_t)t].kind), tick))
             return false;
         const EndNode found = ends_[(size_t)t];
         int32_t out = push_end(found.prev, found.tick, found.end, SpEndKind::SqIn, found.sqout_at);
@@ -2088,7 +2094,7 @@ void Engine::close_folded_act(int32_t own_i, int32_t lead_i, const Variant& var)
     const auto lead_last = out_ends_.begin() + lead.end_end;
     for (auto s = nth_sqin_step(out_ends_.begin() + lead.end_begin, lead_last, sqins_before_fold);
          s != lead_last; ++s)
-        if (is_sqin_kind(s->kind) && s->tick <= var.fold_tick) relabel_at.push_back(s->tick);
+        if (s->is_sqin() && s->tick <= var.fold_tick) relabel_at.push_back(s->tick);
 
     const int32_t end_begin = (int32_t)out_ends_.size();
     for (int32_t k = own.end_begin; k < own.end_end; ++k) {
@@ -2098,9 +2104,9 @@ void Engine::close_folded_act(int32_t own_i, int32_t lead_i, const Variant& var)
         if (give_back != NO_TIME && given_back(s.tick, give_back)) continue;
         const auto sqin =
             std::find_if(relabel_at.begin(), relabel_at.end(),
-                         [&s](int64_t t) { return is_sqin_step(s.tick, s.kind, t); });
+                         [&s](int64_t t) { return is_sqin_step(s.tick, s.is_activation(), t); });
         if (sqin != relabel_at.end()) {
-            s.kind = SpEndKind::SqIn;
+            s.relabel_sqin();
             relabel_at.erase(sqin);
         }
         out_ends_.push_back(s);
