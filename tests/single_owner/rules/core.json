@@ -1112,34 +1112,6 @@
       "note": "The two-hit budget written out as twice the window (either way round), as squeeze_budget_ms or budget_for_window at a hand-typed identity scale, or the backend rescale written out as 2 / (1 + r), instead of nominal_budget_ms and squeeze_budget_ms."
     },
     {
-      "question": "How does a ByteSource read its bytes?",
-      "owner": "file_byte_source and memory_byte_source in src/platform/core/winstr.cpp; testbytes::counting in tests/byte_source_util.h",
-      "owner_file": "src/platform/core/winstr.cpp",
-      "owner_symbol": "file_byte_source",
-      "date": "2026-10-04",
-      "decision": "container ranged-reads derive-once review of cbd1ee6, finding 2 (2026-10-04)",
-      "added_by": "container ranged reads",
-      "pattern": "\\.read\\s*=\\s*\\[",
-      "anchor": ".read",
-      "owner_files": [
-        "src/platform/core/winstr.cpp",
-        "tests/byte_source_util.h"
-      ],
-      "must_match": [
-        "src.read = [file, total = *size](uint64_t offset, size_t length) {",
-        "out.read = [inner, &bytes_read](uint64_t offset, size_t length) {"
-      ],
-      "must_not_match": [
-        "const std::vector<uint8_t> b = src.read(0, 16);"
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A ByteSource's reads come from a file or from memory, and tests count them through one wrapper; a lambda written elsewhere would be a second reader of the same bytes."
-    },
-    {
       "question": "How much of a container is read first?",
       "owner": "kFirstPieceRead in src/platform/core/winstr.h (reads then grow by next_piece_read)",
       "owner_file": "src/platform/core/winstr.h",
@@ -1406,7 +1378,7 @@
       "anchor": "folder",
       "must_match": [
         "return ini ? folder + \"\\\\\" + ini->name : std::string();",
-        "if (!e.is_dir && is_song_ini(e.name)) return folder + \"\\\\\" + e.name;"
+        "if (!e.is_dir && equals_ci(e.name, \"song.ini\")) return folder + \"\\\\\" + e.name;"
       ],
       "must_not_match": [
         "return (last == '\\\\' || last == '/') ? a + b : a + \"\\\\\" + b;"

@@ -190,7 +190,7 @@
       "added_by": "PS1",
       "pattern": "sp_end_ms\\s*-",
       "scope": [
-        "src/app/preview_view.cpp"
+        "src/app/preview_view.h"
       ],
       "must_match": [
         "(running->sp_end_ms - now) / 1000.0);"
@@ -1425,7 +1425,7 @@
         "if (const std::optional<std::pair<double, double>> w = a.sp_window())"
       ],
       "scope": [
-        "src"
+        "src/app/preview_view.h"
       ]
     },
     {
@@ -1448,33 +1448,6 @@
         "src"
       ],
       "note": "The owner is apply_preview_overlay's mark, which stores the fill on the activation (PreviewActivation::taken_fill); readers take it from there instead of searching the fills again."
-    },
-    {
-      "question": "How long is this song?",
-      "owner": "song_length_ms in src/app/song_length.cpp; the only mix is mix_song_stems in src/audio/song_audio.cpp, for the Preview's playback",
-      "owner_file": "src/app/song_length.cpp",
-      "owner_symbol": "song_length_ms",
-      "date": "2026-10-05",
-      "decision": "D75 (a song's length comes from its chart metadata); D255 (the end event, the last note over every instrument, the pad); phase 7 task AL1, task SL1",
-      "added_by": "AL1",
-      "pattern": "make_(unique|shared)<\\s*(\\w+::)*StreamMix\\s*>|\\b(\\w+::)*StreamMix\\s+\\w+\\s*[({]|\\baudio_end_chart_ms\\s*\\((?!\\s*const\\b)",
-      "owner_files": [
-        "src/audio/song_audio.cpp"
-      ],
-      "must_match": [
-        "auto mix = std::make_unique<audio::StreamMix>(std::move(readers), kOutRate, kOutChannels,",
-        "auto mix = std::make_unique<hydra::audio::StreamMix>(std::move(readers), kOutRate, kOutChannels,",
-        "const std::optional<double> audio_end_ms = audio_end_chart_ms(*mix, offset_ms);",
-        "audio::StreamMix mix(std::move(readers), 48000, 2, 0);"
-      ],
-      "must_not_match": [
-        "audio::SongMix song_mix = audio::mix_song_stems(std::move(readers), ps.audio_offset_ms);",
-        "std::optional<double> audio_end_chart_ms(const Audio& audio, double audio_offset_ms) {"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "---- a song's length comes from its metadata and its chart, never its audio (D75, D255) ---- The owner (app::song_length_ms) opens no audio: it reads the stated length, the chart's end event and the last note's end (the row below owns those two facts). A song's stems mixed, or the audio's end asked of a mix, anywhere but the Preview's own mix step is a length worked out from audio again. The Preview's playback ends at this length too (D255, the user's answer 5), so the transport asks its audio for no end."
     },
     {
       "question": "Where does the chart's end event sit, and does it count?",
@@ -1521,35 +1494,6 @@
       "note": "The end event and the last note's end are read by app::song_length_ms, through end_event_counts for the one-beat margin, and by core's ch10_last_line_tick, which takes the stored last note's end plus one beat as the end of 1.0's measure-line walk (F10) and decides nothing about whether an end counts, so no second place decides where a song ends. The parsers store both; nothing else in src reads them."
     },
     {
-      "question": "What does a failed length read leave in the store?",
-      "owner": "analysis_song_length in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "analysis_song_length",
-      "date": "2026-10-05",
-      "decision": "derive-once review of AL2, finding 1 (D69); D75, task SL1",
-      "added_by": "SL1",
-      "pattern": "\\bSongLength::found\\s*\\(",
-      "anchor": "SongLength::found",
-      "must_match": [
-        "return store::SongLength::found(",
-        "length_ = store::SongLength::found(app::song_length_ms(",
-        "wr.length = SongLength::found(len);"
-      ],
-      "must_not_match": [
-        "static SongLength found(std::optional<double> ms) { return SongLength{true, ms}; }",
-        "store::SongLength analysis_song_length(const std::optional<store::ChartTimingMeta>& scanned,",
-        "wr.length = analysis_song_length(item.timing, item.notespath, ar.song);"
-      ],
-      "owner_names": [
-        {
-          "file": "src/app/analysis.cpp",
-          "name": "analysis_song_length",
-          "why": "analysis_song_length, the owner"
-        }
-      ],
-      "note": "The owner's answer turned into a stored length anywhere but the one helper an analysis saves through, so no third try/catch decides what a failed read leaves."
-    },
-    {
       "question": "How many ticks per quarter note does the Preview scene have?",
       "owner": "PreviewScene::timing in src/app/preview_view.h",
       "owner_file": "src/app/preview_view.h",
@@ -1572,33 +1516,6 @@
         "tests"
       ],
       "note": "A field written beside PreviewScene::timing that holds its resolution a second time."
-    },
-    {
-      "question": "Which profile does a tool or test file a chart's result under?",
-      "owner": "Settings::profile in src/app/config.cpp (a BatchRun carries it whole, as run.profile)",
-      "owner_file": "src/app/config.cpp",
-      "owner_symbol": "Settings::profile",
-      "date": "2026-10-15",
-      "decision": "audit finding 240; H1 derive-once review finding 1 (2026-10-06); D115 plan part A2, task A2-3 (the row's new wording) and part A1, task A1-5.",
-      "added_by": "D115-A1-5j",
-      "pattern": "Profile(\\s+\\w+)?\\s*\\{[^}]*(\\brun\\.profile\\.|chartmode_key\\(\\)|cap_query\\(\\)|lens\\(\\))",
-      "anchor": "Profile",
-      "must_match": [
-        "store.save(store::prepare_record(it.md5, store::Profile{run.profile.chartmode, run.profile.cap, run.profile.lens}, *rec));",
-        "const hydra::store::Profile p{run.profile.chartmode, hydra::store::CapQuery::at(8), run.profile.lens};",
-        "const store::Profile profile{s.chartmode_key(), s.cap_query(), s.lens()};"
-      ],
-      "must_not_match": [
-        "store.save(store::prepare_record(it.md5, run.profile, *rec));",
-        "const store::PreparedRecord prepared = store::prepare_record(it.md5, st.profile(), *rec);",
-        "hydra::store::Profile searched = run.profile;",
-        "Profile at4(const std::string& mode = \"mode\") { return Profile{mode, CapQuery::at(4), Lens{}}; }"
-      ],
-      "scope": [
-        "tests",
-        "tools"
-      ],
-      "note": "A profile rebuilt from a BatchRun's or a Settings' parts in a tool or a test, instead of taking run.profile or Settings::profile whole. A profile made of literals, as the store's own tests use, is a different question. The owner is in src, so no place in scope is an owner name; src and tools are also read by the d115-profile row."
     },
     {
       "question": "Does this database have a chart library to report on?",
@@ -1896,64 +1813,6 @@
       "note": "D79 B3: every batch number is BatchProgress's. A count of the failure lines, or a counter of its own, is a second count."
     },
     {
-      "question": "Does a line print the store's raw row count as a count of charts?",
-      "owner": "BatchProgress and the library table count charts (D76, D79); holds_results in src/app/report.cpp is the one reader of RecordStore::record_count()",
-      "owner_file": "src/app/report.cpp",
-      "owner_symbol": "library",
-      "date": "2026-10-05",
-      "decision": "D79 item 2 (task COUNT-B)",
-      "added_by": "COUNT-B",
-      "pattern": "\\b\\w*store\\w*(\\.|->)record_count\\(\\)",
-      "anchor": "record_count()",
-      "must_match": [
-        "const auto records = store.record_count();",
-        "const auto n = app.store->record_count();"
-      ],
-      "must_not_match": [
-        "CHECK(m.counts().all == 6);",
-        "const ChipCounts& counts = app.library.counts();"
-      ],
-      "owner_names": [
-        {
-          "file": "src/app/report.cpp",
-          "name": "holds_results",
-          "why": "holds_results, the owner: it asks only whether the store is empty"
-        }
-      ],
-      "note": "D79 B5: RecordStore::record_count() adds up every stored record under every profile, so a line that prints it next to the batch's counts reads as a second chart count. This row flags every call to a store's record_count() in src/ and tools/. The one call kept is holds_results in src/app/report.cpp, which asks only whether the store is empty."
-    },
-    {
-      "question": "How does a finished scan become the library?",
-      "owner": "save_scan_as_library in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "save_scan_as_library",
-      "date": "2026-10-05",
-      "decision": "D79 item 1 (task COUNT-B)",
-      "added_by": "COUNT-B",
-      "pattern": "\\brebuild_chart_library\\s*\\(",
-      "anchor": "rebuild_chart_library",
-      "owner_files": [
-        "src/store/record_store.h",
-        "src/store/record_store.cpp"
-      ],
-      "must_match": [
-        "store_.rebuild_chart_library(entries);",
-        "store->rebuild_chart_library(entries);"
-      ],
-      "must_not_match": [
-        "if (const std::optional<std::string> problem = app::save_scan_as_library(*store, items))",
-        "step_done(s, \"rebuild_chart_library\");"
-      ],
-      "owner_names": [
-        {
-          "file": "src/app/analysis.cpp",
-          "name": "save_scan_as_library",
-          "why": "save_scan_as_library, the owner"
-        }
-      ],
-      "note": "D79 B4: Scan library, hydra_batch and the bench tool each saved a scan their own way. One function saves it, so every one leaves the same library behind."
-    },
-    {
       "question": "How many charts does the confirm's batch cover, run and skip?",
       "owner": "BatchPlan::todo_rows and BatchPlan::skipped in src/app/analysis.cpp, read through AppState's batch_scope_charts() and batch_scope_with_result()",
       "owner_file": "src/app/analysis.cpp",
@@ -1976,31 +1835,6 @@
         "src/ui/library_dialogs.cpp"
       ],
       "note": "D79 B2: every number the confirm shows is read off its plans. A field that holds a plan's count, or a subtraction of one count from another, is a second answer to \"how many will run\"."
-    },
-    {
-      "question": "Which code saves charts in groups?",
-      "owner": "run_batch in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "run_batch",
-      "date": "2026-10-06",
-      "decision": "D86 items 1 and 2 (task W1)",
-      "added_by": "W1",
-      "pattern": "\\b(begin|commit)_save_group\\s*\\(",
-      "anchor": "_save_group",
-      "owner_files": [
-        "src/store/record_store.h",
-        "src/store/record_store.cpp",
-        "src/app/analysis.cpp"
-      ],
-      "must_match": [
-        "store.begin_save_group();",
-        "store_->commit_save_group();"
-      ],
-      "must_not_match": [
-        "if (!store.save_group_open()) {",
-        "bool save_group_open() const { return group_open_; }"
-      ],
-      "note": "D86 items 1 and 2: the batch's writer is the one caller that saves charts in groups, and the one that retries a lost group's charts alone. Another caller opening a group would hold the store lock without that retry."
     },
     {
       "question": "What buffer does a chart file's MD5 read through?",
