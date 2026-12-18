@@ -6,6 +6,7 @@
 #define HYDRA_UI_REPORT_STATE_H
 
 #include <string>
+#include <utility>
 
 namespace hydra::ui {
 
@@ -28,6 +29,10 @@ enum class ReportOutOfDate { None, Library, Settings };
 // builds them; the toolbar, the song panel and the path report window draw
 // them through analysis_off_notice (ui/widgets.h).
 struct AnalysisOffLine {
+    AnalysisOffLine(std::string sentence_text, std::string error_text)
+        : sentence(std::move(sentence_text)), error(std::move(error_text)) {}
+    // Public only while the tests read them here; part U1z makes them private,
+    // with analysis_off_notice as their one friend.
     std::string sentence;
     std::string error;
 };
