@@ -20,7 +20,6 @@
 #include "core/stars.h"        // path_stars
 #include "load_util.h"         // load_songtext_chart
 #include "parse/stagetour_chart.h"
-#include "search/graph.h"      // fill_rule_for
 #include "search/pather.h"     // analyze_chart
 #include "stagetour_install.h" // snare_song_file
 #include "store/record_store.h"
@@ -60,7 +59,7 @@ TEST_CASE("a saved Stage Tour result stores the stars Stage Tour's table gives i
     const hydra::app::Settings settings{};
     const hydra::Song song =
         hydra::stagetour::read_stagetour_chart(stinstall::snare_song_file(), settings.reading(), settings.rules,
-                                               hydra::fill_rule_for(settings.legacy_fills))
+                                               settings.fill_rule)
             .song;
     REQUIRE(song.game_rules == &kStageTourRules);
     const HydraRecord record = hydra::analyze_chart(song, settings.to_analysis_settings());

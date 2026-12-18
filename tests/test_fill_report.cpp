@@ -42,23 +42,23 @@ namespace {
 
 // Files `record`, analyzed under the given fill rule, for `hash` through the
 // one save, under the profile the page reads for that rule.
-void save(store::RecordStore& store, bool legacy_fills, const std::string& hash,
+void save(store::RecordStore& store, FillDeadlineRule rule, const std::string& hash,
           HydraRecord record) {
-    record.legacy_fills = legacy_fills;
-    store::PreparedRecord prepared = store::prepare_record(
-        hash, testdm::settings().profile_with_fills(fill_rule_for(legacy_fills)), record);
+    record.fill_rule = rule;
+    store::PreparedRecord prepared =
+        store::prepare_record(hash, testdm::settings().profile_with_fills(rule), record);
     store.save(prepared);
 }
 
 // A Ready result with no paths for `hash` under the given fill rule: an
 // analysis that kept no path. No corpus chart is known to keep no path, so
 // this record is built empty. It does not list the chart.
-void put_no_paths(store::RecordStore& store, bool legacy_fills, const std::string& hash) {
+void put_no_paths(store::RecordStore& store, FillDeadlineRule rule, const std::string& hash) {
     HydraRecord empty;
     empty.sp_cap = kCloneHeroSpCap;
     // Searched under the same settings it is filed under (save's profile).
     empty.safe_paths = testdm::settings().batch_run().settings.safe_paths;
-    save(store, legacy_fills, hash, empty);
+    save(store, rule, hash, empty);
 }
 
 std::vector<FillCompareRow> compare(store::RecordStore& store) {
@@ -79,7 +79,7 @@ const FillCompareRow* find(const std::vector<FillCompareRow>& rows,
 // under `rule`, at depth 0 as testdm::sample_chart is analyzed.
 app::AnalysisSettings analysis_under(FillDeadlineRule rule) {
     app::Settings s = testdm::settings();
-    s.legacy_fills = legacy_fills_for(rule);
+    s.fill_rule = rule;
     app::AnalysisSettings a = s.to_analysis_settings();
     a.depth_value = 0;
     return a;
@@ -135,7 +135,7 @@ const std::vector<ScoredChart>& scored_charts() {
 // Files `record`, an analysis under `rule`, for chart `md5`.
 void file_under(store::RecordStore& store, FillDeadlineRule rule, const std::string& md5,
                 const HydraRecord& record) {
-    save(store, legacy_fills_for(rule), md5, record);
+    save(store, rule, md5, record);
 }
 
 // Lists `c` alone as the store's library and files both its analyses.
@@ -599,7 +599,7 @@ TEST_CASE("collect_fill_rows: a record under both rules with a score under one i
         store::RecordStore store(":memory:");
         store.rebuild_chart_library({c.entry});
         file_under(store, scored, c.entry.md5, record_under(c, scored));
-        put_no_paths(store, legacy_fills_for(unscored), c.entry.md5);
+        put_no_paths(store, unscored, c.entry.md5);
 
         const std::vector<FillCompareRow> rows = compare(store);
         CHECK(rows.size() == 1);
@@ -628,7 +628,7 @@ TEST_CASE("generate_fill_report: a score on one side only is counted, and the pa
     // file_copies filed the second chart under 1.0 only; a 1.1 record that
     // kept no path puts it in both, with a score on one side only.
     const std::string& one_sided = scored_charts()[1].entry.md5;
-    put_no_paths(store, legacy_fills_for(FillDeadlineRule::Ch11), one_sided);
+    put_no_paths(store, FillDeadlineRule::Ch11, one_sided);
 
     const app::fill_report::GeneratedFillReport result =
         app::fill_report::generate_fill_report(store, testdm::settings());

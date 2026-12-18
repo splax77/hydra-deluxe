@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "app/analysis.h"
+#include "search/engine.h"  // DepthMode
 #include "core/app_version.h"
 #include "core/error_kind.h"
 #include "core/fill_rule.h"  // FillDeadlineRule
@@ -262,10 +263,10 @@ struct Settings {
     bool view_noteshuffle = false;
 
     int depth_value = kDefaultDepthValue;
-    // 0 = scores, 1 = points. Stays an int: it is what the INI stores and what
-    // the details view's Combo binds to; search_depth_mode() maps it to
-    // search/engine.h's DepthMode.
-    int depth_mode = 0;
+    // The score range's mode. The settings file, the panel's combo and the
+    // store's lens hold it as an integer; app/depth_mode_int.h is the one
+    // crossing.
+    DepthMode depth_mode = DepthMode::Scores;
 
     bool mslimit_enabled = true;
     int mslimit_value = 10;
@@ -385,8 +386,8 @@ struct Settings {
     static int clamp(int Settings::* field, int value);
     static int clamp(int Settings::* field, int value, GameMode mode);
 
-    // depth_mode as the search's enum: 1 is points, anything else scores.
-    // Every reader of the mode as a search setting asks here.
+    // The mode the search runs with. Every reader of the mode as a search
+    // setting asks here.
     DepthMode search_depth_mode() const;
 
     // A Preview volume percent as a playback gain, clamped first like the
@@ -542,7 +543,7 @@ inline constexpr const char* kLegacyFillsName = "1.0 rules";
 // Settings::defaults holds for the open mode.
 struct AnalysisField {
     std::variant<std::string Settings::*, bool Settings::*, int Settings::*,
-                 FillDeadlineRule Settings::*>
+                 FillDeadlineRule Settings::*, DepthMode Settings::*>
         member;
     AnalysisSetting setting;
     KeyPart part;
