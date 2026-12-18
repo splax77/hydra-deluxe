@@ -21,8 +21,8 @@
 // With --song (app::kSongFlag), the tool checks only the songs named, each by
 // its package index id; it may be given more than once.
 //
-// With --flams, the tool also counts, over every song and difficulty read
-// with Pro Drums on, the notes in the chords the chart reader marks as flams
+// With --flams, the tool also counts, over every song read on Expert+ with
+// Pro Drums on, the notes in the chords the chart reader marks as flams
 // (stagetour::StageTourChart::flam_chords), and prints one line per lane,
 // named as the screen names a note (note_label in core/model.h). It prints
 // the counts twice: once for the songs the game lists, as Hydra's Stage Tour
@@ -160,8 +160,7 @@ void count_flam_notes(const st::StageTourChart& chart, LaneCounts& counts) {
 }
 
 // The flam counts for one group of songs: how many songs are in it, how many
-// of those have a flam on some difficulty, and the notes in flam chords per
-// lane.
+// of those have a flam, and the notes in flam chords per lane, on Expert+.
 struct FlamTally {
     size_t songs = 0;
     size_t songs_with_flam = 0;
@@ -169,9 +168,9 @@ struct FlamTally {
 };
 
 void say_flam_tally(const FlamTally& t, const std::string& group) {
-    say("songs with a flam on some difficulty, " + group + ": " + std::to_string(t.songs_with_flam) + " of " +
+    say("songs with a flam on Expert+, " + group + ": " + std::to_string(t.songs_with_flam) + " of " +
         std::to_string(t.songs));
-    say("notes in flam chords, every difficulty, Pro Drums on, per lane, " + group + ":");
+    say("notes in flam chords, Expert+, Pro Drums on, per lane, " + group + ":");
     for (const auto& [lane, count] : t.notes) say(lane + ": " + std::to_string(count));
 }
 
@@ -444,7 +443,12 @@ int run(const std::vector<std::string>& args) {
                                                                                      hydra::core::default_rules(),
                                                                                      fills);
                             // Pro Drums on keeps each cymbal apart from its pad.
-                            if (flams && pro) {
+                            // A chart's flam flags reach only its stored Expert
+                            // notes, which Expert and Expert+ both read
+                            // (read_drums in parse/stagetour_chart.cpp), so one
+                            // reading counts each flam once. Expert+ is that
+                            // reading because it drops no kick.
+                            if (flams && pro && d == hydra::Difficulty::ExpertPlus) {
                                 count_flam_notes(read, tally.notes);
                                 has_flam = has_flam || !read.flam_chords.empty();
                             }
