@@ -36,6 +36,7 @@
 #include "core/squeeze_rating.h"  // frontend_transfer_scales, the copy-out's stamp
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -1132,7 +1133,9 @@ TEST_CASE("paths_json: a constant tempo gives end ratios of 1 and no change on a
     int charts = 0, activations = 0, ratios = 0;
     for (const std::string& chart : corpus::chart_paths()) {
         const Song& song = corpus::song(chart, cfg.reading());
-        if (song.is_empty() || !steady(song.bpm_changes) || !steady(song.tpm_changes)) continue;
+        if (song.is_empty() || !steady(song.bpm_changes) ||
+            !steady(SongTestDoor::tpm_changes(song)))
+            continue;
         const std::vector<const Path*> all = corpus::analyzed(chart, cfg).all_paths();
         const json dumped = paths_json(all, song.timing());
         CHECK(dumped.size() == all.size());
