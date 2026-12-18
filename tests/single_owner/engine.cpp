@@ -86,23 +86,33 @@ bool whole_line_comment(const std::string& trimmed, codelex::Lang lang) {
 
 }  // namespace
 
-OwnerRule parse_rule(const json& row, const std::string& rules_file, size_t index) {
+OwnerRule parse_rule(const json& row, const std::string& rules_file, size_t index,
+                     std::vector<OldOwnerLine>* old_lines) {
     std::string where = rules_file + ": row " + std::to_string(index + 1);
     try {
         if (!row.is_object()) throw std::runtime_error(where + ": expected a JSON object");
         OwnerRule r;
         r.question = required_string(row, "question", where);
         where = rules_file + ": \"" + r.question + "\"";
-        // A row names its owner's places, never copies of their lines.
-        if (row.contains("owner_lines"))
-            throw std::runtime_error(where +
-                                     ": \"owner_lines\" is no longer read: name the places that may answer "
-                                     "in \"owner_names\" (file, name, why)");
+        // A row names its owner's places, never copies of their lines; only a
+        // reader of older rules takes the old field.
+        if (row.contains("owner_lines")) {
+            if (!old_lines)
+                throw std::runtime_error(where +
+                                         ": \"owner_lines\" is no longer read: name the places that may answer "
+                                         "in \"owner_names\" (file, name, why)");
+            for (const json& o : row.at("owner_lines")) {
+                const std::string w = where + ": owner_lines";
+                check_keys(o, {"file", "line_text", "why"}, w);
+                old_lines->push_back({r.question, required_string(o, "file", w),
+                                      required_string(o, "line_text", w), required_string(o, "why", w)});
+            }
+        }
         check_keys(row,
                    {"question", "owner", "owner_file", "owner_symbol", "date", "decision",
                     "added_by", "pattern", "calls_owner", "owner_files", "exempt", "must_match",
                     "must_not_match", "owner_names", "scope", "function_file", "function",
-                    "scan_comments", "note", "language", "anchor"},
+                    "scan_comments", "note", "language", "anchor", old_lines ? "owner_lines" : "question"},
                    where);
         r.owner = required_string(row, "owner", where);
         r.owner_file = required_string(row, "owner_file", where);
@@ -144,14 +154,15 @@ OwnerRule parse_rule(const json& row, const std::string& rules_file, size_t inde
     }
 }
 
-std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text) {
+std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text,
+                                        std::vector<OldOwnerLine>* old_lines) {
     const json doc = parse_json_text(json_text, name);
     check_keys(doc, {"rules"}, name);
     if (!doc.contains("rules") || !doc.at("rules").is_array())
         throw std::runtime_error(name + ": missing field \"rules\"");
     const json& rows = doc.at("rules");
     std::vector<OwnerRule> rules;
-    for (size_t i = 0; i < rows.size(); ++i) rules.push_back(parse_rule(rows[i], name, i));
+    for (size_t i = 0; i < rows.size(); ++i) rules.push_back(parse_rule(rows[i], name, i, old_lines));
     return rules;
 }
 
@@ -370,6 +381,11 @@ namespace {
 // is a pasted copy, not an owner: the same head with the same body cannot be
 // a second overload. So a copy of a one-line definition pasted outside the
 // original holds no line, while a real overload (another signature) does.
+//
+// Only a function overloads: C++ gives one name in one scope to a function
+// or to a constant, never both. So a constant named like an earlier function
+// in the file, or a function named like an earlier constant, is a new answer
+// under the owner's name, not the owner.
 std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places,
                                     const std::vector<precheck::Declaration>& decls,
                                     const std::vector<std::string>& lines, const OwnerRule& r,
@@ -380,10 +396,14 @@ std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& pla
             out += hydra::trim(lines[static_cast<size_t>(i) - 1]) + "\n";
         return out;
     };
+    const auto one_scope_clash = [](const precheck::NamedPlace& a, const precheck::NamedPlace& b) {
+        using K = precheck::PlaceKind;
+        return (a.kind == K::Function && b.kind == K::Constant) || (a.kind == K::Constant && b.kind == K::Function);
+    };
     const auto is_copy = [&](const precheck::NamedPlace& p) {
         const std::string mine = text_of(p);
         for (const precheck::NamedPlace& q : places)
-            if (q.name == p.name && q.line < p.line && text_of(q) == mine) return true;
+            if (q.name == p.name && q.line < p.line && (one_scope_clash(p, q) || text_of(q) == mine)) return true;
         return false;
     };
     for (size_t k = 0; k < r.owner_names.size(); ++k) {

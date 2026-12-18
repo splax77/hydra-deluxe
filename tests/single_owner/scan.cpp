@@ -535,6 +535,34 @@ TEST_CASE("single-owner: a pasted copy of a one-line owner definition fails, a r
               .empty());
 }
 
+// A constant given the owner function's name is a new answer, not the owner:
+// one name in one scope is a function or a constant, never both.
+TEST_CASE("single-owner: a constant named like the owner function fails") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string owner = "int compute(int x) {\n    return made_up_answer(x);\n}\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, owner}}).empty());
+    const std::vector<std::string> problems =
+        scan_made_up(rule, {{kOwnerFile, owner + "const int compute = made_up_answer(2);\n"}});
+    REQUIRE(problems.size() == 1);
+    CHECK(names_all(problems[0], {std::string(kOwnerFile) + ":4:", rule.question, rule.rules_file}));
+}
+
+// A line that opens with a braced group, pasted after the file's namespace
+// closes, leaves the namespace's places where they are: the owner's line
+// still passes and the pasted line fails on its own.
+TEST_CASE("single-owner: a braced line pasted after the namespace fails alone") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string owner = "namespace made_up {\nint compute(int x) {\n    return made_up_answer(x);\n}\n}\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, owner}}).empty());
+    const std::vector<std::string> problems =
+        scan_made_up(rule, {{kOwnerFile, owner + "{made_up_answer(1), true},\n"}});
+    std::string all;
+    for (const std::string& p : problems) all += p + "\n";
+    INFO(all);
+    REQUIRE(problems.size() == 1);
+    CHECK(names_all(problems[0], {std::string(kOwnerFile) + ":6:", rule.question, rule.rules_file}));
+}
+
 // An owner name covers the line that declares it (precheck::declarations): a
 // variable, a member function or a #define. A second declaration of the name
 // in the file is a copy and fails, and a line inside a function that only
@@ -574,6 +602,34 @@ TEST_CASE("single-owner: parse_rule refuses a row that still lists owner lines")
     const std::string error = thrown_message([&] { parse_rule(row, "rules/made_up.json", 4); });
     INFO(error);
     CHECK(names_all(error, {"rules/made_up.json", "Which made-up answer is computed?", "\"owner_lines\""}));
+}
+
+// hydra_precheck reads rules at older revisions, whose rows still list owner
+// lines: given somewhere to put them, parse_rule reads the row instead of
+// refusing it, and still refuses an entry missing a field.
+TEST_CASE("single-owner: parse_rule hands an old row's owner lines to a reader of older rules") {
+    json row = {{"question", "Which made-up answer is computed?"}, {"owner", kOwnerFile},
+                {"owner_file", kOwnerFile},  {"owner_symbol", "made_up_answer"},
+                {"date", "2026-12-17"},      {"decision", "N2"},
+                {"added_by", "N2"},          {"pattern", "made_up_answer\\("}};
+    row["owner_lines"] = json::array(
+        {{{"file", kOwnerFile}, {"line_text", "return made_up_answer(x);"}, {"why", "the made-up owner"}}});
+    std::vector<OldOwnerLine> old;
+    OwnerRule rule;
+    const std::string error = thrown_message([&] { rule = parse_rule(row, "rules/made_up.json", 4, &old); });
+    INFO(error);
+    CHECK(error.empty());
+    CHECK(rule.question == "Which made-up answer is computed?");
+    CHECK(rule.owner_names.empty());
+    REQUIRE(old.size() == 1);
+    CHECK(old[0].question == rule.question);
+    CHECK(old[0].file == kOwnerFile);
+    CHECK(old[0].line_text == "return made_up_answer(x);");
+
+    row["owner_lines"][0].erase("why");
+    std::vector<OldOwnerLine> partial;
+    const std::string missing = thrown_message([&] { parse_rule(row, "rules/made_up.json", 4, &partial); });
+    CHECK(names_all(missing, {"rules/made_up.json", "owner_lines", "\"why\""}));
 }
 
 // Promise M5: a function-limited row covers the function the finder finds,

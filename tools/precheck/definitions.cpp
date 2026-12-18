@@ -434,14 +434,39 @@ bool read_constant(const std::vector<std::string>& toks, bool head, Head& h) {
 // type, a constructor's initialiser list, or a "= ..." specifier). The name
 // is the word before the first "(", so any Class:: before it is dropped;
 // a keyword there (if, for, while, switch, catch) is a statement's block.
-bool read_function(const std::vector<std::string>& toks, Head& h) {
+//
+// With `operators`, an operator overload is a function too, named as
+// written: "operator" and the tokens up to its parameters' "(", symbols
+// joined ("operator==", "operator()", "operator[]") and words after a space
+// ("operator bool").
+bool read_function(const std::vector<std::string>& toks, Head& h, bool operators) {
     size_t open = 0;
+    size_t name_first = std::string::npos;  // the "operator" token of an overload
     for (; open < toks.size(); ++open) {
         const std::string& t = toks[open];
+        if (operators && t == "operator") {
+            name_first = open;
+            size_t k = open + 1;
+            // operator() names its own "()"; its parameters' "(" follows.
+            if (k + 1 < toks.size() && toks[k] == "(" && toks[k + 1] == ")") k += 2;
+            while (k < toks.size() && toks[k] != "(") ++k;
+            open = k;
+            break;
+        }
         if (t == "(") break;
         if (t == "=" || t == "." || t == "->") return false;
     }
-    if (open == 0 || open >= toks.size() || !is_ident(toks[open - 1])) return false;
+    if (open >= toks.size()) return false;
+    std::string name;
+    if (name_first != std::string::npos) {
+        if (open == name_first + 1) return false;
+        name = "operator";
+        for (size_t k = name_first + 1; k < open; ++k) name += (word_char(toks[k][0]) ? " " : "") + toks[k];
+    } else {
+        if (open == 0 || !is_ident(toks[open - 1])) return false;
+        name = toks[open - 1];
+        name_first = open - 1;
+    }
     const size_t close = close_paren(toks, open);
     if (close == std::string::npos) return false;
     for (size_t k = close + 1; k < toks.size(); ++k) {
@@ -459,11 +484,11 @@ bool read_function(const std::vector<std::string>& toks, Head& h) {
             return false;
     }
     h.kind = HeadKind::Function;
-    h.name = toks[open - 1];
+    h.name = name;
     // The name as written: walk back over a destructor's "~" and each
     // "Class::" (or "Class<...>::") before it.
     h.qualified = h.name;
-    size_t j = open - 1;
+    size_t j = name_first;
     if (j >= 1 && toks[j - 1] == "~") {
         h.qualified = "~" + h.qualified;
         --j;
@@ -489,7 +514,7 @@ bool read_function(const std::vector<std::string>& toks, Head& h) {
 
 }  // namespace
 
-Head classify(const std::string& raw, bool head) {
+Head classify(const std::string& raw, bool head, bool operators) {
     const std::string t = strip_head(raw);
     Head h;
     if (is_namespace_head(t)) {
@@ -497,8 +522,16 @@ Head classify(const std::string& raw, bool head) {
         return h;
     }
     const std::vector<std::string> toks = head_tokens(t);
-    if (read_type(toks, h) || read_constant(toks, head, h) || read_function(toks, h)) return h;
+    if (read_type(toks, h) || read_constant(toks, head, h) || read_function(toks, h, operators)) return h;
     return Head{};
+}
+
+bool closes_namespace(const std::string& code, const Braces& braces, size_t close) {
+    const size_t open = braces.innermost(close);
+    if (open == Braces::kTop || code[open] != '{') return false;
+    const size_t cut = open == 0 ? std::string::npos : code.find_last_of(";{}", open - 1);
+    const size_t from = cut == std::string::npos ? 0 : cut + 1;
+    return is_namespace_head(code.substr(from, open - from));
 }
 
 size_t head_start(const std::string& code, const Braces& braces, size_t at) {
@@ -506,7 +539,7 @@ size_t head_start(const std::string& code, const Braces& braces, size_t at) {
     for (;;) {
         const size_t prev = end == 0 ? std::string::npos : code.find_last_of(";{}", end - 1);
         if (prev == std::string::npos) return 0;
-        if (code[prev] == '}') {
+        if (code[prev] == '}' && !closes_namespace(code, braces, prev)) {
             const std::string after = trim(code.substr(prev + 1, end - prev - 1));
             const size_t open = braces.innermost(prev);
             if (open != Braces::kTop && (after.empty() || after[0] == ',' || after[0] == ')')) {
@@ -655,13 +688,17 @@ std::vector<std::string> variable_names(const std::vector<std::string>& toks, co
 // variable's from variable_names. Types, enums, constants and the lines
 // starts_non_variable names declare none.
 std::vector<std::string> declared_names(const std::string& raw, const std::string& scope) {
-    const Head h = classify(raw, false);
+    const Head h = classify(raw, false, true);
     if (h.kind != HeadKind::Function && h.kind != HeadKind::Other) return {};
     const std::vector<std::string> toks = head_tokens(strip_head(raw));
     if (toks.empty() || starts_non_variable(toks[0])) return {};
     if (h.kind == HeadKind::Function) {
+        // The name's last word: an overload's "operator", else the word
+        // before the first "(".
+        const size_t op = static_cast<size_t>(std::find(toks.begin(), toks.end(), "operator") - toks.begin());
         const size_t open = static_cast<size_t>(std::find(toks.begin(), toks.end(), "(") - toks.begin());
-        if (open == 0 || open >= toks.size() || !after_a_type(toks, qualified_start(toks, open - 1))) return {};
+        const size_t name = op < open ? op + 1 : open;
+        if (name == 0 || name > toks.size() || !after_a_type(toks, qualified_start(toks, name - 1))) return {};
         return {member_name(scope, h.qualified)};
     }
     return variable_names(toks, scope);
@@ -824,14 +861,15 @@ private:
         for (size_t open : braces_.children(parent)) {
             const std::optional<size_t> end = braces_.close(open, code_.size());
             // A braced group a later head reads through (head_start) is part
-            // of that head, not a block of its own.
-            if (end) {
+            // of that head, not a block of its own. No head reads through a
+            // namespace.
+            if (end && !closes_namespace(code_, braces_, *end)) {
                 const size_t after = next_code(*end + 1);
                 if (after != std::string::npos && (code_[after] == ',' || code_[after] == ')' || code_[after] == '{'))
                     continue;
             }
             const size_t start = head_start(code_, braces_, open);
-            const Head h = classify(code_.substr(start, open - start), true);
+            const Head h = classify(code_.substr(start, open - start), true, true);
             const size_t first = place_start(code_, start, open);
             walked_[open] = h.kind;
             switch (h.kind) {
@@ -887,7 +925,7 @@ private:
             if (ctx == declaring_.end() || ends_block(at)) continue;
             const size_t start = head_start(code_, braces_, at);
             if (constant_starts_.count(start)) continue;
-            const Head h = classify(code_.substr(start, at - start), false);
+            const Head h = classify(code_.substr(start, at - start), false, true);
             if (h.kind != HeadKind::Constant) continue;
             constant_starts_.insert(start);
             out_.push_back({at, place(PlaceKind::Constant, member_name(ctx->second, h.name),

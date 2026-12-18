@@ -33,6 +33,9 @@ struct Tables {
     std::vector<std::string> rule_texts;
     std::vector<so::OwnerRule> rules;
     std::vector<so::KnownCopy> copies;
+    // Rows at a revision before rows named their owner places list owner
+    // lines instead; a hit takes one the way it takes a known copy.
+    std::vector<so::OldOwnerLine> old_owner_lines;
 };
 
 // The rules files at `rev`, each named from the rules folder down.
@@ -49,7 +52,8 @@ Tables read_tables(Repo& repo, const std::string& rev) {
     for (const std::string& name : rule_file_names(repo, rev)) {
         const std::string path = rules_parent() + name;
         std::string text = repo.files().text(rev, path);
-        for (so::OwnerRule& r : so::parse_rules_file(name, text)) t.rules.push_back(std::move(r));
+        for (so::OwnerRule& r : so::parse_rules_file(name, text, &t.old_owner_lines))
+            t.rules.push_back(std::move(r));
         t.rule_files.push_back(path);
         t.rule_texts.push_back(std::move(text));
     }
@@ -80,6 +84,8 @@ public:
             ++k.base_[{"row", r.question, "", ""}];
             for (const so::OwnerName& n : r.owner_names) ++k.base_[{"owner", r.question, n.file, n.name}];
         }
+        for (const so::OldOwnerLine& o : base.old_owner_lines)
+            ++k.base_[{"owner line", o.question, o.file, hydra::trim(o.line_text)}];
         for (const so::KnownCopy& c : base.copies)
             ++k.base_[{"copy", c.question, c.file, hydra::trim(c.line_text)}];
         return k;
@@ -134,6 +140,9 @@ std::string row_why(const std::string& rules_file, const std::string& owner) {
 std::string owner_name_note(const std::string& name, const std::string& why) {
     return "this range names " + name + " as an owner place: \"" + why + "\"; check that reason";
 }
+std::string old_owner_line_note(const std::string& why) {
+    return "this range lists it as an owner line: \"" + why + "\"; check that reason";
+}
 const char* const kAddedEntrySuffix = "; this range added that entry";
 const char* const kSecondCopyNote = "a second copy of a listed line; each entry covers one line";
 
@@ -182,9 +191,19 @@ std::unique_ptr<RowRun> compute(Context& ctx) {
         for (const so::OwnerName& n : r.owner_names)
             name_added.back().push_back(added.next("owner", r.question, n.file, n.name));
     }
-    const std::vector<so::ListedLine> listed = so::listed_lines(tip.copies);
+    // Old owner lines first, as the old rows' scan listed them, so one is
+    // taken before a known copy with the same text.
+    std::vector<so::ListedLine> listed;
     std::vector<bool> listed_added;
-    std::vector<std::string> listed_note;  // the copy's fix
+    std::vector<std::string> listed_note;  // the old owner line's why, or the copy's fix
+    for (const so::OldOwnerLine& o : tip.old_owner_lines) {
+        listed.push_back(
+            {o.question, o.file, hydra::trim(o.line_text), "owner line no longer matches (update it)", ""});
+        listed_added.push_back(added.next("owner line", o.question, o.file, hydra::trim(o.line_text)));
+        listed_note.push_back(o.why);
+    }
+    const size_t old_owner_count = listed.size();
+    for (const so::ListedLine& l : so::listed_lines(tip.copies)) listed.push_back(l);
     for (const so::KnownCopy& c : tip.copies) {
         listed_added.push_back(added.next("copy", c.question, c.file, hydra::trim(c.line_text)));
         listed_note.push_back(c.removed_by);
@@ -212,6 +231,11 @@ std::unique_ptr<RowRun> compute(Context& ctx) {
                 if (!name_added[h.rule_index][*h.owner_name]) return;
                 const so::OwnerName& n = r.owner_names[*h.owner_name];
                 note = owner_name_note(n.name, n.why);
+            } else if (h.take == so::Take::taken && *h.listed_index < old_owner_count) {
+                // An old owner line passes unless this range wrote it.
+                const size_t i = *h.listed_index;
+                if (!listed_added[i]) return;
+                note = old_owner_line_note(listed_note[i]);
             } else if (h.take == so::Take::taken) {
                 const size_t i = *h.listed_index;
                 note = known_copy_note(listed_note[i]) + (listed_added[i] ? kAddedEntrySuffix : "");

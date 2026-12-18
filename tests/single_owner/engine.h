@@ -40,14 +40,29 @@ struct RuleTables {
     std::vector<KnownClone> clones;
 };
 
+// One "owner_lines" entry of a row in the form rules took before rows named
+// their owner places: a line, by its text, in an owner file that may answer
+// the row. Rules at an older revision still hold them; the scan of the tree
+// never reads them.
+struct OldOwnerLine {
+    std::string question;
+    std::string file;       // repo-relative, forward slashes
+    std::string line_text;  // as the row wrote it
+    std::string why;
+};
+
 // One row of a rules file. `index` is 0-based and names the row only when it
 // has no question to name it by. Throws std::runtime_error naming the rules
-// file and the row on a missing, unknown or mistyped field.
-OwnerRule parse_rule(const nlohmann::json& row, const std::string& rules_file, size_t index);
+// file and the row on a missing, unknown or mistyped field. A row that still
+// holds "owner_lines" throws too, unless `old_lines` is given: then its
+// entries go there, for a reader of rules at an older revision.
+OwnerRule parse_rule(const nlohmann::json& row, const std::string& rules_file, size_t index,
+                     std::vector<OldOwnerLine>* old_lines = nullptr);
 
 // Every row of one rules file, given its text; `name` is the name the scan
-// reports it by (select_rule_files).
-std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text);
+// reports it by (select_rule_files). `old_lines` as for parse_rule.
+std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text,
+                                        std::vector<OldOwnerLine>* old_lines = nullptr);
 
 // The known copies and known clones of baseline.json, given its text. The
 // result's `rules` is empty.

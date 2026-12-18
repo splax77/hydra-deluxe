@@ -489,6 +489,54 @@ TEST_CASE("precheck declarations: named_places still finds no place on a declare
     CHECK(declaration_named_at(declarations(view), "Box::outside", line) != nullptr);
 }
 
+TEST_CASE("precheck named places: an operator overload is a place, named as written") {
+    const std::string text =
+        "struct Opts {\n"                                                 // 1
+        "    int pro = 0;\n"                                              // 2
+        "    friend bool operator==(const Opts& a, const Opts& b) {\n"    // 3
+        "        return a.pro == b.pro;\n"                                // 4
+        "    }\n"                                                         // 5
+        "    int operator()(int x) const {\n"                             // 6
+        "        return x + pro;\n"                                       // 7
+        "    }\n"                                                         // 8
+        "    explicit operator bool() const {\n"                          // 9
+        "        return pro != 0;\n"                                      // 10
+        "    }\n"                                                         // 11
+        "    bool operator<(const Opts& o) const;\n"                      // 12
+        "};\n";
+    const View view = make_view(text, codelex::Lang::Cpp);
+    const std::vector<NamedPlace> places = named_places(view);
+    const NamedPlace* eq = place_named_at(places, "Opts::operator==", 4);
+    REQUIRE(eq != nullptr);
+    CHECK(eq->kind == PlaceKind::Function);
+    CHECK(eq->line == 3);
+    CHECK(eq->last_line == 5);
+    CHECK(place_named_at(places, "Opts::operator()", 7) != nullptr);
+    CHECK(place_named_at(places, "Opts::operator bool", 10) != nullptr);
+    // Declared, not defined: a declaration under the same kind of name.
+    CHECK(declaration_named_at(declarations(view), "Opts::operator<", 12) != nullptr);
+}
+
+TEST_CASE("precheck named places: a braced line after a namespace's close leaves the namespace's places") {
+    const std::string text =
+        "namespace made_up {\n"                       // 1
+        "int compute(int x) {\n"                      // 2
+        "    return x + 1;\n"                         // 3
+        "}\n"                                         // 4
+        "}\n"                                         // 5
+        "{\"color\", true}, {\"size\", true},\n"      // 6
+        "static const char* kWord = \"color\";\n";    // 7
+    const std::vector<NamedPlace> places = named_places(make_view(text, codelex::Lang::Cpp));
+    const NamedPlace* fn = place_named_at(places, "compute", 3);
+    REQUIRE(fn != nullptr);
+    CHECK(fn->line == 2);
+    CHECK(fn->last_line == 4);
+    // The constant's head starts after the namespace, never inside it.
+    const NamedPlace* word = place_named_at(places, "kWord", 7);
+    REQUIRE(word != nullptr);
+    CHECK(word->line == 6);
+}
+
 TEST_CASE("precheck named places: definitions() still lists only free functions and named lambdas") {
     // named_places finds members, constants and test cases too; definitions()
     // reads none of them.

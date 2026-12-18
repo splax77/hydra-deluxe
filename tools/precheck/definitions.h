@@ -65,15 +65,20 @@ struct Head {
 
 // What the text before a "{" (head true) or a ";" (head false) declares.
 // The one reader of that question in tools/precheck/; changed_names builds
-// on it.
-Head classify(const std::string& text, bool head);
+// on it. With `operators`, an operator overload is a Function named as
+// written ("operator==", "operator()", "operator bool"); without it, as
+// changed_names reads heads, it is Other.
+Head classify(const std::string& text, bool head, bool operators = false);
+
+// Does the "}" at `close` end a namespace (or extern "C") block?
+bool closes_namespace(const std::string& code, const Braces& braces, size_t close);
 
 // Where the head of the "{" or ";" at `at` starts in `code`: just after the
 // last ";", "{" or "}" before it. A braced group the declaration itself
 // holds (a "b_{2}" initialiser, a "= {}" default argument, a table's
 // "= {...}") is read through: a "}" followed by nothing, a "," or a ")"
-// before `at` does not end the head. classify reads the text from here to
-// `at`.
+// before `at` does not end the head, unless it closes a namespace, which no
+// declaration holds. classify reads the text from here to `at`.
 size_t head_start(const std::string& code, const Braces& braces, size_t at);
 
 // Is this name a doctest macro that opens a test case? The one list of
@@ -84,8 +89,9 @@ bool is_test_case_macro(const std::string& name);
 // line of its head (template and attribute lines included, preprocessor
 // lines and access labels not) to the line of its closing "}" or ";".
 //  - Function: a function defined at namespace level or in a class body,
-//    found by classify. A member is named Class::name (each enclosing class,
-//    then any qualifiers written before the name).
+//    found by classify with operators. A member is named Class::name (each
+//    enclosing class, then any qualifiers written before the name), so an
+//    overload in a class body is Class::operator==.
 //  - Lambda: a named lambda, found and named as definitions() finds it,
 //    anywhere in the file.
 //  - Constant: a constant or table classify reads at namespace level or in
