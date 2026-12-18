@@ -343,7 +343,7 @@ void Coach::request(std::shared_ptr<const ScoreGraph> graph, const SearchSetting
             job_->cancel();
             ++superseded_;
         }
-        retired_.push_back(std::move(job_));
+        retired_.park(std::move(job_));
     }
     retire_candidates();
     candidate_ticks_.reset();
@@ -369,7 +369,7 @@ void Coach::retire_candidates() {
         candidate_job_->cancel();
         ++candidates_superseded_;
     }
-    retired_candidates_.push_back(std::move(candidate_job_));
+    retired_candidates_.park(std::move(candidate_job_));
 }
 
 void Coach::start_candidates() {
@@ -381,8 +381,8 @@ void Coach::start_candidates() {
 }
 
 void Coach::poll() {
-    ui::drop_finished_jobs(retired_);
-    ui::drop_finished_jobs(retired_candidates_);
+    retired_.sweep();
+    retired_candidates_.sweep();
     start_candidates();
 }
 
@@ -436,11 +436,11 @@ std::string Coach::error_detail() const {
 void Coach::clear() {
     if (job_) {
         job_->cancel();
-        retired_.push_back(std::move(job_));
+        retired_.park(std::move(job_));
     }
     if (candidate_job_) {
         candidate_job_->cancel();
-        retired_candidates_.push_back(std::move(candidate_job_));
+        retired_candidates_.park(std::move(candidate_job_));
     }
     candidate_ticks_.reset();
     candidates_started_ = false;
@@ -459,7 +459,7 @@ void DecisionList::show(std::shared_ptr<const ScoreGraph> graph, const SearchSet
     settings_ = settings;
     selected_.reset();
     ends_.clear();
-    if (ends_job_) retired_ends_.push_back(std::move(ends_job_));
+    if (ends_job_) retired_ends_.park(std::move(ends_job_));
     error_.clear();
     candidates_.clear();
     candidate_ends_.clear();
@@ -534,8 +534,8 @@ std::string DecisionList::error_detail() const {
 
 void DecisionList::poll(PbState& state) {
     coach_.poll();
-    ui::drop_finished_jobs(retired_ends_);
-    ui::drop_finished_jobs(retired_clicks_);
+    retired_ends_.sweep();
+    retired_clicks_.sweep();
     refresh_list();
     refresh_candidates();
     if (ends_job_ && ends_job_->finished()) {
@@ -591,8 +591,8 @@ void DecisionList::clear() {
     error_.clear();
     selected_.reset();
     ends_.clear();
-    if (ends_job_) retired_ends_.push_back(std::move(ends_job_));
-    if (click_job_) retired_clicks_.push_back(std::move(click_job_));
+    if (ends_job_) retired_ends_.park(std::move(ends_job_));
+    if (click_job_) retired_clicks_.park(std::move(click_job_));
     message_.clear();
     detail_.clear();
 }
@@ -604,7 +604,7 @@ bool DecisionList::take_player_changed() {
 }
 
 void DecisionList::start_edit(std::function<ClickResult()> fn, uint64_t generation) {
-    if (click_job_) retired_clicks_.push_back(std::move(click_job_));
+    if (click_job_) retired_clicks_.park(std::move(click_job_));
     message_.clear();
     detail_.clear();
     click_generation_ = generation;
@@ -662,7 +662,7 @@ void DecisionList::finish(PbState& state) {
 void DecisionList::select(size_t row) {
     selected_ = row;
     ends_.clear();
-    if (ends_job_) retired_ends_.push_back(std::move(ends_job_));
+    if (ends_job_) retired_ends_.park(std::move(ends_job_));
     if (row >= shown_windows_.size() || !graph_) return;
     const std::vector<PinnedWindow> before(shown_windows_.begin(),
                                            shown_windows_.begin() + static_cast<std::ptrdiff_t>(row));

@@ -218,13 +218,13 @@ void PbState::start_open(std::string requested, const app::Settings& settings, O
     preview_volume_ = settings.preview_volume;
     if (job_) {
         job_->cancel();
-        retired_.push_back(std::move(job_));
+        retired_.park(std::move(job_));
     }
     job_ = std::make_unique<OpenJob>(std::move(load));
 }
 
 void PbState::poll() {
-    ui::drop_finished_jobs(retired_);
+    retired_.sweep();
     decisions_.poll(*this);
     if (!job_ || !job_->finished()) return;
     if (job_->ok()) {
