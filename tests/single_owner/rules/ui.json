@@ -131,7 +131,7 @@
           "why": "the owner (D94)"
         }
       ],
-      "note": "The Preview's line for a chart file that changed after it was analyzed. It is typed once, in preview_tab.cpp; the User Guide quotes it. The owner line pins D94's words."
+      "note": "The Preview's line for a chart file that changed after it was analyzed. It is typed once, in preview_tab.cpp; the User Guide quotes it. The owner name is the place that holds D94's words."
     },
     {
       "question": "Is the typed search narrowing the library?",

@@ -1798,7 +1798,7 @@
         "tools",
         "tests"
       ],
-      "note": "A running combo stepped by a whole chord's note count. The scorer steps one note at a time (combo += 1), so it has no owner line."
+      "note": "A running combo stepped by a whole chord's note count. The scorer steps one note at a time (combo += 1), so it has no owner name."
     },
     {
       "question": "What is the combo before a chord?",
@@ -2316,7 +2316,7 @@
       "scope": [
         "tests"
       ],
-      "note": "The owner lives in src, so no line under tests/ is an owner line."
+      "note": "The owner lives in src, so no place under tests/ is an owner name."
     },
     {
       "question": "What multiplier does each note in a chord score at? (tests)",
