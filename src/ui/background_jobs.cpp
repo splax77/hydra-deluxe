@@ -105,19 +105,21 @@ bool BackgroundJobs::store_open_ok() const { return store_open_job_ && store_ope
 std::optional<StoreOpenResult> BackgroundJobs::take_store_open() {
     if (!finished(JobKind::StoreOpen)) return std::nullopt;
     const std::unique_ptr<StoreOpenJob> job = std::move(store_open_job_);
-    StoreOpenResult r;
+    // Built in place: the result holds the store, so it moves and never copies.
+    std::optional<StoreOpenResult> out(std::in_place);
+    StoreOpenResult& r = *out;
     r.ok = job->ok();
     r.mode = job->mode();
     if (!r.ok) {
         r.failure = job->failure();
-        return r;
+        return out;
     }
     r.store = job->take_store();
     r.library = job->take_library();
     r.startup_notice = job->startup_notice();
     r.rescan_needed = job->rescan_needed();
     r.library_problem = job->library_problem();
-    return r;
+    return out;
 }
 
 // ---- the click's analysis --------------------------------------------------
@@ -141,7 +143,8 @@ float BackgroundJobs::view_progress() const { return view_job_ ? view_job_->prog
 std::optional<ViewResult> BackgroundJobs::take_view() {
     if (!finished(JobKind::View)) return std::nullopt;
     const std::unique_ptr<ViewJob> job = std::move(view_job_);
-    ViewResult r;
+    std::optional<ViewResult> out(std::in_place);
+    ViewResult& r = *out;
     r.found = job->take_outcome();
     r.song_md5 = job->song().md5;
     r.generation = job->generation();
@@ -151,7 +154,7 @@ std::optional<ViewResult> BackgroundJobs::take_view() {
     r.error = job->error();
     r.analysis_off = job->analysis_off();
     r.reading = job->settings().reading();
-    return r;
+    return out;
 }
 
 // ---- the scan --------------------------------------------------------------
