@@ -64,7 +64,7 @@ TEST_CASE("batch text: the confirm lists the settings a batch runs with") {
     s.view_difficulty = "Hard";  // 2x Bass (still on) applies at Hard too (D20)
     s.view_prodrums = false;
     s.sp_cap = 1;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.depth_value = 2000;
     s.mslimit_enabled = false;
     d = batch_settings_summary(s);
@@ -72,14 +72,6 @@ TEST_CASE("batch text: the confirm lists the settings a batch runs with") {
     CHECK(d.sp_cap == "1 bar (a what-if)");
     CHECK(d.score_range == "2,000 points");
     CHECK(d.path_limit == "off");
-
-    // A depth_mode set in memory to anything but 1 searches by scores, so it
-    // reads scores (Settings::search_depth_mode). The file never holds one:
-    // load_file lands a stray number on 0 or 1.
-    s.depth_mode = 2;
-    s.depth_value = 4;
-    d = batch_settings_summary(s);
-    CHECK(d.score_range == "4 scores");
 }
 
 TEST_CASE("settings button: lists only the settings that differ from the defaults") {
@@ -124,11 +116,11 @@ TEST_CASE("settings button: lists only the settings that differ from the default
     {
         Settings t;
         t.depth_value = 100;
-        t.depth_mode = 1;
+        t.depth_mode = hydra::DepthMode::Points;
         CHECK(settings_changes_summary(t) == "Score range 100 points");
         t.depth_value = 4;  // the unit alone differs
         CHECK(settings_changes_summary(t) == "Score range 4 points");
-        t.depth_mode = 0;
+        t.depth_mode = hydra::DepthMode::Scores;
         t.depth_value = 2000;  // the number alone differs
         CHECK(settings_changes_summary(t) == "Score range 2,000 scores");
     }

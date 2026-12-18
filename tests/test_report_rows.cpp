@@ -52,7 +52,7 @@ using report_samples::every_row;
 Settings fixture_settings(int cap, FillDeadlineRule fill_rule = FillDeadlineRule::Ch11) {
     Settings s;
     s.sp_cap = cap;
-    s.depth_mode = 0;
+    s.depth_mode = hydra::DepthMode::Scores;
     s.depth_value = 10;
     s.mslimit_enabled = false;
     s.fill_rule = fill_rule;

@@ -4,6 +4,7 @@
 // SP cap mid-run would hide the result it had just made.
 
 #include "app/config.h"     // Settings::clamp, the one range each box asks
+#include "app/depth_mode_int.h"  // the combo's index for the score range's mode
 #include "app/report.h"     // timing_step_text
 #include "core/game_rules.h"
 #include "core/model.h"     // has_early_fill
@@ -285,10 +286,10 @@ void render_paths_group(AppState& app, bool locked) {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(px(80));
-    int mode_idx = app.settings.depth_mode;
+    int mode_idx = depth_mode_int(app.settings.depth_mode);
     const char* modes[] = {"scores", "points"};
     if (ImGui::Combo("##depthmode", &mode_idx, modes, 2)) {
-        app.settings.depth_mode = mode_idx;
+        app.settings.depth_mode = depth_mode_from_int(mode_idx);
         app.commit_settings();
     }
     end_disabled_input(locked);

@@ -262,7 +262,8 @@ app::Settings settings_from(const Args& a) {
         else { s.mslimit_enabled = true; s.mslimit_value = setting_flag_number("--ms", *a.ms); }
     }
 
-    if (a.depth_mode) s.depth_mode = *a.depth_mode == "points" ? 1 : 0;
+    if (a.depth_mode)
+        s.depth_mode = *a.depth_mode == "points" ? DepthMode::Points : DepthMode::Scores;
     if (a.depth) s.depth_value = *a.depth;
     if (a.efill) s.early_fill_window_ms = setting_flag_number("--efill", *a.efill);
 
@@ -286,8 +287,8 @@ app::Settings settings_from(const Args& a) {
     // Every number lands in its range the way the app's own settings do
     // (--depth -1 reads as 0, --ms 900 as 500). Settings::clamp owns the ranges.
     for (int Settings::* field : {&Settings::sp_cap, &Settings::mslimit_value,
-                                  &Settings::depth_mode, &Settings::depth_value,
-                                  &Settings::early_fill_window_ms, &Settings::speed_percent})
+                                  &Settings::depth_value, &Settings::early_fill_window_ms,
+                                  &Settings::speed_percent})
         s.*field = Settings::clamp(field, s.*field);
     return s;
 }

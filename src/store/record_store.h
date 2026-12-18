@@ -126,7 +126,8 @@ struct Lens {
     // unknown", so no lookup finds a row that holds it.
     int ms_enabled = 0;
     int ms_value = 0;
-    int depth_mode = 0;  // 0 = scores, 1 = points -- the INI's own ints
+    // The score range's mode as its integer (app/depth_mode_int.h).
+    int depth_mode = 0;
     int depth_value = 0;
     // Which Clone Hero version's fill rule the search ran under
     // (core/fill_rule.h). Part of the key, so a chart's 1.0 and 1.1 results
