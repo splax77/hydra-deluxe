@@ -70,7 +70,7 @@ TEST_CASE("stage tour list: every scanned song is its own row, told apart by its
     for (const LibraryRow& row : model.rows()) {
         // A scanned song has no chart file, so its key is its song id.
         CHECK(row.entry.notespath.empty());
-        CHECK(hydra::ui::row_key(row.entry) == row.entry.md5);
+        CHECK(hydra::ui::row_key(row.entry) == row.entry.md5.text());
         keys.insert(hydra::ui::row_key(row.entry));
     }
     CHECK(keys.size() == model.rows().size());
