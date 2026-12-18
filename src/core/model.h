@@ -895,30 +895,16 @@ struct Activation {
     // window, the end sat a fixed distance from that phrase's note, not from
     // the activation. That note is a Clamped step (clamp_tick()).
 
-    // The chart tick of the SP phrase chord this activation squeezed out:
-    // the phrase its deact edge offered it when the path took the SqOut
-    // branch (core::offered_phrase).
-    // Stamped by the search at copy-out (ADR 0014).
-    // Unset when the activation did not squeeze out.
-    // Nothing re-derives it. Read it through squeezed_out_tick(); set_sqout
-    // is its one writer.
-    std::optional<int64_t> sqout_tick;
-
-    // The squeezed-out chord's tick (sqout_tick above), read-only.
+    // The squeezed-out chord's tick (the private sqout_tick, at the end of
+    // this struct), read-only.
     std::optional<int64_t> squeezed_out_tick() const { return sqout_tick; }
 
     // Each phrase chord collected while active is a step of sp_end_steps,
     // a late-SqIn phrase and a cap-clamped phrase included. A squeezed-out
     // phrase has no step (collected_phrase_ticks()).
 
-    // Every place this window's SP end moved, in order, as the search did it.
-    // The first step is the activation. A squeezed-out phrase has no step. A
-    // tail activation's last end is the end the search tracked. Stamped at
-    // copy-out; empty only on a hand-built activation. Every SP-end fact the
-    // record holds is read from this list (the accessors below). Nothing
-    // re-derives it. Outside Activation it is read by count, by index and by
-    // walk below, and written by set_sp_end_steps.
-    std::vector<SpEndStep> sp_end_steps;
+    // The SP end steps (the private sp_end_steps, at the end of this struct),
+    // read by count, by index and by walk, and written whole.
 
     // How many SP end steps are stored.
     size_t sp_end_step_count() const { return sp_end_steps.size(); }
@@ -1089,6 +1075,29 @@ struct Activation {
     // shows exactly these, and the path codec stores only these, so a stored
     // record shows the same rows as a fresh one.
     std::vector<BackendSqueeze> display_backends() const;
+
+private:
+    // The one other place that writes sqout_tick: tests/doors/activation_door.h.
+    friend struct ActivationTestDoor;
+
+    // The chart tick of the SP phrase chord this activation squeezed out:
+    // the phrase its deact edge offered it when the path took the SqOut
+    // branch (core::offered_phrase).
+    // Stamped by the search at copy-out (ADR 0014).
+    // Unset when the activation did not squeeze out.
+    // Nothing re-derives it. Read it through squeezed_out_tick(); set_sqout
+    // is its one writer outside the test door.
+    std::optional<int64_t> sqout_tick;
+
+    // Every place this window's SP end moved, in order, as the search did it.
+    // The first step is the activation. A squeezed-out phrase has no step. A
+    // tail activation's last end is the end the search tracked. Stamped at
+    // copy-out; empty only on a hand-built activation. Every SP-end fact the
+    // record holds is read from this list (the accessors above). Nothing
+    // re-derives it. Outside Activation it is read through
+    // sp_end_step_count, sp_end_step and sp_end_walk, and written by
+    // set_sp_end_steps.
+    std::vector<SpEndStep> sp_end_steps;
 };
 
 // sp_end_steps and the scales above are stored data only. Everything that
