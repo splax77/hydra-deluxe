@@ -299,8 +299,8 @@ public:
     // The playhead's place in the audio file and where chart time 0 sits in
     // the loaded audio (PreviewTransport::file_ms, audio_offset_ms). Tests
     // read them to check a reload at another speed kept the place.
-    double file_position_ms() const { return transport_.file_ms(); }
-    double audio_offset_ms() const { return transport_.audio_offset_ms(); }
+    audio::AudioFileMs file_position_ms() const { return transport_.file_ms(); }
+    audio::AudioOffsetMs audio_offset_ms() const { return transport_.audio_offset_ms(); }
     // Where the Preview ends: the song's length (PreviewTransport::length_ms;
     // D255, the user's answer 5), or 0 when the song has none and the clock
     // runs free. Play, the clock, jumps, the time box, the scrubber and its

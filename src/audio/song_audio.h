@@ -18,6 +18,7 @@
 #include "app/preview_source.h"
 #include "audio/stem_reader.h"
 #include "audio/stream_mix.h"
+#include "core/audio_time.h"
 #include "parse/song.h"
 
 namespace hydra::audio {
@@ -91,7 +92,7 @@ struct SongMix {
     // app::audio_ms_of_chart_ms takes it. Never negative: a negative offset
     // is padded into the front of `mix` instead, because the playhead cannot
     // seek below 0.
-    double audio_offset_ms = 0.0;
+    AudioOffsetMs audio_offset_ms;
     // Which stems have stopped early while `mix` plays (StreamMix's record),
     // read on any thread; flag i belongs to labels[i]. Never null.
     std::shared_ptr<const StemsStopped> stopped;
@@ -104,10 +105,10 @@ struct SongMix {
 // reader's label beside its stopped-early flag. The Preview's load mixes
 // here. Throws a KindedError of kind AudioDecode when the mix cannot be set
 // up (StreamMix, StretchSource).
-SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ratio);
+SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms, double speed_ratio);
 
 // mix_labelled_stems for readers with no labels (each label is empty).
-SongMix mix_song_stems(std::vector<std::unique_ptr<StemReader>> readers, double offset_ms,
+SongMix mix_song_stems(std::vector<std::unique_ptr<StemReader>> readers, AudioOffsetMs offset_ms,
                        double speed_ratio);
 
 // The labels of the stems that have stopped early so far, in the stems'

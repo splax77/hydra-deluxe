@@ -23,6 +23,7 @@
 #include "audio/song_audio.h"  // OpenedStems, SkippedStem, MappedStem
 #include "audio/stem_reader.h"
 #include "audio/stream_mix.h"
+#include "core/audio_time.h"  // AudioOffsetMs
 #include "core/model.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
@@ -170,7 +171,7 @@ public:
         // song's speed (audio::SongMix::mix).
         std::unique_ptr<audio::MixSource> audio;
         // Where chart time 0 sits in `audio` (audio::SongMix::audio_offset_ms).
-        double audio_offset_ms = 0.0;
+        audio::AudioOffsetMs audio_offset_ms;
         // The song's length (app::song_length_ms, D255), worked out from
         // the chart's metadata and its parsed facts with no audio read. The
         // scene's SP meter closes at it, its beat lines stop at it (D266),
