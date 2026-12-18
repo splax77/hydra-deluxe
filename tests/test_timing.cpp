@@ -21,6 +21,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "doors/song_door.h"
 #include "doors/timing_door.h"
 #include "parse/song.h"
@@ -605,8 +606,8 @@ TEST_CASE("song speed: at 200% a squeeze needs half the ms, and the timing step,
           "and tiers do not move") {
     const hydra::Song song100 = hydra::test::make_late_sqin_song();
     const hydra::Song song200 = hydra::test::make_late_sqin_song(kDoubleSpeed);
-    const hydra::ScoreGraph graph100(song100, 4);
-    const hydra::ScoreGraph graph200(song200, 4);
+    const hydra::ScoreGraph graph100 = hydra::ScoreGraphTestDoor::build(song100, 4);
+    const hydra::ScoreGraph graph200 = hydra::ScoreGraphTestDoor::build(song200, 4);
     const std::vector<hydra::Path> paths100 = hydra::run_search(graph100, hydra::EngineOptions{});
     const std::vector<hydra::Path> paths200 = hydra::run_search(graph200, hydra::EngineOptions{});
     REQUIRE_FALSE(paths100.empty());
