@@ -446,8 +446,13 @@ int run(const std::vector<std::string>& args) {
                             // A chart's flam flags reach only its stored Expert
                             // notes, which Expert and Expert+ both read
                             // (read_drums in parse/stagetour_chart.cpp), so one
-                            // reading counts each flam once. Expert+ is that
-                            // reading because it drops no kick.
+                            // reading counts each flam once. Expert+ is the one
+                            // that counts a flam chord's kick: Expert drops a
+                            // kick the chart flags Expert+ only, and Expert+
+                            // drops one flagged not-on-Expert+, a flag no
+                            // shipped chart uses (docs/stage-tour/README.md,
+                            // section 2). Which chords are flams does not
+                            // depend on the kick (has_one_lane in the reader).
                             if (flams && pro && d == hydra::Difficulty::ExpertPlus) {
                                 count_flam_notes(read, tally.notes);
                                 has_flam = has_flam || !read.flam_chords.empty();
