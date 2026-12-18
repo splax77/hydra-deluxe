@@ -105,6 +105,13 @@ struct CapQuery {
     bool operator!=(const CapQuery& other) const { return !(*this == other); }
 };
 
+// The store's one encode of the fill version for the profiles table's
+// legacy_fills column, and its one decode. The decode reads any integer the
+// encode never writes as neither rule, so its caller decides what such a row
+// is.
+int fill_rule_column(FillDeadlineRule rule);
+std::optional<FillDeadlineRule> fill_rule_of_column(int value);
+
 // The rest of the settings a run happened under: the ms limit, the score
 // range, the fill rule, the early-fill window, the song speed and Safe paths.
 // Two runs of
@@ -121,10 +128,12 @@ struct Lens {
     int ms_value = 0;
     int depth_mode = 0;  // 0 = scores, 1 = points -- the INI's own ints
     int depth_value = 0;
-    // 1 = fills spawn by Clone Hero 1.0's deadline, 0 = by 1.1's, the normal
-    // rule (FillDeadlineRule, core/song.h). Part of the key, so a chart's 1.0
-    // and 1.1 results sit side by side; docs/adr/0010's notes say why.
-    int legacy_fills = 0;
+    // Which Clone Hero version's fill rule the search ran under
+    // (core/fill_rule.h). Part of the key, so a chart's 1.0 and 1.1 results
+    // sit side by side; docs/adr/0010's notes say why. The profiles table
+    // holds it as an integer: fill_rule_column and fill_rule_of_column, above,
+    // are its one encode and one decode.
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window the search ran under, in whole ms
     // (HydraRecord::early_fill_window_ms). Part of the key, so a chart's
     // results at two windows sit side by side. A row saved before the store
@@ -146,7 +155,7 @@ struct Lens {
     // `efill_window_ms` is the early-fill setting, `speed_percent` the song
     // speed setting and `safe_paths` the Safe paths setting.
     static Lens from(std::optional<int> ms, int depth_mode, int depth_value,
-                     bool legacy_fills = false,
+                     FillDeadlineRule fill_rule = FillDeadlineRule::Ch11,
                      int efill_window_ms = static_cast<int>(kDefaultEarlyFillWindowMs),
                      int speed_percent = kNormalSpeedPercent, bool safe_paths = false) {
         Lens lens;
@@ -154,7 +163,7 @@ struct Lens {
         lens.ms_value = ms ? *ms : 0;
         lens.depth_mode = depth_mode;
         lens.depth_value = depth_value;
-        lens.legacy_fills = legacy_fills ? 1 : 0;
+        lens.fill_rule = fill_rule;
         lens.efill_window_ms = efill_window_ms;
         lens.speed_percent = speed_percent;
         lens.safe_paths = safe_paths ? 1 : 0;
@@ -165,7 +174,7 @@ struct Lens {
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
                depth_mode == other.depth_mode && depth_value == other.depth_value &&
-               legacy_fills == other.legacy_fills && efill_window_ms == other.efill_window_ms &&
+               fill_rule == other.fill_rule && efill_window_ms == other.efill_window_ms &&
                speed_percent == other.speed_percent && safe_paths == other.safe_paths;
     }
     bool operator!=(const Lens& other) const { return !(*this == other); }

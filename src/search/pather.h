@@ -38,11 +38,10 @@ struct SearchSettings {
     bool safe_paths = false;
     // The SP meter ceiling in bars (4 = Clone Hero's rule).
     int sp_cap = kCloneHeroSpCap;
-    // Which game version's fill deadline the search scores by. The same flag,
-    // under the same name, as Settings::legacy_fills and
-    // store::Lens::legacy_fills (docs/adr/0010); fill_rule_for in
-    // search/graph.h reads it as a FillDeadlineRule.
-    bool legacy_fills = false;
+    // Which game version's fill deadline the search scores by. The same value,
+    // under the same name, as Settings::fill_rule and store::Lens::fill_rule
+    // (docs/adr/0010).
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window, in ms, on both sides of a fill's deadline (the
     // early-fill rule in core/model.h). search_graph puts it on the graph,
     // which carries it to every engine run.
