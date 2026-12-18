@@ -6,10 +6,10 @@
 #include <string>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/fill_rule.h"       // FillDeadlineRule
 #include "core/model.h"           // color_str, dynamic_str
 #include "core/squeeze_rating.h"  // steady_spans
 #include "core/timing.h"  // SongTiming
-#include "search/graph.h"  // fill_rule_for
 #include "store/record_store.h"  // record_of, RecordRow::best_path_text
 
 namespace hydra {
@@ -96,7 +96,7 @@ std::vector<ReplayWindow> windows_from_json(const nlohmann::json& path) {
 WindowScore score_windows(const Song& song, const SearchSettings& settings,
                           const std::vector<ReplayWindow>& windows) {
     WindowScore out;
-    const FillDeadlineRule rule = fill_rule_for(settings.legacy_fills);
+    const FillDeadlineRule rule = settings.fill_rule;
     if (passed_fill_note_pays_plain(rule)) {
         out.found = search_target(song, settings, pinned_windows(song, windows));
         if (out.found.paths.empty()) return out;
