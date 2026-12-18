@@ -192,9 +192,9 @@ std::string no_result_line(int64_t count, const GameRules& game) {
            " no result under these settings";
 }
 
-// Whether the store holds a record under any profile. The one place report.cpp
-// reads StoreReads::record_count().
-bool holds_results(store::StoreReads& store) { return store.record_count() > 0; }
+// Whether the store holds a record under any profile
+// (StoreReads::holds_any_record).
+bool holds_results(store::StoreReads& store) { return store.holds_any_record(); }
 
 // lacks_chart_library's rule, for generate_report, which has already asked
 // holds_results and passes its answer on.

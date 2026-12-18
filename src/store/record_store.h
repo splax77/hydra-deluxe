@@ -639,9 +639,15 @@ public:
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) = 0;
     virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) = 0;
+    // Whether the store holds any record, the one thing code outside the
+    // store asks of record_count (app::holds_results).
+    bool holds_any_record() { return record_count() > 0; }
     virtual int64_t record_count() = 0;
     virtual int64_t chart_library_count() = 0;
     virtual ChartIndex chart_index() = 0;
+
+    // Tests read the raw count through this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
 
 protected:
     StoreReads() = default;
@@ -749,8 +755,37 @@ private:
     static void end_hold(StoreReader& reader);
 };
 
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct BatchPlan;
+struct BatchRun;
+enum class BatchItems;
+struct BatchCallbacks;
+// The one function that saves a scan as the library and the one that opens
+// and commits save groups, defined in app/analysis.cpp. They are declared
+// here so RecordStore can name them as its friends.
+std::optional<std::string> save_scan_as_library(store::RecordStore&,
+                                                const std::vector<store::ChartLibraryEntry>& items);
+void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 class RecordStore : public StoreReads {
 public:
+    // The library's rebuild is save_scan_as_library's, and the save groups
+    // are run_batch's.
+    friend std::optional<std::string> app::save_scan_as_library(
+        RecordStore& store, const std::vector<ChartLibraryEntry>& items);
+    friend void app::run_batch(const app::BatchPlan& plan, const app::BatchRun& run,
+                               RecordStore& store, int worker_count, app::BatchItems from,
+                               const app::BatchCallbacks& callbacks);
+    // Tests reach the rebuild and the save groups through this door
+    // (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
+
     // dbpath may be ":memory:" for an ephemeral store (used by tests).
     // old_files: what to do with a file too old to convert (OldFilePolicy,
     // store/library_file.h). rules_fingerprint: core::RulesStamp::of() the
