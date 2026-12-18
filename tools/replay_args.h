@@ -6,19 +6,21 @@
 
 #include <string>
 
-#include "app/config.h"  // kLegacyFillsFlag
+#include "app/config.h"       // kLegacyFillsFlag
+#include "core/fill_rule.h"  // FillDeadlineRule
 
 namespace hydra {
 
-// Sets `pretty` for --pretty and `legacy_fills` for app::kLegacyFillsFlag.
-// True when `arg` was one of the two, so the caller reads the next argument.
-inline bool take_shared_switch(const std::string& arg, bool& pretty, bool& legacy_fills) {
+// Sets `pretty` for --pretty, and `fill_rule` to Clone Hero 1.0's for
+// app::kLegacyFillsFlag. True when `arg` was one of the two, so the caller
+// reads the next argument.
+inline bool take_shared_switch(const std::string& arg, bool& pretty, FillDeadlineRule& fill_rule) {
     if (arg == "--pretty") {
         pretty = true;
         return true;
     }
     if (arg == app::kLegacyFillsFlag) {
-        legacy_fills = true;
+        fill_rule = FillDeadlineRule::Ch10;
         return true;
     }
     return false;

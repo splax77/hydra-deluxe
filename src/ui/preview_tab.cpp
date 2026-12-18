@@ -125,7 +125,7 @@ void render_preview_panel(AppState& app, const Path* selected_path) {
     // until the swap closes the Preview (AppState::begin_mode_switch). One
     // that plays keeps playing, its sound kept on as on any frame.
     if (!app.mode_switch_pending()) {
-        pc->open(*app.selected, app.settings.reading(), fill_rule_for(app.settings.legacy_fills),
+        pc->open(*app.selected, app.settings.reading(), app.settings.fill_rule,
                  selected_path, ui.overlay_key, sp_cap, app.settings.rules,
                  app.view_holds_space());
         pc->poll();
