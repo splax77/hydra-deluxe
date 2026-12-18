@@ -1901,9 +1901,9 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
 
 // A chart with no audio at all (a corpus chart folder: notes.mid and song.ini,
 // no audio file beside them) still previews with no sound, and the Preview
-// keeps the reason as the whole song's sound failure rather than playing
-// silent with nothing said. Nothing is a fatal error or a device warning.
-TEST_CASE("a chart with no audio names the whole song's sound as missing, with no fatal error") {
+// says so (no_chart_audio) rather than playing silent with nothing said.
+// Nothing failed to read, and nothing is a fatal error or a device warning.
+TEST_CASE("a chart with no audio is flagged as having none, with no fatal error") {
     const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
     const std::string chart = corpus::chart_named("Allister - Overrated");
     REQUIRE_FALSE(chart.empty());
@@ -1917,10 +1917,11 @@ TEST_CASE("a chart with no audio names the whole song's sound as missing, with n
     REQUIRE_FALSE(pc.has_error());
     CHECK_FALSE(pc.has_audio());
     CHECK_FALSE(pc.scene().notes.empty());
-    CHECK(pc.song_audio_error() == hydra::app::kNoChartAudio);
+    CHECK(pc.no_chart_audio());
+    CHECK(pc.song_audio_error().empty());
     CHECK(pc.skipped_stems().empty());
     CHECK_FALSE(pc.has_audio_warning());
 
     pc.close();
-    CHECK(pc.song_audio_error().empty());
+    CHECK_FALSE(pc.no_chart_audio());
 }

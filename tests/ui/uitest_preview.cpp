@@ -24,7 +24,6 @@
 #include "app/display_format.h"  // clock_str
 #include "app/preview_source.h"  // chart_ms_of_audio_ms
 #include "app/preview_view.h"
-#include "app/user_messages.h"  // kNoChartAudio: the no-audio test's reason
 #include "audio/device.h"  // PreviewAudioDevice, set_start_fails
 #include "core/model.h"  // kNormalSpeedPercent
 #include "core/stars.h"   // path_stars
@@ -2214,9 +2213,9 @@ void test_preview_healthy_sound(ImGuiTestContext* ctx) {
 
 // A chart with no audio at all (a scratch copy of a corpus chart folder: its
 // notes.mid and song.ini, nothing beside them) never previews silent with
-// nothing said: the whole song's sound line shows under a highway that still
-// draws, the reason is the load's own, and no Preview error or device line
-// shows.
+// nothing said: the no-audio line shows under a highway that still draws (not
+// the unread-audio line, since nothing failed to read), and no Preview error
+// or device line shows.
 void test_preview_no_audio(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -2236,8 +2235,10 @@ void test_preview_no_audio(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_STR_EQ_NO_RET(pc->error().c_str(), "");
     IM_CHECK_NO_RET(!pc->has_audio());
-    IM_CHECK_STR_EQ_NO_RET(pc->song_audio_error().c_str(), hydra::app::kNoChartAudio);
-    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    IM_CHECK_NO_RET(pc->no_chart_audio());
+    IM_CHECK_STR_EQ_NO_RET(pc->song_audio_error().c_str(), "");
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kNoChartAudioLine));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
     IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kAudioMutedLine));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(ctx->ItemExists("**/##highway_image"));

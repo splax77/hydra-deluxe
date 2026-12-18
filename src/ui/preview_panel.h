@@ -34,8 +34,9 @@ inline constexpr const char* kAudioMutedLine =
 // sound failed: one for each track the song plays without
 // (PreviewController::skipped_stems), one for each track that stopped early
 // (stopped_stem_labels), and one when the whole song is silent: a Stage Tour
-// sound bank that could not be read, or no audio found for the song
-// (song_audio_error, whose reason the line shows on hover). The first two name the track:
+// sound bank that could not be read (song_audio_error, whose reason the line
+// shows on hover), or no audio found for the song (no_chart_audio, which
+// needs no reason beyond its own line). The first two name the track:
 // track_line puts its label where "%s" stands. They live here so a test
 // reads the real sentences.
 inline constexpr const char* kTrackSkippedLine =
@@ -44,6 +45,8 @@ inline constexpr const char* kTrackStoppedLine =
     "The \"%s\" audio track is damaged and stopped early. The rest of the song keeps playing.";
 inline constexpr const char* kSongAudioUnreadLine =
     "Hydra couldn't read this song's audio, so the preview is silent.";
+inline constexpr const char* kNoChartAudioLine =
+    "Hydra found no audio for this chart, so the preview is silent.";
 
 // `line` (kTrackSkippedLine or kTrackStoppedLine) with the track's `label`
 // in place of its "%s": the text the panel draws.
