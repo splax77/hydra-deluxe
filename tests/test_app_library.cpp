@@ -275,7 +275,7 @@ TEST_CASE("a batch result for an open Ready chart changes its row and keeps the 
     CHECK(row_of(*app, song.md5).best_label() != label_before);
     // The row reads what the store now holds, as a second app's read of it.
     AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
-    second.refresh_library_row(song.md5);
+    second.refresh_library_row(song.md5.text());
     CHECK(row_of(*app, song.md5).best_label() == row_of(second, song.md5).best_label());
     CHECK(app->view_job == nullptr);
     REQUIRE(app->viewed.ready());
@@ -293,7 +293,7 @@ TEST_CASE("refresh_library_row picks up one chart's new result") {
         corpus::charts_with_paths(app->settings.to_analysis_settings(), 3);
     REQUIRE_FALSE(charts.empty());
     const corpus::ChartWithPaths& asked = charts.front();
-    const std::string refreshed = hydra::app::hash_chart_file(asked.chart);
+    const hydra::store::ChartHash refreshed = hydra::app::hash_chart_file(asked.chart);
     const corpus::ChartWithPaths* other = nullptr;
     for (const corpus::ChartWithPaths& c : charts)
         if (hydra::app::hash_chart_file(c.chart) != refreshed) {
@@ -309,7 +309,7 @@ TEST_CASE("refresh_library_row picks up one chart's new result") {
 
     save_engine_result(*app, asked);
     save_engine_result(*app, *other);
-    REQUIRE(app->refresh_library_row(refreshed));
+    REQUIRE(app->refresh_library_row(refreshed.text()));
 
     REQUIRE(app->library_shown_count() == before.size());
     size_t copies = 0;
@@ -391,11 +391,11 @@ const HeldCharts& held_charts() {
         const std::vector<corpus::ChartWithPaths> found = corpus::charts_with_paths(
             Settings{}.to_analysis_settings(), static_cast<size_t>(2 * kHeldCharts));
         std::vector<const corpus::ChartWithPaths*> picked;
-        std::vector<std::string> ids;
+        std::vector<hydra::store::ChartHash> ids;
         std::vector<int64_t> scores;
         for (const corpus::ChartWithPaths& c : found) {
             if (picked.size() == static_cast<size_t>(kHeldCharts)) break;
-            const std::string id = hydra::app::hash_chart_file(c.chart);
+            const hydra::store::ChartHash id = hydra::app::hash_chart_file(c.chart);
             const std::optional<int64_t> score =
                 hydra::store::record_of(id, c.result.record).summary().score;
             if (!score) continue;
@@ -464,7 +464,7 @@ std::optional<int64_t> held_row_score(const AppState& app, int chart) {
 
 // The score the store's own read gives chart `md5` under the app's settings;
 // none when the store holds no Ready, scored result for it.
-std::optional<int64_t> stored_score(AppState& app, const std::string& md5) {
+std::optional<int64_t> stored_score(AppState& app, const hydra::store::ChartHash& md5) {
     const hydra::store::RecordLookup stored = app.store->lookup_one(md5, app.settings.profile());
     if (stored.status != RecordStatus::Ready) return std::nullopt;
     return stored.record.summary().score;
@@ -569,7 +569,7 @@ TEST_CASE("a batch's end sorts once, and the next batch sorts when it ends") {
     // the finished batch stays on its strip. The top chart outscores every
     // other, so a sort would move it.
     save_held_result(app, kTopHeld);
-    REQUIRE(app.refresh_library_row(held_entry(kTopHeld).md5));
+    REQUIRE(app.refresh_library_row(held_entry(kTopHeld).md5.text()));
     REQUIRE(best_path_order(scored_held(app)) != first_end);
     app.tick_library(refresh_frame(2));
     app.tick_library(refresh_frame(3));
@@ -699,7 +699,7 @@ TEST_CASE("a lookup the batch could not make shows the store's problem") {
 
     // The same failure through the window's own row read (read_store).
     app->dismiss_status();
-    CHECK_FALSE(app->refresh_library_row(held_entry(0).md5));
+    CHECK_FALSE(app->refresh_library_row(held_entry(0).md5.text()));
     CHECK(app->status_is_problem);
     CHECK(app->status_message == from_tick);
     CHECK_FALSE(from_tick.empty());
@@ -775,8 +775,8 @@ TEST_CASE("a failed chart whose failure the batch stored shows on its row, and o
     REQUIRE(no_notes.md5 != gone.md5);
     std::filesystem::remove(std::filesystem::u8path(gone.notespath));
     std::unique_ptr<AppState> app = app_with(paths, {no_notes, gone});
-    const std::string kept = no_notes.md5;
-    const std::string not_kept = gone.md5;
+    const hydra::store::ChartHash kept = no_notes.md5;
+    const hydra::store::ChartHash not_kept = gone.md5;
     const RecordStatus not_kept_before = row_of(*app, not_kept).status;
     auto gate = std::make_shared<ChartGate>();
     gate->allowed.store(2);
@@ -786,8 +786,8 @@ TEST_CASE("a failed chart whose failure the batch stored shows on its row, and o
     app->tick_library(0.0);
 
     AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
-    second.refresh_library_row(kept);
-    second.refresh_library_row(not_kept);
+    second.refresh_library_row(kept.text());
+    second.refresh_library_row(not_kept.text());
     CHECK(row_of(second, kept).status != RecordStatus::NotAnalyzed);  // the store kept it
     CHECK(row_of(*app, kept).status == row_of(second, kept).status);
     CHECK(row_of(*app, kept).best_label() == row_of(second, kept).best_label());
@@ -848,7 +848,7 @@ TEST_CASE("one song's stored result keeps its row in place, with no batch runnin
     REQUIRE(at < before.size());
 
     save_engine_result(*app, lower);
-    REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart)));
+    REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart).text()));
     CHECK(shown_notespaths(*app) == before);
     CHECK(app->library_row_at(at).status == RecordStatus::Ready);
     CHECK(app->library_row_at(at).summary.has_scored_best_path());
@@ -862,7 +862,7 @@ TEST_CASE("a settings change's re-read of the summaries sorts a held order at on
     // The top chart's own result: its row reads it in place, below the
     // unscored rows a sort would put after it.
     save_held_result(*app, kTopHeld);
-    REQUIRE(app->refresh_library_row(held_entry(kTopHeld).md5));
+    REQUIRE(app->refresh_library_row(held_entry(kTopHeld).md5.text()));
     REQUIRE(scored_held(*app) == std::vector<int>{kTopHeld});
     REQUIRE(shown_held(*app) == best_path_order({}));
     app->refresh_library_summaries();
@@ -1083,7 +1083,7 @@ namespace {
 // rows on screen and nothing else: the same charts, none of them with a
 // result, and none of the charts in `with_result`.
 void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_result) {
-    std::vector<std::string> on_screen;
+    std::vector<hydra::store::ChartHash> on_screen;
     for (size_t i = 0; i < app.library_shown_count(); ++i) {
         const hydra::ui::LibraryRow& row = app.library_row_at(i);
         CHECK(row.status == RecordStatus::NotAnalyzed);
@@ -1091,7 +1091,7 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
     }
     app.open_batch_confirm();
     REQUIRE(app.batch_confirm_pending);
-    std::vector<std::string> planned;
+    std::vector<hydra::store::ChartHash> planned;
     for (const ChartLibraryEntry& item : app.batch_plan_for(true).todo)
         planned.push_back(item.md5);
     std::sort(on_screen.begin(), on_screen.end());
@@ -1101,7 +1101,7 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
     CHECK(app.batch_scope_charts() < static_cast<int64_t>(app.library.counts().all));
     CHECK(app.batch_scope_with_result() == 0);
     for (const int chart : with_result) {
-        const std::string md5 = library_entry(chart).md5;
+        const hydra::store::ChartHash md5 = library_entry(chart).md5;
         CHECK(std::find(planned.begin(), planned.end(), md5) == planned.end());
     }
     app.close_batch_confirm();
@@ -1990,9 +1990,9 @@ TEST_CASE("a library reload whose reads fail keeps the library and says so") {
     ScratchPaths paths("appstate_reloadfail");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
     const corpus::ChartWithPaths& analyzed = scratch_chart_with_paths();
-    const std::string analyzed_md5 = hydra::app::hash_chart_file(analyzed.chart);
+    const hydra::store::ChartHash analyzed_md5 = hydra::app::hash_chart_file(analyzed.chart);
     save_engine_result(*app, analyzed);
-    REQUIRE(app->refresh_library_row(analyzed_md5));
+    REQUIRE(app->refresh_library_row(analyzed_md5.text()));
     REQUIRE(row_of(*app, analyzed_md5).status == RecordStatus::Ready);
     const std::vector<std::string> before = shown_notespaths(*app);
     hydra::test::exec_on_file(paths.db, "DROP TABLE charts; DROP TABLE records;");
@@ -2017,9 +2017,9 @@ std::unique_ptr<AppState> app_on_seeded_corpus(const ScratchPaths& paths) {
 
 // The first row on screen, other than chart `skip`'s, whose chart the library
 // lists once, so the store's copies of it are that row alone.
-size_t first_single_copy_row(const AppState& app, const std::string& skip) {
+size_t first_single_copy_row(const AppState& app, const hydra::store::ChartHash& skip) {
     for (size_t i = 0; i < app.library_shown_count(); ++i) {
-        const std::string& md5 = app.library_row_at(i).entry.md5;
+        const hydra::store::ChartHash& md5 = app.library_row_at(i).entry.md5;
         if (md5 == skip) continue;
         size_t copies = 0;
         for (size_t j = 0; j < app.library_shown_count(); ++j)
@@ -2064,7 +2064,7 @@ TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     ScratchPaths paths("appstate_readerselectchart");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
     const hydra::ui::LibraryRow& hidden_row = app->library_row_at(first_single_copy_row(*app, ""));
-    const std::string hidden = hidden_row.entry.md5;
+    const hydra::store::ChartHash hidden = hidden_row.entry.md5;
     const std::string hidden_title = hidden_row.title;
     // A search for another chart's title, in quotes, hides it.
     std::string other_title;
@@ -2109,7 +2109,7 @@ TEST_CASE("opening the batch confirm does not wait for a save") {
 TEST_CASE("a settings change re-reads the rows without waiting for a save") {
     ScratchPaths paths("appstate_readersettings");
     std::unique_ptr<AppState> app = app_on_seeded_corpus(paths);
-    const std::string seeded = hydra::app::hash_chart_file(scratch_chart_with_paths().chart);
+    const hydra::store::ChartHash seeded = hydra::app::hash_chart_file(scratch_chart_with_paths().chart);
     const RecordStatus seeded_before = row_of(*app, seeded).status;
     REQUIRE(seeded_before == RecordStatus::Ready);
     app->settings.sp_cap = app->settings.sp_cap + 1;
@@ -2120,7 +2120,7 @@ TEST_CASE("a settings change re-reads the rows without waiting for a save") {
     REQUIRE(row_of(second, seeded).status != seeded_before);  // the change reaches a row
     REQUIRE(app->library_shown_count() == second.library_shown_count());
     for (size_t i = 0; i < app->library_shown_count(); ++i) {
-        const std::string md5 = app->library_row_at(i).entry.md5;
+        const hydra::store::ChartHash md5 = app->library_row_at(i).entry.md5;
         CHECK(row_of(*app, md5).status == row_of(second, md5).status);
         CHECK(row_of(*app, md5).best_label() == row_of(second, md5).best_label());
     }
