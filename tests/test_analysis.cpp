@@ -276,10 +276,11 @@ TEST_CASE("a result saved without the passed-over fill price reads Stale under b
     // a passed-over fill's accent or ghost double under 1.1 (SC-43). The user
     // chose that such results read Stale until re-analysed, 1.0 ones too.
     const std::string before_fill_price = "3.5.0+samepad";
-    for (const bool legacy_fills : {false, true}) {
-        CAPTURE(legacy_fills);
+    for (const hydra::FillDeadlineRule fill_rule :
+         {hydra::FillDeadlineRule::Ch11, hydra::FillDeadlineRule::Ch10}) {
+        CAPTURE(fill_rule);
         Settings settings;
-        settings.legacy_fills = legacy_fills;
+        settings.fill_rule = fill_rule;
         const BatchRun run = settings.batch_run();
         hydra::store::RecordStore store(":memory:");
         store.save_under_build_for_test(
