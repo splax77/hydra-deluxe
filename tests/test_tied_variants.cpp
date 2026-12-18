@@ -397,7 +397,7 @@ TEST_CASE("banked_phrase_in_reach banks exactly what activation_can_squeeze refu
 // itself or skips back past the phrase before it; one off at the song's first
 // chords names a chord that is not before them.
 TEST_CASE("previous_phrases names the last phrase chord before each chord, with its number") {
-    const auto is_phrase = [](const SongTimestamp& ts) { return ts.flag_sp; };
+    const auto is_phrase = [](const SongTimestamp& ts) { return ts.ends_sp_phrase(); };
     int named_at_phrase_chord = 0;
     for (const std::string& path : corpus::chart_paths()) {
         CAPTURE(path);
@@ -424,10 +424,10 @@ TEST_CASE("previous_phrases names the last phrase chord before each chord, with 
             const std::ptrdiff_t j = p.chord - seq.data();
             REQUIRE(j >= 0);
             REQUIRE(static_cast<std::size_t>(j) < i);
-            CHECK(p.chord->flag_sp);
+            CHECK(p.chord->ends_sp_phrase());
             CHECK(std::none_of(seq.begin() + j + 1, asked, is_phrase));
             CHECK(p.ordinal == flagged_through[static_cast<std::size_t>(j)]);
-            if (i < seq.size() && seq[i].flag_sp) ++named_at_phrase_chord;
+            if (i < seq.size() && seq[i].ends_sp_phrase()) ++named_at_phrase_chord;
         }
     }
     // A floor, so the corpus reaches the phrase-chord case: a phrase chord

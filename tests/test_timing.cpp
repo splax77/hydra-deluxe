@@ -21,6 +21,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "doors/timing_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -442,15 +443,15 @@ TEST_CASE("timing: SP held for some bars runs kMeasuresPerSpBar measures per bar
 TEST_CASE("timing: a new Song and an empty Preview scene read the one default meter, and "
           "apply_timesig sets a meter with its signature") {
     const hydra::Song song(192);
-    CHECK(song.tpm_changes == std::map<int64_t, int64_t>{{0, 768}});
-    CHECK(song.timesig_changes.at(0) ==
+    CHECK(hydra::SongTestDoor::tpm_changes(song) == std::map<int64_t, int64_t>{{0, 768}});
+    CHECK(hydra::SongTestDoor::timesig_changes(song).at(0) ==
           std::make_pair(hydra::kDefaultTimeSigNumerator, hydra::kDefaultTimeSigDenominator));
 
     // Fixtures set a meter and its signature together, through the owner.
     hydra::Song fixture(480);
     hydra::apply_timesig(fixture, 2880, 3, 4);
-    CHECK(fixture.tpm_changes.at(2880) == 1440);
-    CHECK(fixture.timesig_changes.at(2880) == std::make_pair(3, 4));
+    CHECK(hydra::SongTestDoor::tpm_changes(fixture).at(2880) == 1440);
+    CHECK(hydra::SongTestDoor::timesig_changes(fixture).at(2880) == std::make_pair(3, 4));
 
     // A scene built from nothing reads Song's default, not a literal of its own.
     const hydra::app::PreviewTimeSig none;
@@ -465,9 +466,8 @@ namespace {
 // A Song with `src`'s tempo and meter maps and no notes, timed at `percent`.
 hydra::Song maps_at_speed(const hydra::Song& src, int percent) {
     hydra::Song s(src.tick_resolution());
-    s.tpm_changes = src.tpm_changes;
+    hydra::SongTestDoor::copy_meter_maps(src, s);
     s.bpm_changes = src.bpm_changes;
-    s.timesig_changes = src.timesig_changes;
     s.set_speed_percent(percent);
     s.build_timing();
     return s;

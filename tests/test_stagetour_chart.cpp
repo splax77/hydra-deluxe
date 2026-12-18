@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/scoring.h"  // solo_figures
+#include "doors/song_door.h"
 #include "load_util.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"  // difficulty_name
@@ -163,7 +164,7 @@ TEST_CASE("Stage Tour chart: the tempo map is built from the sync track's ticks,
     const Song song = read(c, Difficulty::Expert).song;
     CHECK(song.bpm_changes.at(0) == doctest::Approx(60'000'000.0 / 512'000));
     CHECK(song.bpm_changes.at(1024) == doctest::Approx(60'000'000.0 / 256'000));
-    CHECK(song.timesig_changes.at(2048) == std::pair<int, int>{3, 8});
+    CHECK(SongTestDoor::timesig_changes(song).at(2048) == std::pair<int, int>{3, 8});
     CHECK(chord_ticks(song) == std::vector<int64_t>{2, 4, 6, 1024 + 256});
 }
 
@@ -270,8 +271,8 @@ TEST_CASE("Stage Tour chart: the fill lands on its last padded note, and the rea
     const Song song = read(c, Difficulty::Expert).song;
     CHECK(song.game_rules == &kStageTourRules);
     CHECK(test::stage_tour::chords_carry_song_game(song));
-    CHECK(song.sequence[1].flag_sp);
-    CHECK_FALSE(song.sequence[0].flag_sp);
+    CHECK(song.sequence[1].ends_sp_phrase());
+    CHECK_FALSE(song.sequence[0].ends_sp_phrase());
     std::vector<int64_t> activations;
     for (const SongTimestamp& ts : song.sequence)
         if (ts.has_activation()) activations.push_back(ts.timecode.ticks());
@@ -369,8 +370,8 @@ TEST_CASE("Stage Tour chart: a note less than half a tick before a phrase's end 
 
     const Song song = read(c, Difficulty::Expert).song;
     REQUIRE(song.sequence[2].timecode.ticks() == 2 * stchart::kResolution);
-    CHECK(song.sequence[2].flag_sp);
-    CHECK_FALSE(song.sequence[1].flag_sp);
+    CHECK(song.sequence[2].ends_sp_phrase());
+    CHECK_FALSE(song.sequence[1].ends_sp_phrase());
     CHECK(song.sequence[2].sp_phrase_start == 0);
 }
 
