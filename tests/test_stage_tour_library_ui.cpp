@@ -124,7 +124,8 @@ TEST_CASE("stage tour library: the batch confirm names 2x Bass and Note Shuffle 
 
 TEST_CASE("stage tour library: the settings summary names a changed fill setting only in a game with early fills") {
     app::Settings s;
-    s.legacy_fills = !app::Settings{}.legacy_fills;
+    s.fill_rule = app::Settings{}.fill_rule == hydra::FillDeadlineRule::Ch10 ? hydra::FillDeadlineRule::Ch11
+                                                                             : hydra::FillDeadlineRule::Ch10;
     s.early_fill_window_ms = app::Settings{}.early_fill_window_ms + 1;
     s.view_prodrums = !app::Settings{}.view_prodrums;
     s.view_bass2x = !app::Settings{}.view_bass2x;

@@ -132,7 +132,7 @@ TEST_CASE("every corpus chart's prepared row is the same on a second analysis at
 
 TEST_CASE("every corpus chart's prepared row is the same on a second analysis with the CH 1.0 fill rule") {
     app::Settings s = digest_run_settings("Expert", true, true);
-    s.legacy_fills = true;
+    s.fill_rule = FillDeadlineRule::Ch10;
     check_engine_digest(s);
 }
 

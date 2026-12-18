@@ -196,7 +196,7 @@ TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, 
     // same settings.
     const hydra::app::AnalysisSettings run = settings.batch_run().settings;
     const hydra::Song batch_song =
-        st::read_stagetour_chart(song_file, run.reading(), run.rules, hydra::fill_rule_for(run.legacy_fills)).song;
+        st::read_stagetour_chart(song_file, run.reading(), run.rules, run.fill_rule).song;
     const hydra::HydraRecord batch = hydra::analyze_chart(batch_song, run, {});
     REQUIRE(c->has_star_power());
     REQUIRE_FALSE(c->record.paths.empty());
