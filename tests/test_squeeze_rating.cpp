@@ -111,7 +111,7 @@ Activation one_squeeze(SqueezeKind kind, double offset_ms, TransferScale sqin_sc
     if (kind == SqueezeKind::SqOut) {
         BackendSqueeze row;
         row.timecode = Timecode::raw(5000);
-        row.offset_ms = offset_ms;
+        row.set_offset(offset_ms);
         act.backends.push_back(row);
         act.sqout_tick = 5000;
     }
@@ -449,7 +449,7 @@ TEST_CASE("frontend_transfer_scales: a SqOut whose activation and SP end both si
     Activation with_backend = act;
     BackendSqueeze d0;
     d0.timecode = st.timecode(end_tick);
-    d0.offset_ms = 0.0;
+    d0.set_offset(0.0);
     with_backend.backends.push_back(d0);
     auto anchored = frontend_transfer_scales(with_backend, st);
     REQUIRE(anchored.has_value());
@@ -492,7 +492,7 @@ TEST_CASE("field fixture: Dumpweed SqOut end anchored on the deact node") {
     test::set_sp_meter(act, 2);
     BackendSqueeze d0;  // the 0.0-offset row at the deact node
     d0.timecode = st.timecode(46080);
-    d0.offset_ms = 0.0;
+    d0.set_offset(0.0);
     act.backends.push_back(d0);
     // The node the search actually stamped: the mid-SP collection pushes it
     // to act + 6 measures (tick 46080), matching the 0.0-offset row above --
@@ -527,7 +527,7 @@ TEST_CASE("field fixture: Dumpweed SqOut end anchored on the deact node") {
     act2.backends.clear();
     BackendSqueeze dq;
     dq.timecode = st.timecode(45960);
-    dq.offset_ms = offset_from_sp_end(st.timecode(45960).ms(), st.timecode(46080).ms());
+    dq.set_offset(offset_from_sp_end(st.timecode(45960).ms(), st.timecode(46080).ms()));
     act2.backends.push_back(dq);
     auto scales2 = frontend_transfer_scales(act2, st);
     REQUIRE(scales2.has_value());
@@ -681,7 +681,7 @@ TEST_CASE("rate_activation: every row reads post, by its side of the end") {
     auto add = [&act](int64_t tick, double off) {
         BackendSqueeze b;
         b.timecode = Timecode::raw(tick);
-        b.offset_ms = off;
+        b.set_offset(off);
         act.backends.push_back(b);
     };
     const double offsets[] = {-40.0, 0.0, inside_leeway, past_leeway};
@@ -727,7 +727,7 @@ TEST_CASE("rate_activation: the squeeze-out is rated once, as its row, at post")
     test::set_transfer(act, sqin_scale, post);
     BackendSqueeze squeezed_row;
     squeezed_row.timecode = Timecode::raw(5000);
-    squeezed_row.offset_ms = -sqout_gap;
+    squeezed_row.set_offset(-sqout_gap);
     act.backends.push_back(squeezed_row);
     act.sqout_tick = 5000;
 
@@ -749,7 +749,7 @@ TEST_CASE("rate_activation: the squeeze-out is rated once, as its row, at post")
 
     // A free squeeze-out, already past the end, reads post's late side.
     const double past_end = 40.0;
-    act.backends[0].offset_ms = past_end;
+    act.backends[0].set_offset(past_end);
     act.sqinouts[1] = SPSqueeze{SqueezeKind::SqOut, past_end};
     r = rate_activation(act);
     CHECK_FALSE(r.backends[0].note.early);
@@ -926,7 +926,7 @@ TEST_CASE("row_multiplier: a plain row reads the early side exactly when the eng
         CAPTURE(offset);
         BackendSqueeze row;
         row.timecode = Timecode::raw(1000);
-        row.offset_ms = offset;
+        row.set_offset(offset);
         act.backends = {row};
         const std::optional<PricedScale> owner = row_multiplier(act, row, leeway);
         CHECK(owner.has_value());
@@ -1010,7 +1010,7 @@ TEST_CASE("rate_activation: one SqIn with no stored scale rates nothing") {
     act.sqinouts[1].transfer.reset();
     BackendSqueeze row;
     row.timecode = Timecode::raw(1000);
-    row.offset_ms = -10.0;
+    row.set_offset(-10.0);
     act.backends.push_back(row);
 
     const ActivationRating r = rate_activation(act);
