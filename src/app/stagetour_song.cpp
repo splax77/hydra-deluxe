@@ -12,7 +12,6 @@
 #include "parse/stagetour_chart.h"      // read_stagetour_chart
 #include "stagetour/decryptor.h"        // blob_bytes
 #include "stagetour/package.h"          // kPackageVersion, PackageSong
-#include "search/graph.h"           // fill_rule_for
 #include "search/pather.h"          // analyze_chart
 
 namespace hydra::app {
@@ -81,7 +80,7 @@ const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::stri
 
 Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettings& settings) {
     return stagetour::read_stagetour_chart(file, settings.reading(), settings.rules,
-                                           fill_rule_for(settings.legacy_fills))
+                                           settings.fill_rule)
         .song;
 }
 
