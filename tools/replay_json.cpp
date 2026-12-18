@@ -174,7 +174,7 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
             acts.push_back(nlohmann::json{
                 {"act_tick", act_tick},
                 {"deact_tick", d ? *d : -1},
-                {"sqout_tick", act.sqout_tick ? *act.sqout_tick : -1},
+                {"sqout_tick", act.squeezed_out_tick().value_or(-1)},
                 {"window_end_tick", end ? *end : -1},
                 {"nominal_deact_tick", nominal},
                 {"sp_meter", act.sp_meter()},

@@ -36,6 +36,8 @@
 #include "core/squeeze_rating.h"  // frontend_transfer_scales, the copy-out's stamp
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -736,7 +738,7 @@ TEST_CASE("replay: the carried window values price forced points as the replay d
         testchart::chart_bytes(testchart::section("ExpertDrums", lines), 192, "",
                                "  0 = TS 4\n  0 = B 6000000\n"),
         ChartReading{});
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     CarriedPriceSeen seen;
     for (const Path& p : run_search(graph, test::wide_search())) {
         CAPTURE(p.pathstring());
@@ -1132,7 +1134,9 @@ TEST_CASE("paths_json: a constant tempo gives end ratios of 1 and no change on a
     int charts = 0, activations = 0, ratios = 0;
     for (const std::string& chart : corpus::chart_paths()) {
         const Song& song = corpus::song(chart, cfg.reading());
-        if (song.is_empty() || !steady(song.bpm_changes) || !steady(song.tpm_changes)) continue;
+        if (song.is_empty() || !steady(song.bpm_changes) ||
+            !steady(SongTestDoor::tpm_changes(song)))
+            continue;
         const std::vector<const Path*> all = corpus::analyzed(chart, cfg).all_paths();
         const json dumped = paths_json(all, song.timing());
         CHECK(dumped.size() == all.size());
@@ -1349,9 +1353,9 @@ TEST_CASE("result block: an empty record writes a null score and an empty bestpa
 // the activation (24960), so a dump that guessed would print the wrong tick.
 TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     const Song song = test::make_ch10_fill_song();
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{28800};
+    pin_windows(opts, activation_pins({28800}));
     HydraRecord rec;
     rec.paths = run_search(graph, opts);
     REQUIRE(!rec.paths.empty());
@@ -1372,7 +1376,7 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     // The pinned activation passes fills on its way, so the list is not empty,
     // and each tick it names is a fill the chart carries before that
     // activation. The ticks come from the song, never a typed number.
-    const int64_t act_tick = opts.target_act_ticks->front();
+    const int64_t act_tick = opts.target_act_ticks()->front();
     REQUIRE_FALSE(dumped[0]["activations"].empty());
     const std::vector<int64_t> skipped =
         dumped[0]["activations"][0]["skipped_fill_ticks"].get<std::vector<int64_t>>();

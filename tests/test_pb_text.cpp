@@ -121,9 +121,10 @@ std::vector<std::string> heading_parts(const SongTiming& timing, int64_t tick) {
 // the chord. The chord's measure when so, else none.
 std::optional<std::string> earlier_squeezed_measure(const SongTiming& timing,
                                                     const Activation& act) {
-    if (!act.sqout_tick || !act.deact_tick()) return std::nullopt;
-    if (core::after_sp_end(*act.sqout_tick, *act.deact_tick())) return std::nullopt;
-    const std::string chord = measure_of(timing, *act.sqout_tick);
+    const std::optional<int64_t> out = act.squeezed_out_tick();
+    if (!out || !act.deact_tick()) return std::nullopt;
+    if (core::after_sp_end(*out, *act.deact_tick())) return std::nullopt;
+    const std::string chord = measure_of(timing, *out);
     if (chord == measure_of(timing, *act.deact_tick())) return std::nullopt;
     return chord;
 }

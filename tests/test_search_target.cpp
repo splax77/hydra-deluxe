@@ -22,6 +22,9 @@
 #include "corpus_util.h"
 #include "core/model.h"
 #include "core/replay.h"
+#include "doors/engine_options_door.h"
+#include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "fast_tempo_charts.h"
 #include "parse/song.h"
 #include "pathbuilder/pb_coach.h"
@@ -123,7 +126,7 @@ std::vector<Path> unfiltered_target(const Song& song, const SearchSettings& sett
                                     const std::vector<int64_t>& ticks) {
     const ScoreGraph graph = search_graph(song, settings);
     EngineOptions options = test::wide_search();
-    options.target_act_ticks = ticks;
+    pin_windows(options, activation_pins(ticks));
     return run_search(graph, options);
 }
 
@@ -198,13 +201,13 @@ void check_kept_from(const std::vector<Path>& raw, const std::vector<Path>& kept
         const Path& k = kept[i];
         CAPTURE(k.pathstring());
         Path recounted = k;
-        CHECK(recounted.recount_tied_paths() == k.tied_pathcount());
+        CHECK(recounted.recount_tied_paths() == PathTestDoor::tied_count(k));
         if (!promoted[i]) {
             kept_roots.push_back(path_key(k));
             continue;
         }
         CHECK_FALSE(k.var_point.has_value());
-        CHECK(k.variant_tail.empty());
+        CHECK(PathTestDoor::variant_tail(k).empty());
     }
     CHECK(kept_roots == raw_roots);
 }
@@ -530,7 +533,7 @@ TEST_CASE("free after: fills past the last pin branch, fills before it follow th
     const std::vector<int64_t> best = act_ticks(*allies.best);
     REQUIRE(best.size() >= 3);
 
-    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
     const std::vector<Path> got =
         run_search(graph, best_finish_options(cfg, {PinnedWindow{best.front()}}));
     REQUIRE_FALSE(got.empty());
@@ -560,7 +563,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
     for (const std::string& chart : corpus::chart_paths()) {
         const Song& song = corpus::song(chart, cfg.reading());
         if (song.is_empty()) continue;
-        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCloneHeroSpCap);
         const std::vector<Path> unlimited = run_search(graph, EngineOptions{});
         if (unlimited.empty()) continue;
         const Path& best = unlimited.front();
@@ -577,7 +580,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
             CAPTURE(hard);
             EngineOptions pinned = best_finish_options(cfg, pins);
             pinned.ms_filter = 0.0;
-            pinned.hard_ms_filter = hard;
+            EngineOptionsTestDoor::set_hard_ms_filter(pinned, hard);
             const std::vector<Path> kept = keep_prefix_paths(run_search(graph, pinned), pins);
             CHECK_FALSE(kept.empty());
             for (const Path* p : roots_and_tied(kept)) {
@@ -589,7 +592,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
 
             // The same limit with the pins taken off drops that window.
             if (hard) {
-                pinned.target_act_ticks.reset();
+                EngineOptionsTestDoor::clear_target_act_ticks(pinned);
                 pinned.target_deact_ticks.clear();
                 CHECK(keep_prefix_paths(run_search(graph, pinned), pins).empty());
             }

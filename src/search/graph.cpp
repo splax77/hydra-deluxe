@@ -203,7 +203,7 @@ void ScoreGraph::build() {
 
         store_new_backend(timestamp, sg.sp, sg.sqout_sp);
 
-        if (timestamp.flag_sp) {
+        if (timestamp.ends_sp_phrase()) {
             // Deacts within the squeeze window keep a non-extended copy (SqOut).
             // The one statement of "this end can give this phrase back": each
             // extension from such an end says so (SpExtension::sqout_node).
@@ -339,7 +339,7 @@ std::vector<BackendSqueeze> ScoreGraph::edge_backends(const ScoreGraphEdge& e) c
     out.reserve(static_cast<size_t>(e.backend_end - e.backend_begin));
     for (int32_t i = e.backend_begin; i < e.backend_end; ++i) {
         out.push_back(all_backends_[static_cast<size_t>(i)]);
-        out.back().offset_ms = edge_row_offset(e, out.back());
+        out.back().set_offset(edge_row_offset(e, out.back()));
     }
     return out;
 }

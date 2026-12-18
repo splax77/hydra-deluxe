@@ -276,8 +276,8 @@ TEST_CASE("theme: report chip colours are the pages' and the dimmed grey") {
 TEST_CASE("theme: tier_token reads every token tier_for gives") {
     using hydra::app::report::ChipToken;
     using hydra::app::report::tier_token;
-    const std::vector<hydra::TimingTier> tiers = hydra::timing_tiers();
-    REQUIRE_FALSE(tiers.empty());
+    const hydra::TimingLadder tiers = hydra::timing_tiers();
+    REQUIRE(tiers.begin() != tiers.end());
     std::set<int> chips;
     int previous = -1;
     for (const hydra::TimingTier& t : tiers) {
@@ -356,8 +356,8 @@ TEST_CASE("report table: the path report's cells read in the window's colours") 
     REQUIRE(timing);
     const report_frame::RowLook<ReportRow> look = path_row_look();
 
-    const std::vector<hydra::TimingTier> tiers = hydra::timing_tiers();
-    REQUIRE_FALSE(tiers.empty());
+    const hydra::TimingLadder tiers = hydra::timing_tiers();
+    REQUIRE(tiers.begin() != tiers.end());
     for (const hydra::TimingTier& t : tiers) {
         ReportRow row;
         row.song = "A song";
@@ -463,7 +463,7 @@ TEST_CASE("report table: with no chip rule a chip column is plain text") {
     REQUIRE(timing->look.chip);
     const report_frame::RowLook<ReportRow> no_rule;
     ReportRow row;
-    const std::vector<hydra::TimingTier> tiers = hydra::timing_tiers();
+    const hydra::TimingLadder tiers = hydra::timing_tiers();
     row.tier = hydra::none_tier(tiers).name;
     row.tok = hydra::none_tier(tiers).tok;
     const report_frame::CellPaint paint = report_frame::cell_paint(*timing, row, no_rule);

@@ -724,8 +724,8 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         std::vector<const hydra::Activation*> earlies;
         const hydra::Activation* late = nullptr;
         for (const hydra::Activation& a : acts) {
-            if (!a.sqout_tick || !a.window_end_tick()) continue;
-            if (*a.window_end_tick() == *a.sqout_tick) {
+            if (!a.squeezed_out_tick() || !a.window_end_tick()) continue;
+            if (*a.window_end_tick() == *a.squeezed_out_tick()) {
                 if (!early_checked) earlies.push_back(&a);
             } else if (!late_checked && !late) {
                 late = &a;
@@ -750,7 +750,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         pc.pause();
 
         for (const hydra::Activation* early : earlies) {
-            const int64_t tick = *early->sqout_tick - 1;
+            const int64_t tick = *early->squeezed_out_tick() - 1;
             const double level = *early->meter_bars_at(tick, timing);
             const std::string want = readout_of(level, cap);
             // A level that prints as empty cannot tell the record's level from
@@ -758,7 +758,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
             if (want == readout_of(0.0, cap)) continue;
             pc.seek_ms(timing.ms_index().at(tick));
             std::fprintf(stderr, "early squeeze-out on \"%s\", chord %lld: readout %s, record %s\n",
-                         title.c_str(), static_cast<long long>(*early->sqout_tick),
+                         title.c_str(), static_cast<long long>(*early->squeezed_out_tick()),
                          pc.sp_meter_readout().c_str(), want.c_str());
             IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), want.c_str());
             early_checked = true;
@@ -771,7 +771,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
             pc.seek_ms(timing.ms_index().at(tick));
             std::fprintf(stderr, "late squeeze-out on \"%s\", meter end %lld, chord %lld: readout %s\n",
                          title.c_str(), static_cast<long long>(tick),
-                         static_cast<long long>(*late->sqout_tick), pc.sp_meter_readout().c_str());
+                         static_cast<long long>(*late->squeezed_out_tick()), pc.sp_meter_readout().c_str());
             IM_CHECK_EQ_NO_RET(pc.sp_meter_bars(), 0.0);
             IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), readout_of(level, cap).c_str());
             late_checked = true;

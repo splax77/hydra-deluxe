@@ -29,6 +29,9 @@
 #include "core/strutil.h"
 #include "corpus_default_cfg.h"
 #include "corpus_util.h"
+#include "doors/activation_door.h"
+#include "doors/path_door.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/graph.h"
@@ -514,7 +517,7 @@ TEST_CASE("early-fill window: every default is kDefaultEarlyFillWindowMs") {
     CHECK(Activation{}.e_window_ms == kDefaultEarlyFillWindowMs);
     CHECK(HydraRecord{}.early_fill_window_ms == kDefaultEarlyFillWindowMs);
     const Song song = test::ready_time_fold_song();
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     CHECK(graph.early_fill_window_ms() == kDefaultEarlyFillWindowMs);
     // The default is inside the setting's range, 0 to the timing step.
     CHECK(kDefaultEarlyFillWindowMs >= 0.0);
@@ -873,7 +876,8 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         const Activation& a = *ca.act;
         CAPTURE(ca.chart);
         CAPTURE(a.timecode.ticks());
-        const std::vector<SpEndStep>& steps = a.sp_end_steps;
+        std::vector<SpEndStep> steps;
+        for (const SpEndStep& s : a.sp_end_walk()) steps.push_back(s);
         CHECK_FALSE(steps.empty());
         if (steps.empty()) continue;
 
@@ -881,7 +885,7 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         std::vector<int64_t> anchor(steps.size());
         int64_t latest = a.timecode.ticks();
         for (size_t s = 0; s < steps.size(); ++s) {
-            if (is_clamp_kind(steps[s].kind)) {
+            if (steps[s].is_clamp()) {
                 latest = steps[s].tick;
                 ++clamped;
             }
@@ -894,7 +898,7 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         // The SqIn steps, in order, after the activation's own.
         std::vector<size_t> sqin_steps;
         for (size_t s = 1; s < steps.size(); ++s)
-            if (is_sqin_kind(steps[s].kind)) sqin_steps.push_back(s);
+            if (steps[s].is_sqin()) sqin_steps.push_back(s);
         size_t rank = 0;
         for (size_t k = 0; k < a.sqinouts.size(); ++k) {
             CAPTURE(k);
@@ -902,7 +906,7 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
                 ++sqouts;
                 CHECK(a.squeeze_end_tick(k) == a.deact_tick());
                 CHECK(a.squeeze_anchor_tick(k) == a.deact_anchor_tick());
-                CHECK(a.squeeze_chord_tick(k) == a.sqout_tick);
+                CHECK(a.squeeze_chord_tick(k) == a.squeezed_out_tick());
                 continue;
             }
             ++sqins;
@@ -1046,7 +1050,8 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
         CAPTURE(cp.chart);
         CAPTURE(p.pathstring());
         const size_t own = p.activations.size();
-        const size_t tail = p.variant_tail.size();
+        const std::vector<Activation>& shared = PathTestDoor::variant_tail(p);
+        const size_t tail = shared.size();
         if (own > 0 && tail > 0) ++both_sides;
 
         const ActivationWalk walk = p.walk_activations();
@@ -1057,7 +1062,7 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
         // In place: each element is the very object in the path, not a copy.
         std::vector<const Activation*> expected;
         for (const Activation& a : p.activations) expected.push_back(&a);
-        for (const Activation& a : p.variant_tail) expected.push_back(&a);
+        for (const Activation& a : shared) expected.push_back(&a);
         for (size_t i = 0; i < expected.size(); ++i) CHECK(&walk[i] == expected[i]);
         if (!walk.empty()) {
             CHECK(&walk.front() == expected.front());
@@ -1105,7 +1110,7 @@ TEST_CASE("display_backends: every corpus activation shows its window rows and i
         CAPTURE(a.timecode.ticks());
         std::vector<BackendSqueeze> expected;
         for (const BackendSqueeze& b : a.backends) {
-            const bool past = core::sqout_position(b.timecode.ticks(), a.sqout_tick) ==
+            const bool past = core::sqout_position(b.timecode.ticks(), a.squeezed_out_tick()) ==
                               core::SqOutPosition::After;
             if (!past && (within_squeeze_window(b.offset()) || a.is_sqout_backend(b)))
                 expected.push_back(b);
@@ -1446,13 +1451,13 @@ TEST_CASE("backend leeway: just inside the leeway is counted, exactly on it is n
     // The details table labels a plain (not squeezed-out) row by the same
     // rule: the timing tier's word (tier_for on timing_tiers) for what the
     // row needs, and a tag after it only on the row the engine does not count.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     BackendSqueeze row;
-    row.offset_ms = inside;
+    row.set_offset(inside);
     const std::string counted_word =
         tier_for(backend_row_timing(inside, false, lw), tiers).first;
     CHECK(row.summarystr(false, std::nullopt, lw) == counted_word);
-    row.offset_ms = lw;
+    row.set_offset(lw);
     const std::string uncounted_word = tier_for(backend_row_timing(lw, false, lw), tiers).first;
     const std::string uncounted = row.summarystr(false, std::nullopt, lw);
     CHECK(starts_with(uncounted, uncounted_word));
@@ -1876,13 +1881,13 @@ TEST_CASE("Activation: set_sqout stamps the tick, trims later rows, builds the S
     for (const auto& [tick, off] : rows) {
         BackendSqueeze b;
         b.timecode = Timecode::raw(tick);
-        b.offset_ms = off;
+        b.set_offset(off);
         act.backends.push_back(b);
     }
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 7.0});
 
     act.set_sqout(200);
-    CHECK(act.sqout_tick == std::optional<int64_t>(200));
+    CHECK(act.squeezed_out_tick() == std::optional<int64_t>(200));
     REQUIRE(act.backends.size() == 2);  // the row past the squeezed-out chord is gone
     REQUIRE(act.sqinouts.size() == 2);
     CHECK(act.sqinouts[1].kind == SqueezeKind::SqOut);
@@ -1916,9 +1921,10 @@ TEST_CASE("Bank arrivals and window_end_tick: a squeezed-out chord ends the wind
                 const std::optional<int64_t> end = a.deact_tick();
                 CHECK(end.has_value());
                 if (!end.has_value()) continue;
-                if (a.sqout_tick && !core::after_sp_end(*a.sqout_tick, *end)) {
+                const std::optional<int64_t> out = a.squeezed_out_tick();
+                if (out && !core::after_sp_end(*out, *end)) {
                     ++squeezed_out;
-                    CHECK(a.window_end_tick() == a.sqout_tick);
+                    CHECK(a.window_end_tick() == out);
                 } else {
                     ++plain;
                     CHECK(a.window_end_tick() == end);
@@ -1931,9 +1937,9 @@ TEST_CASE("Bank arrivals and window_end_tick: a squeezed-out chord ends the wind
             if (arrivals.size() != stored.size()) continue;
             if (stored.empty()) continue;
             for (size_t j = 1; j < stored.size(); ++j) CHECK(arrivals[j] == stored[j]);
-            if (i > 0 && acts[i - 1].sqout_tick) {
+            if (i > 0 && acts[i - 1].squeezed_out_tick()) {
                 ++moved;
-                CHECK(arrivals.front() == *acts[i - 1].sqout_tick);
+                CHECK(arrivals.front() == *acts[i - 1].squeezed_out_tick());
             } else {
                 CHECK(arrivals.front() == stored.front());
             }
@@ -1980,8 +1986,8 @@ TEST_CASE("Activation::meter_bars_at: the level the record gives inside each win
             if (!end.has_value()) continue;
             ++windows;
             CHECK(*a.meter_bars_at(act, timing) <= a.sp_meter() + 1e-9);
-            for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
-                const int64_t t = a.sp_end_steps[k].tick;
+            for (size_t k = 1; k < a.sp_end_step_count(); ++k) {
+                const int64_t t = a.sp_end_step(k).tick;
                 CAPTURE(t);
                 ++steps;
                 CHECK(*a.meter_bars_at(t, timing) >= *a.meter_bars_at(t, timing, true));
@@ -2033,9 +2039,9 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
     int sqouts = 0;
     for (const CorpusAct& ca : default_acts()) {
         const Activation& a = *ca.act;
-        if (!a.sqout_tick) continue;
+        if (!a.squeezed_out_tick()) continue;
         CAPTURE(ca.chart);
-        CAPTURE(*a.sqout_tick);
+        CAPTURE(*a.squeezed_out_tick());
         ++sqouts;
         if (!first) first = &a;
         const BackendSqueeze* row = a.sqout_row();
@@ -2056,9 +2062,9 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
 
     // The same activation as the engine wrote it, before its squeeze-out,
     // with the offset gone from the squeezed-out row.
-    const int64_t tick = *first->sqout_tick;
+    const int64_t tick = *first->squeezed_out_tick();
     Activation unsqueezed = *first;
-    unsqueezed.sqout_tick.reset();
+    ActivationTestDoor::set_sqout_tick(unsqueezed, std::nullopt);
     unsqueezed.sqinouts.erase(
         std::remove_if(unsqueezed.sqinouts.begin(), unsqueezed.sqinouts.end(),
                        [](const SPSqueeze& sq) { return sq.kind == SqueezeKind::SqOut; }),
@@ -2066,7 +2072,7 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
     int emptied = 0;
     for (BackendSqueeze& b : unsqueezed.backends) {
         if (b.timecode.ticks() != tick) continue;
-        b.offset_ms.reset();
+        b.clear_offset();
         ++emptied;
     }
     REQUIRE(emptied == 1);
@@ -2078,7 +2084,7 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
         CHECK(std::string(e.what()).find(std::to_string(tick)) != std::string::npos);
     }
     CHECK(threw);
-    CHECK_FALSE(unsqueezed.sqout_tick.has_value());
+    CHECK_FALSE(unsqueezed.squeezed_out_tick().has_value());
 }
 
 // Every lane's one flag: the kick's is 2x and a cymbal pad's (allows_cymbals)

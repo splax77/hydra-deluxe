@@ -26,6 +26,8 @@
 #include "core/timing.h"   // MeasureIndex: Clone Hero's measure grid
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
+#include "doors/timing_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -117,7 +119,7 @@ TEST_CASE("build_preview_scene: the song length is the one handed in, never a no
 static void check_phrases_follow_song(const Song& song, const PreviewScene& scene) {
     size_t k = 0;
     for (const SongTimestamp& ts : song.sequence) {
-        if (!ts.flag_sp || !ts.sp_phrase_start.has_value()) continue;
+        if (!ts.ends_sp_phrase() || !ts.sp_phrase_start.has_value()) continue;
         CHECK(k < scene.sp_phrases.size());
         if (k >= scene.sp_phrases.size()) { ++k; continue; }
         const PreviewSpan& span = scene.sp_phrases[k++];
@@ -352,9 +354,9 @@ TEST_CASE("build_preview_scene: under the 1.0 rule the offered fill is the one t
         if (ts.has_activation()) fill_chords.push_back(ts.timecode.ticks());
     REQUIRE(fill_chords.size() == 3);
 
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{fill_chords[2]};
+    pin_windows(opts, activation_pins({fill_chords[2]}));
     std::vector<Path> paths = run_search(graph, opts);
     REQUIRE(!paths.empty());
     const Path& path = paths.front();
@@ -533,7 +535,7 @@ TEST_CASE("parser keeps the SP-phrase start on the flagged note, on every corpus
     int sp_notes = 0;
     for (const std::string& path : corpus::chart_paths()) {
         for (const SongTimestamp& ts : corpus::song(path, cfg.reading()).sequence) {
-            if (!ts.flag_sp) continue;
+            if (!ts.ends_sp_phrase()) continue;
             ++sp_notes;
             INFO(path << " | SP-phrase end at tick " << ts.timecode.ticks());
             CHECK(ts.sp_phrase_start.has_value());
@@ -596,11 +598,11 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
                 CHECK(pa.tick == a.timecode.ticks());
                 CHECK(pa.ms == doctest::Approx(a.timecode.ms()));
                 CHECK(pa.skipped_fill_ticks == a.skipped_fill_ticks);
-                CHECK(pa.sp_end_changes.size() == a.sp_end_steps.size());
-                if (pa.sp_end_changes.size() == a.sp_end_steps.size()) {
-                    for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
-                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
-                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                CHECK(pa.sp_end_changes.size() == a.sp_end_step_count());
+                if (pa.sp_end_changes.size() == a.sp_end_step_count()) {
+                    for (size_t k = 0; k < a.sp_end_step_count(); ++k) {
+                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_step(k).tick);
+                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_step(k).end_tick);
                     }
                 }
                 // The engine stamps an end on every activation it produces,
@@ -752,7 +754,8 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
         const MeasureIndex& my = y.measure_index();
         if (mx.count() != my.count()) return "timing (meter sections)";
         for (int i = 0; i < mx.count(); ++i)
-            if (mx.restart_at(i) != my.restart_at(i) || mx.step_at(i) != my.step_at(i) ||
+            if (MeasureIndexTestDoor::restart_at(mx, i) != MeasureIndexTestDoor::restart_at(my, i) ||
+                mx.step_at(i) != my.step_at(i) ||
                 mx.numerator_at(i) != my.numerator_at(i) ||
                 mx.denominator_at(i) != my.denominator_at(i) ||
                 mx.lines_before_at(i) != my.lines_before_at(i))
@@ -825,7 +828,7 @@ TEST_CASE("overlay over another path's scene: equals build_preview_scene on the 
         Song song = make_sp_song({960, 5760}, /*last_tick=*/17280);
         Path collected;
         Activation act = sp_act_at(song, 3840, 2, 11520);
-        act.sp_end_steps = {{3840, 11520, SpEndKind::Activation}, {5760, 15360, SpEndKind::Collected}};
+        act.set_sp_end_steps({{3840, 11520, SpEndKind::Activation}, {5760, 15360, SpEndKind::Collected}});
         collected.activations = {act};
         Path plain = priced_path(song, {sp_act_at(song, 3840, 2, 11520)});
         for (int cap : {kCloneHeroSpCap, 2, 6}) {
@@ -1067,7 +1070,7 @@ TEST_CASE("preview scene: each activation's bar arrivals are the record's stored
                 INFO(chart << " | path " << p->pathstring() << " | activation " << i);
                 CHECK(scene.activations[i].bank_rise_ticks == acts[i].bank_rise_ticks);
                 ++lists_checked;
-                if (acts[i].sqout_tick) ++squeeze_outs;
+                if (acts[i].squeezed_out_tick()) ++squeeze_outs;
             }
             INFO(chart << " | path " << p->pathstring() << " | trailing bars");
             CHECK(scene.trailing_bank_ticks == p->trailing_bank_ticks);

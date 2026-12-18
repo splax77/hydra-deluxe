@@ -14,6 +14,7 @@
 #include "core/backend_value.h"  // after_sp_end
 #include "core/model.h"
 #include "core/timing.h"  // sp_bars_to_measures
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -75,16 +76,16 @@ std::vector<SqOutSeen> sqouts_of(const std::vector<Path>& paths, int64_t phrase_
     std::vector<SqOutSeen> out;
     for (const Path* p : flatten_paths(paths)) {
         for (const Activation& act : p->all_activations()) {
-            if (!act.sqout_tick || *act.sqout_tick != phrase_tick) continue;
+            if (!act.squeezed_out_tick() || *act.squeezed_out_tick() != phrase_tick) continue;
             const std::optional<int64_t> end = act.deact_tick();
             CHECK(end.has_value());
             if (!end.has_value()) continue;
             const BackendSqueeze* row = act.sqout_row();
             CHECK(row != nullptr);
             if (row == nullptr) continue;
-            CHECK(row->offset_ms.has_value());
-            if (!row->offset_ms.has_value()) continue;
-            out.push_back({act.timecode.ticks(), *end, *row->offset_ms});
+            CHECK(row->has_offset());
+            if (!row->has_offset()) continue;
+            out.push_back({act.timecode.ticks(), *end, row->offset()});
         }
     }
     return out;
@@ -117,7 +118,7 @@ TEST_CASE("SP end clamp: the squeeze-out edge expects extend_deacts' clamped end
     REQUIRE(ceiling < plain_end);
 
     const Song song = build_fast_song(kOneActivation);
-    const ScoreGraph graph(song, kCapBars);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCapBars);
     const ScoreGraphEdge* e = deact_edge_at(graph, end_before);
     REQUIRE(e != nullptr);
     const SqueezeChoice* c = choice_at(*e, kCollectTick);
@@ -136,7 +137,7 @@ TEST_CASE("SP end clamp: the squeeze-out edge expects extend_deacts' clamped end
 // Finding 37.
 TEST_CASE("SP end clamp: a clamped window still offers its squeeze-out") {
     const Song song = build_fast_song(kOneActivation);
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<SqOutSeen> seen =
         sqouts_of(run_search(graph, test::wide_search()), 3456);
     REQUIRE_FALSE(seen.empty());
@@ -190,7 +191,7 @@ const std::vector<TailNote> kTiedClamps = {
 // Finding 37.
 TEST_CASE("SP end clamp: tied paths clamped from different ends keep their own squeeze-outs") {
     const Song song = build_fast_song(kTiedClamps);
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> paths = run_search(graph, test::wide_search());
     // Path A is the lone activation at 14208; path B activates at 2304 and
     // 14592. Each must squeeze 14976 out, back to its own end only.
@@ -206,13 +207,13 @@ TEST_CASE("SP end clamp: tied paths clamped from different ends keep their own s
         for (Want& w : want) {
             if (ticks != w.acts) continue;
             const Activation last = p->all_activations().back();
-            if (!last.sqout_tick) continue;
+            if (!last.squeezed_out_tick()) continue;
             INFO("window at " << w.acts.back());
-            CHECK(*last.sqout_tick == 14976);
+            CHECK(*last.squeezed_out_tick() == 14976);
             CHECK(last.deact_tick() == std::optional<int64_t>(w.own_end));
             CHECK(last.sqout_row() != nullptr);
             if (last.sqout_row() == nullptr) continue;
-            CHECK(*last.sqout_row()->offset_ms == ms(w.own_ms));
+            CHECK(last.sqout_row()->offset() == ms(w.own_ms));
             w.seen = true;
         }
     }
@@ -233,7 +234,7 @@ const std::vector<TailNote> kPlainTiesClamp = {
 // Finding 37.
 TEST_CASE("SP end clamp: a plain bar tying the ceiling squeezes out only for its own end") {
     const Song song = build_fast_song(kPlainTiesClamp);
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const ScoreGraphEdge* plain = deact_edge_at(graph, 4992);
     const ScoreGraphEdge* clamp = deact_edge_at(graph, 5184);
     REQUIRE(plain != nullptr);
@@ -308,7 +309,7 @@ const std::vector<TailNote> kFoldSharedClamp = {
 // Finding 37.
 TEST_CASE("SP end clamp: a folded variant's Clamped step on its leader's SqIn phrase becomes SqIn") {
     const Song song = test::build_tempo_song(kFoldSharedClamp, {{0, 1200.0}});
-    const ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     const std::vector<Path> paths = run_search(graph, test::wide_search());
     const SpEndStep sqin{12864, 15936, SpEndKind::SqIn};
     // The variant's own steps run to the fold, so its 12864 step is its own
@@ -317,7 +318,7 @@ TEST_CASE("SP end clamp: a folded variant's Clamped step on its leader's SqIn ph
     auto step_at = [](const Path& p) -> std::optional<SpEndStep> {
         const std::vector<Activation> acts = p.all_activations();
         if (acts.empty()) return std::nullopt;
-        for (const SpEndStep& s : acts.back().sp_end_steps)
+        for (const SpEndStep& s : acts.back().sp_end_walk())
             if (s.tick == 12864) return s;
         return std::nullopt;
     };
@@ -348,7 +349,7 @@ TEST_CASE("SP end clamp: an unclamped window is unchanged") {
     // At cap 3 the ceiling is 3456 + 6 * 768 = 8064, later than 6912, so
     // nothing clamps and the plain bar is extend_deacts' answer too.
     const Song song = build_fast_song(kOneActivation);
-    const ScoreGraph graph(song, 3);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 3);
     const ScoreGraphEdge* e = deact_edge_at(graph, 5376);
     REQUIRE(e != nullptr);
     const SqueezeChoice* c = choice_at(*e, 3456);

@@ -33,6 +33,7 @@
 #include "core/winstr.h"  // read_file_bytes
 #include "chart_text.h"
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "midi_util.h"
 #include "multidiff_chart.h"
 #include "parse/chart_files.h"
@@ -281,7 +282,7 @@ TEST_CASE(".chart: each difficulty reads its own section") {
 
     // Everything inside the section follows it: the ghost, the pro cymbal, the
     // SP phrase and the activation fill are all in [HardDrums] alone.
-    CHECK(hard.sequence[0].flag_sp);
+    CHECK(hard.sequence[0].ends_sp_phrase());
     bool any_activation = false;
     for (const SongTimestamp& ts : hard.sequence)
         if (ts.has_activation()) any_activation = true;
@@ -429,18 +430,18 @@ TEST_CASE(".chart: E \"end\" and E \"[end]\" in [Events] are the end event") {
                                                               "  3000 = E \"end\"\n"
                                                               "  2000 = E \"end\"\n"),
                                             ChartReading{});
-    CHECK(plain.end_event_tick == std::optional<int64_t>(3000));
+    CHECK(SongTestDoor::end_event_tick(plain) == std::optional<int64_t>(3000));
 
     const Song bracketed = load_songbytes_chart(events_then_drums("  500 = E \"End\"\n"
                                                                   "  4000 = E \"[end]\"\n"
                                                                   "  2000 = E \"end\"\n"),
                                                 ChartReading{});
-    CHECK(bracketed.end_event_tick == std::optional<int64_t>(4000));
+    CHECK(SongTestDoor::end_event_tick(bracketed) == std::optional<int64_t>(4000));
 
     const Song wrong_case = load_songbytes_chart(events_then_drums("  500 = E \"End\"\n"
                                                                    "  600 = E \"[END]\"\n"),
                                                  ChartReading{});
-    CHECK_FALSE(wrong_case.end_event_tick.has_value());
+    CHECK_FALSE(SongTestDoor::end_event_tick(wrong_case).has_value());
 
     // Two [Events] sections: the first end event in the file stays, even though
     // a later section replaces the practice sections; a first section with no
@@ -450,16 +451,16 @@ TEST_CASE(".chart: E \"end\" and E \"[end]\" in [Events] are the end event") {
             testchart::section("Events", first) + testchart::section("Events", second) +
             testchart::section("ExpertDrums", "  0 = N 0 0\n  192 = N 1 0\n"));
     };
-    CHECK(load_songbytes_chart(two_events("  3000 = E \"end\"\n", "  2000 = E \"end\"\n"),
-                               ChartReading{})
-              .end_event_tick == std::optional<int64_t>(3000));
-    CHECK(load_songbytes_chart(two_events("  100 = E \"section A\"\n", "  2000 = E \"end\"\n"),
-                               ChartReading{})
-              .end_event_tick == std::optional<int64_t>(2000));
+    CHECK(SongTestDoor::end_event_tick(load_songbytes_chart(
+              two_events("  3000 = E \"end\"\n", "  2000 = E \"end\"\n"), ChartReading{})) ==
+          std::optional<int64_t>(3000));
+    CHECK(SongTestDoor::end_event_tick(load_songbytes_chart(
+              two_events("  100 = E \"section A\"\n", "  2000 = E \"end\"\n"), ChartReading{})) ==
+          std::optional<int64_t>(2000));
 
     // A chart with no [Events] section has no end event.
-    CHECK_FALSE(load_songbytes_chart(multidiff::chart_bytes(), ChartReading{})
-                    .end_event_tick.has_value());
+    CHECK_FALSE(SongTestDoor::end_event_tick(load_songbytes_chart(multidiff::chart_bytes(), ChartReading{}))
+                    .has_value());
 }
 
 TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in any section") {
@@ -476,7 +477,7 @@ TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in
         testchart::section("HardDoubleBass", "  1000 = N 1 0\n"));
     const Song song = load_songbytes_chart(data, ChartReading{});
     const int64_t guitar_sustain_end = kGuitarTick + kGuitarSustain;
-    CHECK(song.last_note_end_tick == std::optional<int64_t>(guitar_sustain_end));
+    CHECK(SongTestDoor::last_note_end_tick(song) == std::optional<int64_t>(guitar_sustain_end));
 
     // Drums only: the last drum note's own sustain counts too.
     constexpr int64_t kDrumTick = 192, kDrumSustain = 48;
@@ -486,12 +487,12 @@ TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in
                                                               std::to_string(kDrumSustain)))),
         ChartReading{});
     const int64_t drum_sustain_end = kDrumTick + kDrumSustain;
-    CHECK(drums.last_note_end_tick == std::optional<int64_t>(drum_sustain_end));
+    CHECK(SongTestDoor::last_note_end_tick(drums) == std::optional<int64_t>(drum_sustain_end));
 
     // No N line anywhere: unset.
     const Song none = load_songbytes_chart(
         testchart::chart_bytes(testchart::section("Events", "  0 = E \"end\"\n")), ChartReading{});
-    CHECK_FALSE(none.last_note_end_tick.has_value());
+    CHECK_FALSE(SongTestDoor::last_note_end_tick(none).has_value());
 }
 
 namespace {
@@ -556,9 +557,10 @@ TEST_CASE("corpus .chart: the last note end spans every section, through the tem
         if (!drums_end || *want > *drums_end) ++past_drums;
 
         const Song song = load_songpath(path, ChartReading{});
-        CHECK(song.last_note_end_tick.has_value());
-        if (!song.last_note_end_tick.has_value()) continue;
-        CHECK(*song.last_note_end_tick == *want);
+        const std::optional<int64_t>& last_note_end = SongTestDoor::last_note_end_tick(song);
+        CHECK(last_note_end.has_value());
+        if (!last_note_end.has_value()) continue;
+        CHECK(*last_note_end == *want);
         // One microsecond: far under any error a wrong tempo segment makes,
         // far over the rounding of two sums of doubles.
         CHECK(std::abs(song.timecode(*want).ms() - chart_text_ms(sections, *want)) < 1e-3);
@@ -620,16 +622,18 @@ TEST_CASE(".chart: time signatures are kept as written") {
     // notes, the same length.
     const int64_t six_eighths = 6 * (kQuarter / 2);
     const int64_t three_quarters = 3 * kQuarter;
-    CHECK(song.tpm_changes.at(768) == six_eighths);
-    CHECK(song.tpm_changes.at(1344) == three_quarters);
-    CHECK(song.timesig_changes.at(0) == std::make_pair(4, 4));
-    CHECK(song.timesig_changes.at(768) == std::make_pair(6, 8));
-    CHECK(song.timesig_changes.at(1344) == std::make_pair(3, 4));
+    const auto& tpm = SongTestDoor::tpm_changes(song);
+    const auto& timesig = SongTestDoor::timesig_changes(song);
+    CHECK(tpm.at(768) == six_eighths);
+    CHECK(tpm.at(1344) == three_quarters);
+    CHECK(timesig.at(0) == std::make_pair(4, 4));
+    CHECK(timesig.at(768) == std::make_pair(6, 8));
+    CHECK(timesig.at(1344) == std::make_pair(3, 4));
 
     // A chart with no signature at all reads the default, 4/4 from tick 0.
     Song blank(480);
-    CHECK(blank.timesig_changes.size() == 1);
-    CHECK(blank.timesig_changes.at(0) == std::make_pair(4, 4));
+    CHECK(SongTestDoor::timesig_changes(blank).size() == 1);
+    CHECK(SongTestDoor::timesig_changes(blank).at(0) == std::make_pair(4, 4));
 }
 
 // In a .mid the solo is a held marker note (103); its note-off tick is where
@@ -1114,12 +1118,12 @@ TEST_CASE(".chart: a timing line that can't measure time is refused") {
 TEST_CASE(".chart: a TS 0 timing line is still ignored") {
     Song song = load_songbytes_chart(
         chart_with(192, "  0 = TS 4\n  0 = B 120000\n  768 = TS 0\n"), ChartReading{});
-    CHECK(song.tpm_changes.size() == 1);
-    CHECK(song.tpm_changes.at(0) == 768);
+    CHECK(SongTestDoor::tpm_changes(song).size() == 1);
+    CHECK(SongTestDoor::tpm_changes(song).at(0) == 768);
     // Ignored whatever its bottom number says.
     Song odd = load_songbytes_chart(
         chart_with(192, "  0 = TS 4\n  0 = B 120000\n  768 = TS 0 40\n"), ChartReading{});
-    CHECK(odd.tpm_changes.size() == 1);
+    CHECK(SongTestDoor::tpm_changes(odd).size() == 1);
 }
 
 TEST_CASE(".mid: a timing line that can't measure time") {
@@ -1132,7 +1136,7 @@ TEST_CASE(".mid: a timing line that can't measure time") {
     // TS 0/4: ignored, the 4/4 default stays (finding 100's crash).
     Song song = load_songbytes_mid(track({0x00, 0xFF, 0x58, 0x04, 0x00, 0x02, 0x18, 0x08}),
                                    ChartReading{});
-    CHECK(song.tpm_changes.at(0) == 480 * 4);
+    CHECK(SongTestDoor::tpm_changes(song).at(0) == 480 * 4);
     // A 0 us tempo would be an infinite BPM: refused, and the message says so
     // (D12) instead of calling it "not above 0 BPM".
     CHECK_THROWS_WITH_AS(load_songbytes_mid(track(testmidi::set_tempo(0)), ChartReading{}),
@@ -1340,8 +1344,8 @@ TEST_CASE("mid: a stray SP note-off flags nothing") {
     Song song = load_songbytes_mid(testmidi::smf_drums(testmidi::concat(ev)), ChartReading{});
 
     REQUIRE(song.sequence.size() == 2);
-    CHECK(song.sequence[0].flag_sp);
-    CHECK_FALSE(song.sequence[1].flag_sp);
+    CHECK(song.sequence[0].ends_sp_phrase());
+    CHECK_FALSE(song.sequence[1].ends_sp_phrase());
 }
 
 TEST_CASE(".chart: [Song] Offset is read in seconds") {

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 
+#include "doors/song_door.h"
 #include "parse/song.h"
 
 namespace testsong {
@@ -16,7 +17,7 @@ namespace testsong {
 // and per note the tick, chord code, solo and SP flags and fill length.
 inline bool songs_equal(const hydra::Song& a, const hydra::Song& b) {
     if (a.tick_resolution() != b.tick_resolution()) return false;
-    if (a.tpm_changes != b.tpm_changes) return false;
+    if (hydra::SongTestDoor::tpm_changes(a) != hydra::SongTestDoor::tpm_changes(b)) return false;
     if (a.bpm_changes != b.bpm_changes) return false;
     if (a.features != b.features) return false;
     if (a.drum_lanes.size() != b.drum_lanes.size()) return false;
@@ -32,7 +33,7 @@ inline bool songs_equal(const hydra::Song& a, const hydra::Song& b) {
         const hydra::SongTimestamp& y = b.sequence[i];
         if (x.timecode.ticks() != y.timecode.ticks()) return false;
         if (x.chord.code() != y.chord.code()) return false;
-        if (x.flag_solo != y.flag_solo || x.flag_sp != y.flag_sp) return false;
+        if (x.flag_solo != y.flag_solo || x.ends_sp_phrase() != y.ends_sp_phrase()) return false;
         if (x.activation_length != y.activation_length) return false;
     }
     return true;

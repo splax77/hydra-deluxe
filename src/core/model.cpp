@@ -439,15 +439,14 @@ std::optional<SqueezeKind> squeeze_kind_from_name(std::string_view name) {
 
 bool BackendSqueeze::operator==(const BackendSqueeze& o) const {
     return timecode == o.timecode && chord == o.chord && sp_points == o.sp_points &&
-           sqout_sp_points == o.sqout_sp_points && offset_ms == o.offset_ms &&
+           sqout_sp_points == o.sqout_sp_points && offset_ == o.offset_ &&
            forced_sp_points == o.forced_sp_points;
 }
 
-double BackendSqueeze::offset() const {
-    if (!offset_ms)
-        throw std::logic_error("backend row on tick " + std::to_string(timecode.ticks()) +
-                               " has no offset");
-    return *offset_ms;
+double SqueezeOffset::read(int64_t tick) const {
+    if (!ms_)
+        throw std::logic_error("backend row on tick " + std::to_string(tick) + " has no offset");
+    return *ms_;
 }
 
 std::string BackendSqueeze::summarystr(bool squeezed_out, std::optional<double> effective_ms,
@@ -774,6 +773,12 @@ void Path::prepare_variants() {
     }
 }
 
+void Path::make_standalone() {
+    activations = all_activations();
+    variant_tail.clear();
+    var_point.reset();
+}
+
 std::optional<double> Path::difficulty() const {
     std::optional<double> best;
     for (const Activation& act : walk_activations()) {
@@ -845,7 +850,7 @@ namespace {
 // history) and end_anchor_tick (up to one step) both ask it.
 std::optional<int64_t> last_clamp_tick(const std::vector<SpEndStep>& steps, size_t last) {
     for (size_t s = std::min(last + 1, steps.size()); s-- > 0;)
-        if (is_clamp_kind(steps[s].kind)) return steps[s].tick;
+        if (steps[s].is_clamp()) return steps[s].tick;
     return std::nullopt;
 }
 

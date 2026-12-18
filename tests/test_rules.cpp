@@ -31,6 +31,9 @@
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file
+#include "doors/path_door.h"
+#include "doors/score_graph_door.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -297,7 +300,7 @@ TEST_CASE("rules: whole_chord takes every note's SP doubling on a squeeze-out") 
 // it, so it needs nothing and reads the first tier with no tag; a leeway on
 // its offset leaves it uncounted, banded on that offset and tagged.
 TEST_CASE("rules: the leeway decides whether a plain backend row is counted") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> tags;
     int past_end = 0;
     for (const RealRow& rr : real_backend_rows()) {
@@ -306,7 +309,7 @@ TEST_CASE("rules: the leeway decides whether a plain backend row is counted") {
         ++past_end;
         CAPTURE(rr.chart);
         CAPTURE(off);
-        CHECK(rr.rating.row.summarystr(false, std::nullopt, just_above(off)) == tiers.front().name);
+        CHECK(rr.rating.row.summarystr(false, std::nullopt, just_above(off)) == tiers.first().name);
         const std::optional<std::string> tag = tag_after(
             rr.rating.row.summarystr(false, std::nullopt, off), tier_for(off, tiers).first);
         CHECK(tag.has_value());
@@ -371,8 +374,8 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
     // first tier, and the engine still counts the chord, so the word carries
     // no tag.
     BackendSqueeze b;
-    b.offset_ms = lw / 2;
-    CHECK(b.summarystr(true, std::nullopt, lw) == timing_tiers().front().name);
+    b.set_offset(lw / 2);
+    CHECK(b.summarystr(true, std::nullopt, lw) == timing_tiers().first().name);
 }
 
 // D276 item 2: every counted plain row reads the first tier, Normal, with
@@ -380,7 +383,7 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
 // the search keeps on the corpus that the engine counts.
 TEST_CASE("BackendSqueeze::summarystr: every counted plain row reads Normal") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::string first = timing_tiers().front().name;
+    const std::string first = timing_tiers().first().name;
     int counted = 0;
     for (const RealRow& rr : real_backend_rows()) {
         const double off = rr.rating.row.offset();
@@ -399,7 +402,7 @@ TEST_CASE("BackendSqueeze::summarystr: every counted plain row reads Normal") {
 // distance from the end; past the leeway both need the same one.
 TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the plain row") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int inside = 0, past = 0;
     for (const RealRow& rr : real_backend_rows()) {
         const double off = rr.rating.row.offset();
@@ -409,7 +412,7 @@ TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the pla
         const std::string as_plain = rr.rating.row.summarystr(false, std::nullopt, lw);
         if (core::paid_by_sp_walk(off)) {
             ++inside;
-            CHECK(as_plain == tiers.front().name);
+            CHECK(as_plain == tiers.first().name);
             CHECK(as_sqout == tier_for(-off, tiers).first);
         } else if (!core::counted_without_squeeze(off, lw)) {
             ++past;
@@ -427,7 +430,7 @@ TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the pla
 // count them.
 TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the tag") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> tags;
     int uncounted = 0, squeezed = 0;
     for (const RealRow& rr : real_backend_rows()) {
@@ -457,7 +460,7 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
             CHECK_FALSE(tag->empty());
             tags.insert(*tag);
         }
-        CHECK(row.summarystr(true, std::nullopt, just_above(off)) == tiers.front().name);
+        CHECK(row.summarystr(true, std::nullopt, just_above(off)) == tiers.first().name);
     }
     REQUIRE(squeezed > 0);
     REQUIRE(uncounted > 0);
@@ -471,25 +474,26 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
 // a 0 ms leeway so that every offset past the end is uncounted and needs
 // itself, which puts the first edge within reach; each carries the same tag.
 TEST_CASE("BackendSqueeze::summarystr: the tier edges for both row kinds") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> plain_tags;
     int edges = 0;
     BackendSqueeze b;
-    for (size_t i = 0; i < tiers.size(); ++i) {
-        if (!tiers[i].cutoff) continue;
+    for (TimingLadder::const_iterator it = tiers.begin(); it != tiers.end(); ++it) {
+        if (!it->cutoff) continue;
         ++edges;
-        const double edge = *tiers[i].cutoff;
-        const bool next_banded = i + 1 < tiers.size() && tiers[i + 1].cutoff.has_value();
-        const std::string next = next_banded ? tiers[i + 1].name : beyond_tier(tiers).name;
+        const double edge = *it->cutoff;
+        const TimingLadder::const_iterator after = std::next(it);
+        const bool next_banded = after != tiers.end() && after->cutoff.has_value();
+        const std::string next = next_banded ? after->name : beyond_tier(tiers).name;
         const std::vector<std::pair<double, std::string>> cases = {
-            {edge, std::string(tiers[i].name)},
+            {edge, std::string(it->name)},
             {just_above(edge), next},
         };
         for (const std::pair<double, std::string>& c : cases) {
             CAPTURE(c.first);
-            b.offset_ms = -c.first;
+            b.set_offset(-c.first);
             CHECK(b.summarystr(true, std::nullopt) == c.second);
-            b.offset_ms = c.first;
+            b.set_offset(c.first);
             const std::optional<std::string> tag =
                 tag_after(b.summarystr(false, std::nullopt, 0.0), c.second);
             CHECK(tag.has_value());
@@ -515,7 +519,7 @@ TEST_CASE("rules: the leeway changes what the engine counts") {
     const Song& song = corpus::song(chart, ChartReading{});
     REQUIRE_FALSE(song.is_empty());
     auto best = [&](const core::Rules& r) {
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, r);
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, r);
         std::vector<Path> paths = run_search(graph, EngineOptions{});
         REQUIRE_FALSE(paths.empty());
         return paths.front();
@@ -579,9 +583,9 @@ TEST_CASE("rules: max_tied_paths is one count per score, inside paths first") {
     REQUIRE(one.best_path().totalscore() == top);
     int at_top = 0;
     for (const Path& p : one.paths)
-        if (p.totalscore() == top) at_top += p.tied_pathcount();
+        if (p.totalscore() == top) at_top += PathTestDoor::tied_count(p);
     CHECK(at_top == 1);
-    CHECK(one.best_path().tied_pathcount() == 1);
+    CHECK(PathTestDoor::tied_count(one.best_path()) == 1);
     CHECK_FALSE(over_limit(one, one.best_path()));
 }
 
@@ -678,13 +682,13 @@ TEST_CASE("rules: the engine's tied count matches the recount") {
             ++skipped;
             continue;
         }
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules());
+        const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, core::default_rules());
         std::vector<Path> paths;
         bool searched = false;
         CHECK_NOTHROW(paths = run_search(graph, EngineOptions{}), searched = true);
         if (!searched) continue;
         CHECK_FALSE(paths.empty());
-        for (const Path& p : paths) CHECK(p.tied_pathcount() >= 1);
+        for (const Path& p : paths) CHECK(PathTestDoor::tied_count(p) >= 1);
         if (++charts == kSample) break;
     }
     CHECK(skipped == 0);
@@ -704,7 +708,7 @@ TEST_CASE("rules: a file asking for fill_cooldown_measures = 2 still steps four 
     CHECK(from_file.fingerprint() == core::default_rules().fingerprint());
 
     Song song = fill_song();
-    song.check_activations(from_file, kTestFillRule);
+    SongTestDoor::check_activations(song, from_file, kTestFillRule);
     std::vector<size_t> filled;
     for (size_t i = 0; i < song.sequence.size(); ++i)
         if (song.sequence[i].has_activation()) filled.push_back(i);

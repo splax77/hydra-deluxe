@@ -241,14 +241,16 @@ TEST_CASE("scoring: solo_note_count is every note in a solo, else 0") {
     CHECK(solo_note_count(two, false) == 0);
 }
 
-TEST_CASE("scoring: solo_bonus pays kSoloBonusPerNote for each note in a solo, else 0") {
+TEST_CASE("scoring: solo_bonus pays 100 for each note in a solo, else 0") {
     const Chord one = chord_of({ChordNote{NoteColor::Red}});
     const Chord three = chord_of(
         {ChordNote{NoteColor::Red},
          ChordNote{NoteColor::Yellow, NoteDynamicType::Normal, NoteCymbalType::Cymbal, false},
          ChordNote{NoteColor::Kick}});
     REQUIRE(three.count() > one.count());
-    CHECK(solo_bonus(one, true) == kSoloBonusPerNote);
+    // Clone Hero's 100 points per solo note (D51 call 13, the note on the
+    // price constants in core/model.h).
+    CHECK(solo_bonus(one, true) == 100);
     // Per note, not per chord.
     CHECK(solo_bonus(three, true) == three.count() * solo_bonus(one, true));
     CHECK(solo_bonus(three, false) == 0);
