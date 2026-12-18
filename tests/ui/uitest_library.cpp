@@ -592,7 +592,7 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+    IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
     if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -613,14 +613,16 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     ctx->ItemCheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return on_screen(h, "Analysis settings: 1.0 rules");
     }, 5));
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }

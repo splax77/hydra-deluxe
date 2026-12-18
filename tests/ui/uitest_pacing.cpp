@@ -18,7 +18,6 @@
 
 #include "app/user_messages.h"  // kComparisonBuilding
 #include "imgui_internal.h"
-#include "search/graph.h"  // fill_rule_for
 #include "ui/app_state.h"
 #include "ui/frame_pacing.h"
 #include "ui/library_jobs.h"
@@ -251,7 +250,7 @@ void test_pacing_hidden_preview_load(ImGuiTestContext* ctx) {
     pc.close();
     const int loads = pc.full_load_count();
     const hydra::app::Settings& s = h.app->settings;
-    pc.open(*h.app->selected, s.reading(), hydra::fill_rule_for(s.legacy_fills), nullptr, "",
+    pc.open(*h.app->selected, s.reading(), s.fill_rule, nullptr, "",
             s.sp_cap, s.rules);
     IM_CHECK_EQ(pc.full_load_count(), loads + 1);
     IM_CHECK(wait_until(ctx, [&] { return !pc.threads_running(); }, 120));

@@ -729,7 +729,7 @@ TEST_CASE("tied variants: two tied paths that passed over different fills keep t
     namespace tc = tie_chart;
     const Song song = tc::make_song();
     const SearchSettings settings{};  // the 1.1 fill rule
-    REQUIRE_FALSE(settings.legacy_fills);
+    REQUIRE(settings.fill_rule == FillDeadlineRule::Ch11);
 
     // The chart's premise, on the chord table the search prices from: the
     // two fill chords pay the same Star Power, and the extra cymbal's Star
