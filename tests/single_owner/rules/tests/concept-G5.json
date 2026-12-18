@@ -8,10 +8,11 @@
       "date": "2026-10-11",
       "decision": "D53, D54; concept audit M18; audit finding 275; phase 6 task J4-1 (D53, D54)",
       "added_by": "concept-audit-G5",
-      "pattern": "\\bs\\.legacy_fills\\s*<<|\\bs\\.early_fill_window_ms\\s*<<|\\brules\\.fingerprint\\(\\)\\s*<<",
+      "pattern": "\\bs\\.fill_rule\\)?\\s*<<|\\bs\\.early_fill_window_ms\\s*<<|\\brules\\.fingerprint\\(\\)\\s*<<",
       "must_match": [
-        "k << s.legacy_fills << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';",
-        "k << s.early_fill_window_ms << '|';"
+        "k << hydra::fill_rule_text(s.fill_rule) << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';",
+        "k << s.early_fill_window_ms << '|';",
+        "k << hydra::fill_rule_text(s.fill_rule) << '|';"
       ],
       "must_not_match": [
         "<< static_cast<int>(settings.difficulty) << '|' << settings_key(settings);",

@@ -416,8 +416,10 @@ add_library(hydra_core STATIC
     src/core/audio_sniff.cpp
     src/core/app_version.cpp
     src/core/app_version.h
+    src/core/audio_time.h
     src/core/backend_value.h
     src/core/drum_keys.h
+    src/core/fill_rule.h
     src/core/sqout_chord.h
     src/core/version.h
 )
@@ -470,6 +472,8 @@ add_library(hydra_store STATIC
     src/store/chart_index.cpp
     src/store/upgrade_files.cpp
     src/store/library_file.cpp
+    src/store/chart_fingerprint.h
+    src/store/chart_hash.h
     src/store/stored_versions.h
 )
 target_link_libraries(hydra_store PUBLIC hydra_core sqlite3)
@@ -509,6 +513,7 @@ add_library(hydra_app STATIC
     src/app/user_messages.cpp
     src/app/xlsx.cpp
     src/app/update_verify.cpp
+    src/app/depth_mode_int.h
     src/app/game_flag.h
     src/app/ini_errors.h
     src/app/job_base.h

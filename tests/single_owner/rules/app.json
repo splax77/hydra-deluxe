@@ -857,35 +857,6 @@
       "note": "A floor of 1 on a worker count. batch_worker_count keeps the floor, through workers_for_threads; run_work_pool refuses a count below 1 rather than raising it."
     },
     {
-      "question": "How is a chart hash spelled for matching?",
-      "owner": "normalize_chart_hash in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "normalize_chart_hash",
-      "date": "2026-10-04",
-      "decision": "audit finding 192; phase 6 task J1-6 (D53)",
-      "added_by": "J1-6",
-      "pattern": "\\bto_lower_ascii\\(.*\\b(md5|hash|hyhash|identifier)\\b",
-      "anchor": "to_lower_ascii(",
-      "must_match": [
-        "by_hash.emplace(to_lower_ascii(r.hyhash), std::move(r));",
-        "in_library.insert(to_lower_ascii(e.md5));",
-        "s.identifier = to_lower_ascii(jstr(entry, \"identifier\"));"
-      ],
-      "must_not_match": [
-        "const std::string key = to_lower_ascii(raw_key);",
-        "std::string key = to_lower_ascii(line.substr(0, eq));",
-        "s.identifier = app::normalize_chart_hash(jstr(entry, \"identifier\"));"
-      ],
-      "owner_names": [
-        {
-          "file": "src/app/analysis.cpp",
-          "name": "normalize_chart_hash",
-          "why": "normalize_chart_hash, the owner"
-        }
-      ],
-      "note": "Lowering a hash, a leaderboard identifier or a stored md5 so two spellings match. Lowering an ini key or a search query is a different question. Who may call the owner at all is the next row, \"Where is a chart hash from outside Hydra lowercased into a song id?\"."
-    },
-    {
       "question": "Where is a chart hash from outside Hydra lowercased into a song id?",
       "owner": "normalize_chart_hash in src/app/analysis.cpp, called only at the leaderboard boundary in src/net/dmbot_client.cpp",
       "owner_file": "src/app/analysis.cpp",
@@ -921,9 +892,14 @@
           "file": "src/app/analysis.h",
           "name": "normalize_chart_hash",
           "why": "normalize_chart_hash's declaration"
+        },
+        {
+          "file": "src/store/chart_hash.h",
+          "name": "normalize_chart_hash",
+          "why": "normalize_chart_hash's declaration ahead of store::ChartHash, which names it the one maker that lowers a hash"
         }
       ],
-      "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope. Kept as its own row because a row holds one pattern, and the row above must still read dmbot_client.cpp."
+      "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope."
     },
     {
       "question": "Which files make up a chart's fingerprint?",
@@ -2082,33 +2058,6 @@
         "src"
       ],
       "note": "A table's header sort can hold more keys than a report sorts by, so the window cuts it to the report's limit, read from the owner."
-    },
-    {
-      "question": "What does the Score range's INI depth_mode int mean?",
-      "owner": "Settings::search_depth_mode in src/app/config.cpp",
-      "owner_file": "src/app/config.cpp",
-      "owner_symbol": "search_depth_mode",
-      "date": "2026-10-04",
-      "decision": "E3 (findings 180, 243, 245 and 56)",
-      "added_by": "E3",
-      "pattern": "\\bdepth_mode\\s*(==|!=|>=|<=|>|<)\\s*[01]\\b|case\\s+1\\s*:.*depth",
-      "anchor": "depth",
-      "must_match": [
-        "if (depth_mode != 0) return DepthMode::Points;",
-        "case 1: s.depth = DepthMode::Points; break;"
-      ],
-      "must_not_match": [
-        "s.depth_mode = search_depth_mode();",
-        "if (settings.depth_mode == DepthMode::Points) {"
-      ],
-      "owner_names": [
-        {
-          "file": "src/app/config.cpp",
-          "name": "Settings::search_depth_mode",
-          "why": "Settings::search_depth_mode, the owner"
-        }
-      ],
-      "note": "The owner is the one place that compares the int, however the comparison is spelled."
     },
     {
       "question": "Is this the Hydra.exe the installer put in place?",

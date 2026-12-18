@@ -251,38 +251,6 @@
       "note": "---- one name per fill rule ---- A quoted string (C++ or the reports' JavaScript and HTML) whose first word is a game version's name is a label for a fill rule. A sentence that only mentions the version later on is prose, and a trailing // comment is not a label, so neither is flagged. The \"1.0 rules\" checkbox keeps its own words (docs/adr/0010)."
     },
     {
-      "question": "Which fill rule does a legacy_fills flag mean?",
-      "owner": "fill_rule_for in src/search/graph.h",
-      "owner_file": "src/search/graph.h",
-      "owner_symbol": "fill_rule_for",
-      "date": "2026-10-04",
-      "decision": "M_D review finding 3 and round 2 finding 5 (phase 3 tasks FX-R and FX2-R); widened to tests by audit finding 177 / phase 6 task J4-1 (D53, D54)",
-      "added_by": "FX2-R",
-      "pattern": "legacy\\w*\\s*\\?\\s*(hydra::)?FillDeadlineRule::Ch1[01]",
-      "anchor": "FillDeadlineRule::Ch1",
-      "calls_owner": "\\bfill_rule_for\\(",
-      "must_match": [
-        "options.lens.legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;",
-        "return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;"
-      ],
-      "must_not_match": [
-        "fill_rule_for(settings.legacy_fills), settings.rules);"
-      ],
-      "owner_names": [
-        {
-          "file": "src/search/graph.h",
-          "name": "fill_rule_for",
-          "why": "fill_rule_for, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A legacy_fills flag (a setting, a Lens or a switch) turned into a rule by a ternary of its own."
-    },
-    {
       "question": "Which legacy_fills flag names a fill rule?",
       "owner": "legacy_fills_for in src/search/graph.h",
       "owner_file": "src/search/graph.h",

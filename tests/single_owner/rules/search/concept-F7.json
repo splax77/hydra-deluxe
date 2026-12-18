@@ -30,17 +30,18 @@
       "date": "2026-10-11",
       "decision": "concept audit M35 (D114, task F7)",
       "added_by": "concept-audit-F7",
-      "pattern": "\\bScoreGraph\\b.*\\bfill_rule_for\\(|\\bfill_rule_for\\([^)]*\\)\\s*,\\s*[\\w.>-]*rules\\s*[,)]",
-      "anchor": "fill_rule_for(",
+      "pattern": "\\bScoreGraph\\b.*\\b(fill_rule\\b|fill_rule_for\\()|\\b(fill_rule|fill_rule_for\\([^)]*\\))\\s*,\\s*[\\w.>-]*rules\\s*[,)]",
+      "anchor": "fill_rule",
       "calls_owner": "\\bsearch_graph\\(",
       "must_match": [
         "ScoreGraph graph(song, cap, fill_rule_for(legacy_fills), rules);",
-        "fill_rule_for(settings.legacy_fills), settings.rules);",
-        "fill_rule_for(settings.legacy_fills), settings.rules,"
+        "ScoreGraph graph(song, cap, settings.fill_rule, settings.rules);",
+        "settings.fill_rule, settings.rules);",
+        "settings.fill_rule, settings.rules,"
       ],
       "must_not_match": [
-        "const FillDeadlineRule rule = fill_rule_for(options.lens.legacy_fills);",
-        "out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);",
+        "app.settings.fill_rule = fill_rule_for(on);",
+        "w + \"key asks for \" + fill_rule_name(profile.lens.fill_rule, FillRuleNameStyle::Long) +",
         "const ScoreGraph graph = search_graph(song, settings);"
       ],
       "owner_names": [
