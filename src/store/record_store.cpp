@@ -1173,14 +1173,21 @@ void RecordStore::add_album_column() {
     // DatabaseUpgrade says so. Running out of memory keeps its own type.
     try {
         in_transaction([&] {
-            if (charts_table_lacks_album(writer_.db))
-                exec((std::string("ALTER TABLE charts ADD COLUMN ") + kAlbumColumnSql).c_str());
+            if (!charts_table_lacks_album(writer_.db)) return;
+            exec((std::string("ALTER TABLE charts ADD COLUMN ") + kAlbumColumnSql).c_str());
+            forget_scanned_fingerprints();
         });
     } catch (const std::bad_alloc&) {
         throw;
     } catch (const std::exception& e) {
         throw KindedError(ErrorKind::DatabaseUpgrade, e.what());
     }
+}
+
+void RecordStore::forget_scanned_fingerprints() {
+    // A row with no fingerprint is never in the rescan cache
+    // (store::sig_can_show_unchanged), so the next scan reads its chart again.
+    exec("UPDATE charts SET sig = ''");
 }
 
 void RecordStore::add_song_ini_columns() {
@@ -1191,6 +1198,7 @@ void RecordStore::add_song_ini_columns() {
             if (!charts_table_lacks_song_ini(writer_.db)) return;
             for (const std::string& column : song_ini_columns_sql())
                 exec(("ALTER TABLE charts ADD COLUMN " + column).c_str());
+            forget_scanned_fingerprints();
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1610,10 +1618,6 @@ void RecordStore::meta_set(const std::string& key, const std::string& value) {
     bind_text(s, 2, value);
     step_done(s, "meta_set");
 }
-
-// The meta row that holds the charts table's kChartMetaStamp, written by each
-// rebuild_chart_library and checked by chart_meta_current.
-constexpr const char* kChartMetaKey = "chart_meta_version";
 
 template <class F>
 void RecordStore::in_save_frame(F work) {
@@ -2231,12 +2235,10 @@ std::string library_entry_select() {
     return std::string("SELECT ") + kLibraryColumnList + " FROM charts";
 }
 
-// Every row `s` (a library_entry_select query) steps to. Rows an older scan
-// wrote never read their timing, drum keys or song.ini path: none, not "none
-// stated"; `timing_read` (RecordStore::chart_meta_current) says which rows
-// those are. `on_row`, when set, is told each row as it is read (RowsReadFn).
-std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing_read,
-                                                    const RowsReadFn& on_row) {
+// Every row `s` (a library_entry_select query) steps to, each read whole, as
+// the scan that wrote it left it. `on_row`, when set, is told each row as it
+// is read (RowsReadFn).
+std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, const RowsReadFn& on_row) {
     std::vector<ChartLibraryEntry> out;
     while (step_row(s)) {
         ChartLibraryEntry e;
@@ -2248,13 +2250,11 @@ std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing
         e.notespath = column_text(s, 5);
         e.rootfolder = column_text(s, 6);
         e.sig = ChartFingerprint::from_text(column_text(s, 7));
-        if (timing_read) {
-            e.timing = ChartTimingMeta{column_opt_f64(s, 8), column_opt_f64(s, 9)};
-            const std::optional<int64_t> five_lane = column_opt_i64(s, 10);
-            const std::optional<int64_t> pro = column_opt_i64(s, 11);
-            if (five_lane && pro) e.drum_keys = ChartDrumKeys{*five_lane != 0, *pro != 0};
-            e.ini_path = column_text(s, 12);
-        }
+        e.timing = ChartTimingMeta{column_opt_f64(s, 8), column_opt_f64(s, 9)};
+        const std::optional<int64_t> five_lane = column_opt_i64(s, 10);
+        const std::optional<int64_t> pro = column_opt_i64(s, 11);
+        if (five_lane && pro) e.drum_keys = ChartDrumKeys{*five_lane != 0, *pro != 0};
+        e.ini_path = column_text(s, 12);
         out.push_back(std::move(e));
         if (on_row && !on_row(static_cast<int64_t>(out.size())))
             throw Cancelled("reading the chart list was stopped");
@@ -2302,8 +2302,6 @@ void RecordStore::rebuild_chart_library(const std::vector<ChartLibraryEntry>& it
         // What this scan no longer lists goes, in this transaction, so a
         // scan that fails deletes nothing (D87 item 4).
         purge_charts_not_in_library("rebuild_chart_library");
-        // The readers that filled these rows answer for them (kChartMetaStamp).
-        meta_set(kChartMetaKey, std::to_string(kChartMetaStamp.written));
     });
 }
 
@@ -2311,13 +2309,8 @@ ChartLibraryCache RecordStore::chart_library_cache() {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
 
     ChartLibraryCache cache;
-    // Rows the current readers didn't vouch for are no cache at all: a file
-    // from before the stamp, or one an older reader filled (D51 call 12).
-    // The next scan reads every chart once and stamps what it writes.
-    if (!chart_meta_current()) return cache;
-
     Stmt s = prepare_read(writer_.db, library_entry_select().c_str());
-    for (ChartLibraryEntry& e : read_library_entries(s, /*timing_read=*/true)) {
+    for (ChartLibraryEntry& e : read_library_entries(s)) {
         if (!sig_can_show_unchanged(e.sig)) continue;
         std::string key = e.notespath;
         cache[std::move(key)] = std::move(e);
@@ -2326,13 +2319,6 @@ ChartLibraryCache RecordStore::chart_library_cache() {
 }
 
 namespace {
-
-// RecordStore::chart_meta_current, read on the connection `db`. Every
-// connection's answer is this one. The caller holds that connection's lock.
-bool chart_meta_current_on(sqlite3* db) {
-    const std::optional<std::string> stamp = meta_get_on(db, kChartMetaKey);
-    return stamp && kChartMetaStamp.is_current(std::atoi(stamp->c_str()));
-}
 
 // RecordStore::chart_library_count, read on the connection `db`. Every
 // connection's count is this one. The caller holds that connection's lock.
@@ -2344,17 +2330,9 @@ int64_t chart_library_count_on(sqlite3* db) {
 
 }  // namespace
 
-bool RecordStore::chart_meta_current() { return chart_meta_current_on(writer_.db); }
-
 int64_t RecordStore::chart_library_count() {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     return chart_library_count_on(writer_.db);
-}
-
-bool RecordStore::chart_library_out_of_date() {
-    std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
-
-    return chart_library_count() > 0 && !chart_meta_current();
 }
 
 namespace {
@@ -2411,15 +2389,13 @@ private:
 // (RecordStore::read_chart_library_on_threads); empty for a connection that
 // reads it alone.
 using ThreadedLibraryRead = std::function<std::vector<ChartLibraryEntry>(
-    const std::string& path, int64_t max_rowid, size_t shares, bool timing_read,
-    const RowsReadFn& on_row)>;
+    const std::string& path, int64_t max_rowid, size_t shares, const RowsReadFn& on_row)>;
 
 // RecordStore::list_chart_library, read on `conn`. Every connection's chart
-// list is this one, the timing check included. The caller holds conn's lock.
+// list is this one. The caller holds conn's lock.
 std::vector<ChartLibraryEntry> list_library_on(StoreConnection& conn, int offset, int limit,
                                                const RowsReadFn& on_row, LibraryOrder order,
                                                const ThreadedLibraryRead& threaded) {
-    const bool timing_read = chart_meta_current_on(conn.db);
     // The whole library unsorted reads on threads, one connection each, split
     // by rowid. It needs a file the other connections can open
     // (shared_file_path), and no transaction open on this connection, whose
@@ -2437,7 +2413,7 @@ std::vector<ChartLibraryEntry> list_library_on(StoreConnection& conn, int offset
             max_rowid > 0 ? static_cast<size_t>(std::min<int64_t>(
                                 static_cast<int64_t>(kLibraryOpenThreads), max_rowid))
                           : 1;
-        if (shares > 1) return threaded(file, max_rowid, shares, timing_read, on_row);
+        if (shares > 1) return threaded(file, max_rowid, shares, on_row);
     }
     // Unsorted asks for no order, so SQLite reads the table without a sort.
     const char* order_by = order == LibraryOrder::Unsorted ? "" : kByName;
@@ -2445,27 +2421,24 @@ std::vector<ChartLibraryEntry> list_library_on(StoreConnection& conn, int offset
                           (library_entry_select() + order_by + " LIMIT ? OFFSET ?").c_str());
     sqlite3_bind_int(s, 1, limit);
     sqlite3_bind_int(s, 2, offset);
-    return read_library_entries(s, timing_read, on_row);
+    return read_library_entries(s, on_row);
 }
 
 // RecordStore::list_chart_library_copies, read on `conn`. Every connection's
 // copies read is this one. The caller holds conn's lock.
 std::vector<ChartLibraryEntry> library_copies_on(StoreConnection& conn, const ChartHash& md5) {
-    const bool timing_read = chart_meta_current_on(conn.db);
     Stmt s = prepare_read(conn.db, (library_entry_select() + " WHERE md5 = ?" + kByName).c_str());
     bind_text(s, 1, md5.text());
-    return read_library_entries(s, timing_read);
+    return read_library_entries(s);
 }
 
 // RecordStore::chart_index, read on the connection `db`. Every connection's
-// chart index is this one, the timing check included. The caller holds that
-// connection's lock.
+// chart index is this one. The caller holds that connection's lock.
 ChartIndex chart_index_on(sqlite3* db) {
     // rebuild_chart_library inserts the rows in the scan's order, so rowid
     // order is scan order.
-    const bool timing_read = chart_meta_current_on(db);
     Stmt s = prepare_read(db, (library_entry_select() + " ORDER BY rowid").c_str());
-    return ChartIndex::from_rows(read_library_entries(s, timing_read));
+    return ChartIndex::from_rows(read_library_entries(s));
 }
 
 }  // namespace
@@ -2583,8 +2556,7 @@ OwnReader::Hold OwnReader::hold() {
 }
 
 std::vector<ChartLibraryEntry> RecordStore::read_chart_library_on_threads(
-    const std::string& path, int64_t max_rowid, size_t shares, bool timing_read,
-    const RowsReadFn& on_row) {
+    const std::string& path, int64_t max_rowid, size_t shares, const RowsReadFn& on_row) {
     // Every connection opens here, on the calling thread, before any share
     // reads, so an open that fails fails the whole read with nothing read.
     // The store's own connection stays open all the while, so the new
@@ -2624,7 +2596,7 @@ std::vector<ChartLibraryEntry> RecordStore::read_chart_library_on_threads(
         Stmt s = prepare_read(readers[k].get(), sql.c_str());
         sqlite3_bind_int64(s, 1, after);
         sqlite3_bind_int64(s, 2, upto);
-        parts[k] = read_library_entries(s, timing_read, on_share_row);
+        parts[k] = read_library_entries(s, on_share_row);
     };
 
     // The helpers' shares: count each row, and stop when told. A Cancelled
@@ -2727,9 +2699,8 @@ std::vector<ChartLibraryEntry> RecordStore::list_chart_library(int offset, int l
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     // The lock is held through the threaded read too, as it needs.
     const ThreadedLibraryRead threaded = [this](const std::string& path, int64_t max_rowid,
-                                                size_t shares, bool timing_read,
-                                                const RowsReadFn& rows) {
-        return read_chart_library_on_threads(path, max_rowid, shares, timing_read, rows);
+                                                size_t shares, const RowsReadFn& rows) {
+        return read_chart_library_on_threads(path, max_rowid, shares, rows);
     };
     return list_library_on(writer_, offset, limit, on_row, order, threaded);
 }

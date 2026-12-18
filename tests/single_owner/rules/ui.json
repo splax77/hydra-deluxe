@@ -1514,6 +1514,11 @@
           "why": "game_rules, the owner"
         },
         {
+          "file": "src/app/config.cpp",
+          "name": "other_game",
+          "why": "other_game, the mode the window does not have open, which the startup scan of the other library asks"
+        },
+        {
           "file": "src/app/config.h",
           "name": "is_stage_tour",
           "why": "P3: the test that game_rules, the database and settings file pickers and the retired stage_tour_folder key ask"

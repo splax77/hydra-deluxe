@@ -102,12 +102,17 @@ void render_dm_picker_modal(AppState& app);
 
 // The running scan's strip, and the finished scan's (AppState::last_scan),
 // which shows for a cancelled scan or one with problems and stays until its X
-// is clicked.
+// is clicked. The startup's scan of the other mode's library
+// (AppState::other_library_scan) shows the same two strips, in that game's
+// words, beside the open library's.
 void render_scan_strip(AppState& app);
 void render_scan_done(AppState& app);
 // Puts scan_done_text on the status line for a collected scan that leaves no
 // strip. The main window calls it once, on the frame the scan is collected.
 void announce_finished_scan(AppState& app);
+// The same for the other library's collected scan; the main window calls it
+// every frame, and it lets that scan's result go once it is said.
+void announce_other_library_scan(AppState& app);
 
 // The scan strip's two running counts: folders found so far, and charts the
 // rescan cache reused.
