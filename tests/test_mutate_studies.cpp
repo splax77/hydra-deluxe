@@ -261,6 +261,25 @@ TEST_CASE("mutate studies: every wait is a function tests/wait_util.h defines") 
     }
 }
 
+TEST_CASE("mutate studies: a test case's body runs to the next real test case, not to one written inside a string") {
+    const mutate::WaitSources real(sourcetree::root().u8string(), studies_reader());
+    REQUIRE_FALSE(real.waits().empty());
+    const std::string wait = *real.waits().begin();
+    const std::string rel = "tests/body_end_fixture.cpp";
+    // Line 1 opens the first test, whose raw string holds a test case head on
+    // line 3; the next real head is on line 7.
+    const std::string fixture = std::string("TEST_CASE(\"first\") {\n") + "    const char* s = R\"fx(\n" +
+                                "TEST_CASE(\"inside a string\") {\n" + ")fx\";\n" + "    " + wait + "(1);\n" +
+                                "}\n" + "TEST_CASE(\"second\") {\n" + "    int x = 1;\n" + "}\n";
+    const mutate::ReadRunFile read = [&](const std::string& path) -> std::optional<std::string> {
+        if (hydra::ends_with(forward(path), rel)) return fixture;
+        return studies_read(path);
+    };
+    mutate::WaitSources src(sourcetree::root().u8string(), read);
+    CHECK(src.reaches_wait(rel, 1).first);
+    CHECK_FALSE(src.reaches_wait(rel, 7).first);
+}
+
 TEST_CASE("mutate studies: the line's figure prints as Python's repr writes it, at both ends of the plain range") {
     CHECK(mutate::python_float_text(2.0) == "2.0");
     CHECK(mutate::python_float_text(0.5) == "0.5");
