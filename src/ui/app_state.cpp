@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdio>
 #include <filesystem>
+#include <stdexcept>
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
@@ -132,9 +133,14 @@ void AppState::start_other_library_scan() {
     // That mode's own settings and rules, as its open would read them.
     const StartupSettings start = load_startup_settings(other.mode);
     // can_scan's rule: a refused settings file scans nothing (D276 item 1).
+    // A failure, so it fails loudly ("the preview never breaks silently, it
+    // always fails loudly", session e9d7e7c6-8e21-4827-88e2-8b996d90625e),
+    // naming that mode's own file.
     if (!start.settings_error.empty()) {
         other.skip = Skip::SettingsFileError;
         other.reason = start.settings_error;
+        add_problem(app::ini_file_tool_text(app::settings_file_name(other.mode),
+                                            std::runtime_error(start.settings_error)));
         return;
     }
     ScanStoreToOpen target{app::db_path(other.mode),
@@ -154,15 +160,32 @@ void AppState::start_other_library_scan() {
         other.skip = Skip::NoChartFolders;
         return;
     }
-    // The open library's scan refuses on the same answer
-    // (scan_blocked_by_missing_folder).
+    // The open library's scan refuses on the same answer, with the same
+    // sentence (scan_blocked_by_missing_folder); User, as the open library's
+    // own startup scan of a current library asks.
     if (const std::optional<std::string> missing =
             app::first_missing_chart_folder(start.settings.chartfolders)) {
         other.skip = Skip::MissingChartFolder;
         other.reason = *missing;
+        add_problem(app::library_scan_blocked_notice(*missing, app::ScanAsker::User));
         return;
     }
     jobs_.start_other_library_scan(start.settings.chartfolders, std::move(target));
+}
+
+void AppState::add_problem(std::string message) {
+    if (status_is_problem && !status_message.empty()) message = status_message + "\n" + message;
+    set_problem(std::move(message));
+}
+
+std::optional<ScanProgress> AppState::other_library_scan_progress() const {
+    return jobs_.other_library_scan_snapshot();
+}
+
+void AppState::cancel_other_library_scan() { jobs_.cancel(JobKind::OtherLibraryScan); }
+
+void AppState::dismiss_other_library_scan_result() {
+    if (other_library_scan_) other_library_scan_->result.reset();
 }
 
 void AppState::collect_other_library_scan() {

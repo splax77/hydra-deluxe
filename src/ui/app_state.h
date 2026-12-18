@@ -811,8 +811,10 @@ public:
         // NoStageTourInstall: the search's reason. SettingsFileError: the
         // settings error. MissingChartFolder: the folder. Empty otherwise.
         std::string reason;
-        // The finished scan's last snapshot, its errors included; empty while
-        // it runs and when it was skipped.
+        // The finished scan's last snapshot, its errors included, until the
+        // window has shown it: its done strip's X, or its done line on the
+        // status line (dismiss_other_library_scan_result). Empty while it
+        // runs and when it was skipped.
         std::optional<ScanProgress> result;
     };
     // Empty until the startup's other-library scan starts or is skipped.
@@ -820,6 +822,14 @@ public:
     // True while the other library's scan job is held, running or finished
     // and not collected yet (its file stays open until it is let go).
     bool other_library_scan_held() const;
+    // The held other-library scan's snapshot, read once; none with none held.
+    std::optional<ScanProgress> other_library_scan_progress() const;
+    // Its strip's Cancel: that scan stops at its next check; the open
+    // library's scan, if one runs, goes on.
+    void cancel_other_library_scan();
+    // Lets the other library's finished result go, once the window has shown
+    // it (OtherLibraryScan::result).
+    void dismiss_other_library_scan_result();
     // Whether a library scan may start now (the conditions are in its body;
     // settings_error is one, because a scan rewrites the saved library).
     // start_scan enforces it; the toolbar button reads it.
@@ -1326,6 +1336,11 @@ private:
     // Called by tick(): keeps a finished other-library scan's snapshot and
     // lets the job, and the file it opened, go.
     void collect_other_library_scan();
+    // A problem that must not wipe one already on the status line (set_problem
+    // replaces it): it goes on the line under the one there, or alone when
+    // none is there. start_other_library_scan's failures use it, because the
+    // open library's startup may have put its own problem there first.
+    void add_problem(std::string message);
     // Clears scan_started_by_open and scan_for_older_version.
     void clear_open_scan_marks();
     // Asks app::first_missing_chart_folder before every scan starts
