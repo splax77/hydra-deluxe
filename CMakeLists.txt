@@ -608,6 +608,10 @@ add_library(hydra_preview STATIC
     src/ui/preview_controller.h
     src/ui/preview_load_job.cpp
     src/ui/preview_load_job.h
+    src/ui/preview_overlay_key.h
+    src/ui/preview_request.h
+    src/ui/preview_shown_scene.h
+    src/ui/preview_song_key.h
     src/ui/preview_transport.cpp
     src/ui/preview_transport.h
 )
