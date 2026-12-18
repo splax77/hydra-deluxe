@@ -147,7 +147,7 @@ inline constexpr int kMaxSpeedPercent = 5000;
 constexpr double kSqueezeWindowMs = 500.0;
 
 // How far a note sits from a Star Power end, in ms: negative before it,
-// positive after. Every backend row's offset_ms is this number.
+// positive after. Every backend row's offset (BackendSqueeze::offset) is this number.
 inline double offset_from_sp_end(double note_ms, double sp_end_ms) {
     return note_ms - sp_end_ms;
 }
@@ -592,12 +592,29 @@ struct SPSqueeze {
 // The kind whose type_name is `name`; empty for any other word.
 std::optional<SqueezeKind> squeeze_kind_from_name(std::string_view name);
 
+// A backend row's offset from the SP end it is measured against
+// (offset_from_sp_end), or none. It answers only whether it holds one and,
+// through the throwing read, what it is: nothing hands the stored optional out.
+class SqueezeOffset {
+public:
+    bool has() const { return ms_.has_value(); }
+    void set(double ms) { ms_ = ms; }
+    void clear() { ms_.reset(); }
+    // The offset. Throws std::logic_error naming `tick` (the row's own) when
+    // there is none (audit finding 346).
+    double read(int64_t tick) const;
+
+    bool operator==(const SqueezeOffset& o) const { return ms_ == o.ms_; }
+
+private:
+    std::optional<double> ms_;
+};
+
 struct BackendSqueeze {
     Timecode timecode;
     Chord chord;
     int sp_points = 0;
     int sqout_sp_points = 0;
-    std::optional<double> offset_ms;
     // The SP points this row's activation pays it because the same-pad order
     // forces its notes before a squeeze-in's press: its row of
     // forced_sp_points (core/scoring.h), or 0. Set where the engine builds
@@ -605,17 +622,17 @@ struct BackendSqueeze {
     // side all read it through core::counted_without_squeeze.
     int forced_sp_points = 0;
 
-    // The one reader of offset_ms. The engine always stores one; a row
+    // The one reader of the row's offset. The engine always stores one; a row
     // without it (hand-built or corrupt) throws std::logic_error naming its
     // tick instead of showing a confident 0 ms (audit finding 346).
-    double offset() const;
+    double offset() const { return offset_.read(timecode.ticks()); }
     // Whether the row holds an offset: offset() throws exactly when it does not.
-    bool has_offset() const { return offset_ms.has_value(); }
+    bool has_offset() const { return offset_.has(); }
     // The row's offset from the SP end it is measured against
     // (offset_from_sp_end).
-    void set_offset(double ms) { offset_ms = ms; }
+    void set_offset(double ms) { offset_.set(ms); }
     // Drops the row's offset, so offset() throws on it.
-    void clear_offset() { offset_ms.reset(); }
+    void clear_offset() { offset_.clear(); }
 
     bool operator==(const BackendSqueeze& o) const;
     // The Rating word: backend_row_timing banded on the report's timing
@@ -629,6 +646,9 @@ struct BackendSqueeze {
     // leeway_ms: the backend leeway edge (Rules::backend_leeway_ms).
     std::string summarystr(bool squeezed_out, std::optional<double> effective_ms,
                            double leeway_ms = core::default_rules().backend_leeway_ms) const;
+
+private:
+    SqueezeOffset offset_;
 };
 
 // Multiplier squeeze. Construction validates the chord+combo and throws
@@ -693,30 +713,53 @@ inline bool is_sqin_step_on(int64_t step_tick, SpEndKind kind, int64_t tick) {
     return step_tick == tick && is_sqin_kind(kind);
 }
 
+// Why an SP end step moved. It answers only through its predicates: nothing
+// hands the stored kind out, so no reader compares it to a kind itself. The
+// test door (tests/doors/sp_end_step_door.h) is the one reader of the kind.
+class SpEndStepKind {
+public:
+    explicit SpEndStepKind(SpEndKind kind) : kind_(kind) {}
+
+    bool is_activation() const { return is_activation_kind(kind_); }
+    bool is_collected() const { return kind_ == SpEndKind::Collected; }
+    bool is_clamp() const { return is_clamp_kind(kind_); }
+    bool is_sqin() const { return is_sqin_kind(kind_); }
+    void relabel_sqin() { kind_ = SpEndKind::SqIn; }
+
+    bool operator==(const SpEndStepKind& o) const { return kind_ == o.kind_; }
+
+private:
+    friend struct SpEndStepTestDoor;
+    SpEndKind kind_;
+};
+
 // One place an activation's SP end moved: `tick` is the note that moved it,
 // `end_tick` the SP end in force after it. Why it moved is asked through the
 // predicates below.
 struct SpEndStep {
     SpEndStep() = default;
     SpEndStep(int64_t step_tick, int64_t step_end_tick, SpEndKind step_kind = SpEndKind::Activation)
-        : tick(step_tick), end_tick(step_end_tick), kind(step_kind) {}
+        : tick(step_tick), end_tick(step_end_tick), kind_(step_kind) {}
 
     int64_t tick = 0;
     int64_t end_tick = 0;
-    SpEndKind kind = SpEndKind::Activation;
 
-    bool is_activation() const { return is_activation_kind(kind); }
-    bool is_collected() const { return kind == SpEndKind::Collected; }
-    bool is_clamp() const { return is_clamp_kind(kind); }
-    bool is_sqin() const { return is_sqin_kind(kind); }
+    bool is_activation() const { return kind_.is_activation(); }
+    bool is_collected() const { return kind_.is_collected(); }
+    bool is_clamp() const { return kind_.is_clamp(); }
+    bool is_sqin() const { return kind_.is_sqin(); }
     // Relabels the step SqIn: the engine's folded-variant copy-out
     // (Engine::close_folded_act) gives a variant's step its leader's label.
-    void relabel_sqin() { kind = SpEndKind::SqIn; }
+    void relabel_sqin() { kind_.relabel_sqin(); }
 
     bool operator==(const SpEndStep& o) const {
-        return tick == o.tick && end_tick == o.end_tick && kind == o.kind;
+        return tick == o.tick && end_tick == o.end_tick && kind_ == o.kind_;
     }
     bool operator!=(const SpEndStep& o) const { return !(*this == o); }
+
+private:
+    friend struct SpEndStepTestDoor;
+    SpEndStepKind kind_{SpEndKind::Activation};
 };
 
 // The n-th SqIn step (counting from 0) in a run of SP-end steps: the n-th
@@ -969,7 +1012,7 @@ struct Activation {
 
     // The squeezed-out chord's row, or nullptr when the activation did not
     // squeeze out. The one way to ask "which row, and how far from the SP
-    // end": its offset_ms is the SqOut's offset.
+    // end": its offset() is the SqOut's offset.
     const BackendSqueeze* sqout_row() const;
 
     // Mark this activation as squeezing out the phrase chord at `tick`. The

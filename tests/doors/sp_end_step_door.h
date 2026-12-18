@@ -9,7 +9,7 @@
 namespace hydra {
 
 struct SpEndStepTestDoor {
-    static SpEndKind kind(const SpEndStep& step) { return step.kind; }
+    static SpEndKind kind(const SpEndStep& step) { return step.kind_.kind_; }
 };
 
 }  // namespace hydra
