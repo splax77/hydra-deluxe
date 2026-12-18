@@ -686,12 +686,15 @@ std::vector<std::string> variable_names(const std::vector<std::string>& toks, co
 // The names a declaration ending at ";" declares (Declaration in
 // definitions.h), each named after `scope`: a function's from classify, a
 // variable's from variable_names. Types, enums, constants and the lines
-// starts_non_variable names declare none.
+// starts_non_variable names declare none, except a friend line classify
+// reads as a function: that line declares the function it befriends.
 std::vector<std::string> declared_names(const std::string& raw, const std::string& scope) {
     const Head h = classify(raw, false, true);
     if (h.kind != HeadKind::Function && h.kind != HeadKind::Other) return {};
     const std::vector<std::string> toks = head_tokens(strip_head(raw));
-    if (toks.empty() || starts_non_variable(toks[0])) return {};
+    if (toks.empty()) return {};
+    const bool friend_function = toks[0] == "friend" && h.kind == HeadKind::Function;
+    if (starts_non_variable(toks[0]) && !friend_function) return {};
     if (h.kind == HeadKind::Function) {
         // The name's last word: an overload's "operator", else the word
         // before the first "(".

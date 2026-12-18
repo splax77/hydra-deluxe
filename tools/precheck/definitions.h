@@ -133,6 +133,8 @@ const NamedPlace* place_named_at(const std::vector<NamedPlace>& places, const st
 // namespace, a class or a test suite), or is a #define line.
 //  - a function or member declared but not defined there, named as its
 //    definition is in named_places (name, or Class::name);
+//  - a friend function declared in a class, named the same way: the class's
+//    scope, then the name as written after it;
 //  - a plain variable or data member, named the same way, one name for each
 //    declarator of a line such as "int a, b;"; the fields of an unnamed
 //    "typedef struct { ... } T;" are named T::field;

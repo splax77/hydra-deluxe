@@ -517,6 +517,61 @@ TEST_CASE("precheck named places: an operator overload is a place, named as writ
     CHECK(declaration_named_at(declarations(view), "Opts::operator<", 12) != nullptr);
 }
 
+TEST_CASE("precheck declarations: a friend function declaration declares that function, a friend struct does not") {
+    const std::string text =
+        "namespace app {\n"                                       // 1
+        "struct Pal;\n"                                           // 2
+        "int qualified_fn(const Pal& p);\n"                       // 3
+        "}\n"                                                     // 4
+        "struct Pal {\n"                                          // 5
+        "    int value = 0;\n"                                    // 6
+        "    friend int app::qualified_fn(const Pal& p);\n"       // 7
+        "    friend int plain_fn(const Pal& p);\n"                // 8
+        "    friend Pal\n"                                        // 9
+        "    split_fn(int v);\n"                                  // 10
+        "    friend struct Helper;\n"                             // 11
+        "    friend bool operator==(const Pal& a, const Pal& b);\n"  // 12
+        "};\n";                                                   // 13
+    const std::vector<Declaration> decls = declarations(make_view(text, codelex::Lang::Cpp));
+    INFO([&] {
+        std::string all;
+        for (const Declaration& d : decls) all += d.name + " " + std::to_string(d.line) + "-" +
+                                                  std::to_string(d.last_line) + "\n";
+        return all;
+    }());
+    auto named = [&](const std::string& name) -> const Declaration* {
+        for (const Declaration& d : decls)
+            if (d.name == name) return &d;
+        return nullptr;
+    };
+    // A qualified name keeps its written qualifier after the class's scope;
+    // the free declaration on line 3 is a different name and does not hold
+    // line 7.
+    const Declaration* qualified = named("Pal::app::qualified_fn");
+    REQUIRE(qualified != nullptr);
+    CHECK(qualified->line == 7);
+    CHECK(qualified->last_line == 7);
+    CHECK(declaration_named_at(decls, "qualified_fn", 7) == nullptr);
+    // A plain name, after the class's scope.
+    const Declaration* plain = named("Pal::plain_fn");
+    REQUIRE(plain != nullptr);
+    CHECK(plain->line == 8);
+    CHECK(plain->last_line == 8);
+    // A declaration split across two lines spans both.
+    const Declaration* split = named("Pal::split_fn");
+    REQUIRE(split != nullptr);
+    CHECK(split->line == 9);
+    CHECK(split->last_line == 10);
+    CHECK(declaration_named_at(decls, "Pal::split_fn", 10) != nullptr);
+    // A friend operator is a friend function too, named as written.
+    const Declaration* eq = named("Pal::operator==");
+    REQUIRE(eq != nullptr);
+    CHECK(eq->line == 12);
+    CHECK(eq->last_line == 12);
+    // A friend struct names a type and declares nothing.
+    for (const Declaration& d : decls) CHECK_FALSE((d.line <= 11 && 11 <= d.last_line));
+}
+
 TEST_CASE("precheck named places: a braced line after a namespace's close leaves the namespace's places") {
     const std::string text =
         "namespace made_up {\n"                       // 1
