@@ -1,7 +1,6 @@
 #include "ui/preview_controller.h"
 
 #include <cstdint>
-#include <algorithm>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -64,12 +63,9 @@ bool PreviewController::busy() const {
 
 bool PreviewController::threads_running() const {
     const auto running = [](const auto& job) { return job && !job->finished(); };
-    const auto any_running = [&](const auto& jobs) {
-        return std::any_of(jobs.begin(), jobs.end(), running);
-    };
     return running(job_) || running(notes_job_) || running(base_job_) || running(scene_job_) ||
-           any_running(retired_scene_jobs_) || any_running(retired_base_jobs_) ||
-           any_running(retired_notes_jobs_);
+           retired_scene_jobs_.any_unfinished() || retired_base_jobs_.any_unfinished() ||
+           retired_notes_jobs_.any_unfinished();
 }
 
 namespace {
@@ -77,10 +73,10 @@ namespace {
 // Moves a running job to `retired` after cancelling it, so poll() drops it
 // once its thread ends and the UI thread never waits on it.
 template <typename Job>
-void retire(std::unique_ptr<Job>& job, std::vector<std::unique_ptr<Job>>& retired) {
+void retire(std::unique_ptr<Job>& job, ParkedJobs<Job>& retired) {
     if (!job) return;
     job->cancel();
-    retired.push_back(std::move(job));
+    retired.park(std::move(job));
 }
 
 }  // namespace
@@ -286,9 +282,10 @@ void PreviewController::close() {
     first_load_done_ = false;
     held_progress_.reset();
     finished_load_progress_.clear();
-    retired_scene_jobs_.clear();
-    retired_base_jobs_.clear();
-    retired_notes_jobs_.clear();
+    // The parked jobs may still be running; each one's thread is waited for.
+    retired_scene_jobs_.join_all();
+    retired_base_jobs_.join_all();
+    retired_notes_jobs_.join_all();
     requested_path_key_.clear();
     // The renderer (if kept) must drop the old chart; render() builds the
     // empty scene's timeline.
@@ -330,9 +327,9 @@ std::vector<std::string> PreviewController::stopped_stem_labels() const {
 
 void PreviewController::poll() {
     // Replaced notes, base and overlay builds that have finished can go.
-    drop_finished_jobs(retired_scene_jobs_);
-    drop_finished_jobs(retired_base_jobs_);
-    drop_finished_jobs(retired_notes_jobs_);
+    retired_scene_jobs_.sweep();
+    retired_base_jobs_.sweep();
+    retired_notes_jobs_.sweep();
     // A new mode's notes are ready: swap them in (or show why not). If the
     // path changed while they were read, its overlay builds next.
     if (notes_job_ && notes_job_->finished()) {

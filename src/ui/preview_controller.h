@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "app/config.h"  // GameMode
+#include "app/parked_jobs.h"
 #include "app/preview_view.h"
 #include "audio/song_audio.h"   // SkippedStem
 #include "audio/stream_mix.h"   // StemsStopped
@@ -494,7 +495,7 @@ private:
     // Base builds for notes a notes reload replaced, still finishing. They
     // never land: poll() drops each once done, so the UI thread never joins
     // one.
-    std::vector<std::unique_ptr<PreviewBaseJob>> retired_base_jobs_;
+    ParkedJobs<PreviewBaseJob> retired_base_jobs_;
     bool base_started_ = false;  // base_job_ ran once for this chart
     // The next poll() starts base_job_: the song is here, nothing else is
     // building a base, and none was built or started yet.
@@ -522,12 +523,12 @@ private:
     // finishing (dropped by poll() once done, so replacing one never joins
     // its thread on the UI thread).
     std::unique_ptr<PreviewSceneJob> scene_job_;
-    std::vector<std::unique_ptr<PreviewSceneJob>> retired_scene_jobs_;
+    ParkedJobs<PreviewSceneJob> retired_scene_jobs_;
     void start_scene_job();
     // The notes reload for a new mode (see open()), and replaced ones still
     // finishing, dropped by poll() once done like the overlay builds.
     std::unique_ptr<PreviewNotesJob> notes_job_;
-    std::vector<std::unique_ptr<PreviewNotesJob>> retired_notes_jobs_;
+    ParkedJobs<PreviewNotesJob> retired_notes_jobs_;
     void start_notes_job(const store::ChartLibraryEntry& entry, const PreviewSongKey& key);
     void take_notes_job();  // poll()'s half: swap the new notes in, or show the error
     // The first load landed and loaded the transport: a mode change can keep
