@@ -28,6 +28,7 @@
 #include "core/error_kind.h"  // Cancelled
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/report_slot_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "net/dmbot_client.h"   // set_fetcher
 #include "scoped_hook.h"
@@ -50,6 +51,7 @@ namespace {
 
 using hydra::ui::ReportBuild;
 using hydra::ui::ReportOutOfDate;
+using hydra::ui::ReportSlotTestDoor;
 
 // A report hold that waits for `release` before the job reads the store.
 // Declare `release` BEFORE the AppState: the app joins the job's thread in
@@ -294,15 +296,15 @@ TEST_CASE("the path report goes out of date on a batch or a setting it was built
     // A batch finishing after it: the later event wins, and the batch's own
     // report starts. The slot keeps the moment the batch's end was seen, for
     // the window's "(a batch finished at HH:MM)" (D103 item 21).
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
     run_redo_batch_over(*app, title);
     const auto before_end = std::chrono::system_clock::now();
     app->update_background_jobs();
     const auto after_end = std::chrono::system_clock::now();
     CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
-    REQUIRE(app->path_report.batch_finished.has_value());
-    CHECK(*app->path_report.batch_finished >= before_end);
-    CHECK(*app->path_report.batch_finished <= after_end);
+    REQUIRE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
+    CHECK(*ReportSlotTestDoor::batch_finished(app->path_report) >= before_end);
+    CHECK(*ReportSlotTestDoor::batch_finished(app->path_report) <= after_end);
     finish_path_report(*app);
     CHECK(app->path_report.out_of_date == ReportOutOfDate::None);  // the rebuild is current
     CHECK_FALSE(app->path_report.window_open);           // Open automatically is off
@@ -370,18 +372,18 @@ TEST_CASE("select_chart selects the first copy in the library's order") {
     app->reload_library();
 
     app->select_chart("hash007");
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->notespath == library_entry(7).notespath);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->notespath == library_entry(7).notespath);
 
     // The first copy in the library's order: sorted the other way, the copy.
     app->library.set_sort(hydra::ui::LibrarySort::Title, false);
     app->select_chart("hash007");
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->notespath == copy.notespath);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->notespath == copy.notespath);
 
     // A hash the library doesn't list selects nothing new.
     app->select_chart("not-in-library");
-    CHECK(app->selected->notespath == copy.notespath);
+    CHECK(app->open_song_entry()->notespath == copy.notespath);
 }
 
 TEST_CASE("select_chart opens the first copy by name when the search hides every copy") {
@@ -407,8 +409,8 @@ TEST_CASE("select_chart opens the first copy by name when the search hides every
     app->set_search("zzqxj");  // in no row's text
     REQUIRE(app->library.order().empty());
     app->select_chart(b.md5);
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->notespath == a.notespath);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->notespath == a.notespath);
 }
 
 // D310 item 3: a comparison row click opens the song in the bar's mode, even
@@ -435,8 +437,8 @@ TEST_CASE("a comparison row click selects the chart and keeps the bar's mode") {
     hydra::ui::dm_report_input(*app).callbacks.row_click(0);
     CHECK(app->settings.chartmode_key() == bar);
     CHECK(Settings::load_file(paths.ini).chartmode_key() == bar);  // nothing committed
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->notespath == clicked.notespath);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->notespath == clicked.notespath);
 }
 
 // ---- opening the report analyzes first (D249 item 8) --------

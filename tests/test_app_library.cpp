@@ -30,6 +30,7 @@
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/report_slot_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -50,6 +51,7 @@ using hydra::test::returns_while_held;
 using hydra::ui::AppState;
 using hydra::ui::GenerationWatcher;
 using hydra::ui::ReportOutOfDate;
+using hydra::ui::ReportSlotTestDoor;
 using hydra::ui::ViewedSong;
 using testwait::wait_until;
 
@@ -988,10 +990,10 @@ TEST_CASE("a click right after a scan, before any frame, opens the chart the sca
     ScratchPaths paths("appstate_scanclick");
     RowsOlderThanScan s = rows_older_than_scan(paths, "scan_click");
     s.app->select(row_of(*s.app, s.before_edit.md5).entry, hydra::ui::SelectionSource::Click);
-    REQUIRE(s.app->selected.has_value());
+    REQUIRE(s.app->open_song_entry().has_value());
     CHECK(s.app->details_open());
-    CHECK(s.app->selected->notespath == s.kept.notespath);
-    CHECK(s.app->selected->md5 == s.kept.md5);
+    CHECK(s.app->open_song_entry()->notespath == s.kept.notespath);
+    CHECK(s.app->open_song_entry()->md5 == s.kept.md5);
     settle(*s.app);
 }
 
@@ -1000,7 +1002,7 @@ TEST_CASE("a click right after a scan on a row the scan removed does nothing") {
     ScratchPaths paths("appstate_scanclickgone");
     RowsOlderThanScan s = rows_older_than_scan(paths, "scan_click_gone");
     s.app->select(row_of(*s.app, s.removed.md5).entry, hydra::ui::SelectionSource::Click);
-    CHECK_FALSE(s.app->selected.has_value());
+    CHECK_FALSE(s.app->open_song_entry().has_value());
     CHECK_FALSE(s.app->details_open());
     CHECK(s.app->status_message.empty());
 }
@@ -1790,8 +1792,8 @@ TEST_CASE("a scan marks the reports out of date only when it changes what they s
     CHECK(app->path_report.out_of_date == expected);
     CHECK(app->dm_report.out_of_date == expected);
     // No batch finished, so neither window names a time.
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
-    CHECK_FALSE(app->dm_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->dm_report).has_value());
 }
 
 TEST_CASE("a scan with no report in memory marks nothing") {
@@ -1836,7 +1838,7 @@ TEST_CASE("a scan's change after a batch's names no batch") {
     std::unique_ptr<AppState> app = app_with_report(paths, {song});
     run_redo_batch_over(*app, app->library_row_at(0).title);
     app->update_background_jobs();
-    REQUIRE(app->path_report.batch_finished.has_value());
+    REQUIRE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
     finish_path_report(*app);  // the batch's own report
     REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
 
@@ -1844,7 +1846,7 @@ TEST_CASE("a scan's change after a batch's names no batch") {
         corpus_chart("scan_after_batch_added", /*extra_note=*/true).rootfolder);
     scan_to_end(*app);
     CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
 }
 
 // A song can be opened while a scan runs. The result its click stores is
@@ -2048,14 +2050,14 @@ TEST_CASE("opening a song does not wait for a save") {
     CHECK(returns_while_held(*app->store, [&] {
         app->select(chart, hydra::ui::SelectionSource::Click);
     }));
-    REQUIRE(app->selected.has_value());
+    REQUIRE(app->open_song_entry().has_value());
     const std::vector<ChartLibraryEntry> copies =
         app->store->list_chart_library_copies(chart.md5);
     REQUIRE(copies.size() == 1);
-    CHECK(app->selected->md5 == copies.front().md5);
-    CHECK(app->selected->notespath == copies.front().notespath);
-    CHECK(app->selected->title == copies.front().title);
-    CHECK(app->selected->sig == copies.front().sig);
+    CHECK(app->open_song_entry()->md5 == copies.front().md5);
+    CHECK(app->open_song_entry()->notespath == copies.front().notespath);
+    CHECK(app->open_song_entry()->title == copies.front().title);
+    CHECK(app->open_song_entry()->sig == copies.front().sig);
 }
 
 // A report row's click on a chart the search hides: the store lists its
@@ -2080,12 +2082,12 @@ TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     for (size_t i = 0; i < app->library_shown_count(); ++i)
         CHECK(app->library_row_at(i).entry.md5 != hidden);
     CHECK(returns_while_held(*app->store, [&] { app->select_chart(hidden); }));
-    REQUIRE(app->selected.has_value());
+    REQUIRE(app->open_song_entry().has_value());
     const std::vector<ChartLibraryEntry> copies =
         app->store->list_chart_library_copies(hidden);
     REQUIRE(copies.size() == 1);
-    CHECK(app->selected->md5 == copies.front().md5);
-    CHECK(app->selected->notespath == copies.front().notespath);
+    CHECK(app->open_song_entry()->md5 == copies.front().md5);
+    CHECK(app->open_song_entry()->notespath == copies.front().notespath);
 }
 
 // The running app cannot open the confirm during a batch (the Analyze button
@@ -2130,7 +2132,7 @@ TEST_CASE("a settings change re-reads the rows without waiting for a save") {
 TEST_CASE("a failed reader read shows the store's problem") {
     ScratchPaths paths("appstate_readerfails");
     std::unique_ptr<AppState> app = app_on_seeded_corpus(paths);
-    REQUIRE_FALSE(app->selected.has_value());
+    REQUIRE_FALSE(app->open_song_entry().has_value());
     // The app's first read opened the reader. Closed here, so the next read
     // opens it again, and the store's seam makes that open fail.
     dynamic_cast<hydra::store::StoreReader&>(app->store->reader()).close();
@@ -2139,7 +2141,7 @@ TEST_CASE("a failed reader read shows the store's problem") {
     app->select(chart, hydra::ui::SelectionSource::Click);
     CHECK(app->status_is_problem);
     const std::string from_select = app->status_message;
-    CHECK_FALSE(app->selected.has_value());  // the click selected nothing
+    CHECK_FALSE(app->open_song_entry().has_value());  // the click selected nothing
 
     // The same failure, read straight from the reader.
     app->store->fail_next_reader_open_for_test();
