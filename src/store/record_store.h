@@ -105,6 +105,13 @@ struct CapQuery {
     bool operator!=(const CapQuery& other) const { return !(*this == other); }
 };
 
+// The store's one encode of the fill version for the profiles table's
+// legacy_fills column, and its one decode. The decode reads any integer the
+// encode never writes as neither rule, so its caller decides what such a row
+// is.
+int fill_rule_column(FillDeadlineRule rule);
+std::optional<FillDeadlineRule> fill_rule_of_column(int value);
+
 // The rest of the settings a run happened under: the ms limit, the score
 // range, the fill rule, the early-fill window, the song speed and Safe paths.
 // Two runs of
@@ -124,8 +131,8 @@ struct Lens {
     // Which Clone Hero version's fill rule the search ran under
     // (core/fill_rule.h). Part of the key, so a chart's 1.0 and 1.1 results
     // sit side by side; docs/adr/0010's notes say why. The profiles table
-    // holds it as an integer: fill_rule_column and fill_rule_of_column in
-    // record_store.cpp are its one encode and one decode.
+    // holds it as an integer: fill_rule_column and fill_rule_of_column, above,
+    // are its one encode and one decode.
     FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window the search ran under, in whole ms
     // (HydraRecord::early_fill_window_ms). Part of the key, so a chart's

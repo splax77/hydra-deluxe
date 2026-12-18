@@ -21,7 +21,7 @@
 #include "core/little_endian.h"
 #include "core/stars.h"
 #include "core/winstr.h"
-#include "search/graph.h"  // fill_rule_name
+#include "search/graph.h"  // fill_rule_name, legacy_fills_for
 #include "store/chart_index.h"
 #include "store/stored_versions.h"
 #include "store/upgrade_files.h"
@@ -387,6 +387,18 @@ std::optional<PathRow> read_path_row(sqlite3_stmt* s, int idx, int rank) {
     return p;
 }
 
+// The column holds the on/off flag that names the rule (legacy_fills_for) as
+// 1 or 0, the integers it has always held.
+int fill_rule_column(FillDeadlineRule rule) {
+    return legacy_fills_for(rule) ? 1 : 0;
+}
+
+std::optional<FillDeadlineRule> fill_rule_of_column(int value) {
+    if (value == fill_rule_column(FillDeadlineRule::Ch10)) return FillDeadlineRule::Ch10;
+    if (value == fill_rule_column(FillDeadlineRule::Ch11)) return FillDeadlineRule::Ch11;
+    return std::nullopt;
+}
+
 namespace {
 
 // A record's own columns after song_id, in the order write_record binds them
@@ -454,18 +466,6 @@ constexpr size_t kHashesPerQuery = 10000;
 // Lens's field order. `a` is "" or "r.".
 std::string lens_match(const char* a) {
     return "(" + each_column(kLensColumnList, a, "=?", " AND ") + ")";
-}
-// The fill version's one encode for the legacy_fills column: 1 for Clone Hero
-// 1.0, 0 for 1.1, the integers the column has always held.
-int fill_rule_column(FillDeadlineRule rule) {
-    return rule == FillDeadlineRule::Ch10 ? 1 : 0;
-}
-// fill_rule_column read backwards, its one decode. Any other integer names
-// neither rule, so the caller decides what such a row is.
-std::optional<FillDeadlineRule> fill_rule_of_column(int value) {
-    if (value == fill_rule_column(FillDeadlineRule::Ch10)) return FillDeadlineRule::Ch10;
-    if (value == fill_rule_column(FillDeadlineRule::Ch11)) return FillDeadlineRule::Ch11;
-    return std::nullopt;
 }
 int bind_lens(sqlite3_stmt* s, int idx, const Lens& lens) {
     sqlite3_bind_int(s, idx, lens.ms_enabled);

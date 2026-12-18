@@ -34,7 +34,7 @@ Profile profile_under(FillDeadlineRule rule) {
 
 // The fixture chart really analyzed under `rule`, so its record carries the
 // rule the profile names.
-const HydraRecord& analysis_under(FillDeadlineRule rule) {
+const HydraRecord& record_under_rule(FillDeadlineRule rule) {
     app::AnalysisSettings settings = hydra::test::store_fixture_settings(4);
     settings.fill_rule = rule;
     return corpus::analyzed(hydra::test::fixture_chart(), settings);
@@ -58,7 +58,7 @@ TEST_CASE("the store writes Clone Hero 1.0 as 1 and 1.1 as 0 in the legacy_fills
         std::remove(path.c_str());
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(c.rule), analysis_under(c.rule)));
+            store.save(prepare_record("h", profile_under(c.rule), record_under_rule(c.rule)));
         }
         CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM profiles") == 1);
         CHECK(scalar_on_file(path, "SELECT legacy_fills FROM profiles") == c.column);
@@ -81,7 +81,7 @@ TEST_CASE("the store reads 1 in the legacy_fills column as Clone Hero 1.0 and 0 
         const FillDeadlineRule saved_under = other_rule(c.rule);
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(saved_under), analysis_under(saved_under)));
+            store.save(prepare_record("h", profile_under(saved_under), record_under_rule(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
