@@ -45,7 +45,6 @@
 #include "old_layout_fixture.h"  // v220_layout_sql
 #include "parse/song.h"
 #include "scoped_hook.h"
-#include "search/graph.h"  // fill_rule_for
 #include "scratch_paths.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // HeldSaveGroup
@@ -889,7 +888,7 @@ TEST_CASE("the click's Dynamics count keeps the 2x kicks with 2x Bass off") {
         const hydra::app::AnalysisSettings as = app->settings.to_analysis_settings();
         CHECK(*app->viewed.dynamics ==
               hydra::app::count_dynamics(hydra::app::load_dynamics_song(
-                  song.notespath, as.reading(), hydra::fill_rule_for(as.legacy_fills))));
+                  song.notespath, as.reading(), as.fill_rule)));
     }
     // This chart has 2x kicks, so the row counts some, and 2x Bass off does
     // not drop them from the count.

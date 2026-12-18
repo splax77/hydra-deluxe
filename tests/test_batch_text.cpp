@@ -12,7 +12,7 @@
 #include "app/report.h"  // timing_step_text
 #include "cli/batch_scope.h"
 #include "core/model.h"  // counted, format_ms_whole, fill_refuses, is_e0
-#include "core/song.h"  // FillDeadlineRule
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "scoped_game_mode.h"
 #include "search/graph.h"  // fill_rule_name
 #include "ui/library_parts.h"
@@ -118,7 +118,7 @@ TEST_CASE("settings button: lists only the settings that differ from the default
     }
     {
         Settings t;
-        t.legacy_fills = true;
+        t.fill_rule = hydra::FillDeadlineRule::Ch10;
         CHECK(settings_changes_summary(t) == "1.0 rules");
     }
     {
@@ -173,9 +173,9 @@ TEST_CASE("batch text: the scan dialog's counts read 1,234") {
 
 TEST_CASE("batch text: the confirm's Fills line names the fill rule") {
     Settings s;
-    s.legacy_fills = false;
+    s.fill_rule = hydra::FillDeadlineRule::Ch11;
     CHECK(batch_settings_summary(s).fills == "Clone Hero 1.1");
-    s.legacy_fills = true;
+    s.fill_rule = hydra::FillDeadlineRule::Ch10;
     CHECK(batch_settings_summary(s).fills == "Clone Hero 1.0");
 }
 
