@@ -25,6 +25,8 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "search/pather.h"
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 
 namespace hydra::app {
@@ -101,9 +103,9 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
 // The chart file's hyhash: the id Clone Hero gives the song (song_id_read in
 // analysis.cpp is the rule). It is the same id the
 // library scan writes to the charts rows, so a tool can look a chart up in the
-// record store by path alone. Returns an empty string if the file cannot be
-// read or holds no id.
-std::string hash_chart_file(const std::string& path);
+// record store by path alone. Returns no id (an empty ChartHash) if the file
+// cannot be read or holds none.
+store::ChartHash hash_chart_file(const std::string& path);
 
 // The fingerprint a chart's files give now, as the scan would store it in
 // `sig` (ChartLibraryEntry::sig); pending_chart_of in
@@ -111,24 +113,25 @@ std::string hash_chart_file(const std::string& path);
 // a folder chart has no song.ini. chart_changed_since compares against it; a
 // click that finds an edited chart stores it with the new hash
 // (RecordStore::reidentify_chart).
-std::string chart_files_sig(const std::string& notespath);
+store::ChartFingerprint chart_files_sig(const std::string& notespath);
 
 // The same fingerprint for a folder chart whose song.ini path is already
 // known (a library row's ini_path), read from the two files' own entries
 // (file_entry) instead of a folder listing. Empty when either file is gone.
 // batch_known_keys asks it; chart_files_sig stays the answer when the
 // song.ini is not known.
-std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path);
+store::ChartFingerprint chart_files_sig_at(const std::string& notespath,
+                                           const std::string& ini_path);
 
 // What a chart's files are now, when they are not what a library row stored.
 struct ChartNow {
-    std::string md5;  // hash_chart_file now; empty when the file cannot be read
-    std::string sig;  // chart_files_sig, read once before the hash, as the scan does
+    store::ChartHash md5;  // hash_chart_file now; empty when the file cannot be read
+    store::ChartFingerprint sig;  // chart_files_sig, read once before the hash, as the scan does
 
     // True when the file was read and hashes to something other than
     // `stored_md5`. An unreadable file (empty md5) is never "different" here;
     // each caller decides what that means for it.
-    bool differs_from(const std::string& stored_md5) const {
+    bool differs_from(const store::ChartHash& stored_md5) const {
         return !md5.empty() && md5 != stored_md5;
     }
 };
@@ -143,13 +146,13 @@ struct ChartNow {
 // (the parse error speaks for it), and the click's ViewJob fails with
 // "could not read <path>".
 std::optional<ChartNow> chart_changed_since(const std::string& notespath,
-                                            const std::string& stored_sig);
+                                            const store::ChartFingerprint& stored_sig);
 
 // A chart hash in the one spelling used for matching: its ASCII letters
 // lowered. The scan already writes lowercase hex (see hash_chart_file), so
 // this is for hashes from elsewhere, such as a leaderboard or an older row
-// (audit finding 192).
-std::string normalize_chart_hash(std::string_view hash);
+// (audit finding 192). It is store::ChartHash's one maker that lowers.
+store::ChartHash normalize_chart_hash(std::string_view hash);
 
 // Saves a finished scan as the library, replacing the last one. Scan library
 // and hydra_batch with no folder arguments both save through here (D79), so
@@ -332,7 +335,7 @@ struct BatchRun {
 // `redo`, so a redo tries the stored failures again. One query for the whole
 // library, on whichever connection `store` answers on (a RecordStore, or its
 // reader()).
-using SettledCharts = std::unordered_map<std::string, store::RecordStatus>;
+using SettledCharts = std::unordered_map<store::ChartHash, store::RecordStatus>;
 SettledCharts charts_with_result(store::StoreReads& store, const BatchRun& run, bool redo);
 
 // The record a failed analysis of `song_id` under `profile` is stored as, or
@@ -340,7 +343,7 @@ SettledCharts charts_with_result(store::StoreReads& store, const BatchRun& run, 
 // (remembered_failure in core/error_kind.h). The one place a failure's kind
 // is read off the exception for storing; store::failure_record builds the
 // record. run_batch and the click both store through it.
-std::optional<store::PreparedRecord> prepare_failed_chart(std::string song_id,
+std::optional<store::PreparedRecord> prepare_failed_chart(store::ChartHash song_id,
                                                           const store::Profile& profile,
                                                           const std::exception& e);
 

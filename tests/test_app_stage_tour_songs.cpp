@@ -164,7 +164,7 @@ TEST_CASE("app stage tour: Scan library lists the songs the install's manifest l
     t.scan();
     const hydra::ui::LibraryModel model = t.library();
     REQUIRE(model.rows().size() == 1);
-    CHECK(model.rows()[0].entry.md5 == "song_a");
+    CHECK(model.rows()[0].entry.md5.text() == "song_a");
     CHECK(model.rows()[0].title == "Snare Song");
 }
 
@@ -186,9 +186,10 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     const hydra::ui::BatchJob::SavedRows saved =
         BackgroundJobsTestDoor::jobs(t.app).take_batch_saved_rows();
     REQUIRE(saved.answers.size() == 1);
-    CHECK(saved.answers[0].first == "song_a");
+    CHECK(saved.answers[0].first.text() == "song_a");
     CHECK(saved.answers[0].second.status == hydra::store::RecordStatus::Ready);
-    CHECK(saved.answers[0].second.record == hydra::store::record_of("song_a", expected.record));
+    CHECK(saved.answers[0].second.record == hydra::store::record_of(
+                                                       hydra::store::ChartHash::from_stage_tour_id("song_a"), expected.record));
 }
 
 TEST_CASE("app stage tour: Stage Tour's open reads the same library whichever mode is open while it runs") {
@@ -524,8 +525,8 @@ TEST_CASE("app stage tour store: the first scan decrypts every chart in one open
     CHECK(songs->charts_decrypted() == 3);
     CHECK(songs->decryptor_opens() == 1);
     REQUIRE(scan.entries.size() == 2);
-    CHECK(scan.entries[0].md5 == "song_a");
-    CHECK(scan.entries[1].md5 == "song_b");
+    CHECK(scan.entries[0].md5.text() == "song_a");
+    CHECK(scan.entries[1].md5.text() == "song_b");
     // The song the game hides was stored too: its read opens no decryptor.
     CHECK(songs->song_file("song_c") == snares(24));
     CHECK(songs->decryptor_opens() == 1);

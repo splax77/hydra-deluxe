@@ -310,7 +310,7 @@ const LibraryChart* AppState::library_row_for(const std::string& key) const {
 }
 
 std::optional<store::ChartLibraryEntry> AppState::read_entry(const std::string& key,
-                                                             const std::string& md5) {
+                                                             const store::ChartHash& md5) {
     if (!store) return std::nullopt;
     std::vector<store::ChartLibraryEntry> copies;
     if (!read_store([&] { copies = store->reader().list_chart_library_copies(md5); }))
@@ -330,7 +330,7 @@ void AppState::refresh_library_summaries() {
     library.sort_if_out_of_date();
 }
 
-bool AppState::refresh_library_row(const std::string& md5) {
+bool AppState::refresh_library_row(const store::ChartHash& md5) {
     if (!store) return false;
     bool changed = false;
     read_store([&] {
@@ -384,7 +384,7 @@ std::vector<ReportedChart> reported_charts(const LibraryModel& library) {
     std::vector<ReportedChart> out;
     out.reserve(library.rows().size());
     for (const LibraryRow& r : library.rows())
-        out.push_back({r.entry.md5, r.title, r.artist, r.charter});
+        out.push_back({r.entry.md5.text(), r.title, r.artist, r.charter});
     std::stable_sort(out.begin(), out.end(),
                      [](const ReportedChart& a, const ReportedChart& b) { return a[0] < b[0]; });
     return out;
@@ -523,7 +523,7 @@ void AppState::select(const store::ChartLibraryEntry& entry, SelectionSource sou
 void AppState::select(const LibraryChart& row, SelectionSource source) {
     // Kept by value: a reload replaces the rows `row` may live in.
     const std::string key = row_key(row);
-    std::string md5 = row.md5;
+    store::ChartHash md5 = row.md5;
     if (reload_after_scan()) {
         // The clicked row as the new scan wrote it, which may be under a new
         // hash. None: the scan removed it, and the click opens nothing.
@@ -707,7 +707,7 @@ void AppState::update_view_job() {
         v.dynamics = std::move(out.dynamics);
         v.dynamics_message = std::move(out.dynamics_message);
         v.dynamics_error = std::move(out.dynamics_error);
-        const std::string& song_id = out.stored_id(job->song_md5);
+        const store::ChartHash& song_id = out.stored_id(job->song_md5);
         if (job->analysis_off) {
             v.state = ViewedSong::State::AnalysisOff;
         } else if (!out.analysis) {
@@ -1017,7 +1017,7 @@ void AppState::tick(double now) {
     }
 }
 
-void AppState::select_chart(const std::string& hyhash) {
+void AppState::select_chart(const store::ChartHash& hyhash) {
     if (!store) return;
     reload_after_scan();  // the copies the store holds now
     // Ids are lowercase hex everywhere (the scan writes them, the store

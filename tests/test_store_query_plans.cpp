@@ -277,15 +277,20 @@ constexpr int kManyRecords = 20;
 // first.
 void fill_profiles(RecordStore& store, int many = kManyRecords) {
     for (int i = 0; i < many; ++i)
-        store.save(prepare_record("many" + std::to_string(i), at4("guitar"), fixture().record));
-    store.save(prepare_record("single", at4("drums"), fixture().record));
-    store.save(prepare_record("single", Profile{"guitar", CapQuery::at(6), Lens{}}, at_cap(6)));
+        store.save(prepare_record(ChartHash::from_digest_hex("many" + std::to_string(i)),
+                                  at4("guitar"), fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"), at4("drums"),
+                              fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"),
+                              Profile{"guitar", CapQuery::at(6), Lens{}}, at_cap(6)));
 }
 
 // One new chart and one replaced chart, the two shapes a batch's save takes.
 void save_two_charts(RecordStore& store) {
-    store.save(prepare_record("new_chart", at4("guitar"), fixture().record));
-    store.save(prepare_record("single", at4("drums"), fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("new_chart"), at4("guitar"),
+                              fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"), at4("drums"),
+                              fixture().record));
 }
 
 // The work every statement did while save_two_charts ran on `store`, alone or
@@ -406,8 +411,9 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
         FAIL_CHECK("this statement looks for records the store has none of: " << sql);
 
     // A chart the batch does not save holds another build's record.
-    store.save_under_build_for_test(prepare_record("old", at4("guitar"), fixture().record),
-                                    hydra::test::kOldBuildStamp);
+    store.save_under_build_for_test(
+        prepare_record(ChartHash::from_digest_hex("old"), at4("guitar"), fixture().record),
+        hydra::test::kOldBuildStamp);
     const std::vector<std::string> purges = purges_in_a_batch();
     for (const std::string& table : kLargeTables) {
         INFO("the purge of " << table);

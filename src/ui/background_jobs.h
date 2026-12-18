@@ -66,7 +66,7 @@ struct StoreOpenResult {
 // AppState::update_view_job weighs the two.
 struct ViewResult {
     ViewOutcome found;     // ViewJob::take_outcome
-    std::string song_md5;  // the clicked row's hash
+    store::ChartHash song_md5;  // the clicked row's hash
     int generation = 0;
     JobOutcome outcome = JobOutcome::Failed;
     bool cancelled = false;

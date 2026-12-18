@@ -456,7 +456,7 @@ public:
     // Re-reads one chart's summary: after one song's analysis is stored. Its
     // row keeps its place until the next re-sort
     // (LibraryModel::sort_if_out_of_date). True when its row changed.
-    bool refresh_library_row(const std::string& md5);
+    bool refresh_library_row(const store::ChartHash& md5);
     // Once per frame, from the library pane: reloads after a scan finishes
     // and lets its job go (collect_scan), and while a batch runs puts the answers the batch left in its tray
     // (BatchJob::take_saved_rows) on their rows -- at most once per
@@ -523,7 +523,7 @@ public:
     // the settings already hold (D310 item 3). A chart with several copies
     // selects the first in the library's current order. A hash the library
     // doesn't list selects nothing.
-    void select_chart(const std::string& hyhash);
+    void select_chart(const store::ChartHash& hyhash);
 
     // Whether the selected chart's file exists, as of the last look
     // (cached_file_check).
@@ -1225,7 +1225,7 @@ private:
     // lookup select and follow_selected_row share. Empty when none, or when
     // the read failed (read_store said so).
     std::optional<store::ChartLibraryEntry> read_entry(const std::string& key,
-                                                       const std::string& md5);
+                                                       const store::ChartHash& md5);
     bool batch_finish_seen_ = false;  // update_background_jobs saw this run end
 
     // Why a path report build started. Batch: the finished batch's own

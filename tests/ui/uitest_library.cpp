@@ -118,7 +118,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     if (h.app->library_shown_count() != 3) return;
 
     // The chart two rows share, and its copies in the order a click picks from.
-    std::string twin_md5;
+    hydra::store::ChartHash twin_md5;
     for (size_t i = 0; i < 3; ++i)
         for (size_t j = i + 1; j < 3; ++j)
             if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)
@@ -596,7 +596,7 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+    IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
     if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -617,14 +617,16 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     ctx->ItemCheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return on_screen(h, "Analysis settings: 1.0 rules");
     }, 5));
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
@@ -677,7 +679,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(hydra::ui::detail::settings_button_label(faster, false).c_str(),
                     "Analysis settings: Song speed 150%");
     // Nothing is filed at the new key yet, so the open song has to ask for it.
-    const std::string md5 = h.app->library_row_at(0).entry.md5;
+    const hydra::store::ChartHash md5 = h.app->library_row_at(0).entry.md5;
     IM_CHECK_NO_RET(h.app->store->lookup_one(md5, faster.profile()).status ==
              hydra::store::RecordStatus::NotAnalyzed);
 
@@ -2043,13 +2045,13 @@ std::string write_v220_library(Harness& h, const std::string& songs) {
     if (charts.size() != std::size(kStartupTitles) || charts[0].md5 == charts[1].md5) return "";
     // No fingerprint: the open's scan reads both files instead of taking
     // these rows' word for them.
-    for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig.clear();
+    for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig = hydra::store::ChartFingerprint{};
     {
         hydra::store::RecordStore seed(path);
         seed.rebuild_chart_library(charts);
     }
-    const std::string first = "'" + charts[0].md5 + "'";
-    const std::string second = "'" + charts[1].md5 + "'";
+    const std::string first = "'" + charts[0].md5.text() + "'";
+    const std::string second = "'" + charts[1].md5.text() + "'";
     // The record tables go and the results table comes in as 2.2.0 made it,
     // with literal rows.
     const std::string sql =

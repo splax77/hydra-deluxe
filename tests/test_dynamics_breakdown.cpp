@@ -12,7 +12,7 @@
 #include "core/rules.h"
 #include "core/strutil.h"
 #include "parse/song.h"
-#include "search/graph.h"  // fill_rule_for
+#include "search/graph.h"  // fill_rule_name
 #include "ui/library_parts.h"  // kBass2xName
 #include "corpus_util.h"
 #include "midi_util.h"
@@ -571,9 +571,8 @@ TEST_CASE("dynamics_breakdown: the count's own parse reads the chart under the c
     const ChartReading reading{Difficulty::Expert, /*prodrums=*/true, /*bass2x=*/false, false};
     REQUIRE_FALSE(analysis_parse_counts_dynamics(reading.bass2x));
     std::vector<DynamicsBreakdown> by_setting;  // "1.0 fills" off, then on
-    for (const bool legacy_fills : {false, true}) {
-        CAPTURE(legacy_fills);
-        const FillDeadlineRule rule = fill_rule_for(legacy_fills);
+    for (const FillDeadlineRule rule : {FillDeadlineRule::Ch11, FillDeadlineRule::Ch10}) {
+        CAPTURE(fill_rule_name(rule, FillRuleNameStyle::Long));
         const DynamicsBreakdown tab = dynamics_for_settings(path, reading, rule, nullptr);
         CHECK(tab == count_dynamics(load_songpath(path, reading, core::default_rules(), rule)));
         CHECK(tab.pads_total().ghost == 3);

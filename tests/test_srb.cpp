@@ -405,7 +405,7 @@ TEST_CASE("srb: discovery surfaces the embedded metadata") {
     CHECK(items[0].title == "Scanned Song");
     CHECK(items[0].artist == "Scanned Artist");
     CHECK(items[0].charter == "Scanned Charter");
-    CHECK(items[0].md5 == kNoKnownSuspectsHex);
+    CHECK(items[0].md5.text() == kNoKnownSuspectsHex);
     // The scan stores the fingerprint the bundle's file gives, and an edited
     // bundle (here one more trailing stream) gives another one.
     CHECK(items[0].sig == hydra::app::chart_files_sig(bundle));
@@ -433,11 +433,11 @@ TEST_CASE("srb: a chart's id is the checksum its metadata stores") {
     auto [items, errors] = hydra::app::discover_charts({dir});
     REQUIRE(errors.empty());
     REQUIRE(items.size() == 1);
-    CHECK(items[0].md5 == kNoKnownSuspectsHex);
+    CHECK(items[0].md5.text() == kNoKnownSuspectsHex);
     // The tools' and the click's lookup by path reads the same id.
-    CHECK(hydra::app::hash_chart_file(path) == kNoKnownSuspectsHex);
+    CHECK(hydra::app::hash_chart_file(path).text() == kNoKnownSuspectsHex);
     // The loose notes file hashes to its own MD5, a different id.
-    CHECK(hydra::app::hash_chart_file(loose) != kNoKnownSuspectsHex);
+    CHECK(hydra::app::hash_chart_file(loose).text() != kNoKnownSuspectsHex);
 }
 
 // A block that ends before its checksum holds no id: the scan lists the file

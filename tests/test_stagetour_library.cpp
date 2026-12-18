@@ -121,8 +121,8 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     REQUIRE(scan.entries.size() == 2);
     const store::ChartLibraryEntry& a = scan.entries[0];
     const store::ChartLibraryEntry& b = scan.entries[1];
-    CHECK(a.md5 == p.songs[0].id);  // the index's text id, never a hash
-    CHECK(b.md5 == p.songs[3].id);
+    CHECK(a.md5.text() == p.songs[0].id);  // the index's text id, never a hash
+    CHECK(b.md5.text() == p.songs[3].id);
     CHECK(a.title == "First Song");
     CHECK(a.artist == "Band A");
     CHECK(a.album == "Album A");
@@ -135,7 +135,7 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     CHECK(b.charter == "Charter B");  // a lone name, as text
     REQUIRE(b.timing.has_value());
     CHECK(b.timing->length_ms == app::stated_length_ms(180500.0));
-    for (const store::ChartLibraryEntry& e : scan.entries) CHECK(e.md5 != "tut_basics");
+    for (const store::ChartLibraryEntry& e : scan.entries) CHECK(e.md5.text() != "tut_basics");
 }
 
 TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no chart, on every scan") {

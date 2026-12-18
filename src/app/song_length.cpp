@@ -34,8 +34,8 @@ namespace {
 std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
     const std::optional<double> audio_ms = stated_length_ms(meta.length_ms);
     if (!audio_ms) return std::nullopt;
-    const double length = chart_ms_of_audio_ms(*audio_ms + kStageTourEndDelayMs, kStageTourAudioOffsetMs,
-                                               song.timing().speed_ratio());
+    const double length = chart_ms_of_audio_ms(audio::AudioFileMs{*audio_ms + kStageTourEndDelayMs},
+                                               kStageTourAudioOffsetMs, song.timing().speed_ratio());
     if (!has_song_length(length)) return std::nullopt;
     return length;
 }
@@ -58,8 +58,9 @@ std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const S
     const auto speed_ratio = [&] { return song.timing().speed_ratio(); };
     std::optional<double> stated;
     if (const std::optional<double> raw = stated_length_ms(meta.length_ms)) {
+        // A stated length is a place in the audio file.
         const double stated_chart_ms = chart_ms_of_audio_ms(
-            *raw, preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s), speed_ratio());
+            audio::AudioFileMs{*raw}, preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s), speed_ratio());
         // A stated length that ends before the last note is wrong (a song.ini
         // that says 6:17 for a 13:41 song), so it is dropped.
         if (!last_note || stated_chart_ms >= *last_note) stated = stated_chart_ms;

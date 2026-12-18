@@ -19,6 +19,8 @@
 #include "doctest.h"
 #include "net/dmbot_client.h"
 #include "report_samples.h"  // every_row
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 
 namespace testdm {
@@ -56,13 +58,21 @@ inline const hydra::app::AnalysisResult& sample_chart() {
 
 // Saves `record` for chart `song_id` under `s.profile()`, through the one
 // save.
-inline void save(hydra::store::RecordStore& store, const std::string& song_id,
+inline void save(hydra::store::RecordStore& store, const hydra::store::ChartHash& song_id,
                  const hydra::app::Settings& s, const hydra::HydraRecord& record) {
     store.save(hydra::store::prepare_record(song_id, s.profile(), record));
 }
 
+// The same for a chart id given as text. The id stands in for a scanned chart
+// file's hash, so it is made as the scan makes one: a digest.
+inline void save(hydra::store::RecordStore& store, const std::string& song_id,
+                 const hydra::app::Settings& s, const hydra::HydraRecord& record) {
+    save(store, hydra::store::ChartHash::from_digest_hex(song_id), s, record);
+}
+
 // A Ready record with no paths for chart `song_id` at Clone Hero's cap in
-// chart mode kMode: an analysis that kept no path.
+// chart mode kMode: an analysis that kept no path. The id is given as text
+// and made as a digest, as save makes one.
 inline void save_no_paths(hydra::store::RecordStore& store, const std::string& song_id) {
     hydra::HydraRecord empty;
     empty.sp_cap = hydra::kCloneHeroSpCap;
@@ -80,8 +90,9 @@ inline int64_t fill_store(hydra::store::RecordStore& store,
     using namespace hydra;
     const app::AnalysisResult& result = sample_chart();
     store.rebuild_chart_library({store::ChartLibraryEntry{
-        kHash, name, "Stored Artist", "Stored Charter", "C:\\charts\\stored\\notes.chart",
-        "C:\\charts", "sig-stored"}});
+        store::ChartHash::from_digest_hex(kHash), name, "Stored Artist", "Stored Charter",
+        "C:\\charts\\stored\\notes.chart", "C:\\charts",
+        store::ChartFingerprint::from_text("sig-stored")}});
     save(store, kHash, settings(), result.record);
     // A what-if record at 8 bars for the same chart: the comparison must never
     // pick it up (the leaderboard plays at 4 bars).
@@ -93,7 +104,7 @@ inline int64_t fill_store(hydra::store::RecordStore& store,
 }
 
 // One leaderboard score, posted at `speed` percent (base speed by default).
-inline hydra::net::DmScore make_score(const std::string& identifier, int64_t score,
+inline hydra::net::DmScore make_score(const hydra::store::ChartHash& identifier, int64_t score,
                                       int speed = hydra::net::kBaseSpeedPercent) {
     hydra::net::DmScore s;
     s.identifier = identifier;
@@ -107,6 +118,14 @@ inline hydra::net::DmScore make_score(const std::string& identifier, int64_t sco
     s.posted = "2026-01-01T00:00:00Z";
     s.known = true;
     return s;
+}
+
+// The same for an identifier given as text, as the leaderboard sends one: it
+// is made the way the leaderboard's reply makes one (app::normalize_chart_hash,
+// which parse_score in net/dmbot_client.cpp calls).
+inline hydra::net::DmScore make_score(const std::string& identifier, int64_t score,
+                                      int speed = hydra::net::kBaseSpeedPercent) {
+    return make_score(hydra::app::normalize_chart_hash(identifier), score, speed);
 }
 
 // The value of the tile named `label` over every score in `rows`.

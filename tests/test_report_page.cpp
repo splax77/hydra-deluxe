@@ -90,7 +90,7 @@ const CorpusPage& shared_title_page() {
 }
 
 // The indices of the rows of chart `id`.
-std::vector<size_t> rows_of_chart(const CorpusPage& page, const std::string& id) {
+std::vector<size_t> rows_of_chart(const CorpusPage& page, const store::ChartHash& id) {
     std::vector<size_t> out;
     for (size_t i = 0; i < page.rows.size(); ++i)
         if (page.rows[i].hyhash == id) out.push_back(i);
@@ -101,7 +101,7 @@ std::vector<size_t> rows_of_chart(const CorpusPage& page, const std::string& id)
 // chart's rows alone, every other row, the first row alone, and no row.
 std::vector<std::vector<size_t>> shown_lists(const CorpusPage& page) {
     std::vector<std::vector<size_t>> out = {report_samples::every_row(page.rows.size())};
-    for (const std::string& id : page.library.song_ids()) out.push_back(rows_of_chart(page, id));
+    for (const store::ChartHash& id : page.library.song_ids()) out.push_back(rows_of_chart(page, id));
     std::vector<size_t> alternate;
     for (size_t i = 0; i < page.rows.size(); i += 2) alternate.push_back(i);
     out.push_back(alternate);
@@ -117,8 +117,8 @@ std::vector<report::Tile> page_tiles(const CorpusPage& page, const std::vector<s
 }
 
 // The song ids of the rows at `shown`.
-std::vector<std::string> shown_ids(const CorpusPage& page, const std::vector<size_t>& shown) {
-    std::vector<std::string> ids;
+std::vector<store::ChartHash> shown_ids(const CorpusPage& page, const std::vector<size_t>& shown) {
+    std::vector<store::ChartHash> ids;
     for (size_t i : shown) ids.push_back(page.rows[i].hyhash);
     return ids;
 }
@@ -216,7 +216,7 @@ TEST_CASE("path_tiles: Charts shown adds each chart's copies once") {
     const CorpusPage& page = shared_title_page();
     // The first chart sits in two library folders, so its rows count two
     // library rows, however many rows it has (D76 item 2: every copy counts).
-    const std::string& twice = page.library.song_ids().front();
+    const store::ChartHash& twice = page.library.song_ids().front();
     REQUIRE(page.library.copies(twice) == 2);
     const std::vector<size_t> its_rows = rows_of_chart(page, twice);
     REQUIRE_FALSE(its_rows.empty());
@@ -230,7 +230,7 @@ TEST_CASE("path_tiles: Charts shown adds each chart's copies once") {
 TEST_CASE("path report counts charts by hash in the Charts shown tile") {
     const CorpusPage& page = shared_title_page();
     // Every chart shows one title and artist, and still each counts on its own.
-    std::set<std::string> ids;
+    std::set<store::ChartHash> ids;
     std::set<std::pair<std::string, std::string>> names;
     for (const report::ReportRow& r : page.rows) {
         ids.insert(r.hyhash);
@@ -243,8 +243,8 @@ TEST_CASE("path report counts charts by hash in the Charts shown tile") {
     CHECK(page_tiles(page, all)[0].value ==
           group_thousands(page.library.count(page.library.song_ids())) + " of " +
               group_thousands(page.library.count(page.library.song_ids())));
-    for (const std::string& id : page.library.song_ids()) {
-        CAPTURE(id);
+    for (const store::ChartHash& id : page.library.song_ids()) {
+        CAPTURE(id.text());
         const std::vector<size_t> shown = rows_of_chart(page, id);
         CHECK(page.library.count(shown_ids(page, shown)) == page.library.copies(id));
         CHECK(page_tiles(page, shown)[0].value == charts_shown_text(page, shown));

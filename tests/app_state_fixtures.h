@@ -29,6 +29,8 @@
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
+#include "store/chart_fingerprint.h"  // sig_can_show_unchanged
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"
 #include "ui/app_state.h"
@@ -82,7 +84,7 @@ inline std::unique_ptr<hydra::ui::AppState> app_on(const ScratchPaths& paths) {
 inline hydra::store::ChartLibraryEntry entry_for(const std::string& notespath,
                                                  const std::string& title) {
     hydra::store::ChartLibraryEntry e = corpus::scanned_entry(notespath, title);
-    REQUIRE_FALSE(e.sig.empty());
+    REQUIRE(hydra::store::sig_can_show_unchanged(e.sig));
     return e;
 }
 
@@ -148,11 +150,18 @@ inline void click(hydra::ui::AppState& app, const hydra::store::ChartLibraryEntr
 
 // The library row of chart `md5`, by search for nothing: every row shows.
 inline const hydra::ui::LibraryRow& row_of(const hydra::ui::AppState& app,
-                                           const std::string& md5) {
+                                           const hydra::store::ChartHash& md5) {
     for (size_t i = 0; i < app.library_shown_count(); ++i)
         if (app.library_row_at(i).entry.md5 == md5) return app.library_row_at(i);
-    FAIL("no library row for " << md5);
+    FAIL("no library row for " << md5.text());
     throw std::logic_error("unreachable");
+}
+
+// The same for a chart id given as text, standing in for a scanned chart
+// file's hash, so it is made as the scan makes one: a digest.
+inline const hydra::ui::LibraryRow& row_of(const hydra::ui::AppState& app,
+                                           const std::string& md5) {
+    return row_of(app, hydra::store::ChartHash::from_digest_hex(md5));
 }
 
 // ---- a click's job held at a latch -------------------------------------------
@@ -220,7 +229,7 @@ inline void wait_batch_finished(hydra::ui::AppState& app) {
 // one save_batch_record files. Any other Ready record in these tests came from
 // the engine (a click's ViewJob), so a batch files it again by running the
 // engine itself.
-inline bool stored_record_is_empty(hydra::ui::AppState& app, const std::string& md5,
+inline bool stored_record_is_empty(hydra::ui::AppState& app, const hydra::store::ChartHash& md5,
                                    const hydra::store::Profile& profile) {
     const hydra::store::RecordLookup stored = app.store->lookup_one(md5, profile);
     if (stored.status != hydra::store::RecordStatus::Ready) return true;

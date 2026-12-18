@@ -439,7 +439,7 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
     if (ctx->IsError()) return std::nullopt;
     IM_CHECK_RETV(h.app->library_shown_count() == 3, std::nullopt);
     TwinSession t;
-    std::string twin_md5;
+    hydra::store::ChartHash twin_md5;
     for (size_t i = 0; i < 3; ++i)
         for (size_t j = i + 1; j < 3; ++j)
             if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)

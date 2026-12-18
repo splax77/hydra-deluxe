@@ -46,20 +46,20 @@ struct SamePadInputs {
 //
 // Ch10 answers "what could a 1.0 player have reached?": the app's 1.0
 // setting (its label is app::kLegacyFillsName) and hydra_batch --legacy-fills. A stored result carries the rule it
-// ran under in its key (store::Lens::legacy_fills, docs/adr/0010). The rule
+// ran under in its key (store::Lens::fill_rule, docs/adr/0010). The rule
 // also picks the generator of a chart's own fills (Song::check_activations)
 // and the version whose mix-marker rule the chart readers in parse/ follow
 // (docs/clone-hero/02-note-list.md, NL-18 to NL-21, NL-83, NL-84), so the
-// enum itself is declared in core/song.h, which this header includes.
+// enum itself is declared in core/fill_rule.h, which core/song.h includes.
 
-// The one reading of a legacy_fills flag (a setting, a Lens or a command-line
-// switch): on is the Clone Hero 1.0 rule, off the normal 1.1 rule.
+// The one reading of an on/off fill choice (the settings checkbox or a
+// command-line switch): on is the Clone Hero 1.0 rule, off the normal 1.1 rule.
 inline FillDeadlineRule fill_rule_for(bool legacy_fills) {
     return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;
 }
 
-// fill_rule_for read backwards: the legacy_fills flag that names `rule`. The
-// two are the only crossings between the flag and the rule.
+// fill_rule_for read backwards: the on/off state that names `rule`. The
+// two are the only crossings between a true/false and the rule.
 inline bool legacy_fills_for(FillDeadlineRule rule) {
     return fill_rule_for(true) == rule;
 }

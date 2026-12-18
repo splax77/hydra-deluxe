@@ -400,7 +400,7 @@ public:
     // profile right after the chart's save group committed; the job decides
     // no status itself. A chart in two folders has one answer.
     struct SavedRows {
-        std::vector<std::pair<std::string, store::RecordLookup>> answers;  // md5, answer
+        std::vector<std::pair<store::ChartHash, store::RecordLookup>> answers;  // md5, answer
         // app::plain_error of the last lookup that failed since the last
         // take; empty when none did. Its charts are asked about again with
         // the next saved chart, and once more when the run ends.
@@ -426,7 +426,7 @@ private:
     // `md5` was saved, so it waits for its answer unless it already has one.
     // Then asks about everything waiting. Lets no exception out, because one
     // out of a batch callback ends the whole run.
-    void note_saved(const std::string& md5) noexcept;
+    void note_saved(const store::ChartHash& md5) noexcept;
     // On the batch thread: asks the store about every waiting chart in one
     // lookup and moves the answers into the tray. A lookup that fails keeps
     // them waiting and leaves its sentence in the tray. Lets no exception out.
@@ -469,8 +469,8 @@ private:
     // Saved charts still waiting for their answer, and the charts already
     // answered this run. Only the batch thread (run_batch's callbacks, then
     // run()) touches them, so they need no lock.
-    std::vector<std::string> waiting_;
-    std::unordered_set<std::string> answered_md5s_;
+    std::vector<store::ChartHash> waiting_;
+    std::unordered_set<store::ChartHash> answered_md5s_;
     std::function<void()> lookup_hold_;  // set_lookup_hold_for_test
     SavedRows tray_;    // guarded by mu_
     int answered_ = 0;  // answers made so far (answered_count); guarded by mu_
@@ -493,8 +493,8 @@ struct ViewOutcome {
     // were only saved again with the same content (D96); ViewJob::run says
     // when such a fingerprint is worth saving.
     bool files_changed = false;
-    std::string new_md5;
-    std::string new_sig;
+    store::ChartHash new_md5;
+    store::ChartFingerprint new_sig;
     // The engine's analysis. Unset when analysis is off (broken rules) or
     // it failed; then analysis_message / analysis_error say why.
     std::optional<app::AnalysisResult> analysis;
@@ -518,7 +518,7 @@ struct ViewOutcome {
     std::string save_error;
     // The id the chart's record is saved under: the new hash once the row
     // took it, else the row's own (`row_md5`).
-    const std::string& stored_id(const std::string& row_md5) const {
+    const store::ChartHash& stored_id(const store::ChartHash& row_md5) const {
         return wrote_hash ? new_md5 : row_md5;
     }
 };

@@ -26,6 +26,7 @@
 
 #include "core/backend_value.h"
 #include "core/error_kind.h"
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "core/game_rules.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -1174,11 +1175,10 @@ struct HydraRecord {
     // fingerprint, computed once (core::default_stamp); analyze_chart stamps
     // the real one.
     uint64_t rules_fingerprint = core::default_stamp().fixed;
-    // True when fills spawned by Clone Hero 1.0's deadline, not 1.1's.
-    // analyze_chart sets it. A saved record's profile carries the rule
-    // (store::Lens::legacy_fills), and prepare_record refuses a profile that
-    // names the other rule.
-    bool legacy_fills = false;
+    // The fill version the search ran under. analyze_chart sets it. A saved
+    // record's profile carries the rule (store::Lens::fill_rule), and
+    // prepare_record refuses a profile that names the other rule.
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window, in ms, the search ran under
     // (SearchSettings::early_fill_window_ms). analyze_chart sets it. A saved
     // record's profile carries it (store::Lens::efill_window_ms), and

@@ -187,12 +187,12 @@ int run_far(const std::vector<std::string>& args, const EmitJson& emit) {
     std::string out;
     std::optional<std::string> rules_path;
     bool pretty = false;
-    bool legacy_fills = false;
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     int index = 0;
     double reach_ms = kDefaultFarReachMs;
     for (size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
-        if (take_shared_switch(k, pretty, legacy_fills)) continue;
+        if (take_shared_switch(k, pretty, fill_rule)) continue;
         if (k != "--chart" && k != "--index" && k != "--reach" && k != "--rules" && k != "--out") {
             std::fprintf(stderr, "%s\n%s", unknown_option_line(k).c_str(), far_usage());
             return 2;
@@ -226,7 +226,7 @@ int run_far(const std::vector<std::string>& args, const EmitJson& emit) {
 
     app::Settings s;  // the app's defaults
     if (const int code = app::load_tool_rules(rules_path, s.rules)) return code;
-    s.legacy_fills = legacy_fills;
+    s.fill_rule = fill_rule;
 
     const app::AnalysisResult analysis = app::analyze_chart_file(chart, s.to_analysis_settings());
     const std::vector<const Path*> paths = analysis.record.all_paths();

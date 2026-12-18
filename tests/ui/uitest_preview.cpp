@@ -30,6 +30,7 @@
 #include "imgui_internal.h"
 #include "parse/song.h"  // no_notes_message
 #include "render/overlay_layout.h"
+#include "store/chart_hash.h"
 #include "ui/app_state.h"
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
@@ -1188,7 +1189,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
         std::fclose(f);
     }
     h.app->selected->notespath = chart;
-    h.app->selected->md5 = "0123456789abcdef0123456789abcdef";
+    h.app->selected->md5 =
+        hydra::store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1527,11 +1529,11 @@ void test_settings_change_holds_preview(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     check_preview_held_through(ctx, "1.0 rules and Note Shuffle", [&] {
-        IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
         IM_CHECK_NO_RET(!h.app->settings.view_noteshuffle);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##legacyfills");
-        IM_CHECK_NO_RET(h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##noteshuffle");
         IM_CHECK_NO_RET(h.app->settings.view_noteshuffle);
@@ -1792,7 +1794,7 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // Paused at kParkMs, then twice as fast.
     pc.pause();
     pc.seek_ms(kParkMs);
-    const double place = pc.file_position_ms();
+    const hydra::audio::AudioFileMs place = pc.file_position_ms();
     change_speed(2 * hydra::kNormalSpeedPercent, pc.scene().timing->speed_ratio());
     if (ctx->IsError()) return;
     const double fast_ratio = pc.scene().timing->speed_ratio();
@@ -1803,14 +1805,14 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // preview-mode-reload checks its spot.
     IM_CHECK_NO_RET(!pc.playing());
     IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - fast_ms), 1.0);
-    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms() - place), 1.0);
+    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms().ms() - place.ms()), 1.0);
 
     // Playing, then back to normal speed, as the other tests expect: it plays
     // on, and the clock runs only forward from the place it left.
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
     IM_CHECK_NO_RET(pc.playing());
-    const double left = pc.file_position_ms();
+    const hydra::audio::AudioFileMs left = pc.file_position_ms();
     if (ctx->IsError()) return;
     change_speed(hydra::kNormalSpeedPercent, fast_ratio);
     if (ctx->IsError()) return;

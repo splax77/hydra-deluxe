@@ -13,11 +13,11 @@ namespace hydra::ui {
 PreviewTransport::PreviewTransport(app::PreviewClock::Now now)
     : clock_(std::move(now)) {}
 
-double PreviewTransport::playhead_ms(double chart_ms) const {
+audio::PlayedMs PreviewTransport::playhead_ms(double chart_ms) const {
     return app::played_ms_of_chart_ms(chart_ms, audio_offset_ms_, speed_ratio_);
 }
 
-void PreviewTransport::load(std::unique_ptr<audio::Playhead> playhead, double audio_offset_ms,
+void PreviewTransport::load(std::unique_ptr<audio::Playhead> playhead, audio::AudioOffsetMs audio_offset_ms,
                             double speed_ratio) {
     std::lock_guard<std::mutex> lock(mu_);
     playhead_ = std::move(playhead);
@@ -36,7 +36,7 @@ void PreviewTransport::unload() {
     std::lock_guard<std::mutex> lock(mu_);
     playhead_.reset();
     song_length_ms_.reset();
-    audio_offset_ms_ = 0.0;
+    audio_offset_ms_ = audio::AudioOffsetMs{};
     speed_ratio_ = 1.0;
     clock_.pause();
     clock_.seek_ms(0.0);
@@ -102,7 +102,7 @@ void PreviewTransport::set_timing(double speed_ratio, std::optional<double> song
     // The place is read at the old timing, before the length or the ratio
     // changes: set_song_length_ms would clamp the clock to the new end in the
     // old speed's time.
-    const double place = file_ms();
+    const audio::AudioFileMs place = file_ms();
     const bool was_playing = playing();
     pause();
     std::unique_ptr<audio::MixSource> old_source;
@@ -146,11 +146,11 @@ double PreviewTransport::tick() {
 
 double PreviewTransport::now_ms() const { return clock_.now_ms(); }
 
-double PreviewTransport::file_ms() const {
+audio::AudioFileMs PreviewTransport::file_ms() const {
     return audio_ms_of_chart_ms(clock_.now_ms(), audio_offset_ms_, speed_ratio_);
 }
 
-void PreviewTransport::seek_file_ms(double file_ms) {
+void PreviewTransport::seek_file_ms(audio::AudioFileMs file_ms) {
     seek_ms(chart_ms_of_audio_ms(file_ms, audio_offset_ms_, speed_ratio_));
 }
 

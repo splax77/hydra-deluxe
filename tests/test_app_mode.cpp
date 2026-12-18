@@ -581,7 +581,7 @@ struct HeldOpens {
 // Each library row's chart hash, in the model's order.
 std::vector<std::string> row_hashes(const AppState& app) {
     std::vector<std::string> hashes;
-    for (const hydra::ui::LibraryRow& row : app.library.rows()) hashes.push_back(row.entry.md5);
+    for (const hydra::ui::LibraryRow& row : app.library.rows()) hashes.push_back(row.entry.md5.text());
     return hashes;
 }
 

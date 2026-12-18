@@ -32,6 +32,13 @@ using hydra::test::scalar_on_file;
 
 namespace {
 
+// Hand-named chart ids the tests save and look up.
+const ChartHash kOwn = ChartHash::from_digest_hex("own");
+const ChartHash kOther = ChartHash::from_digest_hex("other");
+const ChartHash kSt = ChartHash::from_digest_hex("st");
+const ChartHash kCh = ChartHash::from_digest_hex("ch");
+const ChartHash kSong = ChartHash::from_digest_hex("song");
+
 // The database file at `path` and its side files, gone.
 void remove_db_files(const std::string& path) {
     std::remove(path.c_str());
@@ -81,7 +88,7 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
         // A save files the record under this game's stamp, and only that one.
         {
             RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {}, game);
-            store.save(prepare_record("own", at4(), fixture().record));
+            store.save(prepare_record(kOwn, at4(), fixture().record));
         }
         CHECK(profiles_stamped(path, own) == 1);
         CHECK(profiles_not_stamped(path, own) == 0);
@@ -89,22 +96,22 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
         RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {}, game);
         // A row with this game's stamp is current: Ready, and on the batch's
         // skip list.
-        CHECK(store.lookup_one("own", at4()).status == RecordStatus::Ready);
-        CHECK(store.settled_song_ids(at4()).count("own") == 1u);
+        CHECK(store.lookup_one(kOwn, at4()).status == RecordStatus::Ready);
+        CHECK(store.settled_song_ids(at4()).count(kOwn) == 1u);
 
         // A row with the other game's stamp is from another analysis: Stale
         // for its build, and off the skip list.
-        store.save_under_build_for_test(prepare_record("other", at4(), fixture().record), other);
-        const RecordLookup got = store.lookup_one("other", at4());
+        store.save_under_build_for_test(prepare_record(kOther, at4(), fixture().record), other);
+        const RecordLookup got = store.lookup_one(kOther, at4());
         CHECK(got.status == RecordStatus::Stale);
         CHECK(got.stale_build);
         CHECK_FALSE(got.stale_rules);
-        CHECK(store.settled_song_ids(at4()).count("other") == 0u);
+        CHECK(store.settled_song_ids(at4()).count(kOther) == 0u);
 
         // A save of that chart replaces the other game's row, as a save
         // replaces any row this store cannot read.
-        store.save(prepare_record("other", at4(), fixture().record));
-        CHECK(store.lookup_one("other", at4()).status == RecordStatus::Ready);
+        store.save(prepare_record(kOther, at4(), fixture().record));
+        CHECK(store.lookup_one(kOther, at4()).status == RecordStatus::Ready);
 
         store.close();
         remove_db_files(path);
@@ -114,12 +121,12 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
 TEST_CASE("stage tour: a store opened with no game named holds Clone Hero's results") {
     // Every opener that names no game keeps Clone Hero's stamp.
     RecordStore store(":memory:");
-    store.save_under_build_for_test(prepare_record("st", at4(), fixture().record),
+    store.save_under_build_for_test(prepare_record(kSt, at4(), fixture().record),
                                     std::string(kStageTourResultsStamp.written));
-    CHECK(store.lookup_one("st", at4()).status == RecordStatus::Stale);
-    store.save_under_build_for_test(prepare_record("ch", at4(), fixture().record),
+    CHECK(store.lookup_one(kSt, at4()).status == RecordStatus::Stale);
+    store.save_under_build_for_test(prepare_record(kCh, at4(), fixture().record),
                                     std::string(kResultsStamp.written));
-    CHECK(store.lookup_one("ch", at4()).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(kCh, at4()).status == RecordStatus::Ready);
 }
 
 TEST_CASE("stage tour: a Stage Tour store's stamps are Stage Tour's results stamp rule, with nothing "
@@ -150,7 +157,7 @@ TEST_CASE("stage tour: a game update leaves a saved result Ready") {
     // A save with the install as found.
     {
         const auto store = app::open_store(path);
-        store->save(prepare_record("song", at4(), fixture().record));
+        store->save(prepare_record(kSong, at4(), fixture().record));
     }
 
     // The game updates: its GameAssembly.dll changes size, so the search
@@ -164,10 +171,10 @@ TEST_CASE("stage tour: a game update leaves a saved result Ready") {
     // on the batch's skip list.
     {
         const auto store = app::open_store(path);
-        const RecordLookup got = store->lookup_one("song", at4());
+        const RecordLookup got = store->lookup_one(kSong, at4());
         CHECK(got.status == RecordStatus::Ready);
         CHECK_FALSE(got.stale_build);
-        CHECK(store->settled_song_ids(at4()).count("song") == 1u);
+        CHECK(store->settled_song_ids(at4()).count(kSong) == 1u);
     }
 
     remove_db_files(path);
@@ -185,19 +192,19 @@ TEST_CASE("stage tour: a result saved under an install's stamp reads Stale until
     {
         RecordStore store(path, OldFilePolicy::Refuse, core::default_stamp(), {},
                           StoreResults::stage_tour());
-        store.save_under_build_for_test(prepare_record("song", at4(), fixture().record),
+        store.save_under_build_for_test(prepare_record(kSong, at4(), fixture().record),
                                         install_stamp);
         // Stale for its build, not its rules, and off the batch's skip list.
-        const RecordLookup got = store.lookup_one("song", at4());
+        const RecordLookup got = store.lookup_one(kSong, at4());
         CHECK(got.status == RecordStatus::Stale);
         CHECK(got.stale_build);
         CHECK_FALSE(got.stale_rules);
-        CHECK(store.settled_song_ids(at4()).count("song") == 0u);
+        CHECK(store.settled_song_ids(at4()).count(kSong) == 0u);
 
         // The next save replaces it: the new record is Ready, and the old
         // stamp's record is purged from the file.
-        store.save(prepare_record("song", at4(), fixture().record));
-        CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
+        store.save(prepare_record(kSong, at4(), fixture().record));
+        CHECK(store.lookup_one(kSong, at4()).status == RecordStatus::Ready);
     }
     CHECK(records_stamped(path, install_stamp) == 0);
     CHECK(records_stamped(path, kStageTourResultsStamp.written) == 1);
@@ -225,11 +232,11 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
     const std::string stage_tour_stamp = std::string(kStageTourResultsStamp.written);
     {
         RecordStore store(path);
-        store.save_under_build_for_test(prepare_record("song", at4(), fixture().record),
+        store.save_under_build_for_test(prepare_record(kSong, at4(), fixture().record),
                                         stage_tour_stamp);
-        CHECK(store.lookup_one("song", at4()).status == RecordStatus::Stale);
-        store.save(prepare_record("song", at4(), fixture().record));
-        CHECK(store.lookup_one("song", at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(kSong, at4()).status == RecordStatus::Stale);
+        store.save(prepare_record(kSong, at4(), fixture().record));
+        CHECK(store.lookup_one(kSong, at4()).status == RecordStatus::Ready);
     }
     CHECK(records_stamped(path, stage_tour_stamp) == 0);
     CHECK(records_stamped(path, kResultsStamp.written) == 1);
@@ -245,12 +252,12 @@ TEST_CASE("stage tour: the app's store opener takes the game from the open mode"
         const StoreResults game = app::store_results(mode);
         CHECK(game.game() == (stage ? ResultsGame::StageTour : ResultsGame::CloneHero));
         const auto store = app::open_store(":memory:", core::default_stamp());
-        store->save_under_build_for_test(prepare_record("own", at4(), fixture().record),
+        store->save_under_build_for_test(prepare_record(kOwn, at4(), fixture().record),
                                          written_results_stamp(game));
-        CHECK(store->lookup_one("own", at4()).status == RecordStatus::Ready);
-        store->save_under_build_for_test(prepare_record("other", at4(), fixture().record),
+        CHECK(store->lookup_one(kOwn, at4()).status == RecordStatus::Ready);
+        store->save_under_build_for_test(prepare_record(kOther, at4(), fixture().record),
                                          written_results_stamp(other_game(game)));
-        CHECK(store->lookup_one("other", at4()).status == RecordStatus::Stale);
+        CHECK(store->lookup_one(kOther, at4()).status == RecordStatus::Stale);
     }
     // Clone Hero's store opens with the opener's defaults.
     app::set_game_mode(app::GameMode::CloneHero);

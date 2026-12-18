@@ -46,6 +46,7 @@
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, Decrypt
+#include "store/chart_hash.h"       // ChartHash
 #include "store/record_store.h"     // record_of
 #include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
 #include "ui/theme.h"               // kBestPathColor, kDisabledButtonColor
@@ -285,8 +286,8 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     IM_CHECK(h.app->selected.has_value() && h.app->viewed.record.has_value() && h.app->viewed.reading.has_value());
     if (ctx->IsError()) return;
     const hydra::HydraRecord& record = *h.app->viewed.record;
-    const std::string song_id = h.app->selected->md5;
-    IM_CHECK_STR_EQ_NO_RET(song_id.c_str(), song.id);
+    const hydra::store::ChartHash song_id = h.app->selected->md5;
+    IM_CHECK_STR_EQ_NO_RET(song_id.text().c_str(), song.id);
     // The click's analysis is what Stage Tour's store now holds for the song.
     const hydra::store::RecordLookup stored = h.app->store->lookup_one(song_id, h.app->settings.profile());
     IM_CHECK_NO_RET(stored.status == hydra::store::RecordStatus::Ready);
@@ -347,7 +348,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
             const hydra::ui::StageTourPlace place = h.app->stage_tour_finder()();
             const std::shared_ptr<hydra::app::StageTourSongs> songs =
                 hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
-            reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id).error;
+            reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id.text()).error;
         }
         IM_CHECK_NO_RET(!reason.empty());
         IM_CHECK_STR_EQ_NO_RET(pc.song_audio_error().c_str(), reason.c_str());
@@ -410,7 +411,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
         ctx->Yield(2);
         IM_CHECK_EQ(launches.size(), size_t{1});
         if (ctx->IsError()) return;
-        const hydra::app::PathBuilderSong expected{GameMode::StageTour, song_id};
+        const hydra::app::PathBuilderSong expected{GameMode::StageTour, song_id.text()};
         IM_CHECK_STR_EQ_NO_RET(launches[0].first.c_str(), hydra::app::kPathBuilderExe);
         IM_CHECK_NO_RET(launches[0].second == hydra::app::path_builder_args(expected));
         // And the builder reads that line back as this Stage Tour song.

@@ -23,9 +23,9 @@ namespace hydra::app::report {
 namespace {
 
 // The song ids of the rows at `shown`, for store::count_charts.
-std::vector<std::string> ids_of(const std::vector<ReportRow>& rows,
-                                const std::vector<size_t>& shown) {
-    std::vector<std::string> ids;
+std::vector<store::ChartHash> ids_of(const std::vector<ReportRow>& rows,
+                                     const std::vector<size_t>& shown) {
+    std::vector<store::ChartHash> ids;
     ids.reserve(shown.size());
     for (size_t i : shown) ids.push_back(rows[i].hyhash);
     return ids;
@@ -88,7 +88,7 @@ std::string timing_step_text() { return whole_ms_text(kTimingStepMs); }
 LibraryLookup library_lookup(store::StoreReads& store, const store::Profile& profile,
                              const store::ChartIndex& library) {
     LibraryLookup out;
-    const std::vector<std::string>& ids = library.song_ids();
+    const std::vector<store::ChartHash>& ids = library.song_ids();
     std::vector<store::RecordLookup> found = store.lookup(ids, profile);
     for (size_t i = 0; i < ids.size(); ++i) {
         store::RecordLookup& l = found[i];
@@ -118,12 +118,13 @@ namespace {
 // How many library rows the charts `ids` count as. Every chart count on the
 // page asks store::count_charts (D76, D77): through ChartIndex::count here and
 // in generate_report, and over the rows' own copies in path_tiles.
-int64_t charts_counted(const store::ChartIndex& index, const std::vector<std::string>& ids) {
+int64_t charts_counted(const store::ChartIndex& index,
+                       const std::vector<store::ChartHash>& ids) {
     return index.count(ids);
 }
 
-std::vector<std::string> ids_of(const std::vector<CantAnalyzeChart>& charts) {
-    std::vector<std::string> ids;
+std::vector<store::ChartHash> ids_of(const std::vector<CantAnalyzeChart>& charts) {
+    std::vector<store::ChartHash> ids;
     ids.reserve(charts.size());
     for (const CantAnalyzeChart& c : charts) ids.push_back(c.song_id);
     return ids;
@@ -219,8 +220,8 @@ CollectedRows collect_rows(store::StoreReads& store, const ReportOptions& option
     const std::vector<TimingTier> tiers = timing_tiers();
     // The Ready records the page lists, in the library's scan order, so the
     // page's rows come out the same way every time.
-    std::vector<const std::pair<const std::string, store::RecordRow>*> listed;
-    for (const std::string& id : out.library.song_ids()) {
+    std::vector<const std::pair<const store::ChartHash, store::RecordRow>*> listed;
+    for (const store::ChartHash& id : out.library.song_ids()) {
         const auto it = found.ready.find(id);
         if (it != found.ready.end()) listed.push_back(&*it);
     }
@@ -241,10 +242,10 @@ CollectedRows collect_rows(store::StoreReads& store, const ReportOptions& option
 std::vector<Tile> path_tiles(const std::vector<ReportRow>& rows,
                              const std::vector<size_t>& shown, int64_t library_charts) {
     // Each shown chart's copies, read off its rows for store::count_charts.
-    std::unordered_map<std::string, int> copies;
+    std::unordered_map<store::ChartHash, int> copies;
     for (size_t i : shown) copies[rows[i].hyhash] = rows[i].copies;
     const int64_t charts_shown = store::count_charts(
-        ids_of(rows, shown), [&copies](const std::string& id) { return copies.at(id); });
+        ids_of(rows, shown), [&copies](const store::ChartHash& id) { return copies.at(id); });
     const std::string beyond = beyond_tier(timing_tiers()).name;
     // The row with the largest Hardest ms, the first of a tie; the tile shows
     // that row's text.
@@ -291,7 +292,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     const std::vector<ReportRow>& rows = collected.rows;
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
-    const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
+    const FillDeadlineRule rule = profile.lens.fill_rule;
     const GameRules& game = game_rules(options.game);
     const bool early_fills = has_early_fill(game);
     out.rows = static_cast<int64_t>(rows.size());

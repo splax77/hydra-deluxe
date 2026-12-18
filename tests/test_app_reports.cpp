@@ -381,18 +381,21 @@ TEST_CASE("select_chart selects the first copy in the library's order") {
     app->store->rebuild_chart_library(charts);
     app->reload_library();
 
-    app->select_chart("hash007");
+    // A report row's hash, as the report reads it from the store (place_record
+    // in app/report.cpp).
+    const hydra::store::ChartHash chart7 = hydra::store::ChartHash::from_stored_text("hash007");
+    app->select_chart(chart7);
     REQUIRE(app->selected.has_value());
     CHECK(app->selected->notespath == library_entry(7).notespath);
 
     // The first copy in the library's order: sorted the other way, the copy.
     app->library.set_sort(hydra::ui::LibrarySort::Title, false);
-    app->select_chart("hash007");
+    app->select_chart(chart7);
     REQUIRE(app->selected.has_value());
     CHECK(app->selected->notespath == copy.notespath);
 
     // A hash the library doesn't list selects nothing new.
-    app->select_chart("not-in-library");
+    app->select_chart(hydra::store::ChartHash::from_stored_text("not-in-library"));
     CHECK(app->selected->notespath == copy.notespath);
 }
 
@@ -909,7 +912,7 @@ TEST_CASE("a path report reads one moment") {
     // note, as a batch that read the chart after an edit would file it. Only
     // the report job's own reader saves: the draw thread's reads before the
     // job starts pass by.
-    const std::string md5 = app->library_row_at(0).entry.md5;
+    const hydra::store::ChartHash md5 = app->library_row_at(0).entry.md5;
     const hydra::store::Profile profile = app->settings.profile();
     const std::optional<int64_t> score_before =
         app->store->lookup_one(md5, profile).record.summary().score;

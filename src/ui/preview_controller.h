@@ -66,11 +66,11 @@ struct PreviewSongKey {
     // Every part is named: a key built without its fill rule or its game
     // does not compile.
     PreviewSongKey() = default;
-    PreviewSongKey(std::string md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
+    PreviewSongKey(store::ChartHash md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
                    app::GameMode game_in)
         : md5(std::move(md5_in)), reading(reading_in), fills(fills_in), game(game_in) {}
 
-    std::string md5;
+    store::ChartHash md5;
     ChartReading reading;
     FillDeadlineRule fills = FillDeadlineRule::Ch11;  // only an empty key's
     app::GameMode game = app::GameMode::CloneHero;    // only an empty key's
@@ -300,8 +300,8 @@ public:
     // The playhead's place in the audio file and where chart time 0 sits in
     // the loaded audio (PreviewTransport::file_ms, audio_offset_ms). Tests
     // read them to check a reload at another speed kept the place.
-    double file_position_ms() const { return transport_.file_ms(); }
-    double audio_offset_ms() const { return transport_.audio_offset_ms(); }
+    audio::AudioFileMs file_position_ms() const { return transport_.file_ms(); }
+    audio::AudioOffsetMs audio_offset_ms() const { return transport_.audio_offset_ms(); }
     // Where the Preview ends: the song's length (PreviewTransport::length_ms;
     // D255, the user's answer 5), or 0 when the song has none and the clock
     // runs free. Play, the clock, jumps, the time box, the scrubber and its
