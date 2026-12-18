@@ -29,7 +29,7 @@ inline hydra::ByteSource counting(hydra::ByteSource inner, uint64_t& bytes_read)
 // stops there; one that reads on finds the later bytes.
 inline hydra::ByteSource short_first_read(hydra::ByteSource inner, size_t keep) {
     auto first = std::make_shared<bool>(true);
-    return hydra::ByteSource::from_reader(inner.size,[inner, keep, first](uint64_t offset, size_t length) {
+    return hydra::ByteSource::from_reader(inner.size, [inner, keep, first](uint64_t offset, size_t length) {
         std::vector<uint8_t> b = inner.read(offset, length);
         if (*first && b.size() > keep) b.resize(keep);
         *first = false;
