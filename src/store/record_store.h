@@ -811,13 +811,6 @@ public:
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
                 StoreResults results = {});
-    // The tests' open, which never renames a file: Refuse. Shipped code names
-    // its policy with the constructor above; tests open through
-    // RecordStoreTestDoor::open and open_unique.
-    explicit RecordStore(const std::string& dbpath,
-                         core::RulesStamp rules_fingerprint = core::default_stamp(),
-                         OpenProgressFn progress = {},
-                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -1067,6 +1060,16 @@ private:
     //
     // Each is reached only by its owner, a friend named at the top of the
     // class, and by tests through RecordStoreTestDoor.
+
+    // The tests' open: the public constructor, with the OldFilePolicy this
+    // one's definition in record_store.cpp passes it. Only RecordStoreTestDoor
+    // reaches it, through its open and open_unique; shipped code opens a
+    // store with the public constructor and names its own policy.
+    // Owner: RecordStoreTestDoor (tests/doors/record_store_door.h).
+    explicit RecordStore(const std::string& dbpath,
+                         core::RulesStamp rules_fingerprint = core::default_stamp(),
+                         OpenProgressFn progress = {},
+                         StoreResults results = {});
 
     // Replaces the whole library with `items`: a scan always fully
     // supersedes the previous one. All or nothing: a failure keeps the
