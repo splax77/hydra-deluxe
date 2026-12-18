@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "pb_open_util.h"  // scratch_settings, testwait
 #include "scoped_game_mode.h"  // ScopedGameMode
 #include "scratch_paths.h"  // ScopedPathOverrides
@@ -94,9 +95,9 @@ private:
 // The Stage Tour store on `db`, opened as the batch test opens it: under the
 // settings' rules.
 std::unique_ptr<hydra::store::RecordStore> open_stage_tour_db(const std::string& db, const app::Settings& settings) {
-    return std::make_unique<hydra::store::RecordStore>(db, hydra::core::RulesStamp::of(settings.rules),
-                                                       hydra::store::OpenProgressFn{},
-                                                       hydra::store::StoreResults::stage_tour());
+    return hydra::store::RecordStoreTestDoor::open_unique(db, hydra::core::RulesStamp::of(settings.rules),
+                                                          hydra::store::OpenProgressFn{},
+                                                          hydra::store::StoreResults::stage_tour());
 }
 
 // The install's library scan (StageTourSongs::scan), as Scan library makes it.
@@ -228,7 +229,7 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
         // "song_b" is in the package, but the manifest does not list it.
         CHECK(app::find_listed_song(scan.entries, "song_b") == nullptr);
 
-        hydra::store::RecordStore db(
+        hydra::store::RecordStore db = hydra::store::RecordStoreTestDoor::open(
             db_file.path, hydra::core::RulesStamp::of(settings.rules), {},
             hydra::store::StoreResults::stage_tour());
         REQUIRE_FALSE(app::save_scan_as_library(db, scan.entries).has_value());

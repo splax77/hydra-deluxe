@@ -24,6 +24,7 @@
 #include "core/stars.h"   // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"  // wide_to_utf8
 #include "corpus_util.h"  // chart_paths, analyzed: corpus charts and their analyses
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/record_store.h"
 #include "testdata_dirs.h"  // corpus::root
 
@@ -81,7 +82,7 @@ struct ChartFacts {
 // (ui/library_model.cpp): a Ready result's best-path stars and shown timing.
 ChartFacts saved_facts(const hydra::store::ChartLibraryEntry& e) {
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     store.save(hydra::store::prepare_record(e.md5, run.profile,
                                             corpus::analyzed(e.notespath, run.settings)));
     const hydra::store::RecordLookup got = store.lookup_one(e.md5, run.profile);
