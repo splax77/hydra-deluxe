@@ -298,7 +298,7 @@ TEST_CASE("rules: whole_chord takes every note's SP doubling on a squeeze-out") 
 // it, so it needs nothing and reads the first tier with no tag; a leeway on
 // its offset leaves it uncounted, banded on that offset and tagged.
 TEST_CASE("rules: the leeway decides whether a plain backend row is counted") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> tags;
     int past_end = 0;
     for (const RealRow& rr : real_backend_rows()) {
@@ -307,7 +307,7 @@ TEST_CASE("rules: the leeway decides whether a plain backend row is counted") {
         ++past_end;
         CAPTURE(rr.chart);
         CAPTURE(off);
-        CHECK(rr.rating.row.summarystr(false, std::nullopt, just_above(off)) == tiers.front().name);
+        CHECK(rr.rating.row.summarystr(false, std::nullopt, just_above(off)) == tiers.first().name);
         const std::optional<std::string> tag = tag_after(
             rr.rating.row.summarystr(false, std::nullopt, off), tier_for(off, tiers).first);
         CHECK(tag.has_value());
@@ -373,7 +373,7 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
     // no tag.
     BackendSqueeze b;
     b.set_offset(lw / 2);
-    CHECK(b.summarystr(true, std::nullopt, lw) == timing_tiers().front().name);
+    CHECK(b.summarystr(true, std::nullopt, lw) == timing_tiers().first().name);
 }
 
 // D276 item 2: every counted plain row reads the first tier, Normal, with
@@ -381,7 +381,7 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
 // the search keeps on the corpus that the engine counts.
 TEST_CASE("BackendSqueeze::summarystr: every counted plain row reads Normal") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::string first = timing_tiers().front().name;
+    const std::string first = timing_tiers().first().name;
     int counted = 0;
     for (const RealRow& rr : real_backend_rows()) {
         const double off = rr.rating.row.offset();
@@ -400,7 +400,7 @@ TEST_CASE("BackendSqueeze::summarystr: every counted plain row reads Normal") {
 // distance from the end; past the leeway both need the same one.
 TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the plain row") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int inside = 0, past = 0;
     for (const RealRow& rr : real_backend_rows()) {
         const double off = rr.rating.row.offset();
@@ -410,7 +410,7 @@ TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the pla
         const std::string as_plain = rr.rating.row.summarystr(false, std::nullopt, lw);
         if (core::paid_by_sp_walk(off)) {
             ++inside;
-            CHECK(as_plain == tiers.front().name);
+            CHECK(as_plain == tiers.first().name);
             CHECK(as_sqout == tier_for(-off, tiers).first);
         } else if (!core::counted_without_squeeze(off, lw)) {
             ++past;
@@ -428,7 +428,7 @@ TEST_CASE("BackendSqueeze::summarystr: one rule for the squeezed-out and the pla
 // count them.
 TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the tag") {
     const double lw = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> tags;
     int uncounted = 0, squeezed = 0;
     for (const RealRow& rr : real_backend_rows()) {
@@ -458,7 +458,7 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
             CHECK_FALSE(tag->empty());
             tags.insert(*tag);
         }
-        CHECK(row.summarystr(true, std::nullopt, just_above(off)) == tiers.front().name);
+        CHECK(row.summarystr(true, std::nullopt, just_above(off)) == tiers.first().name);
     }
     REQUIRE(squeezed > 0);
     REQUIRE(uncounted > 0);
@@ -472,18 +472,19 @@ TEST_CASE("BackendSqueeze::summarystr: an uncounted squeezed-out row carries the
 // a 0 ms leeway so that every offset past the end is uncounted and needs
 // itself, which puts the first edge within reach; each carries the same tag.
 TEST_CASE("BackendSqueeze::summarystr: the tier edges for both row kinds") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::set<std::string> plain_tags;
     int edges = 0;
     BackendSqueeze b;
-    for (size_t i = 0; i < tiers.size(); ++i) {
-        if (!tiers[i].cutoff) continue;
+    for (TimingLadder::const_iterator it = tiers.begin(); it != tiers.end(); ++it) {
+        if (!it->cutoff) continue;
         ++edges;
-        const double edge = *tiers[i].cutoff;
-        const bool next_banded = i + 1 < tiers.size() && tiers[i + 1].cutoff.has_value();
-        const std::string next = next_banded ? tiers[i + 1].name : beyond_tier(tiers).name;
+        const double edge = *it->cutoff;
+        const TimingLadder::const_iterator after = std::next(it);
+        const bool next_banded = after != tiers.end() && after->cutoff.has_value();
+        const std::string next = next_banded ? after->name : beyond_tier(tiers).name;
         const std::vector<std::pair<double, std::string>> cases = {
-            {edge, std::string(tiers[i].name)},
+            {edge, std::string(it->name)},
             {just_above(edge), next},
         };
         for (const std::pair<double, std::string>& c : cases) {

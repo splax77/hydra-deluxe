@@ -109,7 +109,7 @@ json phrase_json(const FarPhrase& p) {
 }  // namespace
 
 FarTier far_tier(double effective_ms) {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::pair<std::string, std::string> t = tier_for(effective_ms, tiers);
     FarTier out;
     out.beyond = t.second == beyond_tier(tiers).tok;

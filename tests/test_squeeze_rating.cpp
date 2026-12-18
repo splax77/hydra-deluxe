@@ -1103,34 +1103,41 @@ TEST_CASE("timing_tiers: the ladder's edges follow the timing step") {
     // The 2 ms difficult floor, then one half, one, one and a half and two
     // timing steps (the last is the two-hit budget), then the two open bands.
     const double w = kTimingStepMs;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const std::vector<double> want_cutoffs{kDifficultMs, w / 2, w, 3 * w / 2, nominal_budget_ms()};
     REQUIRE(tiers.size() == want_cutoffs.size() + 2);
+    // The walk in payload order: the banded tiers first, then the two open
+    // bands.
+    std::vector<const TimingTier*> walked;
+    for (const TimingTier& t : tiers) walked.push_back(&t);
+    REQUIRE(walked.size() == tiers.size());
     for (size_t i = 0; i < want_cutoffs.size(); ++i) {
         CAPTURE(i);
-        CHECK(tiers[i].cutoff.has_value());
-        if (!tiers[i].cutoff.has_value()) continue;
-        CHECK(*tiers[i].cutoff == want_cutoffs[i]);
+        CHECK(walked[i]->cutoff.has_value());
+        if (!walked[i]->cutoff.has_value()) continue;
+        CHECK(*walked[i]->cutoff == want_cutoffs[i]);
+        CHECK(tiers.place(walked[i]->name) == std::optional<std::size_t>(i));
         // The edges rise up the ladder.
         if (i > 0) {
-            CHECK(*tiers[i].cutoff > *tiers[i - 1].cutoff);
+            CHECK(*walked[i]->cutoff > *walked[i - 1]->cutoff);
         }
     }
+    CHECK(&tiers.first() == walked.front());
 
-    // The two open bands are the last two entries, carry no cutoff, and are
-    // the ones beyond_tier and none_tier name.
-    const TimingTier& beyond = tiers[tiers.size() - 2];
-    const TimingTier& none = tiers.back();
+    // The two open bands are the last two entries of the walk, carry no
+    // cutoff, and are the ones beyond_tier and none_tier name.
+    const TimingTier& beyond = *walked[want_cutoffs.size()];
+    const TimingTier& none = *walked[want_cutoffs.size() + 1];
     CHECK_FALSE(beyond.cutoff.has_value());
     CHECK_FALSE(none.cutoff.has_value());
     CHECK(&beyond_tier(tiers) == &beyond);
     CHECK(&none_tier(tiers) == &none);
 
     // Every band has its own name and token.
-    for (size_t i = 0; i < tiers.size(); ++i)
-        for (size_t j = i + 1; j < tiers.size(); ++j) {
-            CHECK(std::string(tiers[i].name) != tiers[j].name);
-            CHECK(std::string(tiers[i].tok) != tiers[j].tok);
+    for (size_t i = 0; i < walked.size(); ++i)
+        for (size_t j = i + 1; j < walked.size(); ++j) {
+            CHECK(std::string(walked[i]->name) != walked[j]->name);
+            CHECK(std::string(walked[i]->tok) != walked[j]->tok);
         }
 
     // tier_for reads the ladder: a timing on an edge is the band below it,
@@ -1138,8 +1145,8 @@ TEST_CASE("timing_tiers: the ladder's edges follow the timing step") {
     // timing is None.
     for (size_t i = 0; i < want_cutoffs.size(); ++i) {
         CAPTURE(i);
-        CHECK(tier_for(want_cutoffs[i], tiers).first == tiers[i].name);
-        CHECK(tier_for(want_cutoffs[i] + 0.001, tiers).first == tiers[i + 1].name);
+        CHECK(tier_for(want_cutoffs[i], tiers).first == walked[i]->name);
+        CHECK(tier_for(want_cutoffs[i] + 0.001, tiers).first == walked[i + 1]->name);
     }
     CHECK(tier_for(std::nullopt, tiers).first == none.name);
 }
@@ -1257,7 +1264,7 @@ TEST_CASE("is_frontend_decided: squeezed out, or not counted without a squeeze")
 // activation's SP end, inside the default leeway, so the walk meets one.
 TEST_CASE("rate_activation: a plain row inside the leeway is not a frontend squeeze") {
     const double leeway = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int inside = 0;
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
@@ -1310,7 +1317,7 @@ TEST_CASE("rate_activation: a plain row inside the leeway is not a frontend sque
 // past SP ends whose late side is scaled, so the walk meets such a row.
 TEST_CASE("BackendSqueeze::summarystr: a scaled row's word follows its eff. figure") {
     const double leeway = core::default_rules().backend_leeway_ms;
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int banded_on_figure = 0;
     for (const ChartActivation& ca : searched_activations()) {
         CAPTURE(ca.chart);
@@ -1355,7 +1362,7 @@ TEST_CASE("beyond_edge_ms: where the ladder's Beyond band starts") {
     // The report's Beyond edge is the two-hit budget, the ladder's top
     // finite cutoff: a timing on it is still a finite band, a hair past it
     // is Beyond.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const std::string beyond = beyond_tier(tiers).name;
     CHECK(beyond_edge_ms() == nominal_budget_ms());
     CHECK(tier_for(beyond_edge_ms(), tiers).first != beyond);

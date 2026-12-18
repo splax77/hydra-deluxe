@@ -149,6 +149,8 @@ int solo_note_count(const Chord& chord, bool flag_solo) {
 }
 
 int solo_bonus(const Chord& chord, bool flag_solo) {
+    // Solo bonus: this many points per note hit inside a solo section.
+    constexpr int kSoloBonusPerNote = 100;
     return kSoloBonusPerNote * solo_note_count(chord, flag_solo);
 }
 

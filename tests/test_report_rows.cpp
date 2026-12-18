@@ -320,7 +320,7 @@ TEST_CASE("path report: a batch's records read back as a fresh analysis's rows")
     // (display_title, display_artist, display_charter, shown_timing and
     // hydra::tier_for), so those lines are wiring checks: each row carries the
     // stored value through its owner, not a second answer to what it is.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const std::vector<report::ReportRow> got = by_key(page.paths);
     REQUIRE(got.size() == fresh.size());
     for (size_t i = 0; i < got.size(); ++i) {
@@ -374,7 +374,7 @@ TEST_CASE("path report: a saved figure below 0 shows no timing and the none tier
     options.max_paths = report::kEveryPathSentinel;
     const std::vector<report::ReportRow> rows = report::collect_rows(store, options).rows;
     REQUIRE(rows.size() == saved[0].record.paths.size());
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const TimingTier& none = hydra::none_tier(tiers);
     int below_zero = 0;
     for (const store::PathRow& p : saved[0].record.paths) {
@@ -977,19 +977,19 @@ TEST_CASE("tier_for: raw-ms bands derived from the two-hit budget") {
     // opens at the difficult floor past_difficult_floor tests and closes at
     // the two-hit budget (nominal_budget_ms); each edge belongs to the band
     // below it (D48 Q3).
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     REQUIRE(tiers.size() >= 3);
     const TimingTier& none = hydra::none_tier(tiers);
     const TimingTier& beyond = hydra::beyond_tier(tiers);
     CHECK(tier_for(std::nullopt, tiers) == std::make_pair(std::string(none.name), std::string(none.tok)));
 
     // The first band ends on the difficult floor: on it is not past it.
-    REQUIRE(tiers.front().cutoff.has_value());
-    const double difficult_floor = *tiers.front().cutoff;
+    REQUIRE(tiers.first().cutoff.has_value());
+    const double difficult_floor = *tiers.first().cutoff;
     CHECK_FALSE(past_difficult_floor(difficult_floor));
     CHECK(past_difficult_floor(difficult_floor + 0.01));
-    CHECK(tier_for(difficult_floor, tiers).first == tiers.front().name);
-    CHECK(tier_for(difficult_floor + 0.01, tiers).first != tiers.front().name);
+    CHECK(tier_for(difficult_floor, tiers).first == tiers.first().name);
+    CHECK(tier_for(difficult_floor + 0.01, tiers).first != tiers.first().name);
 
     // The last banded edge is the two-hit budget: on it is still inside,
     // just past it reads Beyond.
@@ -1014,13 +1014,15 @@ TEST_CASE("tier_for walks the timing_tiers table edge by edge") {
     // every banded entry's cutoff is exactly where the label flips to the next
     // entry's: the cutoff itself still reads the entry's own name (D48 Q3),
     // and just past it reads the next one.
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     REQUIRE(tiers.size() >= 2);
-    for (size_t i = 0; i + 1 < tiers.size(); ++i) {
-        if (!tiers[i].cutoff) continue;
-        const double cutoff = *tiers[i].cutoff;
-        CHECK(hydra::tier_for(cutoff, tiers).first == tiers[i].name);
-        CHECK(hydra::tier_for(cutoff + 0.01, tiers).first == tiers[i + 1].name);
+    for (TimingLadder::const_iterator it = tiers.begin(); it != tiers.end(); ++it) {
+        const TimingLadder::const_iterator after = std::next(it);
+        if (after == tiers.end()) break;
+        if (!it->cutoff) continue;
+        const double cutoff = *it->cutoff;
+        CHECK(hydra::tier_for(cutoff, tiers).first == it->name);
+        CHECK(hydra::tier_for(cutoff + 0.01, tiers).first == after->name);
     }
 }
 

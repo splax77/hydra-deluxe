@@ -147,7 +147,7 @@ TEST_CASE("far-squeezes: every in-window phrase is one squeeze_window_phrases gi
 }
 
 TEST_CASE("far-squeezes: each tier is tier_for on the listed effective ms, and Beyond is the engine's") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     bool rated = false;
     each_far_activation(kDefaultFarReachMs, [&](const FarChart& c, const Activation&, const FarActivation& fa) {
         for (const FarPhrase& p : fa.phrases) {
@@ -167,7 +167,7 @@ TEST_CASE("far-squeezes: each tier is tier_for on the listed effective ms, and B
 }
 
 TEST_CASE("far_tier: a squeeze exactly on a tier's edge gets the band below the edge") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int edges = 0;
     for (const TimingTier& t : tiers) {
         if (!t.cutoff) continue;

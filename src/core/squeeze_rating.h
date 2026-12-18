@@ -27,9 +27,12 @@
 #define HYDRA_CORE_SQUEEZE_RATING_H
 
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -327,21 +330,85 @@ ActivationRating rate_activation(
 // on the two-hit budget is Insane+. It is unset for the open "Beyond" band
 // and the "None" (no squeeze) entry.
 struct TimingTier { const char* name; const char* tok; std::optional<double> cutoff; };
-std::vector<TimingTier> timing_tiers();
 
-// The timing_tiers table's two open bands, the one answer to which entries
-// they are: Beyond, past the last cutoff, and None, a path with no squeeze.
-// tier_for labels with them, the report's tiles count the Beyond rows and the
-// path report view names both.
-const TimingTier& beyond_tier(const std::vector<TimingTier>& tiers);
-const TimingTier& none_tier(const std::vector<TimingTier>& tiers);
+// The ladder timing_tiers builds. A range for walks every tier in payload
+// order: the banded tiers from the lowest up, then Beyond, then None. It has
+// no index, so the two open bands are reached only through beyond_tier and
+// none_tier, and a tier's position only through place.
+class TimingLadder {
+public:
+    // A forward walk over the ladder; it offers no index.
+    class const_iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = TimingTier;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const TimingTier*;
+        using reference = const TimingTier&;
 
-// (label, token) for a timing in ms on a timing_tiers table, e.g.
+        const_iterator() = default;
+        reference operator*() const { return ladder_->at_place(place_); }
+        pointer operator->() const { return &ladder_->at_place(place_); }
+        const_iterator& operator++() {
+            ++place_;
+            return *this;
+        }
+        const_iterator operator++(int) {
+            const_iterator was = *this;
+            ++place_;
+            return was;
+        }
+        friend bool operator==(const const_iterator& a, const const_iterator& b) {
+            return a.ladder_ == b.ladder_ && a.place_ == b.place_;
+        }
+        friend bool operator!=(const const_iterator& a, const const_iterator& b) { return !(a == b); }
+
+    private:
+        friend class TimingLadder;
+        const_iterator(const TimingLadder* ladder, std::size_t at) : ladder_(ladder), place_(at) {}
+        const TimingLadder* ladder_ = nullptr;
+        std::size_t place_ = 0;
+    };
+
+    const_iterator begin() const { return const_iterator(this, 0); }
+    const_iterator end() const { return const_iterator(this, size()); }
+    // How many tiers the ladder holds, the two open bands included.
+    std::size_t size() const { return banded_.size() + 2; }
+    // The lowest band, the one whose edge is the difficult floor.
+    const TimingTier& first() const { return banded_.front(); }
+    // A tier's position in payload order, found by its name; nullopt when no
+    // tier has that name. The Timing column sorts on it.
+    std::optional<std::size_t> place(std::string_view name) const;
+
+private:
+    TimingLadder(std::vector<TimingTier> banded, TimingTier beyond, TimingTier none)
+        : banded_(std::move(banded)), beyond_(beyond), none_(none) {}
+    const TimingTier& at_place(std::size_t at) const;
+
+    std::vector<TimingTier> banded_;  // each with a cutoff, lowest first
+    TimingTier beyond_;
+    TimingTier none_;
+
+    friend TimingLadder timing_tiers();
+    friend const TimingTier& beyond_tier(const TimingLadder& tiers);
+    friend const TimingTier& none_tier(const TimingLadder& tiers);
+};
+
+TimingLadder timing_tiers();
+
+// The ladder's two open bands, the one answer to which entries they are:
+// Beyond, past the last cutoff, and None, a path with no squeeze. tier_for
+// labels with them, the report's tiles count the Beyond rows and the path
+// report view names both.
+const TimingTier& beyond_tier(const TimingLadder& tiers);
+const TimingTier& none_tier(const TimingLadder& tiers);
+
+// (label, token) for a timing in ms on a timing_tiers ladder, e.g.
 // (Extreme, t2); nullopt reads None. The one lookup on the ladder: the
 // report labels each path's hardest squeeze with it, and
 // BackendSqueeze::summarystr each Backend timings row.
 std::pair<std::string, std::string> tier_for(const std::optional<double>& ms,
-                                             const std::vector<TimingTier>& tiers);
+                                             const TimingLadder& tiers);
 
 // Where the report's "Beyond" tier starts: the last finite cutoff of
 // timing_tiers. The footer and the page script both print this number.

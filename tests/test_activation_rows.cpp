@@ -64,7 +64,7 @@ void check_word_agrees_with_badge(Activation act) {
     for (const SPSqueeze& sq : act.sqinouts)
         if (sq.kind == SqueezeKind::SqOut) sqout = &sq;
     REQUIRE(sqout != nullptr);
-    const std::string first_tier = timing_tiers().front().name;
+    const std::string first_tier = timing_tiers().first().name;
     int rows = 0;
     for (const BackendRating& br : rate_activation(act).backends) {
         if (!br.squeezed_out) continue;
@@ -821,7 +821,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
     REQUIRE(v.acts.size() == 1);
     const std::vector<BackendRowView>& b = v.acts[0].backends;
     REQUIRE(b.size() == std::size(rows_at));
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int counted = 0;
     int uncounted = 0;
     for (size_t i = 0; i < b.size(); ++i) {
@@ -833,7 +833,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         CHECK(b[i].points == std::to_string(pays));
         if (core::counted_without_squeeze(ms, leeway)) {
             // A counted plain row needs no timing, so it reads the first tier.
-            CHECK(b[i].rating == tiers.front().name);
+            CHECK(b[i].rating == tiers.first().name);
             ++counted;
         } else {
             CHECK(pays == 0);

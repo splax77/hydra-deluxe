@@ -38,7 +38,6 @@ struct SongTimestamp {
     Timecode timecode;
     Chord chord;
     bool flag_solo = false;
-    bool flag_sp = false;
     std::optional<int64_t> activation_length;
     // On the note that ends an SP phrase (ends_sp_phrase()), the tick the phrase
     // began at. The parser otherwise discards the phrase start once the end
@@ -51,13 +50,16 @@ struct SongTimestamp {
 
     // Whether this chord ends an SP phrase, so hitting it awards the phrase.
     // Which chord that is: close_sp_phrase in parse/song.cpp.
-    bool ends_sp_phrase() const { return flag_sp; }
+    bool ends_sp_phrase() const { return flag_sp_; }
     // Marks this chord as the end of the SP phrase that began at `start_tick`:
     // the end flag and the phrase start, written together.
     void mark_sp_phrase_end(int64_t start_tick) {
-        flag_sp = true;
+        flag_sp_ = true;
         sp_phrase_start = start_tick;
     }
+
+private:
+    bool flag_sp_ = false;
 };
 
 // The chords either side of a tick, and the one a fill takes there. Each is
@@ -134,6 +136,36 @@ void check_timing_maps(int64_t tick_resolution,
 inline constexpr int kDefaultTimeSigNumerator = 4;
 inline constexpr int kDefaultTimeSigDenominator = 4;
 
+class Song;
+
+// A song's two meter maps, both keyed by tick: ticks per measure, and the
+// chart's own time signatures as (numerator, denominator). std::map keeps
+// them sorted, which the timing indexes rely on. The signature map is display
+// only (the Preview's time box): the engine reads the ticks per measure, and a
+// length alone cannot tell 6/8 from 3/4. Nothing hands either map out.
+// apply_timesig is the one writer and build_timing the one reader; the test
+// door (tests/doors/song_door.h) is the only other place that reads them.
+class SongMeter {
+public:
+    // Refuses maps that cannot measure time (check_timing_maps), then builds
+    // `timing` from these maps and `bpm_changes` at `speed_ratio`. Its one
+    // caller is Song::build_timing.
+    void build_timing(std::optional<SongTiming>& timing, int64_t resolution,
+                      const std::map<int64_t, double>& bpm_changes, double speed_ratio) const;
+
+private:
+    friend struct SongMeterTestDoor;
+    // The free apply_timesig (below Song) is the only caller of the writer.
+    friend void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
+
+    // Records the time signature at `tick` in both maps together, at the
+    // song's `resolution`.
+    void apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator);
+
+    std::map<int64_t, int64_t> tpm_changes_;
+    std::map<int64_t, std::pair<int, int>> timesig_changes_;
+};
+
 // The feature name Song::check_activations adds to Song::features when it
 // places fills for a chart that has none of its own.
 inline constexpr const char* kGeneratedFillsFeature = "Auto-Generated Fills";
@@ -153,15 +185,9 @@ public:
     // has set is Clone Hero's.
     const GameRules* game_rules = &kCloneHeroRules;
 
-    // Tick-keyed meter (ticks per measure) and tempo (BPM) maps, filled during
-    // parsing. std::map keeps them sorted, which the timing indexes rely on.
-    std::map<int64_t, int64_t> tpm_changes;
+    // Tick-keyed tempo (BPM) map, filled during parsing. std::map keeps it
+    // sorted, which the timing indexes rely on. The meter maps are SongMeter's.
     std::map<int64_t, double> bpm_changes;
-    // The chart's own time signatures, tick -> (numerator, denominator),
-    // recorded by the same parser call that writes tpm_changes. Display only
-    // (the Preview's time box): the engine reads tpm_changes, and a length
-    // alone cannot tell 6/8 from 3/4.
-    std::map<int64_t, std::pair<int, int>> timesig_changes;
 
     std::vector<SongTimestamp> sequence;
     std::vector<std::string> features;
@@ -244,11 +270,7 @@ public:
     // Called once the tempo track has been fully mapped and before any
     // timecode is made. Timing that can't measure time is refused here
     // (check_timing_maps).
-    void build_timing() {
-        check_timing_maps(tick_resolution_, tpm_changes, bpm_changes);
-        timing_.emplace(tick_resolution_, tpm_changes, bpm_changes, timesig_changes,
-                        speed_ratio_);
-    }
+    void build_timing() { meter_.build_timing(timing_, tick_resolution_, bpm_changes, speed_ratio_); }
     const SongTiming& timing() const { return *timing_; }
     Timecode timecode(int64_t ticks) const { return timing_->timecode(ticks); }
     Timecode start_time() const { return timing_->timecode(0); }
@@ -283,9 +305,11 @@ public:
     void check_activations(const core::Rules& rules, FillDeadlineRule fills);
 
 private:
-    // The one other place that reads the meter maps, or copies them into
+    // The test door to the meter maps, which reads them or copies them into
     // another song: tests/doors/song_door.h.
     friend struct SongTestDoor;
+    // The one writer of the meter maps, through SongMeter::apply_timesig.
+    friend void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
 
     // The two generators check_activations chooses between. 1.0's reads no
     // rule: its numbers are the game's own literals.
@@ -293,15 +317,17 @@ private:
     void place_fills_ch11(const core::Rules& rules);
 
     int64_t tick_resolution_;
+    SongMeter meter_;
     int speed_percent_ = kNormalSpeedPercent;
     double speed_ratio_ = 1.0;
     std::optional<SongTiming> timing_;
 };
 
 // A time signature at `tick`: ticks per measure = resolution * 4 * num / den,
-// and the signature itself for display, written together. The one owner of
-// the meter rule: both parsers, Song's default and test fixtures call it. A
-// numerator of 0 is ignored; a bottom number of 0 or less refuses the chart.
+// and the signature itself for display, written together. The one way in to
+// the meter rule, which SongMeter::apply_timesig works out: both parsers,
+// Song's default and test fixtures call it. A numerator of 0 is ignored; a
+// bottom number of 0 or less refuses the chart.
 void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
 
 // The last tick of Clone Hero 1.0's measure-line walk, which the walk
