@@ -348,10 +348,10 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
         const std::optional<int> whole = parse_whole_number(line.value);
         if (!whole) refuse(kWantWholeNumber);
         s.**n = pull_into_range(k, *whole, mode);
-    } else if (auto d = std::get_if<DepthMode Settings::*>(&k.member)) {
+    } else if (auto depth = std::get_if<DepthMode Settings::*>(&k.member)) {
         const std::optional<int> whole = parse_whole_number(line.value);
         if (!whole) refuse(kWantWholeNumber);
-        s.**d = depth_mode_from_int(pull_into_range(k, *whole, mode));
+        s.**depth = depth_mode_from_int(pull_into_range(k, *whole, mode));
     } else if (auto t = std::get_if<std::string Settings::*>(&k.member)) {
         if (k.difficulty) {
             // What the app carries is one of the real names, whatever the
