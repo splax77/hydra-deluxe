@@ -1328,10 +1328,11 @@ private:
     // only; cleared when start_other_library_scan starts or skips the scan.
     bool other_library_scan_due_ = false;
     std::optional<OtherLibraryScan> other_library_scan_;
-    // The window's startup search for Stage Tour's install, made in the
-    // AppState(StartupSettings) constructor when Clone Hero opens;
-    // start_other_library_scan reads it. Empty otherwise.
-    std::optional<stagetour::InstallSearch> startup_other_install_;
+    // The window's startup search for Stage Tour's install, made once in the
+    // AppState(StartupSettings) constructor (the open library's own when Stage
+    // Tour opens). start_other_library_scan reads it, so the scan of Stage
+    // Tour's library never searches again, whatever has been switched since.
+    stagetour::InstallSearch startup_other_install_;
     // Called by tick(). Once the startup open is collected, no switch waits
     // and the open library's own scan is neither asked for nor held
     // (scan_coming), scans the mode that is not open into its own file, or

@@ -140,8 +140,10 @@ void reset_app(Harness& h, const std::string& rules_text = "", bool wait_store =
 // A new start of the app into h.app, as reset_app and a restart make it: the
 // startup's search for Stage Tour's install finds none, and never searches
 // this machine's real install. A test's own Steam seam
-// (set_steam_folder_for_test) answers every search after the start.
-void start_app(Harness& h);
+// (set_steam_folder_for_test) answers every search after the start. With
+// `search_installs`, the start searches too, so a test that set that seam first
+// starts with the install it wrote (the other library's startup scan finds it).
+void start_app(Harness& h, bool search_installs = false);
 
 // Why the app's store did not open, in the words the startup message box
 // would show, or "" when it has not failed. Both waits for the store report

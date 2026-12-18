@@ -13,6 +13,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -993,6 +994,50 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         // The open library's own settings stay as they loaded.
         CHECK(app.settings_error.empty());
     }
+}
+
+// "the preview never breaks silently, it always fails loudly" (session
+// e9d7e7c6-8e21-4827-88e2-8b996d90625e). The open library's own problem and
+// the other library's both stay on the problem line, the open library's first:
+// the later one is put under the earlier, not over it.
+TEST_CASE("app mode: the other library's failure joins the open library's on the problem line") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_two_problems");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    // The open library's: Clone Hero's chart folder does not exist.
+    const std::vector<std::string> folders = {hydra::join_folder(paths.folder.path, "no such folder")};
+    const std::optional<std::string> missing = hydra::app::first_missing_chart_folder(folders);
+    REQUIRE(missing.has_value());
+    save_clone_hero_chart_folders(folders);
+    // The other library's: Stage Tour's settings file is refused.
+    {
+        std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::StageTour)), std::ios::trunc);
+        ini << "preview_volume=7\nsp_cap=banana\n";
+    }
+    std::string refusal;
+    try {
+        hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::StageTour), GameMode::StageTour);
+        FAIL("the Stage Tour settings file was not refused");
+    } catch (const hydra::app::SettingsFileError& e) {
+        refusal = hydra::app::plain_error_detail(e);
+    }
+    const std::string open_problem =
+        hydra::app::library_scan_blocked_notice(*missing, hydra::app::ScanAsker::User);
+    const std::string other_problem = hydra::app::ini_file_tool_text(
+        hydra::app::settings_file_name(GameMode::StageTour), std::runtime_error(refusal));
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == open_problem);
+
+    run_startup_scans(app);
+    REQUIRE(app.other_library_scan().has_value());
+    CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::SettingsFileError);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == open_problem + "\n" + other_problem);
 }
 
 // "just dont allow the switch between clone hero and stage tour while scan is

@@ -108,7 +108,10 @@ AppState::AppState(StartupSettings start)
     // The startup searches for Stage Tour's install once, whichever mode
     // opens: here when Stage Tour is the other library, as
     // load_startup_settings does when it is the open one.
-    if (game_mode() == app::GameMode::CloneHero) startup_other_install_ = search_stage_tour_install();
+    startup_other_install_ =
+        app::game_rules(app::other_game(game_mode())).song_source == LibraryKind::GameInstall
+            ? search_stage_tour_install()
+            : stage_tour_install_;
 }
 
 // The store opens on its own thread, so the window draws while an old file
@@ -132,8 +135,7 @@ void AppState::start_other_library_scan() {
     other_library_scan_due_ = false;
     using Skip = OtherLibraryScanSkip;
     OtherLibraryScan& other = other_library_scan_.emplace();
-    other.mode = game_mode() == app::GameMode::StageTour ? app::GameMode::CloneHero
-                                                         : app::GameMode::StageTour;
+    other.mode = app::other_game(game_mode());
     // That mode's own settings and rules, as its open would read them.
     const StartupSettings start = load_startup_settings(other.mode);
     // can_scan's rule: a refused settings file scans nothing (D276 item 1).
@@ -150,11 +152,9 @@ void AppState::start_other_library_scan() {
     ScanStoreToOpen target{app::db_path(other.mode),
                            open_rules_stamp(start.settings, start.rules_error),
                            app::store_results(other.mode)};
-    if (other.mode == app::GameMode::StageTour) {
-        // The startup's own search, unless a switch from Stage Tour made it
-        // the other library since.
-        const stagetour::InstallSearch install =
-            startup_other_install_ ? *startup_other_install_ : search_stage_tour_install();
+    if (app::game_rules(other.mode).song_source == LibraryKind::GameInstall) {
+        // The startup's own search, whichever mode has been switched to since.
+        const stagetour::InstallSearch& install = startup_other_install_;
         if (!install.found()) {
             other.skip = Skip::NoStageTourInstall;
             other.reason = install.reason;

@@ -326,14 +326,14 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     if (const std::string why = store_open_failure(h); !why.empty()) IM_ERRORF("%s", why.c_str());
 }
 
-void start_app(Harness& h) {
+void start_app(Harness& h, bool search_installs) {
     // The startup searches for Stage Tour's install while the app is built
     // (AppState::start_other_library_scan scans that library too). Here it
     // searches a scratch folder that never exists. The folder is put back to
     // none right after, because the app's Steam seam is read only while no
     // install folder is set.
     hydra::app::PathOverrides po = hydra::app::path_overrides();
-    po.stagetour_install_folder = hydra::join_folder(h.temp_dir, "no stagetour install");
+    if (!search_installs) po.stagetour_install_folder = hydra::join_folder(h.temp_dir, "no stagetour install");
     hydra::app::set_path_overrides(po);
     h.app = std::make_unique<hydra::ui::AppState>();
     po.stagetour_install_folder.clear();
