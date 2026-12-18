@@ -16,19 +16,13 @@
 #include <utility>
 #include <vector>
 
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/timing.h"
 
 namespace hydra {
-
-// Which Clone Hero version's rules a run follows: the fill rule, and the
-// mix-marker rule the chart readers in parse/ follow. search/graph.h owns what
-// it means for fills (the fill deadline) and its mappings (fill_rule_for and
-// the rest); it is declared here because Song::check_activations also picks
-// the generator of a chart's own fills from it.
-enum class FillDeadlineRule { Ch11, Ch10 };
 
 // A timecode paired with a chord and gameplay modifiers.
 struct SongTimestamp {

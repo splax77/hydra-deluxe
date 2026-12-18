@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "app/report.h"  // Tile, ChipToken
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // Difficulty
 #include "store/record_store.h"
@@ -79,7 +80,7 @@ struct DmReportRow {
 // path its scores can be held against (D104 item 6). Returns an empty string
 // when these settings allow it, and otherwise the sentence that names the
 // first rule they break. collect_dm_rows asks it of the profile it lists.
-std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fills,
+std::string why_not_comparable(Difficulty difficulty, int sp_cap, FillDeadlineRule fill_rule,
                                bool note_shuffle);
 // The same question for the profile a comparison under `settings` lists
 // (Settings::profile_at_clone_hero_cap), so the library toolbar's button asks

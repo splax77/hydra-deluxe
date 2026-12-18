@@ -26,6 +26,7 @@
 
 using hydra::Difficulty;
 using hydra::difficulty_name;
+using hydra::FillDeadlineRule;
 using hydra::app::GameMode;
 using hydra::app::kEarlyFillWindowKey;
 using hydra::app::kLegacyFillsKey;
@@ -178,7 +179,7 @@ namespace {
 // the 1.0 fills switch on, and the early fill window at the top of its range.
 std::string fill_lines() {
     const Settings d;
-    REQUIRE_FALSE(d.legacy_fills);
+    REQUIRE(d.fill_rule != FillDeadlineRule::Ch10);
     REQUIRE(hydra::kMaxEarlyFillWindowMs != d.early_fill_window_ms);
     return std::string(hydra::app::kLegacyFillsKey) + "=1\n" + hydra::app::kEarlyFillWindowKey + "=" +
            std::to_string(hydra::kMaxEarlyFillWindowMs) + "\n";
@@ -199,7 +200,7 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
     // The defaults a Stage Tour file starts from (Settings::load_file).
     const Settings d = Settings::defaults(GameMode::StageTour);
-    CHECK(s.legacy_fills == d.legacy_fills);
+    CHECK(s.fill_rule == d.fill_rule);
     CHECK(s.early_fill_window_ms == d.early_fill_window_ms);
 
     REQUIRE(s.save_file(ini.path, GameMode::StageTour));
@@ -214,9 +215,9 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     // settings the first save wrote, with only the two fill fields changed, so
     // any difference between the two files comes from those fields.
     Settings changed = s;
-    changed.legacy_fills = true;
+    changed.fill_rule = FillDeadlineRule::Ch10;
     changed.early_fill_window_ms = hydra::kMaxEarlyFillWindowMs;
-    REQUIRE(changed.legacy_fills != s.legacy_fills);
+    REQUIRE(changed.fill_rule != s.fill_rule);
     REQUIRE(changed.early_fill_window_ms != s.early_fill_window_ms);
     REQUIRE(changed.save_file(ini.path, GameMode::StageTour));
     CHECK(hydra::read_file_text(ini.path) == saved);
@@ -227,7 +228,7 @@ TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines
     const TempIni ini("ch_fill_keys");
     ini.write(fill_lines());
     const Settings s = Settings::load_file(ini.path, GameMode::CloneHero);
-    CHECK(s.legacy_fills);
+    CHECK(s.fill_rule == FillDeadlineRule::Ch10);
     CHECK(s.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
 
     REQUIRE(s.save_file(ini.path, GameMode::CloneHero));
@@ -235,7 +236,7 @@ TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines
     CHECK(holds_key(saved, kLegacyFillsKey));
     CHECK(holds_key(saved, kEarlyFillWindowKey));
     const Settings again = Settings::load_file(ini.path, GameMode::CloneHero);
-    CHECK(again.legacy_fills);
+    CHECK(again.fill_rule == FillDeadlineRule::Ch10);
     CHECK(again.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
 }
 
@@ -278,9 +279,9 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
     const ScopedGameMode st(GameMode::StageTour);
     const std::vector<uint8_t> file = stchart::song_file(fill_settings_chart());
 
-    const auto analyzed = [&](bool legacy_fills, int window_ms) {
+    const auto analyzed = [&](FillDeadlineRule fill_rule, int window_ms) {
         Settings s;
-        s.legacy_fills = legacy_fills;
+        s.fill_rule = fill_rule;
         s.early_fill_window_ms = window_ms;
         const hydra::app::AnalysisSettings a = s.to_analysis_settings();
         hydra::Song song = hydra::app::read_stage_tour_song(file, a);
@@ -289,7 +290,7 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
     };
 
     const Settings defaults;
-    const auto [base_song, base] = analyzed(defaults.legacy_fills, defaults.early_fill_window_ms);
+    const auto [base_song, base] = analyzed(defaults.fill_rule, defaults.early_fill_window_ms);
     // The premise of every check below: the song is Stage Tour's, it holds
     // fills, and the best path activates, so the fill rule has fills to judge.
     REQUIRE(base_song.game_rules == &hydra::kStageTourRules);
@@ -299,17 +300,18 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
     REQUIRE_FALSE(base.paths.empty());
     REQUIRE_FALSE(base.best_path().all_activations().empty());
 
-    for (const bool legacy_fills : {false, true}) {
+    for (const FillDeadlineRule fill_rule : {FillDeadlineRule::Ch11, FillDeadlineRule::Ch10}) {
         for (const int window_ms : {0, hydra::kMaxEarlyFillWindowMs}) {
-            CAPTURE(legacy_fills);
+            const bool ch10_fills = fill_rule == FillDeadlineRule::Ch10;
+            CAPTURE(ch10_fills);
             CAPTURE(window_ms);
-            hydra::HydraRecord record = analyzed(legacy_fills, window_ms).second;
+            hydra::HydraRecord record = analyzed(fill_rule, window_ms).second;
             // The record keeps the run's two settings as its own.
-            CHECK(record.legacy_fills == legacy_fills);
+            CHECK(record.fill_rule == fill_rule);
             CHECK(record.early_fill_window_ms == static_cast<double>(window_ms));
             // Everything else is the same answer: with those two set back,
             // the whole engine result hashes the same (digest::record_hash).
-            record.legacy_fills = base.legacy_fills;
+            record.fill_rule = base.fill_rule;
             record.early_fill_window_ms = base.early_fill_window_ms;
             CHECK(hydra::digest::record_hash(record) == hydra::digest::record_hash(base));
         }

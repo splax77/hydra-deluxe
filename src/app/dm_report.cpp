@@ -11,7 +11,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // counted, group_thousands, shown_timing
 #include "parse/song.h"  // display_title, display_artist, display_charter, kUnknownTitle
-#include "search/graph.h"  // fill_rule_for, fill_rule_name
+#include "search/graph.h"  // fill_rule_name
 #include "store/chart_index.h"
 
 namespace hydra::app::dm_report {
@@ -32,7 +32,7 @@ void count_status(DmReportStats& stats, const DmReportRow& r) {
 std::string why_not_comparable_profile(const store::Profile& profile) {
     const Settings mode = Settings{}.with_known_chartmode(profile.chartmode);
     return why_not_comparable(mode.difficulty(), profile.cap.exact,
-                              profile.lens.legacy_fills != 0, mode.view_noteshuffle);
+                              profile.lens.fill_rule, mode.view_noteshuffle);
 }
 
 }  // namespace
@@ -52,7 +52,7 @@ const StatusWords& status_words(const std::string& status) {
     return status_words(kStatusNotInLibrary);  // in the table, so this returns
 }
 
-std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fills,
+std::string why_not_comparable(Difficulty difficulty, int sp_cap, FillDeadlineRule fill_rule,
                                bool note_shuffle) {
     if (difficulty != Difficulty::Expert)
         return "Needs Expert: the leaderboard only has Expert scores.";
@@ -61,7 +61,7 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
                ": the leaderboard's scores were played under it.";
     // The fill rule the board's scores were played under.
     const FillDeadlineRule board_rule = FillDeadlineRule::Ch11;
-    if (fill_rule_for(legacy_fills) != board_rule)
+    if (fill_rule != board_rule)
         return std::string("Needs ") + fill_rule_name(board_rule, FillRuleNameStyle::Long) +
                " fills: untick \"" + kLegacyFillsName +
                "\". The leaderboard is played on current Clone Hero.";

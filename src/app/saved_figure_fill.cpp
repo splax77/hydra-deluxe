@@ -12,7 +12,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // engine_hardest_ms
 #include "parse/song.h"
-#include "search/graph.h"  // fill_rule_for
+#include "search/graph.h"  // ScoreGraph
 #include "search/pather.h"  // search_graph
 #include "search/pathstring_read.h"
 
@@ -96,7 +96,7 @@ ChartFigures chart_figures(size_t chart, const AnalysisSettings& settings,
     try {
         if (!chart_still_there(*first)) return out;
         const Song song = load_songpath(first->notespath, settings.reading(), settings.rules,
-                                        fill_rule_for(settings.legacy_fills));
+                                        settings.fill_rule);
         const ScoreGraph graph = search_graph(song, settings);
         out.found = replayed_figures(song, graph, replay, first, last);
     } catch (...) {

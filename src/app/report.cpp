@@ -291,7 +291,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     const std::vector<ReportRow>& rows = collected.rows;
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
-    const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
+    const FillDeadlineRule rule = profile.lens.fill_rule;
     const GameRules& game = game_rules(options.game);
     const bool early_fills = has_early_fill(game);
     out.rows = static_cast<int64_t>(rows.size());
