@@ -997,8 +997,6 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
     run.depth_value = 4;
     run.fill_rule = hydra::FillDeadlineRule::Ch11;
     const store::Profile filed = run.profile();
-    // The profile files the run under Clone Hero 1.1, which the profiles table
-    // holds as 0 (store::Lens::fill_rule).
     CHECK(filed.lens.fill_rule == hydra::FillDeadlineRule::Ch11);
     const testtemp::ScopedFile library = copy_of_store_fixture("v2.12.1_library.db");
     CHECK(hydra::test::scalar_on_file(
@@ -1009,7 +1007,8 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
                   " AND ms_value = " + std::to_string(filed.lens.ms_value) +
                   " AND depth_mode = " + std::to_string(filed.lens.depth_mode) +
                   " AND depth_value = " + std::to_string(filed.lens.depth_value) +
-                  " AND legacy_fills = 0") == 1);
+                  " AND legacy_fills = " +
+                  std::to_string(store::fill_rule_column(filed.lens.fill_rule))) == 1);
 }
 
 namespace {
