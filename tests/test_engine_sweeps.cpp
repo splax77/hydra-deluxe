@@ -579,7 +579,7 @@ TEST_CASE("corpus: squeeze-ins at exactly 0 and what they change") {
                                     << ": a squeeze-in at 0 left the activation untimed");
             }
 
-        const store::RecordRow row = store::record_of("", rec);
+        const store::RecordRow row = store::record_of(store::ChartHash(), rec);
         const std::vector<const Path*> ranked = rec.all_paths();
         // record_of counts every kept path but saves only the first
         // kPathsPerRecord of them (record_store.h).

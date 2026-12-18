@@ -1339,7 +1339,7 @@ TEST_CASE("result block: an empty record writes a null score and an empty bestpa
     REQUIRE(best.has_value());
     const json full = result_json(rec);
     CHECK(full["score"].get<int64_t>() == *best);
-    const std::string best_text = store::record_of(std::string(), rec).best_path_text();
+    const std::string best_text = store::record_of(store::ChartHash(), rec).best_path_text();
     CHECK_FALSE(best_text.empty());
     CHECK(full["bestpath"].get<std::string>() == best_text);
 }
