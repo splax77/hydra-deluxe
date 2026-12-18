@@ -365,7 +365,7 @@ public:
 
     private:
         friend class TimingLadder;
-        const_iterator(const TimingLadder* ladder, std::size_t place) : ladder_(ladder), place_(place) {}
+        const_iterator(const TimingLadder* ladder, std::size_t at) : ladder_(ladder), place_(at) {}
         const TimingLadder* ladder_ = nullptr;
         std::size_t place_ = 0;
     };
@@ -383,7 +383,7 @@ public:
 private:
     TimingLadder(std::vector<TimingTier> banded, TimingTier beyond, TimingTier none)
         : banded_(std::move(banded)), beyond_(beyond), none_(none) {}
-    const TimingTier& at_place(std::size_t place) const;
+    const TimingTier& at_place(std::size_t at) const;
 
     std::vector<TimingTier> banded_;  // each with a cutoff, lowest first
     TimingTier beyond_;

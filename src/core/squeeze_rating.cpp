@@ -334,9 +334,9 @@ TimingLadder timing_tiers() {
         {"Beyond", "t5", std::nullopt}, {"None", "tn", std::nullopt});
 }
 
-const TimingTier& TimingLadder::at_place(std::size_t place) const {
-    if (place < banded_.size()) return banded_[place];
-    return place == banded_.size() ? beyond_ : none_;
+const TimingTier& TimingLadder::at_place(std::size_t at) const {
+    if (at < banded_.size()) return banded_[at];
+    return at == banded_.size() ? beyond_ : none_;
 }
 
 std::optional<std::size_t> TimingLadder::place(std::string_view name) const {
