@@ -33,6 +33,7 @@
 #include "db_file_util.h"  // scalar_on_file
 #include "doors/path_door.h"
 #include "doors/score_graph_door.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -707,7 +708,7 @@ TEST_CASE("rules: a file asking for fill_cooldown_measures = 2 still steps four 
     CHECK(from_file.fingerprint() == core::default_rules().fingerprint());
 
     Song song = fill_song();
-    song.check_activations(from_file, kTestFillRule);
+    SongTestDoor::check_activations(song, from_file, kTestFillRule);
     std::vector<size_t> filled;
     for (size_t i = 0; i < song.sequence.size(); ++i)
         if (song.sequence[i].has_activation()) filled.push_back(i);

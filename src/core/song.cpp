@@ -299,15 +299,31 @@ void Song::place_fills_ch11(const core::Rules& rules) {
     }
 }
 
-// ---- Clone Hero 1.0's measure lines ----------------------------------------
+// ---- the last note and the end event ---------------------------------------
+
+std::optional<double> Song::last_note_end_ms() const {
+    if (!last_note_end_tick_) return std::nullopt;
+    return timecode(*last_note_end_tick_).ms();
+}
+
+std::optional<double> Song::counted_end_event_ms() const {
+    if (!end_event_tick_ || *end_event_tick_ < beat_past_last_note_tick()) return std::nullopt;
+    return timecode(*end_event_tick_).ms();
+}
 
 // The game adds one beat of its timing resolution (F9 and F10 of
-// fill_generator.md), which SongTiming::working_resolution owns, cut to a
-// whole tick by the game's `(uint)` cast (fill_generator.cs line 638; FL-49 on
+// fill_generator.md; CR-41 for the end event), which
+// SongTiming::working_resolution owns, cut to a whole tick by the game's
+// `(uint)` cast (fill_generator.cs line 638; FL-49 on
 // docs/clone-hero/04-fills.md).
+int64_t Song::beat_past_last_note_tick() const {
+    return last_note_end_tick_.value_or(0) + static_cast<int64_t>(timing().working_resolution());
+}
+
+// ---- Clone Hero 1.0's measure lines ----------------------------------------
+
 int64_t ch10_last_line_tick(const Song& song) {
-    return song.last_note_end_tick.value_or(0) +
-           static_cast<int64_t>(song.timing().working_resolution());
+    return song.beat_past_last_note_tick();
 }
 
 // MeasureIndex::walk already restarts the grid where the game's walk does

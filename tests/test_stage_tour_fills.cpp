@@ -17,6 +17,7 @@
 
 #include "core/game_rules.h"
 #include "core/rules.h"
+#include "doors/song_door.h"
 #include "load_util.h"
 #include "parse/song.h"
 #include "stage_tour_songs.h"  // song_under, the songs these tests build
@@ -106,11 +107,11 @@ TEST_CASE("Stage Tour: a song with no fills of its own gets none generated") {
     // The same chords under Clone Hero's rules do get generated fills, so the
     // song is one a generator would fill.
     Song clone_hero = song_under(kCloneHeroRules, chords);
-    clone_hero.check_activations(core::default_rules(), kTestFillRule);
+    SongTestDoor::check_activations(clone_hero, core::default_rules(), kTestFillRule);
     REQUIRE_FALSE(activation_ticks(clone_hero).empty());
 
     Song stage_tour = song_under(kStageTourRules, chords);
-    stage_tour.check_activations(core::default_rules(), kTestFillRule);
+    SongTestDoor::check_activations(stage_tour, core::default_rules(), kTestFillRule);
 
     CHECK(activation_ticks(stage_tour).empty());
     CHECK_FALSE(stage_tour.generated_fills.has_value());

@@ -430,18 +430,18 @@ TEST_CASE(".chart: E \"end\" and E \"[end]\" in [Events] are the end event") {
                                                               "  3000 = E \"end\"\n"
                                                               "  2000 = E \"end\"\n"),
                                             ChartReading{});
-    CHECK(plain.end_event_tick == std::optional<int64_t>(3000));
+    CHECK(SongTestDoor::end_event_tick(plain) == std::optional<int64_t>(3000));
 
     const Song bracketed = load_songbytes_chart(events_then_drums("  500 = E \"End\"\n"
                                                                   "  4000 = E \"[end]\"\n"
                                                                   "  2000 = E \"end\"\n"),
                                                 ChartReading{});
-    CHECK(bracketed.end_event_tick == std::optional<int64_t>(4000));
+    CHECK(SongTestDoor::end_event_tick(bracketed) == std::optional<int64_t>(4000));
 
     const Song wrong_case = load_songbytes_chart(events_then_drums("  500 = E \"End\"\n"
                                                                    "  600 = E \"[END]\"\n"),
                                                  ChartReading{});
-    CHECK_FALSE(wrong_case.end_event_tick.has_value());
+    CHECK_FALSE(SongTestDoor::end_event_tick(wrong_case).has_value());
 
     // Two [Events] sections: the first end event in the file stays, even though
     // a later section replaces the practice sections; a first section with no
@@ -451,16 +451,16 @@ TEST_CASE(".chart: E \"end\" and E \"[end]\" in [Events] are the end event") {
             testchart::section("Events", first) + testchart::section("Events", second) +
             testchart::section("ExpertDrums", "  0 = N 0 0\n  192 = N 1 0\n"));
     };
-    CHECK(load_songbytes_chart(two_events("  3000 = E \"end\"\n", "  2000 = E \"end\"\n"),
-                               ChartReading{})
-              .end_event_tick == std::optional<int64_t>(3000));
-    CHECK(load_songbytes_chart(two_events("  100 = E \"section A\"\n", "  2000 = E \"end\"\n"),
-                               ChartReading{})
-              .end_event_tick == std::optional<int64_t>(2000));
+    CHECK(SongTestDoor::end_event_tick(load_songbytes_chart(
+              two_events("  3000 = E \"end\"\n", "  2000 = E \"end\"\n"), ChartReading{})) ==
+          std::optional<int64_t>(3000));
+    CHECK(SongTestDoor::end_event_tick(load_songbytes_chart(
+              two_events("  100 = E \"section A\"\n", "  2000 = E \"end\"\n"), ChartReading{})) ==
+          std::optional<int64_t>(2000));
 
     // A chart with no [Events] section has no end event.
-    CHECK_FALSE(load_songbytes_chart(multidiff::chart_bytes(), ChartReading{})
-                    .end_event_tick.has_value());
+    CHECK_FALSE(SongTestDoor::end_event_tick(load_songbytes_chart(multidiff::chart_bytes(), ChartReading{}))
+                    .has_value());
 }
 
 TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in any section") {
@@ -477,7 +477,7 @@ TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in
         testchart::section("HardDoubleBass", "  1000 = N 1 0\n"));
     const Song song = load_songbytes_chart(data, ChartReading{});
     const int64_t guitar_sustain_end = kGuitarTick + kGuitarSustain;
-    CHECK(song.last_note_end_tick == std::optional<int64_t>(guitar_sustain_end));
+    CHECK(SongTestDoor::last_note_end_tick(song) == std::optional<int64_t>(guitar_sustain_end));
 
     // Drums only: the last drum note's own sustain counts too.
     constexpr int64_t kDrumTick = 192, kDrumSustain = 48;
@@ -487,12 +487,12 @@ TEST_CASE(".chart: the last note end is the latest N line's tick plus sustain in
                                                               std::to_string(kDrumSustain)))),
         ChartReading{});
     const int64_t drum_sustain_end = kDrumTick + kDrumSustain;
-    CHECK(drums.last_note_end_tick == std::optional<int64_t>(drum_sustain_end));
+    CHECK(SongTestDoor::last_note_end_tick(drums) == std::optional<int64_t>(drum_sustain_end));
 
     // No N line anywhere: unset.
     const Song none = load_songbytes_chart(
         testchart::chart_bytes(testchart::section("Events", "  0 = E \"end\"\n")), ChartReading{});
-    CHECK_FALSE(none.last_note_end_tick.has_value());
+    CHECK_FALSE(SongTestDoor::last_note_end_tick(none).has_value());
 }
 
 namespace {
@@ -557,9 +557,10 @@ TEST_CASE("corpus .chart: the last note end spans every section, through the tem
         if (!drums_end || *want > *drums_end) ++past_drums;
 
         const Song song = load_songpath(path, ChartReading{});
-        CHECK(song.last_note_end_tick.has_value());
-        if (!song.last_note_end_tick.has_value()) continue;
-        CHECK(*song.last_note_end_tick == *want);
+        const std::optional<int64_t>& last_note_end = SongTestDoor::last_note_end_tick(song);
+        CHECK(last_note_end.has_value());
+        if (!last_note_end.has_value()) continue;
+        CHECK(*last_note_end == *want);
         // One microsecond: far under any error a wrong tempo segment makes,
         // far over the rounding of two sums of doubles.
         CHECK(std::abs(song.timecode(*want).ms() - chart_text_ms(sections, *want)) < 1e-3);

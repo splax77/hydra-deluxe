@@ -41,6 +41,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file, scalar_on_file, record_rows_in
 #include "display_fixtures.h"  // batch_profile, save_old_build_record
+#include "doors/song_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "old_layout_fixture.h"  // v220_layout_sql
 #include "parse/song.h"
@@ -1067,8 +1068,9 @@ TEST_CASE("a chart with no stated length and no audio reads its last note") {
 
     // The last note's time, read from the chart as the parser reads it.
     const hydra::Song& parsed = corpus::song(notes, hydra::ChartReading{});
-    REQUIRE(parsed.last_note_end_tick.has_value());
-    const double last_note_ms = parsed.timecode(*parsed.last_note_end_tick).ms();
+    const std::optional<int64_t>& last_note_end = hydra::SongTestDoor::last_note_end_tick(parsed);
+    REQUIRE(last_note_end.has_value());
+    const double last_note_ms = parsed.timecode(*last_note_end).ms();
 
     REQUIRE(app->viewed.ready());
     REQUIRE(app->viewed.song_length_ms.has_value());
