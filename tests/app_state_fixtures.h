@@ -25,6 +25,7 @@
 #include "core/winstr.h"
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/background_jobs_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -182,10 +183,13 @@ struct ViewLatch {
     // Waits until `n` jobs have reached the latch. It fails at once when
     // `app` has no song job running: only a frame (tick) starts the next
     // one, and no frame runs during this wait.
-    void wait_entered(const hydra::ui::AppState& app, int n) {
+    void wait_entered(hydra::ui::AppState& app, int n) {
         testwait::wait_until_or_gone(
             [&] { return entered->load() >= n; },
-            [&] { return !app.view_job || app.view_job->finished(); },
+            [&] {
+                return !hydra::ui::BackgroundJobsTestDoor::jobs(app).working(
+                    hydra::ui::JobKind::View);
+            },
             std::to_string(n) + " jobs to reach the latch",
             "the song's job finished, or none was started, before it reached the latch");
     }
@@ -200,12 +204,15 @@ inline void start_redo_batch(hydra::ui::AppState& app, hydra::app::ChartAnalyzer
         const ScopedHook seam(hydra::ui::set_app_batch_analyzer_for_test, std::move(analyzer), 1);
         app.start_batch(true);
     }
-    REQUIRE(app.batch_job != nullptr);
+    REQUIRE(hydra::ui::BackgroundJobsTestDoor::jobs(app).held(hydra::ui::JobKind::Batch));
 }
 
 // Waits until the batch has finished (however it ends).
 inline void wait_batch_finished(hydra::ui::AppState& app) {
-    testwait::wait_until([&] { return app.batch_job->snapshot().finished; },
+    testwait::wait_until(
+        [&] {
+            return hydra::ui::BackgroundJobsTestDoor::jobs(app).finished(hydra::ui::JobKind::Batch);
+        },
                          "the batch to finish");
 }
 
@@ -246,16 +253,17 @@ inline void run_redo_batch_over(hydra::ui::AppState& app, const std::string& sea
 
 // Waits for the path report's job, then collects it as the app's frame does.
 inline void finish_path_report(hydra::ui::AppState& app) {
-    REQUIRE(app.report_job != nullptr);
-    testwait::wait_until([&] { return app.report_job->finished(); },
+    hydra::ui::BackgroundJobs& jobs = hydra::ui::BackgroundJobsTestDoor::jobs(app);
+    REQUIRE(jobs.held(hydra::ui::JobKind::Report));
+    testwait::wait_until([&] { return jobs.finished(hydra::ui::JobKind::Report); },
                          "the path report's job to finish");
     app.update_background_jobs();
-    REQUIRE(app.report_job == nullptr);
+    REQUIRE_FALSE(jobs.held(hydra::ui::JobKind::Report));
 }
 
 // Presses the batch's Stop and waits for the batch to end.
 inline void stop_batch(hydra::ui::AppState& app) {
-    app.batch_job->stop();
+    hydra::ui::BackgroundJobsTestDoor::jobs(app).stop_batch();
     wait_batch_finished(app);
 }
 

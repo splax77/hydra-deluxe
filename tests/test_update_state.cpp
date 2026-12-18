@@ -27,6 +27,7 @@
 #include "app/user_messages.h"
 #include "core/app_version.h"
 #include "core/winstr.h"
+#include "doors/background_jobs_door.h"
 #include "json.hpp"
 #include "net/http.h"
 #include "scoped_hook.h"
@@ -46,6 +47,8 @@ using update_fixtures::real_reply_text;
 using update_fixtures::ScopedTempFolder;
 using hydra::app::Settings;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 using hydra::ui::VersionBarStatus;
 using Phase = hydra::ui::UpdateState::Phase;
 using Dot = hydra::ui::VersionBarStatus::Dot;
@@ -179,7 +182,10 @@ void tick_until_download_step(AppState& app, const std::function<bool()>& done,
             app.tick(0.0);
             return done();
         },
-        [&] { return !app.update_download_job || app.update_download_job->finished(); }, what,
+        [&] {
+            return !BackgroundJobsTestDoor::jobs(app).working(JobKind::UpdateDownload);
+        },
+        what,
         "the download job has ended, and nothing else moves the update on, so it can no "
         "longer happen");
 }

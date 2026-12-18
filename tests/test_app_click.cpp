@@ -41,6 +41,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file, scalar_on_file, record_rows_in
 #include "display_fixtures.h"  // batch_profile, save_old_build_record
+#include "doors/background_jobs_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "old_layout_fixture.h"  // v220_layout_sql
 #include "parse/song.h"
@@ -62,6 +63,8 @@ using hydra::store::Profile;
 using hydra::store::RecordStatus;
 using hydra::store::RecordStore;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 using hydra::ui::ReportOutOfDate;
 using hydra::ui::ViewedSong;
 
@@ -463,7 +466,7 @@ TEST_CASE("a song whose file is gone shows FileMissing and starts no job") {
     std::unique_ptr<AppState> app = app_on(paths);
     app->select(library_entry(3), hydra::ui::SelectionSource::Click);
     CHECK(app->viewed.state == ViewedSong::State::FileMissing);
-    CHECK(app->view_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     CHECK_FALSE(app->view_pending);
 }
 
@@ -527,10 +530,10 @@ struct SaveGate {
     void release() { open->store(true); }
     // Fails at once when `app` has no click's job running: only a frame
     // (tick) starts the next one, and no frame runs during this wait.
-    void wait_reached(const AppState& app) {
+    void wait_reached(AppState& app) {
         testwait::wait_until_or_gone(
             [this] { return reached->load() >= 1; },
-            [&app] { return !app.view_job || app.view_job->finished(); },
+            [&app] { return !BackgroundJobsTestDoor::jobs(app).working(JobKind::View); },
             "the click's job to reach its save",
             "the click's job finished, or none was started, before it reached its save");
     }
@@ -564,8 +567,8 @@ void act_during_save(AppState& app, const ChartLibraryEntry& song,
 
 // Waits, running no frame, until the click's job has finished, so the
 // window has not collected it yet.
-void wait_view_job_done_uncollected(const AppState& app) {
-    testwait::wait_until([&] { return app.view_job && app.view_job->finished(); },
+void wait_view_job_done_uncollected(AppState& app) {
+    testwait::wait_until([&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::View); },
                          "the click's job to finish");
 }
 
@@ -785,7 +788,7 @@ TEST_CASE("a dropped click's save marks the path report out of date") {
     app->report_confirm_above = 0;
     app->request_path_report();
     REQUIRE(app->path_report_awaits_confirm());
-    REQUIRE(app->batch_job == nullptr);
+    REQUIRE_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     app->cancel_path_report();  // the window's Cancel: list what is stored
     finish_path_report(*app);
     REQUIRE(app->path_report.result != nullptr);
@@ -916,7 +919,7 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     AppState app;
     app.wait_store_open();
     CHECK(app.rules_error.find("max_tied_paths") != std::string::npos);
-    CHECK(app.analysis_blocked());
+    CHECK_FALSE(app.analysis_off_lines().empty());
     // The path report window is given the same lines the toolbar draws.
     const hydra::ui::PathReportInput window = hydra::ui::path_report_input(app);
     REQUIRE(window.analysis_off.size() == 1);
@@ -931,7 +934,7 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     CHECK(app.viewed.dynamics.has_value());
     CHECK(hydra::test::record_rows_in(paths.db) == 0);
     app.start_batch(false);
-    CHECK(app.batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
 }
 
 // D276 item 1: a refused settings file opens Hydra on its defaults with
@@ -951,7 +954,7 @@ TEST_CASE("a bad hydra_settings.ini keeps analysis off and saves nothing") {
         CHECK(app.settings_error.find(paths.ini) != std::string::npos);
         CHECK(app.settings_error.find("sp_cap = \"abc\"") != std::string::npos);
         CHECK(app.rules_error.empty());
-        CHECK(app.analysis_blocked());
+        CHECK_FALSE(app.analysis_off_lines().empty());
         CHECK_FALSE(app.can_analyze());
         // The screens' lines: the settings file's sentence over its error.
         const std::vector<hydra::ui::AnalysisOffLine> off = app.analysis_off_lines();
@@ -968,13 +971,13 @@ TEST_CASE("a bad hydra_settings.ini keeps analysis off and saves nothing") {
         CHECK(app.settings.chartfolders.empty());
 
         app.start_batch(false);
-        CHECK(app.batch_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
         // A folder added for the session still starts no scan: a scan
         // rewrites the saved library.
         app.settings.chartfolders = {std::filesystem::u8path(paths.db).parent_path().u8string()};
         CHECK_FALSE(app.can_scan());
         app.start_scan();
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
 
         // A settings edit, committed, then another flushed, leaves the file
         // as it was.
@@ -996,7 +999,7 @@ TEST_CASE("no hydra_rules.ini leaves analysis on") {
     AppState app;
     app.wait_store_open();
     CHECK(app.rules_error.empty());
-    CHECK_FALSE(app.analysis_blocked());
+    CHECK(app.analysis_off_lines().empty());
 }
 
 TEST_CASE("under a bad hydra_rules.ini no stored record reads Ready") {
@@ -1022,7 +1025,7 @@ TEST_CASE("under a bad hydra_rules.ini no stored record reads Ready") {
     }
     AppState bad;
     bad.wait_store_open();
-    REQUIRE(bad.analysis_blocked());
+    REQUIRE_FALSE(bad.analysis_off_lines().empty());
     CHECK(bad.store->lookup_one(seeded, profile).status == RecordStatus::Stale);
 }
 
