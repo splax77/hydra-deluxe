@@ -715,7 +715,7 @@ inline bool is_sqin_step_on(int64_t step_tick, SpEndKind kind, int64_t tick) {
 
 // Why an SP end step moved. It answers only through its predicates: nothing
 // hands the stored kind out, so no reader compares it to a kind itself. The
-// test door (tests/doors/sp_end_step_door.h) is the one reader of the kind.
+// test doors (tests/doors/sp_end_step_door.h) are the one reader of the kind.
 class SpEndStepKind {
 public:
     explicit SpEndStepKind(SpEndKind kind) : kind_(kind) {}
@@ -729,7 +729,7 @@ public:
     bool operator==(const SpEndStepKind& o) const { return kind_ == o.kind_; }
 
 private:
-    friend struct SpEndStepTestDoor;
+    friend struct SpEndStepKindTestDoor;
     SpEndKind kind_;
 };
 
