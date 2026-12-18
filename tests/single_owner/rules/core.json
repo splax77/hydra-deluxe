@@ -1051,6 +1051,11 @@
           "file": "src/core/squeeze_rating.cpp",
           "name": "end_at_lead_ms",
           "why": "end_at_lead_ms, a different question: the measure position of a press moved off its note's time, which MeasureCount::ticks_at turns back into the moved SP end. It needs the fractional tick, and display_tick_at_ms rounds to a whole tick and floors at zero, which would move that end by up to half a tick; no screen shows this tick"
+        },
+        {
+          "file": "src/core/timing.h",
+          "name": "MsIndex::tick_at_ms",
+          "why": "the ms-to-tick map's declaration"
         }
       ],
       "note": "A time turned into a tick outside the timing code. display_tick_at_ms is the one rule for which tick a screen shows at a time (D48, Q23). The row flags every raw tick_at_ms call, so a rounding of any kind (llround, round, floor, a cast) is caught, and so is one split over two lines, whose second line still holds the call. The second line of \"std::llround(\\n timing->ms_index().tick_at_ms(ms));\"."

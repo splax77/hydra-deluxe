@@ -567,13 +567,121 @@ std::string member_name(const std::string& scope, const std::string& name) {
     return scope.empty() ? name : scope + "::" + name;
 }
 
+bool is_statement_word(const std::string& tok) {
+    for (const char* k : kStatementKeywords)
+        if (tok == k) return true;
+    return false;
+}
+
+// The words a variable declaration never starts with: lines that name a type
+// or a namespace, or declare nothing the scan names.
+bool starts_non_variable(const std::string& tok) {
+    static const std::unordered_set<std::string> set = {"using", "typedef", "friend", "static_assert",
+                                                        "namespace", "class", "struct", "union", "enum"};
+    return set.count(tok) != 0;
+}
+
+// The token index where a name written with "Class::" qualifiers or a
+// destructor's "~" before it starts, given the index of its last word.
+size_t qualified_start(const std::vector<std::string>& toks, size_t name) {
+    size_t j = name;
+    if (j >= 1 && toks[j - 1] == "~") --j;
+    while (j >= 2 && toks[j - 1] == "::" && is_ident(toks[j - 2])) j -= 2;
+    return j;
+}
+
+// Is a name whose qualified form starts at `start` written after a type: at
+// least one word before it, and none of them a statement keyword ("return
+// f(x);" and "f(x);" call f, they do not declare it).
+bool after_a_type(const std::vector<std::string>& toks, size_t start) {
+    if (start == 0) return false;
+    for (size_t k = 0; k < start; ++k)
+        if (is_statement_word(toks[k])) return false;
+    return true;
+}
+
+// The variables or data members a declaration ending at ";" declares, one
+// for each top-level declarator ("int a, b[2] = {}" declares a and b), each
+// named as written after `scope`. The first declarator's name follows its
+// type; a later one's name is its first word.
+std::vector<std::string> variable_names(const std::vector<std::string>& toks, const std::string& scope) {
+    std::vector<std::string> names;
+    bool first = true;
+    for (size_t k = 0; k < toks.size();) {
+        // The declarator runs to the next "," outside brackets. Angle
+        // brackets count only before its "=", where they are a type's.
+        size_t end = k;
+        int depth = 0;
+        bool init = false;
+        size_t stop = std::string::npos;  // where its name ends: "=", "{", "[" or a bit-field's ":"
+        size_t name = std::string::npos;
+        bool call = false;
+        for (; end < toks.size(); ++end) {
+            const std::string& t = toks[end];
+            if (depth == 0) {
+                if (t == ",") break;
+                if (stop == std::string::npos) {
+                    if (t == "=" || t == "{" || t == "[" || t == ":") {
+                        stop = end;
+                    } else if (t == "(" || t == "." || t == "->") {
+                        call = true;
+                    } else if (is_ident(t)) {
+                        name = end;
+                    }
+                }
+                if (t == "=") init = true;
+            }
+            if (t == "(" || t == "[" || t == "{" || (!init && t == "<")) ++depth;
+            if (t == ")" || t == "]" || t == "}" || (!init && t == ">")) --depth;
+        }
+        const size_t start = name == std::string::npos ? name : qualified_start(toks, name);
+        const bool declares = !call && name != std::string::npos && (!first || after_a_type(toks, start));
+        // A first declarator that declares nothing makes the line no
+        // declaration ("a = 1, b = 2;" assigns).
+        if (!declares && first) return {};
+        if (declares) {
+            std::string written;
+            for (size_t j = start; j <= name; ++j) written += toks[j];
+            names.push_back(member_name(scope, written));
+        }
+        first = false;
+        k = end + 1;
+    }
+    return names;
+}
+
+// The names a declaration ending at ";" declares (Declaration in
+// definitions.h), each named after `scope`: a function's from classify, a
+// variable's from variable_names. Types, enums, constants and the lines
+// starts_non_variable names declare none.
+std::vector<std::string> declared_names(const std::string& raw, const std::string& scope) {
+    const Head h = classify(raw, false);
+    if (h.kind != HeadKind::Function && h.kind != HeadKind::Other) return {};
+    const std::vector<std::string> toks = head_tokens(strip_head(raw));
+    if (toks.empty() || starts_non_variable(toks[0])) return {};
+    if (h.kind == HeadKind::Function) {
+        const size_t open = static_cast<size_t>(std::find(toks.begin(), toks.end(), "(") - toks.begin());
+        if (open == 0 || open >= toks.size() || !after_a_type(toks, qualified_start(toks, open - 1))) return {};
+        return {member_name(scope, h.qualified)};
+    }
+    return variable_names(toks, scope);
+}
+
+// A #define line's macro name, or empty.
+std::string defined_macro(const std::string& line) {
+    static const std::regex rx(R"(^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*))");
+    std::smatch m;
+    return std::regex_search(line, m, rx) ? m[1].str() : std::string();
+}
+
 class PlaceFinder {
 public:
     PlaceFinder(const View& view, const Braces& braces) : view_(view), code_(view.code), braces_(braces) {}
 
     std::vector<NamedPlace> run() {
         declaring_[Braces::kTop] = "";
-        walk(Braces::kTop, "");
+        decl_scopes_[Braces::kTop] = "";
+        walk(Braces::kTop, "", "");
         std::vector<NamedPlace> lambdas;
         each_named_lambda(code_, [&](size_t start, size_t open, const std::string& name, const std::string&) {
             lambda_opens_.insert(open);
@@ -590,6 +698,48 @@ public:
         for (Found& f : out_) places.push_back(std::move(f.place));
         for (NamedPlace& l : lambdas) places.push_back(std::move(l));
         return places;
+    }
+
+    std::vector<Declaration> run_declarations() {
+        declaring_[Braces::kTop] = "";
+        decl_scopes_[Braces::kTop] = "";
+        walk(Braces::kTop, "", "");
+        each_named_lambda(code_, [&](size_t, size_t open, const std::string&, const std::string&) {
+            lambda_opens_.insert(open);
+        });
+        std::vector<std::pair<size_t, Declaration>> found;  // each with the offset of its first byte
+        for (size_t at = code_.find(';'); at != std::string::npos; at = code_.find(';', at + 1)) {
+            const auto ctx = decl_scopes_.find(braces_.innermost(at));
+            if (ctx == decl_scopes_.end() || ends_block(at)) continue;
+            const size_t start = head_start(code_, braces_, at);
+            const size_t first = place_start(code_, start, at);
+            for (const std::string& name : declared_names(code_.substr(start, at - start), ctx->second))
+                found.push_back({first, declaration(name, first, at)});
+        }
+        const std::vector<size_t>& starts = view_.line_starts;
+        for (size_t i = 0; i < starts.size(); ++i) {
+            const std::string name = defined_macro(code_line(i));
+            if (name.empty()) continue;
+            // A trailing backslash joins the next line to the #define.
+            size_t last = i;
+            while (last + 1 < starts.size()) {
+                const std::string line = code_line(last);
+                const size_t end = line.find_last_not_of(" \t\r");
+                if (end == std::string::npos || line[end] != '\\') break;
+                ++last;
+            }
+            Declaration d;
+            d.name = name;
+            d.line = static_cast<int>(i) + 1;
+            d.last_line = static_cast<int>(last) + 1;
+            found.push_back({starts[i], d});
+        }
+        std::stable_sort(found.begin(), found.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::vector<Declaration> out;
+        out.reserve(found.size());
+        for (auto& f : found) out.push_back(std::move(f.second));
+        return out;
     }
 
 private:
@@ -611,6 +761,49 @@ private:
     // of each named lambda.
     std::unordered_map<size_t, HeadKind> walked_;
     std::unordered_set<size_t> lambda_opens_;
+    // The same blocks as declaring_, each with the scope its declarations are
+    // named in: declaring_'s, except that the fields of an unnamed
+    // "typedef struct { ... } T;" are named T::field. Places keep
+    // declaring_'s scope, so named_places is unchanged by it.
+    std::unordered_map<size_t, std::string> decl_scopes_;
+
+    // Line i (0-based) of the code view.
+    std::string code_line(size_t i) const { return view_.line(code_, static_cast<int>(i) + 1); }
+
+    Declaration declaration(const std::string& name, size_t first, size_t last) const {
+        Declaration d;
+        d.name = name;
+        d.line = view_.line_of(first);
+        d.last_line = view_.line_of(last);
+        return d;
+    }
+
+    // The name a typedef gives the unnamed type whose head runs from `start`
+    // to `open` and whose block ends at `end`: the first word after the "}",
+    // before the ";". Empty when the head is not a typedef's.
+    std::string typedef_name(size_t start, size_t open, size_t end) const {
+        const std::vector<std::string> head = head_tokens(strip_head(code_.substr(start, open - start)));
+        if (head.empty() || head[0] != "typedef") return "";
+        const size_t semi = code_.find(';', end + 1);
+        if (semi == std::string::npos) return "";
+        for (const std::string& t : head_tokens(code_.substr(end + 1, semi - end - 1))) {
+            if (t == "{" || t == "}") return "";
+            if (is_ident(t)) return t;
+        }
+        return "";
+    }
+
+    // Does the ";" at `at` end the block just before it (a namespace, class,
+    // enum, function or named lambda) rather than a declaration?
+    bool ends_block(size_t at) const {
+        size_t before = at;
+        while (before > 0 && is_ascii_space(code_[before - 1])) --before;
+        if (before == 0 || code_[--before] != '}') return false;
+        const size_t o = braces_.innermost(before);
+        const auto w = walked_.find(o);
+        return lambda_opens_.count(o) ||
+               (w != walked_.end() && w->second != HeadKind::Constant && w->second != HeadKind::Other);
+    }
 
     // The first byte after `p` that is not a blank, or npos.
     size_t next_code(size_t p) const {
@@ -627,7 +820,7 @@ private:
         return p;
     }
 
-    void walk(size_t parent, const std::string& scope) {
+    void walk(size_t parent, const std::string& scope, const std::string& decl_scope) {
         for (size_t open : braces_.children(parent)) {
             const std::optional<size_t> end = braces_.close(open, code_.size());
             // A braced group a later head reads through (head_start) is part
@@ -644,18 +837,26 @@ private:
             switch (h.kind) {
             case HeadKind::Namespace:
                 declaring_[open] = scope;
-                walk(open, scope);
+                decl_scopes_[open] = decl_scope;
+                walk(open, scope, decl_scope);
                 break;
             case HeadKind::Type: {
                 const std::string inner = h.name.empty() ? scope : member_name(scope, h.name);
+                std::string decl_inner = h.name.empty() ? decl_scope : member_name(decl_scope, h.name);
+                if (h.name.empty() && end) {
+                    const std::string alias = typedef_name(start, open, *end);
+                    if (!alias.empty()) decl_inner = member_name(decl_scope, alias);
+                }
                 declaring_[open] = inner;
-                walk(open, inner);
+                decl_scopes_[open] = decl_inner;
+                walk(open, inner, decl_inner);
                 break;
             }
             case HeadKind::Function:
                 if (h.name == kTestSuiteMacro) {
                     declaring_[open] = scope;
-                    walk(open, scope);
+                    decl_scopes_[open] = decl_scope;
+                    walk(open, scope, decl_scope);
                 } else if (!end) {
                     break;
                 } else if (is_test_case_macro(h.name)) {
@@ -683,16 +884,7 @@ private:
     void constants_ended_by_semicolon() {
         for (size_t at = code_.find(';'); at != std::string::npos; at = code_.find(';', at + 1)) {
             const auto ctx = declaring_.find(braces_.innermost(at));
-            if (ctx == declaring_.end()) continue;
-            size_t before = at;
-            while (before > 0 && is_ascii_space(code_[before - 1])) --before;
-            if (before > 0 && code_[--before] == '}') {
-                const size_t o = braces_.innermost(before);
-                const auto w = walked_.find(o);
-                if (lambda_opens_.count(o) ||
-                    (w != walked_.end() && w->second != HeadKind::Constant && w->second != HeadKind::Other))
-                    continue;
-            }
+            if (ctx == declaring_.end() || ends_block(at)) continue;
             const size_t start = head_start(code_, braces_, at);
             if (constant_starts_.count(start)) continue;
             const Head h = classify(code_.substr(start, at - start), false);
@@ -711,6 +903,18 @@ std::vector<NamedPlace> named_places(const View& view, const Braces& braces) {
 }
 
 std::vector<NamedPlace> named_places(const View& view) { return named_places(view, Braces(view.code)); }
+
+std::vector<Declaration> declarations(const View& view, const Braces& braces) {
+    return PlaceFinder(view, braces).run_declarations();
+}
+
+std::vector<Declaration> declarations(const View& view) { return declarations(view, Braces(view.code)); }
+
+const Declaration* declaration_named_at(const std::vector<Declaration>& decls, const std::string& name, int line) {
+    for (const Declaration& d : decls)
+        if (d.name == name) return line >= d.line && line <= d.last_line ? &d : nullptr;
+    return nullptr;
+}
 
 namespace {
 

@@ -118,6 +118,21 @@
           "file": "src/parse/stagetour_chart.cpp",
           "name": "read_stagetour_chart",
           "why": "read_stagetour_chart hands the owner the rule its caller passed, as the .mid and .chart readers do"
+        },
+        {
+          "file": "src/core/song.h",
+          "name": "Song::check_activations",
+          "why": "the owner's declaration"
+        },
+        {
+          "file": "src/core/song.h",
+          "name": "Song::place_fills_ch10",
+          "why": "the 1.0 generator's private declaration"
+        },
+        {
+          "file": "src/core/song.h",
+          "name": "Song::place_fills_ch11",
+          "why": "the 1.1 generator's private declaration"
         }
       ],
       "note": "Running a fill generator, or choosing between them, anywhere but the parser. The parser picks the generator from the FillDeadlineRule its caller passes to the parse/song.h loaders; a caller holding a setting converts it with search/graph.h's fill_rule_for."

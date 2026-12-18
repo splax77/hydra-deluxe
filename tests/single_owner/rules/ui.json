@@ -1975,6 +1975,11 @@
         },
         {
           "file": "src/app/config.cpp",
+          "name": "g_game_mode",
+          "why": "P1: the open mode, which set_game_mode switches"
+        },
+        {
+          "file": "src/app/config.cpp",
           "name": "store_results",
           "why": "P3: store_results, which results a mode's database keeps"
         },
@@ -2024,6 +2029,11 @@
           "why": "P2: launch_path_builder passes a chart file or the --game and --song flags"
         },
         {
+          "file": "src/app/launch.h",
+          "name": "PathBuilderSong::game",
+          "why": "P2: PathBuilderSong, a launch line without the --game flag is a Clone Hero chart file"
+        },
+        {
           "file": "src/cli/batch.cpp",
           "name": "batch_main",
           "why": "P2: the batch tool's game before it reads the --game flag"
@@ -2052,6 +2062,11 @@
           "file": "src/pathbuilder/pb_window.cpp",
           "name": "PbApp::open_command_line",
           "why": "P2: the Path Builder opens the song its --game and --song flags name"
+        },
+        {
+          "file": "src/ui/app_shell.cpp",
+          "name": "g_saved_mode",
+          "why": "P1: the saved mode Hydra opens in"
         },
         {
           "file": "src/ui/app_shell.cpp",
@@ -2117,6 +2132,11 @@
           "file": "src/ui/preview_controller.cpp",
           "name": "PreviewController::finder_for",
           "why": "P4: finder_for, a Stage Tour song is read from the install"
+        },
+        {
+          "file": "src/ui/preview_controller.h",
+          "name": "PreviewSongKey::game",
+          "why": "P4: the Preview song key's game, which finder_for reads"
         }
       ],
       "scope": [

@@ -916,6 +916,11 @@
           "file": "src/app/analysis.cpp",
           "name": "normalize_chart_hash",
           "why": "normalize_chart_hash, the owner"
+        },
+        {
+          "file": "src/app/analysis.h",
+          "name": "normalize_chart_hash",
+          "why": "normalize_chart_hash's declaration"
         }
       ],
       "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope. Kept as its own row because a row holds one pattern, and the row above must still read dmbot_client.cpp."
@@ -1789,6 +1794,11 @@
           "file": "src/app/user_messages.cpp",
           "name": "stored_failure_text",
           "why": "stored_failure_text: the library's Can't analyze tooltip shows a stored failure's block in the GUI, not a tool's exit (D249)"
+        },
+        {
+          "file": "src/app/user_messages.h",
+          "name": "plain_error_block",
+          "why": "the declaration"
         }
       ],
       "note": "A tool that prints an error's block itself is a second way for a tool to end on an error (D73 review finding 2)."

@@ -351,7 +351,7 @@ std::vector<std::string> missing_names(const ScanState& s) {
         for (size_t k = 0; k < r.owner_names.size(); ++k)
             if (s.names_found[ci][k] == 0)
                 out.push_back(r.rules_file + ": \"" + r.question + "\": owner name \"" + r.owner_names[k].name +
-                              "\" is not a named place in " + r.owner_names[k].file +
+                              "\" is neither a named place nor a declaration in " + r.owner_names[k].file +
                               ": name the place that answers now");
     }
     return out;
@@ -359,15 +359,21 @@ std::vector<std::string> missing_names(const ScanState& s) {
 
 namespace {
 
-// The owner name, into r.owner_names, whose place in `rel` holds line `line`,
-// or nothing. A place holds every line from its head to its end, so a line in
-// a lambda inside a named function sits in that function too, so each name is
-// asked on its own (place_named_at) rather than through the innermost place.
-std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places, const OwnerRule& r,
+// The owner name, into r.owner_names, whose place in `rel` holds line `line`
+// or whose declaration there spans it, or nothing. A place holds every line
+// from its head to its end, so a line in a lambda inside a named function
+// sits in that function too, so each name is asked on its own
+// (place_named_at, declaration_named_at) rather than through the innermost
+// place.
+std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places,
+                                    const std::vector<precheck::Declaration>& decls, const OwnerRule& r,
                                     const std::string& rel, int line) {
-    for (size_t k = 0; k < r.owner_names.size(); ++k)
-        if (r.owner_names[k].file == rel && precheck::place_named_at(places, r.owner_names[k].name, line))
+    for (size_t k = 0; k < r.owner_names.size(); ++k) {
+        if (r.owner_names[k].file != rel) continue;
+        const std::string& name = r.owner_names[k].name;
+        if (precheck::place_named_at(places, name, line) || precheck::declaration_named_at(decls, name, line))
             return k;
+    }
     return std::nullopt;
 }
 
@@ -382,15 +388,21 @@ void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, 
         lines.push_back(std::move(line));
     }
 
-    // The file's named places, found only when a row names a place in it or
-    // is limited to a function in it.
+    // The file's named places and declarations, found only when a row names a
+    // place in it or is limited to a function in it.
     bool wants_places = false;
     for (const CompiledRule& c : s.compiled) {
         wants_places = wants_places || (!c.rule->function.empty() && c.rule->function_file == rel);
         for (const OwnerName& n : c.rule->owner_names) wants_places = wants_places || n.file == rel;
     }
     std::vector<precheck::NamedPlace> places;
-    if (wants_places && !py) places = precheck::named_places(precheck::make_view(text, precheck::view_lang(rel)));
+    std::vector<precheck::Declaration> decls;
+    if (wants_places && !py) {
+        const precheck::View view = precheck::make_view(text, precheck::view_lang(rel));
+        const precheck::Braces braces(view.code);
+        places = precheck::named_places(view, braces);
+        decls = precheck::declarations(view, braces);
+    }
 
     // Which owner names this file holds, and the lines of each function a
     // function-limited row covers here: every function that holds a line
@@ -398,10 +410,13 @@ void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, 
     std::vector<std::vector<std::pair<int, int>>> function_spans(s.compiled.size());
     for (size_t ci = 0; ci < s.compiled.size(); ++ci) {
         const OwnerRule& rule = *s.compiled[ci].rule;
-        for (size_t k = 0; k < rule.owner_names.size(); ++k)
-            if (rule.owner_names[k].file == rel)
-                for (const precheck::NamedPlace& p : places)
-                    if (p.name == rule.owner_names[k].name) ++s.names_found[ci][k];
+        for (size_t k = 0; k < rule.owner_names.size(); ++k) {
+            if (rule.owner_names[k].file != rel) continue;
+            for (const precheck::NamedPlace& p : places)
+                if (p.name == rule.owner_names[k].name) ++s.names_found[ci][k];
+            for (const precheck::Declaration& d : decls)
+                if (d.name == rule.owner_names[k].name) ++s.names_found[ci][k];
+        }
         if (rule.function.empty() || rule.function_file != rel) continue;
         std::vector<const precheck::NamedPlace*> held;
         for (size_t i = 0; i < lines.size(); ++i) {
@@ -437,7 +452,7 @@ void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, 
             for (const std::string& o : rule.owner_files) skip = skip || rel == o;
             for (const Exempt& x : rule.exempt) skip = skip || rel == x.file;
             if (skip || !flags_line(c, line)) continue;
-            RowHit hit{ci, lineno, t, owner_name_at(places, rule, rel, lineno), Take::unlisted, std::nullopt};
+            RowHit hit{ci, lineno, t, owner_name_at(places, decls, rule, rel, lineno), Take::unlisted, std::nullopt};
             if (!hit.owner_name) {
                 size_t taken_index = 0;
                 hit.take = take_listed_line(s.listed, s.used, rule.question, rel, t, &taken_index);

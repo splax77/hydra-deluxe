@@ -136,8 +136,8 @@ struct ScanState {
     const std::vector<ListedLine>& listed;
     std::vector<bool> used;            // which listed entries a line took
     std::vector<int> functions_found;  // per compiled row: the functions its `function` line sits in
-    // Per compiled row, per owner name: how many places of that name the
-    // scanned files held in the name's file.
+    // Per compiled row, per owner name: how many places or declarations of
+    // that name the scanned files held in the name's file.
     std::vector<std::vector<int>> names_found;
 };
 
@@ -167,8 +167,8 @@ using HitSink = std::function<void(const RowHit&)>;
 
 // The row scan of one file: `rel` is its repo-relative path, `py` says it is
 // Python, `in` reads its text. Every flagged line goes to `sink`, passing or
-// not. Where a line sits is precheck::named_places's answer on C++ text; a
-// Python file holds no named places.
+// not. Where a line sits is precheck::named_places's answer on C++ text, and
+// what it declares precheck::declarations's; a Python file holds neither.
 void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, const HitSink& sink);
 
 }  // namespace single_owner

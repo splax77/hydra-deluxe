@@ -528,6 +528,11 @@
           "file": "src/parse/song.cpp",
           "name": "midi_note_is_read",
           "why": "midi_note_is_read, the owner"
+        },
+        {
+          "file": "src/parse/song.h",
+          "name": "is_midi_marker_pitch",
+          "why": "the declaration"
         }
       ],
       "note": "Which note messages the MIDI parser acts on is decided once. Its optype and the lean read's filter both ask midi_note_is_read; the pitch rules it reads are called nowhere else."
@@ -633,7 +638,7 @@
         {
           "file": "src/parse/song.cpp",
           "name": "ChartParser::optype",
-          "why": "the owner"
+          "why": "the owner; the declaration"
         }
       ],
       "note": "A .chart line becomes an op in one place, whichever section it came from."
