@@ -278,7 +278,7 @@ ReportWindowInput<Result> input_from_slot(const Slot<Result>& slot, ReportBuild 
 // Cancelled or Failed. Only ReportSlot's own transitions change it
 // (mark_ready, mark_failed, mark_cancelled), so a cancel always drops the
 // out-of-date event that landed during the stopped build.
-class ReportOutcome {
+class ReportBuildOutcome {
 public:
     ReportBuild get() const { return value_; }
 
@@ -311,10 +311,10 @@ private:
     friend ReportWindowInput<R> input_from_slot(const Slot<R>& slot, ReportBuild state);
     friend struct ReportSlotTestDoor;
     std::optional<std::chrono::system_clock::time_point> batch_finished;
-    // How the latest finished build ended (ReportOutcome above). Only
+    // How the latest finished build ended (ReportBuildOutcome above). Only
     // mark_ready, mark_failed and mark_cancelled below change it, and
     // last_build is the one reader, so no code can copy a whole outcome in.
-    ReportOutcome last;
+    ReportBuildOutcome last;
 
 public:
     bool window_open = false;
