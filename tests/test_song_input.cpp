@@ -102,7 +102,7 @@ TEST_CASE(".mid: after [section _ENDOFSONG] the time box still names the section
 }
 
 // D252: Clone Hero plays a drum track named "PART DRUM" (is_drums_track_name
-// in parse/midi.h), so Hydra reads it instead of failing with no notes.
+// in parse/midi.cpp), so Hydra reads it instead of failing with no notes.
 TEST_CASE(".mid: a drum track named PART DRUM reads the same Expert notes as PART DRUMS") {
     using namespace testmidi;
     const auto chart = [](const std::string& name) {

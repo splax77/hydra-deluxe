@@ -32,7 +32,7 @@ Rule: a .srb (the container of the songs that ship with the game) is a 16-byte h
 Label: Proven in the game's code
 Evidence: `code/6142/srb_reader_2B84A0.asm` lines 88 to 116 read the 16 header bytes and decode the song-info size from them (CR-05). Lines 130 to 182 inflate the song info from offset 16 with a raw DeflateStream through the helper `code/6142/srb_inflate_2E0A10.asm`, and lines 350 to 404 inflate the chart stream after it. Lines 405 to 417 add up the image sizes to step over the images, and lines 418 to 478 cut the audio section into stems, each opening with the 32-byte entry header that `code/6142/srb_stem_ctor_1F2550.asm` reads. The bytes of all 30 bundles in the game's install folder, decoded on 2026-10-30, show the same order (every stream inflates in order, streams 3 and 4 start FF D8, Biology's length field reads 196,905 ms); no result file of that decode is saved.
 Game code (6142): the .srb reader, RVA `0x2B84A0`, `code/6142/srb_reader_2B84A0.asm` lines 88 to 478; the inflate helper RVA `0x2E0A10`; the stem constructor RVA `0x1F2550`.
-Hydra: `srb_inflate_stream` in src/parse/srb.cpp line 100, `srb_parse_metadata` line 136, `srb_read_metadata` line 188, `kSrbHeaderSize` in src/parse/srb.h line 43. The game takes the song-info stream's length from the header; Hydra inflates from offset 16 until the stream ends. On a valid file both read the same bytes.
+Hydra: `srb_inflate_stream` in src/parse/srb.cpp line 104, `srb_parse_metadata` line 140, `srb_read_metadata` line 196, `kSrbHeaderSize` in src/parse/srb.cpp line 21. The game takes the song-info stream's length from the header; Hydra inflates from offset 16 until the stream ends. On a valid file both read the same bytes.
 Ruling: none needed: same rule.
 Found: 2026-09-29, session 7c71d4dd; re-derived 2026-10-30 in session b02ab3e6 (the reference build); the reader listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check).
 
@@ -42,7 +42,7 @@ Rule: the game holds a decoder that maps two 64-bit numbers a and b to mix(((a x
 Label: Proven in the game's code
 Evidence: `code/6142/header_decode_214EFD0.asm` lines 1 to 13 and `code/6142/header_encode_214F0A0.asm` lines 1 to 14, no calls and no globals in either. A Python re-run of both over 200,000 random pairs on 2026-10-30 gave 0 mismatches; its script was not kept. The decoder is also in the 2026-09-17 Ghidra decompile, lines 37889 to 37899.
 Game code (6142): two static methods of class #8599 (obfuscated names), RVAs `0x214EFD0` and `0x214F0A0`, listings above.
-Hydra: no owner: Hydra never decodes the header, it skips it (`kSrbHeaderSize` in src/parse/srb.h line 43).
+Hydra: no owner: Hydra never decodes the header, it skips it (`kSrbHeaderSize` in src/parse/srb.cpp line 21).
 Ruling: none needed: Hydra reads no field the header holds.
 Found: 2026-09-29, session 7c71d4dd; listed 2026-10-30 in session b02ab3e6 (the reference build).
 
@@ -52,7 +52,7 @@ Rule: the game's .srb reader reads header bytes 0 to 7 as one 64-bit number in b
 Label: Proven in the game's code
 Evidence: `code/6142/srb_reader_2B84A0.asm` lines 88 to 95 read bytes 0 to 7 and byte-swap each 32-bit half, and lines 107 to 110 put the halves back together swapped, which is a big-endian read. Lines 99 to 102 read bytes 8 to 15. Line 113 calls the decoder with bytes 8 to 15 as its first argument. Lines 114 to 116 compare the result with the file's length and leave when it is larger, and lines 130 and 156 to 160 use it as the song-info stream's byte count. The encoder `0x214F0A0` has no direct caller found (byte scan of il2cpp and .text). The older observation in docs/srb-format.md ("The header") that bytes 12 to 15 hold a small number from 1 to 29 fits this byte order.
 Game code (6142): the .srb reader, RVA `0x2B84A0`, `code/6142/srb_reader_2B84A0.asm` lines 88 to 160; the decoder RVA `0x214EFD0` (CR-04).
-Hydra: no owner: `kSrbHeaderSize` in src/parse/srb.h line 43 skips the 16 bytes, and Hydra never decodes them.
+Hydra: no owner: `kSrbHeaderSize` in src/parse/srb.cpp line 21 skips the 16 bytes, and Hydra never decodes them.
 Ruling: none needed.
 Found: 2026-09-29, session 7c71d4dd; re-read 2026-10-30 in session b02ab3e6 (the reference build); the reader listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check).
 
@@ -136,7 +136,7 @@ Rule: the game lowercases each track name and compares it exactly with "part dru
 Label: Proven in the game's code
 Evidence: docs/audit/note-shuffle/step0/open1/midi_reader_2155C00.asm line 218 (the lowercase call at 0x2155FDF), lines 297 to 302 (the "part drums" compare at 0x2156134) and lines 503 to 508 (the "part drum" compare at 0x21564A8).
 Game code (6142): a method of the .mid reader class #8626, RVA `0x2155C00`, the listing above.
-Hydra: `is_drums_track_name` in src/parse/midi.cpp line 447, names in `kDrumsTrackNames` in src/parse/midi.h line 98.
+Hydra: `is_drums_track_name` in src/parse/midi.cpp line 40, names in `kDrumsTrackNames` in src/parse/midi.cpp line 30.
 Ruling: D252 states the rule and the addresses; the user's quoted call on it is only the build approval, chose "Yes, build it" (card 2026-10-17-77c0ebab, 00:31 UTC).
 Found: 2026-10-16, session 77c0ebab.
 
@@ -536,7 +536,7 @@ Rule: a bundle's stated song length can be longer than its real audio. Pressure 
 Label: Proven in the game's code
 Evidence: counted from the game's own file C:\Clone Hero\1.1 june\Clone Hero\Clone Hero_Data\StreamingAssets\songs\Pressure.srb on 2026-11-11 by the kept script `docs/audit/2026-11-08-clone-hero-unknowns/W11b/srb_audio_length.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/W11b/srb_audio_length.py`); its output is docs/audit/2026-11-08-clone-hero-unknowns/W11b/srb_audio_length_Pressure.txt. The script reads the stated length by the same field walk as `srb_parse_metadata`, decrypts each audio blob with Hydra's key and IV rule into a scratch folder, and takes each Ogg Opus stem's length as its last granule position less the pre-skip, over 48,000. All five blobs end at granule 10,710,551 with a pre-skip of 312, and the audio section ends exactly at the end of the file, so no blob was missed. The stored length fields of all 30 bundles were re-read on 2026-10-30 and match docs/srb-format.md. A list of every shipped bundle's stated length beside its audio length is docs/audit/2026-11-08-clone-hero-unknowns/main/srb_lengths_all.txt; two bundles, Challenger (feat. Krank_it Critch) and Set You Free, state 0. The user ruled that a fact counted from the game's own files takes this label: "Proven in code" (2026-11-08, docs/audit/2026-11-08-clone-hero-unknowns/user-answers.md line 4).
 Game code (6142): not found: data, not code; the count above is from the game's own file.
-Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 136 takes the stated value as the song length (line 180), and `app::song_length_ms` in src/app/song_length.cpp lines 37 to 55 uses it. So Hydra's length for Pressure rests on 273,467 ms, while its audio stops at 223,130 ms. The game's song end is Min(end event, Max(audio, last note end)) plus 1 second (CR-46). Whether the game takes that route for a bundle, and where Pressure's last note falls, were not read, so this is not yet a known difference.
+Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 140 takes the stated value as the song length (line 184), and `app::song_length_ms` in src/app/song_length.cpp lines 37 to 55 uses it. So Hydra's length for Pressure rests on 273,467 ms, while its audio stops at 223,130 ms. The game's song end is Min(end event, Max(audio, last note end)) plus 1 second (CR-46). Whether the game takes that route for a bundle, and where Pressure's last note falls, were not read, so this is not yet a known difference.
 Ruling: none needed yet; the open part belongs with D255's one song end.
 Found: 2026-09-29, session 7c71d4dd; measured 2026-11-11 in session 428cf079 (the Clone Hero unknowns check).
 
@@ -568,7 +568,7 @@ Rule: the song-info stream's first four bytes are a 32-bit version number, which
 Label: Proven in the game's code
 Evidence: `code/6142/srb_reader_2B84A0.asm` lines 176 to 182 compare the first 32-bit word of the song info with 0x1346234 and jump to 0x2B8D26 when it differs, which lies past the call to the song-info reader at line 189 and the table reads; what that exit path (lines 511 to 546) does, and what the reader's caller does with the bundle, was not followed. The song-info fields: `code/6142/srb_song_info_1CF270.asm`, called at line 189; its note gives the lines of each field. Lines 190 to 198 read the chart size, lines 201 to 207 the stem count (capped by the length of a BassAudioManager array), lines 208 to 214 the flag byte, and lines 217 to 223 the image count (at most 0x10000). Lines 224 to 241 read one 32-bit word when the flag has bit 2 and another when it has bit 1, lines 242 to 270 one 64-bit size per image, and lines 279 to 349 two arrays of one 64-bit value per stem. The second array is each stem's size (lines 418 to 478); the first array's use was not read. `code/6142/srb_stem_ctor_1F2550.asm` reads each 32-byte audio entry: a 32-bit type at byte 0, four unread bytes, 64-bit values at bytes 8 and 16, and a 64-bit size at byte 24 with its top bit cleared.
 Game code (6142): the .srb reader, RVA `0x2B84A0`, `code/6142/srb_reader_2B84A0.asm` lines 176 to 478; the song-info field reader RVA `0x1CF270`, `code/6142/srb_song_info_1CF270.asm`; the stem constructor RVA `0x1F2550`.
-Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 136 reads up to the checksum and stops. It never tests the version: src/parse/srb.h line 18 names it only in a comment, and a grep of src/ for 20210228 and 0x1346234 finds nothing else.
+Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 140 reads up to the checksum and stops. It never tests the version: src/parse/srb.h line 18 names it only in a comment, and a grep of src/ for 20210228 and 0x1346234 finds nothing else.
 Ruling: the version check: the user chose "Record it only" (2026-11-08, session 77057df2; docs/audit/2026-11-08-clone-hero-unknowns/user-answers.md line 18), so Hydra keeps reading every version; questions page Q-80 records it. None of the 30 shipped bundles is known to have another version. None needed for the fields past the checksum, which Hydra does not read.
 Found: 2026-09-29, session 7c71d4dd; the reader listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check); the song-info reader 2026-11-26, session 246b2b4c (the open-blocks code read).
 
@@ -578,7 +578,7 @@ Rule: unknown. The record of an earlier session reads the 12 bytes as difficulti
 Label: Unknown
 Evidence: where we looked: `code/6142/srb_song_info_1CF270.asm` and `code/6142/srb_reader_2B84A0.asm` show the fields' sizes and order but not their meanings (CR-51). The enum #8326 in dump.cs (line 533183) is the instrument enum, not the stem types, and no enum or table naming the stem types or the 12 bytes was found. The meanings come from session 7c71d4dd (2026-09-29), which read the game's reader class and checked the layout on all 30 bundles. Its card (docs/sessions/2026-09-29-7c71d4dd.md) says the session read the game's .srb reader and that the spec's readers and examples ran against the 30 shipped bundles. The field meanings come from the session's own record, which is not kept, and no listing, script or result file from it is in the repo. docs/srb-format.md describes only the part Hydra reads. The game's audio load (BassAudioManager) and the stem constructor's use of its fields beyond CR-51 were not read.
 Game code (6142): not found: looked in the song-info reader RVA `0x1CF270`, the .srb reader RVA `0x2B84A0` and the stem constructor RVA `0x1F2550`.
-Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 136 skips the 12 bytes and reads the rest of the song info up to the checksum.
+Hydra: `srb_parse_metadata` in src/parse/srb.cpp line 140 skips the 12 bytes and reads the rest of the song info up to the checksum.
 Ruling: none needed: Hydra does not read these fields.
 Found: 2026-09-29, session 7c71d4dd; split from CR-51 2026-11-26, session 246b2b4c (the open-blocks code read).
 

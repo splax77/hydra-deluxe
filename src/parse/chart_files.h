@@ -64,9 +64,6 @@ std::optional<NotesFilePick> pick_notes_file(const std::vector<std::string>& nam
 // ask this one.
 const DirEntry* pick_notes_entry(const std::vector<DirEntry>& listing);
 
-// "song.ini", any case.
-bool is_song_ini(std::string_view filename);
-
 // The folder's song.ini in a listing of it: the first file (not a folder)
 // named song.ini in any case, or nullptr when there is none. A Windows folder
 // holds at most one, so "first" only matters on paper.

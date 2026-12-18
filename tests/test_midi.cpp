@@ -21,7 +21,11 @@
 #include "parse/section_names.h"
 #include "parse/song.h"
 #include "corpus_util.h"
+#include "doors/midi_file_door.h"
 #include "midi_util.h"
+
+// Every track a read produced, in file order: MidiFileTestDoor::tracks.
+using hydra::MidiFileTestDoor;
 
 namespace {
 
@@ -52,7 +56,7 @@ std::string mido_name(hydra::Message::Type type) {
 // file against a literal expected stream in one CHECK.
 json event_view(const hydra::MidiFile& mid) {
     json view = json::array();
-    for (const auto& track : mid.tracks) {
+    for (const auto& track : MidiFileTestDoor::tracks(mid)) {
         int64_t tick = 0;
         json events = json::array();
         for (const auto& m : track.messages) {
@@ -193,8 +197,8 @@ TEST_CASE("midi: a recognized track_name is not displaced by a later name") {
         0x00, 0xFF, 0x2F, 0x00,                    // end of track
     };
     hydra::MidiFile mid(smf(track));
-    REQUIRE(mid.tracks.size() == 1);
-    CHECK(mid.tracks[0].name == "PART DRUMS");
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].name == "PART DRUMS");
 }
 
 // D78: Hormone's Echo names its drum track "notes" and then "PART DRUMS",
@@ -203,8 +207,8 @@ TEST_CASE("midi: a recognized track_name wins over an earlier unrecognized one")
     using namespace testmidi;
     hydra::MidiFile mid(smf(concat({track_name("notes"), track_name("PART DRUMS"),
                                     note_on(96, 100), end_of_track()})));
-    REQUIRE(mid.tracks.size() == 1);
-    CHECK(mid.tracks[0].name == "PART DRUMS");
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].name == "PART DRUMS");
 }
 
 // Hydra keeps names at any tick (D78 item 3, which also records that YARG
@@ -215,30 +219,30 @@ TEST_CASE("midi: a recognized track_name after tick 0 still wins") {
     hydra::MidiFile mid(smf(concat({track_name("notes"), note_on(96, 100),
                                     after(480, track_name("PART DRUMS")),
                                     end_of_track()})));
-    REQUIRE(mid.tracks.size() == 1);
-    CHECK(mid.tracks[0].name == "PART DRUMS");
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].name == "PART DRUMS");
 }
 
 TEST_CASE("midi: the first of two recognized track_names wins") {
     using namespace testmidi;
     hydra::MidiFile drums_then_events(smf(concat(
         {track_name("PART DRUMS"), track_name("EVENTS"), note_on(96, 100), end_of_track()})));
-    REQUIRE(drums_then_events.tracks.size() == 1);
-    CHECK(drums_then_events.tracks[0].name == "PART DRUMS");
+    REQUIRE(MidiFileTestDoor::tracks(drums_then_events).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(drums_then_events)[0].name == "PART DRUMS");
 
     hydra::MidiFile events_then_bass(smf(concat(
         {track_name("EVENTS"), text_event("[section intro]"),
          after(480, track_name("PART BASS")), end_of_track()})));
-    REQUIRE(events_then_bass.tracks.size() == 1);
-    CHECK(events_then_bass.tracks[0].name == "EVENTS");
+    REQUIRE(MidiFileTestDoor::tracks(events_then_bass).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(events_then_bass)[0].name == "EVENTS");
 }
 
 TEST_CASE("midi: a track with no recognized track_name keeps its first name") {
     using namespace testmidi;
     hydra::MidiFile mid(smf(concat({track_name("notes"), track_name("Drums"),
                                     note_on(96, 100), end_of_track()})));
-    REQUIRE(mid.tracks.size() == 1);
-    CHECK(mid.tracks[0].name == "notes");
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].name == "notes");
 }
 
 // ---- the drum track's name (is_drums_track_name, D252) ----
@@ -248,7 +252,7 @@ TEST_CASE("midi: a track named by either drum name, in any case, is the drum tra
     for (const std::string name : {"PART DRUMS", "PART DRUM", "part drums", "Part Drum"}) {
         hydra::MidiFile mid(smf_drums(concat({track_name(name), note_on(96, 100), end_of_track()})));
         INFO(name);
-        CHECK(mid.drums_track() == &mid.tracks[1]);
+        CHECK(mid.drums_track() == &MidiFileTestDoor::tracks(mid)[1]);
     }
     // No trim and no other spelling: Clone Hero compares the whole lowered name.
     for (const std::string name : {"PART DRUMS ", " PART DRUM", "PART DRUMS2", "DRUMS"}) {
@@ -284,12 +288,12 @@ int drum_velocity(const hydra::MidiFile& mid) {
 
 TEST_CASE("midi: of two drum tracks, the first in file order is the drum track") {
     const hydra::MidiFile drum_first(two_drum_tracks("PART DRUM", "PART DRUMS"));
-    REQUIRE(drum_first.drums_track() == &drum_first.tracks[1]);
+    REQUIRE(drum_first.drums_track() == &MidiFileTestDoor::tracks(drum_first)[1]);
     CHECK(drum_first.drums_track()->name == "PART DRUM");
     CHECK(drum_velocity(drum_first) == 11);
 
     const hydra::MidiFile drums_first(two_drum_tracks("PART DRUMS", "PART DRUM"));
-    REQUIRE(drums_first.drums_track() == &drums_first.tracks[1]);
+    REQUIRE(drums_first.drums_track() == &MidiFileTestDoor::tracks(drums_first)[1]);
     CHECK(drums_first.drums_track()->name == "PART DRUMS");
     CHECK(drum_velocity(drums_first) == 11);
 }
@@ -298,9 +302,9 @@ TEST_CASE("midi: a drum track name wins over an earlier unrecognized one in any 
     using namespace testmidi;
     hydra::MidiFile mid(smf_drums(concat({track_name("notes"), track_name("PART DRUM"),
                                           note_on(96, 100), end_of_track()})));
-    REQUIRE(mid.tracks.size() == 2);
-    CHECK(mid.tracks[1].name == "PART DRUM");
-    CHECK(mid.drums_track() == &mid.tracks[1]);
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 2);
+    CHECK(MidiFileTestDoor::tracks(mid)[1].name == "PART DRUM");
+    CHECK(mid.drums_track() == &MidiFileTestDoor::tracks(mid)[1]);
 }
 
 TEST_CASE("midi: sysex and skipped metas do not lose time") {
@@ -370,10 +374,10 @@ TEST_CASE("midi: each text event is decoded on its own, UTF-8 first, else Window
         concat({track_name("Szam\xE1r"), text_event("Caf\xC3\xA9"), text_event("\x93hi\x94"),
                 end_of_track()});
     const hydra::MidiFile mid(smf(track));
-    REQUIRE(mid.tracks.size() == 1);
-    CHECK(mid.tracks[0].name == "Szam\xC3\xA1r");
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].name == "Szam\xC3\xA1r");
     std::vector<std::string> texts;
-    for (const hydra::Message& m : mid.tracks[0].messages)
+    for (const hydra::Message& m : MidiFileTestDoor::tracks(mid)[0].messages)
         if (m.str_attr == hydra::Message::StrAttr::Text) texts.push_back(m.str);
     CHECK(texts == std::vector<std::string>{"Caf\xC3\xA9", "\xE2\x80\x9Chi\xE2\x80\x9D"});
 }
@@ -389,7 +393,7 @@ TEST_CASE("midi: each string meta gets its type, its own name and attribute") {
     const uint8_t eot[] = {0x00, 0xFF, 0x2F, 0x00};
     track.insert(track.end(), std::begin(eot), std::end(eot));
     hydra::MidiFile mid(smf(track));
-    REQUIRE(mid.tracks.size() == 1);
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 1);
 
     using T = hydra::Message::Type;
     using A = hydra::Message::StrAttr;
@@ -404,7 +408,7 @@ TEST_CASE("midi: each string meta gets its type, its own name and attribute") {
         {T::CueMarker, A::Text},
         {T::DeviceName, A::Name},
     };
-    const auto& msgs = mid.tracks[0].messages;
+    const auto& msgs = MidiFileTestDoor::tracks(mid)[0].messages;
     REQUIRE(msgs.size() == std::size(want));
     for (size_t i = 0; i < msgs.size(); ++i) {
         CHECK(msgs[i].type == want[i].type);
@@ -486,7 +490,7 @@ namespace {
 
 std::vector<std::string> track_names(const hydra::MidiFile& mid) {
     std::vector<std::string> names;
-    for (const auto& t : mid.tracks) names.push_back(t.name);
+    for (const auto& t : MidiFileTestDoor::tracks(mid)) names.push_back(t.name);
     return names;
 }
 
@@ -528,10 +532,10 @@ TEST_CASE("midi: the lean reader keeps only what each track's role reads, at the
 TEST_CASE("midi: the lean reader keeps the notes of the first drum track by either name") {
     const std::vector<uint8_t> file = two_drum_tracks("Part Drum", "PART DRUMS");
     const hydra::MidiFile mid = hydra::MidiFile::lean(file.data(), file.size(), lean_test_filter());
-    REQUIRE(mid.tracks.size() == 3);
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 3);
     CHECK(drum_velocity(mid) == 11);
-    CHECK(mid.tracks[1].messages.size() == 1);
-    CHECK(mid.tracks[2].messages.empty());
+    CHECK(MidiFileTestDoor::tracks(mid)[1].messages.size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[2].messages.empty());
 }
 
 TEST_CASE("midi: the lean reader leaves no spare room in a track's messages") {
@@ -555,11 +559,11 @@ TEST_CASE("midi: the lean reader leaves no spare room in a track's messages") {
         concat(events),
     });
     const hydra::MidiFile mid = hydra::MidiFile::lean(file.data(), file.size(), lean_test_filter());
-    REQUIRE(mid.tracks.size() == 3);
-    CHECK(mid.tracks[0].messages.size() == 1);
-    CHECK(mid.tracks[1].messages.size() == 7);
-    CHECK(mid.tracks[2].messages.size() == 5);
-    for (const hydra::MidiTrack& t : mid.tracks)
+    REQUIRE(MidiFileTestDoor::tracks(mid).size() == 3);
+    CHECK(MidiFileTestDoor::tracks(mid)[0].messages.size() == 1);
+    CHECK(MidiFileTestDoor::tracks(mid)[1].messages.size() == 7);
+    CHECK(MidiFileTestDoor::tracks(mid)[2].messages.size() == 5);
+    for (const hydra::MidiTrack& t : MidiFileTestDoor::tracks(mid))
         CHECK_MESSAGE(t.messages.capacity() == t.messages.size(), t.name);
 }
 
@@ -630,13 +634,13 @@ size_t check_lean_matches_full(const std::vector<uint8_t>& file,
     const hydra::MidiFile lean = hydra::MidiFile::lean(file.data(), file.size(), filter);
     CHECK_MESSAGE(lean.format == full.format, label);
     CHECK_MESSAGE(lean.ticks_per_beat == full.ticks_per_beat, label);
-    CHECK_MESSAGE(lean.tracks.size() == full.tracks.size(), label);
-    if (lean.tracks.size() != full.tracks.size()) return 0;
+    CHECK_MESSAGE(MidiFileTestDoor::tracks(lean).size() == MidiFileTestDoor::tracks(full).size(), label);
+    if (MidiFileTestDoor::tracks(lean).size() != MidiFileTestDoor::tracks(full).size()) return 0;
 
     size_t wanted = 0;
-    for (size_t i = 0; i < full.tracks.size(); ++i) {
-        const hydra::MidiTrack& from = full.tracks[i];
-        const hydra::MidiTrack& got = lean.tracks[i];
+    for (size_t i = 0; i < MidiFileTestDoor::tracks(full).size(); ++i) {
+        const hydra::MidiTrack& from = MidiFileTestDoor::tracks(full)[i];
+        const hydra::MidiTrack& got = MidiFileTestDoor::tracks(lean)[i];
         const std::string where = label + ", track " + std::to_string(i) + " " + from.name;
         CHECK_MESSAGE(got.name == from.name, where);
         CHECK_MESSAGE(got.last_note_tick == from.last_note_tick, where);
@@ -721,7 +725,7 @@ TEST_CASE("midi: the lean read keeps messages that come before the name that giv
         concat({track_name("PART DRUMS"), kept_note, end_of_track()}),
     });
     const hydra::MidiFile full(both_roles);
-    CHECK(full.events_track() == &full.tracks[hydra::MidiFile::kTimingTrack]);
+    CHECK(full.events_track() == &MidiFileTestDoor::tracks(full)[hydra::MidiFile::kTimingTrack]);
     CHECK(check_lean_matches_full(both_roles, lean_test_filter(), "late events name, track 0") ==
           2 + 2 + 1);  // two tempos, two texts, the drum note
 }
@@ -816,8 +820,10 @@ TEST_CASE("midi: a track header cut short by the end of the file ends the chunk 
         std::vector<uint8_t> file = whole;
         file.insert(file.end(), next_tag.end() - 8, next_tag.end() - 8 + extra);
         CAPTURE(extra);
-        CHECK(hydra::MidiFile(file).tracks.size() == 1);
-        CHECK(hydra::MidiFile::lean(file.data(), file.size(), lean_test_filter()).tracks.size() == 1);
+        CHECK(MidiFileTestDoor::tracks(hydra::MidiFile(file)).size() == 1);
+        CHECK(MidiFileTestDoor::tracks(
+                  hydra::MidiFile::lean(file.data(), file.size(), lean_test_filter()))
+                  .size() == 1);
     }
 }
 
@@ -853,7 +859,7 @@ TEST_CASE("midi: with drum tracks on track 0 and track 1, track 1 is read") {
         concat({track_name("PART DRUMS"), after(480, note_on(96, 22)), end_of_track()}),
     });
     for (const hydra::MidiFile& read : both_reads(file)) {
-        CHECK(read.drums_track() == &read.tracks[1]);
+        CHECK(read.drums_track() == &MidiFileTestDoor::tracks(read)[1]);
         CHECK(drum_velocity(read) == 22);
     }
     // Track 0's kick is at tick 0 and track 1's at tick 480, so the chord's
@@ -876,8 +882,8 @@ TEST_CASE("midi: the events track is named events in any case, and track 0 can b
             drums,
         });
         for (const hydra::MidiFile& read : both_reads(file)) {
-            CHECK(read.tracks[0].name == name);
-            CHECK(read.events_track() == &read.tracks[0]);
+            CHECK(MidiFileTestDoor::tracks(read)[0].name == name);
+            CHECK(read.events_track() == &MidiFileTestDoor::tracks(read)[0]);
         }
         const hydra::Song song = hydra::load_songbytes_mid(file, hydra::ChartReading{});
         CHECK(song.practice_sections.size() == 1);
@@ -904,9 +910,9 @@ TEST_CASE("midi: of two events tracks, only the first one's sections count") {
         concat({track_name("EVENTS"), after(960, text_event("[section Second]")), end_of_track()}),
     });
     const std::vector<hydra::MidiFile> reads = both_reads(file);
-    for (const hydra::MidiFile& read : reads) CHECK(read.events_track() == &read.tracks[1]);
+    for (const hydra::MidiFile& read : reads) CHECK(read.events_track() == &MidiFileTestDoor::tracks(read)[1]);
     // The lean read keeps no text from the second one.
-    CHECK(reads[1].tracks[3].messages.empty());
+    CHECK(MidiFileTestDoor::tracks(reads[1])[3].messages.empty());
     const hydra::Song song = hydra::load_songbytes_mid(file, hydra::ChartReading{});
     REQUIRE(song.practice_sections.size() == 1);
     CHECK(song.practice_sections[0].name == "First");
@@ -1036,8 +1042,8 @@ TEST_CASE("midi: a bass sustain past the last drum note is the last note end; BE
                 end_of_track()}),
     });
     for (const hydra::MidiFile& read : both_reads(file)) {
-        CHECK(read.tracks[1].last_note_tick == std::optional<int64_t>(480));
-        CHECK(read.tracks[3].last_low_note_tick == std::optional<int64_t>(5010));
+        CHECK(MidiFileTestDoor::tracks(read)[1].last_note_tick == std::optional<int64_t>(480));
+        CHECK(MidiFileTestDoor::tracks(read)[3].last_low_note_tick == std::optional<int64_t>(5010));
         CHECK(read.last_note_end_tick() == std::optional<int64_t>(2000));
     }
     CHECK(hydra::load_songbytes_mid(file, hydra::ChartReading{}).last_note_end_tick ==
