@@ -149,7 +149,7 @@ TEST_CASE("a saved record reads back whole across the corpus and config matrix")
     // failure path (app::prepare_failed_chart), and what that path stores is
     // read back too. A refusal the store does not remember reads back as
     // never analyzed.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const std::vector<std::string>& paths = corpus::chart_paths();
     // The corpus is this test's input; with no chart there is nothing to read.
     REQUIRE_FALSE(paths.empty());
@@ -221,7 +221,7 @@ TEST_CASE("RecordStore maintenance: a lookup, the Ready list and the record coun
     const OldLibrary old("maintenance");
     const Profile at4 = OldLibrary::profile();
     const HydraRecord& record = old_library_analysis();
-    RecordStore store(old.path);
+    RecordStore store = RecordStoreTestDoor::open(old.path);
     const int64_t old_records = RecordStoreTestDoor::record_count(store);
     REQUIRE(old_records > 0);
     for (const std::string& id : OldLibrary::song_ids()) {
@@ -256,7 +256,7 @@ const HydraRecord& at_cap_ms10(int cap) { return analysis_at(cap, 10.0); }
 }  // namespace
 
 TEST_CASE("records at different caps coexist; each lookup sees only its own cap") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     save_record(store, "h", profile_at(4), analysis_at(4));
     save_record(store, "h", profile_at(8), analysis_at(8));
     CHECK(RecordStoreTestDoor::record_count(store) == 2);
@@ -293,7 +293,7 @@ TEST_CASE("settled_song_ids and a lookup agree on which record is a chart's answ
     // several caps. At every cap, whatever lookup picks is what
     // settled_song_ids must answer, and when that pick is not readable the
     // chart must not be listed Ready.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const std::vector<const char*> charts = {"two_caps", "over_stale", "all_stale"};
 
     // Two current records at two caps.
@@ -360,7 +360,7 @@ TEST_CASE("the rules_fp column holds the bytes a lookup under the same rules rea
     const HydraRecord& rec = analysis_at(4);
     REQUIRE(rec.rules_fingerprint == core::default_stamp().fixed);
     {
-        RecordStore store(db);
+        RecordStore store = RecordStoreTestDoor::open(db);
         save_record(store, "h", profile_at(4), rec);
     }
     const std::vector<uint8_t> want = ready_rules_fp(core::default_stamp());
@@ -369,7 +369,7 @@ TEST_CASE("the rules_fp column holds the bytes a lookup under the same rules rea
                                  hex_lower(want.data(), want.size()) + "'") == 1);
     {
         // A store opened on the file, under the same rules, reads it back.
-        RecordStore reopened(db);
+        RecordStore reopened = RecordStoreTestDoor::open(db);
         CHECK(reopened.lookup_one("h", profile_at(4)).status == RecordStatus::Ready);
     }
     std::error_code ec;
@@ -414,7 +414,7 @@ TEST_CASE("Profile compares on every part of the identity") {
 // lookup gets its own answer.
 
 TEST_CASE("the same chart at the same cap keeps one result per lens") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
 
     // The two analyses differ in the one field that says which search ran:
     // lens A's ms limit is 10, lens B's is off.
@@ -450,7 +450,7 @@ TEST_CASE("a current-version save purges the chart's old-version records at ever
     // The real v2.12.1 library: its records are another build's, at 4 bars.
     const OldLibrary old("purge_old_versions");
     const std::vector<std::string> ids = OldLibrary::song_ids();
-    RecordStore store(old.path);
+    RecordStore store = RecordStoreTestDoor::open(old.path);
     const int64_t before = RecordStoreTestDoor::record_count(store);
     for (const std::string& id : ids) {
         INFO(id);
@@ -491,7 +491,7 @@ const HydraRecord& legacy_at_cap(int cap) { return analysis_at(cap, std::nullopt
 }  // namespace
 
 TEST_CASE("1.0 and 1.1 results for one chart sit side by side") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const Profile ch11 = profile_at(4);
     const Profile ch10 = profile_at(4, kLegacy);
 
@@ -530,7 +530,7 @@ TEST_CASE("lookups on one thread and saves on another share one store without er
     // proof.
     // The writer saves two corpus charts' real analyses in turn under one
     // chart id, so a lookup that read half of one save would match neither.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const Profile at4 = profile_at(4);
     const HydraRecord& first = analysis_at(4);
     const HydraRecord second = second_chart_at(4);
@@ -571,7 +571,7 @@ TEST_CASE("a save holds the store lock from its first sqlite step to after its c
     // thread tries the store lock. It must fail every time: the saving thread
     // holds it. A save that let the lock go before any step, its COMMIT
     // included, turns a step's probe false.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const Profile at4 = profile_at(4);
     const HydraRecord& analysis = analysis_at(4);
     // The record has paths, so the save runs its path steps too.
@@ -608,7 +608,7 @@ TEST_CASE("a save holds the store lock from its first sqlite step to after its c
 // one made under other rules, a record under another chart mode, and a
 // repeated library id.
 TEST_CASE("settled_song_ids names exactly the charts a library page reads as Ready or Can't analyze") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const Profile at8 = profile_at(8);
     const std::vector<std::string> charts = {"ready", "failed", "build", "rules",
                                              "both",  "mixed",  "other_mode", "none"};
@@ -651,7 +651,7 @@ TEST_CASE("settled_song_ids names exactly the charts a library page reads as Rea
 }
 
 TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     save_record(store, "ready", profile_at(4), analysis_at(4));
     // Analyzed under other rules, so Stale in this store.
     save_record(store, "stale", profile_at(4), other_rules_at(4));
@@ -689,7 +689,7 @@ TEST_CASE("lookup answers a page the same as lookup_one chart by chart") {
 // ---- library summaries (interface redesign, Task 7) ------------------------
 
 TEST_CASE("a saved record stores its best path's star count") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const Profile at4 = profile_at(4);
     save_record(store, "ready", at4, at_cap(4));
     save_old_build(store, "stale", at4, at_cap(4));
@@ -721,7 +721,7 @@ TEST_CASE("store: the saved hardest figure is the engine's, sign included") {
     // path's figure must be engine_hardest_ms of the path it was made from,
     // compared exactly, so a figure below zero (a timing with room to spare,
     // which shown_timing hides) must come back with its sign.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const app::AnalysisSettings settings = store_fixture_settings();
     const Profile at4 = profile_at(4);
     size_t compared = 0;
@@ -765,7 +765,7 @@ TEST_CASE("lookup answers a whole library in chunks") {
     sqlite3_close(probe);
     REQUIRE(bind_limit > 0);
 
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     save_record(store, "ready", profile_at(4), at_cap(4));
     const RecordRow saved = prepare_record("ready", profile_at(4), at_cap(4)).record;
 
@@ -798,7 +798,7 @@ TEST_CASE("PathSummary equality covers every field, stars included") {
     // Finding 121: one compare for every field, unset against set counting
     // as a change. The summary is a real one: the fixture's record saved and
     // read back, the way the library reads it.
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     save_record(store, "ready", profile_at(4), at_cap(4));
     const RecordLookup got = store.lookup_one("ready", profile_at(4));
     REQUIRE(got.status == RecordStatus::Ready);

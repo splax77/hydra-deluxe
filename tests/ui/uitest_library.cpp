@@ -2041,7 +2041,7 @@ std::string write_v220_library(Harness& h, const std::string& songs) {
     // these rows' word for them.
     for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig.clear();
     {
-        hydra::store::RecordStore seed(path);
+        hydra::store::RecordStore seed = hydra::store::RecordStoreTestDoor::open(path);
         hydra::store::RecordStoreTestDoor::rebuild_chart_library(seed, charts);
     }
     const std::string first = "'" + charts[0].md5 + "'";
