@@ -58,8 +58,13 @@ using testdm::make_score;
 namespace {
 
 // A song id no chart in any test store has: a score on a song the library
-// never listed.
-const std::string kUnlistedHash = "00ff00ff00ff00ff00ff00ff00ff00ff";
+// never listed. It is a leaderboard's identifier, so it is made the way the
+// leaderboard's reply makes one (app::normalize_chart_hash).
+const store::ChartHash kUnlistedHash = app::normalize_chart_hash("00ff00ff00ff00ff00ff00ff00ff00ff");
+
+// kHash's chart as the shared fixture stores it (testdm::fill_store): a chart
+// file's hash, made as the scan makes one, a digest.
+const store::ChartHash kHashId = store::ChartHash::from_digest_hex(kHash);
 
 // A corpus chart folder whose song.ini names carry Clone Hero rich-text tags,
 // as a real charter writes them: its artist and its charter are tagged.
@@ -155,7 +160,7 @@ std::string join_refusal(store::RecordStore& store, const store::Profile& profil
 }
 
 // The names `store`'s library lists chart `song_id` under (its naming copy).
-store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::string& song_id) {
+store::ChartLibraryEntry listed_names(store::RecordStore& store, const store::ChartHash& song_id) {
     const store::ChartIndex library = store.chart_index();
     const store::ChartLibraryEntry* named = library.naming(song_id);
     REQUIRE(named != nullptr);
@@ -164,7 +169,7 @@ store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::stri
 
 // A score on `song_id` whose leaderboard entry is an "unknown song" one, with
 // no usable metadata, so the row takes the library's names.
-net::DmScore unknown_song_score(const std::string& song_id) {
+net::DmScore unknown_song_score(const store::ChartHash& song_id) {
     net::DmScore s = make_score(song_id, 0);
     s.known = false;
     return s;
@@ -222,7 +227,7 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     // Each joined row's Timing required is the figure the store saved for the
     // record's rank-1 path, shown as the path report shows it (shown_timing),
     // and its cell is the path report's ms text for that figure.
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     REQUIRE_FALSE(found.record.paths.empty());
     const std::optional<double> rank1_ms = shown_timing(found.record.paths.front().hardest_ms);
@@ -239,7 +244,7 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     CHECK(dm_cell("timing", rows[3]) == app::report::kDash);
 
     // The leaderboard's own name wins over the library's when it has one.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(scores[0].song_name) != display_title(listed.title));
     CHECK(rows[0].song == display_title(scores[0].song_name));
 }
@@ -253,7 +258,7 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     const int off_speed = net::kBaseSpeedPercent + 50;
     REQUIRE_FALSE(net::is_base_speed(off_speed));
     const net::DmScore fast = make_score(kHash, optimal - 10, off_speed);
-    const net::DmScore unknown_meta = unknown_song_score(kHash);
+    const net::DmScore unknown_meta = unknown_song_score(kHashId);
 
     std::vector<DmReportRow> rows =
         dmr::collect_dm_rows(store, {fast, unknown_meta}, testdm::profile());
@@ -262,11 +267,11 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     // An off-speed score keeps Hydra's numbers, its Timing required with
     // them: the store's own summary figure, as shown_timing shows it.
     CHECK(rows[0].optimal == optimal);
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     CHECK(rows[0].timing_required == shown_timing(found.record.summary().hardest_ms));
     // An "unknown song" entry takes the library's name for its chart.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(listed.title) != display_title(unknown_meta.song_name));
     CHECK(rows[1].song == display_title(listed.title));
 }
@@ -314,8 +319,8 @@ TEST_CASE("dmbot JSON parsers handle canned payloads") {
     // Both arrays' entries, each one row.
     const size_t entries = scores_json["scores"].size() + scores_json["unknown_scores"].size();
     REQUIRE(scores.size() == entries);
-    CHECK(scores[0].identifier == to_lower_ascii(known_json["identifier"].get<std::string>()));
-    CHECK(scores[0].identifier != known_json["identifier"].get<std::string>());
+    CHECK(scores[0].identifier.text() == to_lower_ascii(known_json["identifier"].get<std::string>()));
+    CHECK(scores[0].identifier.text() != known_json["identifier"].get<std::string>());
     CHECK(scores[0].charter == known_json["charter_refs"][0].get<std::string>() + ", " +
                                    known_json["charter_refs"][1].get<std::string>());
     CHECK(scores[0].score == known_json["score"].get<int64_t>());
@@ -708,7 +713,7 @@ TEST_CASE("dm comparison: Timing required reads the path report's rank-1 Hardest
         app::report::collect_rows(store, options).rows;
     const auto best = std::find_if(path_rows.begin(), path_rows.end(),
                                    [](const app::report::ReportRow& r) {
-                                       return r.hyhash == kHash && r.rank == 1;
+                                       return r.hyhash == kHashId && r.rank == 1;
                                    });
     REQUIRE(best != path_rows.end());
 
@@ -789,10 +794,10 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
     constexpr const char* kEmpty = "abcdef00112233445566778899aabbcc";
     testdm::save_no_paths(store, kEmpty);
     store::ChartLibraryEntry analyzed;
-    analyzed.md5 = kHash;
+    analyzed.md5 = kHashId;
     analyzed.title = "Stored Title";
     store::ChartLibraryEntry empty;
-    empty.md5 = kEmpty;
+    empty.md5 = store::ChartHash::from_digest_hex(kEmpty);
     empty.title = "Empty Title";
     store.rebuild_chart_library({analyzed, empty});
 
