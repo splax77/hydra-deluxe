@@ -1190,12 +1190,16 @@ constexpr int highest_pad_pitch() {
 static_assert(highest_pad_pitch() < kSoloMarkerPitch,
               "a pad pitch at or above the solo marker would change the note-off gate");
 
-}  // namespace
-
+// True for a .mid drum-track pitch the marker table holds: a marker shared by
+// every difficulty rather than a note.
 bool is_midi_marker_pitch(int pitch) {
     return std::find(std::begin(kMarkerPitches), std::end(kMarkerPitches), pitch) !=
            std::end(kMarkerPitches);
 }
+
+}  // namespace
+
+bool MidiMarkerPitches::holds(int pitch) { return is_midi_marker_pitch(pitch); }
 
 namespace {
 

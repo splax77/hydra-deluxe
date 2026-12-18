@@ -206,7 +206,7 @@ std::vector<PreviewAudioStem> srb_audio_from(const std::vector<uint8_t>& buf,
                                              const KeepGoing& keep_going) {
     auto stop = [&] { return keep_going && !keep_going(); };
     std::vector<PreviewAudioStem> stems;
-    if (buf.size() <= kSrbHeaderSize) return stems;
+    if (!srb_longer_than_header(buf.size())) return stems;
 
     // Walk the DEFLATE stream chain past metadata (1) and notes (2).  Any
     // trailing stream the decoder would open (looks_like_audio) is kept; this

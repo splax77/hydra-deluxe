@@ -33,6 +33,7 @@
 #include "core/winstr.h"  // read_file_bytes
 #include "chart_text.h"
 #include "corpus_util.h"
+#include "doors/midi_marker_pitches_door.h"
 #include "midi_util.h"
 #include "multidiff_chart.h"
 #include "parse/chart_files.h"
@@ -769,7 +770,7 @@ TEST_CASE("drum lanes: each corpus lane is a lane line or marker of its own file
             int64_t tick = 0;
             for (const Message& m : track->messages) {
                 tick += m.time;
-                if (!is_midi_marker_pitch(m.note)) continue;
+                if (!MidiMarkerPitchesTestDoor::holds(m.note)) continue;
                 if (m.is_note_on()) {
                     open.emplace(m.note, tick);
                 } else if (m.type == Message::Type::NoteOn || m.type == Message::Type::NoteOff) {
@@ -1300,11 +1301,11 @@ TEST_CASE("mid: the marker pitch table is the one list the parser reads") {
     // (song.cpp's static_asserts beside the table), so from there up a pitch
     // changes the song exactly when the table holds it.
     int lowest = 0;
-    while (lowest <= 127 && !is_midi_marker_pitch(lowest)) ++lowest;
+    while (lowest <= 127 && !MidiMarkerPitchesTestDoor::holds(lowest)) ++lowest;
     REQUIRE(lowest <= 127);
     for (int pitch = lowest; pitch <= 127; ++pitch) {
         const bool read = digest::song_digest(chart(pitch)) != plain;
-        CHECK_MESSAGE(read == is_midi_marker_pitch(pitch), "pitch " << pitch);
+        CHECK_MESSAGE(read == MidiMarkerPitchesTestDoor::holds(pitch), "pitch " << pitch);
     }
 }
 
