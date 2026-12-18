@@ -25,7 +25,6 @@
 #include "core/squeeze_rating.h"  // rate_activation
 #include "imgui_internal.h"
 #include "parse/song.h"    // load_songpath
-#include "search/graph.h"  // fill_rule_for
 #include "ui/activation_row_layout.h"
 #include "ui/app_state.h"
 #include "ui/badge_pill.h"
@@ -1453,7 +1452,7 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     if (!app.selected) return;
     const hydra::Song song =
         hydra::load_songpath(app.selected->notespath, app.settings.reading(), app.settings.rules,
-                             hydra::fill_rule_for(app.settings.legacy_fills));
+                             app.settings.fill_rule);
     const hydra::store::SongLength owner =
         hydra::app::analysis_song_length(app.selected->timing, app.selected->notespath, song);
     IM_CHECK_NO_RET(owner.ms.has_value());
