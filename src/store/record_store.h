@@ -173,6 +173,9 @@ struct Lens {
     int song_speed_percent() const { return speed_percent; }
     int safe_paths_on() const { return safe_paths; }
 
+    // Tests set one field through this door (tests/doors/store_profile_door.h).
+    friend struct LensTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
@@ -214,6 +217,9 @@ struct Profile {
     const Lens& lens_part() const { return lens; }
 
     friend Profile app::join_profile(const app::Settings& settings, app::GameMode mode);
+    // Tests build a profile from literal parts through this door
+    // (tests/doors/store_profile_door.h).
+    friend struct ProfileTestDoor;
 
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Profile& other) const {
