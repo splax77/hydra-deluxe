@@ -175,7 +175,7 @@ struct PendingChart {
     std::string notes_path;  // the hashed file: notes.mid/.chart, .sng, or .srb
     std::string ini_path;    // empty for archives
     std::string rootfolder;
-    std::string sig;
+    store::ChartFingerprint sig;
     uint64_t size = 0;  // the hashed file's listed size: the read stage starts big files first
 };
 
@@ -183,16 +183,16 @@ struct PendingChart {
 // again. It only says the file is unchanged. Whether the rows read from it
 // still hold what this build's hash and name readers would read is the
 // stored kChartMetaStamp's answer (store/stored_versions.h), not this one's.
-std::string sig_of(const DirEntry& notes, const DirEntry* ini) {
+store::ChartFingerprint sig_of(const DirEntry& notes, const DirEntry* ini) {
     std::string sig = std::to_string(notes.size) + ":" + std::to_string(notes.mtime);
     if (ini) sig += ":" + std::to_string(ini->size) + ":" + std::to_string(ini->mtime);
-    return sig;
+    return store::ChartFingerprint::from_text(std::move(sig));
 }
 
 // The rescan cache's one "unchanged" test: a fingerprint was stored that can
 // show anything (store::sig_can_show_unchanged) and the files on disk still
 // give the same one. The scan's cache lookup and chart_changed_since both ask it.
-bool sig_unchanged(const std::string& stored, const std::string& now) {
+bool sig_unchanged(const store::ChartFingerprint& stored, const store::ChartFingerprint& now) {
     return store::sig_can_show_unchanged(stored) && stored == now;
 }
 
@@ -223,7 +223,7 @@ ChartKind chart_kind_of(const std::string& name) {
 // names and timing its metadata holds (a folder chart's come from its
 // song.ini, which the caller reads).
 struct SongIdRead {
-    std::string md5;
+    store::ChartHash md5;
     ChartMeta meta;
 };
 
@@ -234,7 +234,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
     SongIdRead out;
     switch (kind) {
         case ChartKind::Folder:
-            out.md5 = stream_md5(md5, path);
+            out.md5 = store::ChartHash::from_digest_hex(stream_md5(md5, path));
             break;
         case ChartKind::Sng: {
             const ByteSource src = file_byte_source(path);
@@ -242,7 +242,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
             const SngNotes notes = sng_read_notes(src, head);
             Md5Hash hash(md5);
             hash.feed(notes.bytes.data(), notes.bytes.size());
-            out.md5 = hash.hex();
+            out.md5 = store::ChartHash::from_digest_hex(hash.hex());
             out.meta = parse_sng_metadata(head);
             break;
         }
@@ -251,7 +251,7 @@ SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::strin
             if (!read.fields.checksum)
                 throw KindedError(ErrorKind::ChartUnreadable,
                                   "SRB metadata ends before its checksum: " + path);
-            out.md5 = hex_lower(read.fields.checksum->data(), 16);
+            out.md5 = store::ChartHash::from_digest_hex(hex_lower(read.fields.checksum->data(), 16));
             out.meta = srb_chart_meta(read);
             break;
         }
@@ -284,7 +284,7 @@ std::optional<PendingChart> pending_chart_of(const std::string& dir, const DirEn
 
 // The scan's own reader (song_id_read), so the result here always matches the
 // hyhash already stored in the results/charts rows for that chart.
-std::string hash_chart_file(const std::string& path) {
+store::ChartHash hash_chart_file(const std::string& path) {
     try {
         Md5Provider md5;
         return song_id_read(md5, chart_kind_of(path), path).md5;
@@ -293,7 +293,7 @@ std::string hash_chart_file(const std::string& path) {
     }
 }
 
-std::string chart_files_sig(const std::string& notespath) {
+store::ChartFingerprint chart_files_sig(const std::string& notespath) {
     // The same listing the scan's walk reads, so the fingerprint comes from
     // the same find data the stored one was made from.
     const std::string dir = parent_folder(notespath);
@@ -301,12 +301,13 @@ std::string chart_files_sig(const std::string& notespath) {
     for (const DirEntry& e : entries)
         if (!e.is_dir && join_folder(dir, e.name) == notespath) {
             const std::optional<PendingChart> now = pending_chart_of(dir, e, entries);
-            return now ? now->sig : std::string();
+            return now ? now->sig : store::ChartFingerprint();
         }
     return {};
 }
 
-std::string chart_files_sig_at(const std::string& notespath, const std::string& ini_path) {
+store::ChartFingerprint chart_files_sig_at(const std::string& notespath,
+                                           const std::string& ini_path) {
     // Each file's own entry, the same find data a listing gives it, handed to
     // the one fingerprint rule. A folder found at either path is no file.
     const std::optional<DirEntry> notes = file_entry(notespath);
@@ -329,14 +330,16 @@ std::optional<ChartDrumKeys> batch_known_keys(const ScanItem& item, BatchItems f
 }
 
 std::optional<ChartNow> chart_changed_since(const std::string& notespath,
-                                            const std::string& stored_sig) {
+                                            const store::ChartFingerprint& stored_sig) {
     // One listing, and the sig before the hash, as the scan reads them.
-    const std::string now = chart_files_sig(notespath);
+    const store::ChartFingerprint now = chart_files_sig(notespath);
     if (sig_unchanged(stored_sig, now)) return std::nullopt;
     return ChartNow{hash_chart_file(notespath), now};
 }
 
-std::string normalize_chart_hash(std::string_view hash) { return to_lower_ascii(hash); }
+store::ChartHash normalize_chart_hash(std::string_view hash) {
+    return store::ChartHash(to_lower_ascii(hash));
+}
 
 std::optional<std::string> save_scan_as_library(store::RecordStore& store,
                                                 const std::vector<ScanItem>& items) {
@@ -771,7 +774,7 @@ SettledCharts charts_with_result(store::StoreReads& store, const BatchRun& run, 
     return store.settled_song_ids(run.profile);
 }
 
-std::optional<store::PreparedRecord> prepare_failed_chart(std::string song_id,
+std::optional<store::PreparedRecord> prepare_failed_chart(store::ChartHash song_id,
                                                           const store::Profile& profile,
                                                           const std::exception& e) {
     // The thrower names the kind (KindedError), as plain_error reads it.
@@ -787,7 +790,7 @@ BatchPlan plan_batch(const std::vector<ScanItem>& items, const SettledCharts& al
     // answer; whichever copy runs, the store names the chart from the copy
     // the scan listed first (D63).
     const store::ChartIndex index = store::ChartIndex::from_rows(items);
-    for (const std::string& id : index.song_ids()) {
+    for (const store::ChartHash& id : index.song_ids()) {
         if (const auto settled = already.find(id); settled != already.end()) {
             plan.skipped += index.copies(id);
             if (settled->second == store::RecordStatus::CantAnalyze)

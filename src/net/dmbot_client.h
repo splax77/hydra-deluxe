@@ -23,6 +23,7 @@
 
 #include "core/model.h"  // kNormalSpeedPercent
 #include "net/http.h"    // the transport and its set_fetcher seam
+#include "store/chart_hash.h"  // DmScore::identifier
 
 namespace hydra::net {
 
@@ -51,7 +52,7 @@ struct DmUser {
 // `identifier` is Clone Hero's song id — the exact join key against Hydra's
 // hyhash (song_id_read in app/analysis.cpp is its rule).
 struct DmScore {
-    std::string identifier;     // 32 hex digits (lowercased by fetch)
+    store::ChartHash identifier;  // 32 hex digits (lowered by fetch, app::normalize_chart_hash)
     std::string song_name;
     std::string artist;
     std::string charter;        // charter_refs joined with ", "

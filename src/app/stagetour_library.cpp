@@ -118,7 +118,7 @@ std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vect
         if (hidden(chart, s.id)) continue;
 
         store::ChartLibraryEntry e;
-        e.md5 = s.id;
+        e.md5 = store::ChartHash::from_stage_tour_id(s.id);
         e.title = text_field(song, "Name", s.id);
         e.artist = text_field(song, "Artist", s.id);
         e.album = text_field(song, "Album", s.id);

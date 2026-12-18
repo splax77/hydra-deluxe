@@ -54,7 +54,7 @@ struct DmReportRow {
     std::string song;
     std::string artist;
     std::string charter;
-    std::string identifier;             // Clone Hero's song id (the join key)
+    store::ChartHash identifier;        // Clone Hero's song id (the join key)
     int64_t actual = 0;                 // score the player posted
     std::optional<int64_t> optimal;     // Hydra best-path score; unset with no scored best path
     std::optional<int64_t> delta;       // optimal - actual (points left)
