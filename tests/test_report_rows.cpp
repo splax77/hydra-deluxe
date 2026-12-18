@@ -49,13 +49,13 @@ using report_samples::every_row;
 
 // The settings the report fixtures file their results under: depth 10 by
 // score, the ms limit off, at SP cap `cap`.
-Settings fixture_settings(int cap, bool legacy_fills = false) {
+Settings fixture_settings(int cap, FillDeadlineRule fill_rule = FillDeadlineRule::Ch11) {
     Settings s;
     s.sp_cap = cap;
     s.depth_mode = 0;
     s.depth_value = 10;
     s.mslimit_enabled = false;
-    s.legacy_fills = legacy_fills;
+    s.fill_rule = fill_rule;
     return s;
 }
 
@@ -72,15 +72,15 @@ AnalysisResult fixture_analyzer(const std::string& path, const AnalysisSettings&
     if (path != kTiedFile) return analyze_chart_file(path, settings, on_progress);
     HydraRecord record = test::tied_variant_record();
     record.sp_cap = settings.sp_cap;
-    record.legacy_fills = settings.legacy_fills;
+    record.fill_rule = settings.fill_rule;
     record.safe_paths = settings.safe_paths;
     return AnalysisResult{std::move(record), test::beat_song({}, {}, 13440)};
 }
 
-// A report over the records filed under fixture_settings(cap, legacy_fills).
-report::ReportOptions fixture_options(int cap, bool legacy_fills = false) {
+// A report over the records filed under fixture_settings(cap, fill_rule).
+report::ReportOptions fixture_options(int cap, FillDeadlineRule fill_rule = FillDeadlineRule::Ch11) {
     report::ReportOptions options;
-    options.run = fixture_settings(cap, legacy_fills).batch_run();
+    options.run = fixture_settings(cap, fill_rule).batch_run();
     return options;
 }
 
@@ -840,15 +840,15 @@ TEST_CASE("report lists only the wanted cap and names it") {
     const store::ChartLibraryEntry entry = corpus::scanned_entry(charts[0].chart, "Title 0");
     store.rebuild_chart_library({entry});
     testdm::save(store, entry.md5, fixture_settings(4), charts[0].result.record);
-    // The same chart analyzed again under fixture_settings(cap, legacy_fills).
-    const auto save_at = [&store, &entry](int cap, bool legacy_fills) {
-        const Settings settings = fixture_settings(cap, legacy_fills);
+    // The same chart analyzed again under fixture_settings(cap, fill_rule).
+    const auto save_at = [&store, &entry](int cap, FillDeadlineRule fill_rule) {
+        const Settings settings = fixture_settings(cap, fill_rule);
         const AnalysisResult result =
             analyze_chart_file(entry.notespath, settings.batch_run().settings);
         CHECK_FALSE(result.record.paths.empty());
         testdm::save(store, entry.md5, settings, result.record);
     };
-    save_at(8, false);
+    save_at(8, FillDeadlineRule::Ch11);
     REQUIRE(store.lookup_one(entry.md5, fixture_settings(8).profile()).status ==
             store::RecordStatus::Ready);
 
@@ -869,14 +869,14 @@ TEST_CASE("report lists only the wanted cap and names it") {
     // the one-bar and the thousand-bar ends.
     for (const int cap : {1, 1000}) {
         INFO("cap " << cap);
-        save_at(cap, false);
+        save_at(cap, FillDeadlineRule::Ch11);
         CHECK(hydra::ends_with(report::generate_report(store, fixture_options(cap)).subtitle,
                                "SP cap " + bars_text(cap)));
     }
 
     // A 1.0 report names its rule by the fill rule's one long name.
-    save_at(4, true);
-    CHECK(hydra::ends_with(report::generate_report(store, fixture_options(4, /*legacy_fills=*/true))
+    save_at(4, FillDeadlineRule::Ch10);
+    CHECK(hydra::ends_with(report::generate_report(store, fixture_options(4, FillDeadlineRule::Ch10))
                                .subtitle,
                            "SP cap " + bars_text(4) + " — " +
                                fill_rule_name(FillDeadlineRule::Ch10, FillRuleNameStyle::Long) +
@@ -888,7 +888,7 @@ TEST_CASE("report lists only the wanted cap and names it") {
 // fills, and lists nothing under the 1.1 rule.
 TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
     store::RecordStore store(":memory:");
-    const Settings legacy = fixture_settings(4, /*legacy_fills=*/true);
+    const Settings legacy = fixture_settings(4, FillDeadlineRule::Ch10);
     std::vector<corpus::ChartWithPaths> charts =
         corpus::charts_with_paths(legacy.batch_run().settings, 1);
     REQUIRE(charts.size() == 1);
@@ -897,7 +897,7 @@ TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
     testdm::save(store, entry.md5, legacy, charts[0].result.record);
 
     const report::GeneratedReport ch10 =
-        report::generate_report(store, fixture_options(4, /*legacy_fills=*/true));
+        report::generate_report(store, fixture_options(4, FillDeadlineRule::Ch10));
     CHECK(ch10.songs == 1);
     REQUIRE_FALSE(ch10.paths.empty());
     for (const report::ReportRow& r : ch10.paths) CHECK(r.hyhash == entry.md5);
@@ -1284,7 +1284,8 @@ TEST_CASE("settings_change_touches: the path report reads the SP cap and the len
     CHECK(app::report::settings_change_touches(before, ms_limit));
 
     app::Settings fills = before;
-    fills.legacy_fills = !before.legacy_fills;
+    fills.fill_rule =
+        before.fill_rule == FillDeadlineRule::Ch10 ? FillDeadlineRule::Ch11 : FillDeadlineRule::Ch10;
     REQUIRE(fills.lens() != before.lens());
     CHECK(app::report::settings_change_touches(before, fills));
 
