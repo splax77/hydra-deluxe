@@ -61,12 +61,21 @@ std::shared_ptr<DmWindow> new_dm_window();
 // exes).
 using Settings = app::Settings;
 
+class AppState;
+struct HeldRow;
+namespace detail {
+void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& draw);
+}
+
 // A song-panel row that keeps its place while the open song is re-analyzed
 // (AppState::view_holds_space): the height it had when it was last drawn with
 // content. The row draws that much empty space instead of nothing, so the
 // rows under it don't jump up and back. detail::draw_held_row
-// (ui/details_parts.h) draws every held row.
+// (ui/details_parts.h) draws every held row, and is the only code that
+// reaches the height.
 struct HeldRow {
+private:
+    friend void detail::draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& draw);
     std::optional<float> height;
     // For a frame the row has nothing to draw: the height to keep, or none.
     // When it isn't holding, the row forgets its height, so a stale one never
@@ -75,6 +84,39 @@ struct HeldRow {
         if (!hold) height.reset();
         return height;
     }
+};
+
+// The one cached "does this file exist" answer (D54): the song panel's chart
+// file, for its "Song file not found" line. A look can stall a frame on a
+// sleeping or network drive, so the answer is kept for kSeconds and looked
+// at again only then. The answer and the time it was taken are reached only
+// through check, next_due and forget.
+class FileCheckCache {
+public:
+    // How long the UI trusts a kept answer.
+    static constexpr double kSeconds = 2.0;
+    // Calls `look` and keeps its answer when nothing is kept or the kept one
+    // is kSeconds old; otherwise returns the kept answer.
+    template <class Look>
+    bool check(double now, Look look) {
+        if (checked_at_ < 0.0 || now - checked_at_ >= kSeconds) {
+            answer_ = look();
+            checked_at_ = now;
+        }
+        return answer_;
+    }
+    // When the kept answer goes stale, so a frame can be asked for then.
+    double next_due() const { return checked_at_ + kSeconds; }
+    // Drops the kept answer: the next check looks at once.
+    void forget() { checked_at_ = -1.0; }
+
+private:
+    // Part U1z removes this friend, with DetailsViewState's old names below.
+    friend struct DetailsViewState;
+    friend struct FileCheckCacheTestDoor;
+    // -1 = nothing kept: look now.
+    double checked_at_ = -1.0;
+    bool answer_ = true;
 };
 
 // Per-frame UI state of the song panel. Owned here, not as statics in the draw
@@ -99,10 +141,12 @@ struct DetailsViewState {
     const Path* overlay_key_path = nullptr;
     int overlay_key_generation = -1;
     // The chart file's presence (the "Song file not found" line), as of the
-    // last look (AppState::cached_file_check), not every frame: on a sleeping
-    // or network drive one look can stall a frame. -1 = look now.
-    bool file_ok = true;
-    double file_checked_at = -1.0;
+    // last look (AppState::selected_file_ok).
+    FileCheckCache file_check;
+    // The old names of file_check's answer and the time it was taken, kept
+    // only so the tests still compile. Part U1z removes them.
+    bool& file_ok = file_check.answer_;
+    double& file_checked_at = file_check.checked_at_;
     // The headline (render_headline) and the Preview's "Showing" row
     // (render_path_picker), held while the open song is re-analyzed.
     // close_details forgets both.
@@ -224,6 +268,29 @@ inline constexpr const char* kExportSavedPrefix = "Saved to ";
 inline constexpr const char* kExportDialogFailedText =
     "The file dialog didn't open, so no file was saved.";
 
+template <class Result>
+struct ReportSlot;
+
+// How a report's latest finished build ended: None (never built), Ready,
+// Cancelled or Failed. Only ReportSlot's own transitions change it
+// (mark_ready, mark_failed, mark_cancelled), so a cancel always drops the
+// out-of-date event that landed during the stopped build.
+class ReportOutcome {
+public:
+    ReportBuild get() const { return value_; }
+    // Lets the tests set the outcome by hand. Part U1z removes it.
+    ReportOutcome& operator=(ReportBuild build) {
+        value_ = build;
+        return *this;
+    }
+
+private:
+    template <class Result>
+    friend struct ReportSlot;
+    void set(ReportBuild build) { value_ = build; }
+    ReportBuild value_ = ReportBuild::None;
+};
+
 // One report as the app holds it (D103): the last good result, kept in memory
 // so a window opens at once, when it was built, whether it is out of date,
 // whether its window is open, and how the latest build ended. A failed or
@@ -237,12 +304,16 @@ struct ReportSlot {
     ReportOutOfDate out_of_date = ReportOutOfDate::None;
     // When the batch behind the last library change finished, for the window's
     // "(a batch finished at HH:MM)" (D103 item 21). Unset when no batch made
-    // that change (AppState::mark_reports_out_of_date).
+    // that change (AppState::mark_reports_out_of_date). input_from_slot
+    // (ui/report_window.h) is its one reader. It stays public only while the
+    // tests read it here; part U1z makes it private, with input_from_slot and
+    // AppState as its friends.
     std::optional<std::chrono::system_clock::time_point> batch_finished;
     bool window_open = false;
-    // How the latest finished build ended: None (never built), Ready,
-    // Cancelled or Failed. Failed carries the plain sentence and raw text.
-    ReportBuild last = ReportBuild::None;
+    // How the latest finished build ended (ReportOutcome above); last_build
+    // reads it. Failed carries the plain sentence and raw text. The name
+    // stays public only while the tests write it; part U1z makes it private.
+    ReportOutcome last;
     std::string message;
     std::string error;
     // An out-of-date event that landed while a build was running. That build
@@ -263,9 +334,25 @@ struct ReportSlot {
     // The path report lands here through land_report when its job stops; the
     // comparison calls it at the press, because its job is parked at once.
     void mark_cancelled() {
-        last = ReportBuild::Cancelled;
+        last.set(ReportBuild::Cancelled);
         out_of_date_during_build = ReportOutOfDate::None;
     }
+    // A build that finished with new rows: the outcome reads Ready, and the
+    // last failure's sentence and raw text go.
+    void mark_ready() {
+        last.set(ReportBuild::Ready);
+        message.clear();
+        error.clear();
+    }
+    // A build that failed: the outcome reads Failed, with its plain sentence
+    // and raw text. The last good result stays.
+    void mark_failed(std::string failure_message, std::string failure_error) {
+        last.set(ReportBuild::Failed);
+        message = std::move(failure_message);
+        error = std::move(failure_error);
+    }
+    // How the latest finished build ended.
+    ReportBuild last_build() const { return last.get(); }
 };
 
 using PathReportSlot = ReportSlot<app::report::GeneratedReport>;
@@ -302,6 +389,40 @@ void remember_game_mode(app::GameMode mode);
 // wrote. A test's install folder (app::PathOverrides::stagetour_install_folder)
 // wins over it. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
+
+// How long a job runs before its progress shows, so a fast chart shows its
+// paths with no box (D87 item 6). passed is the one test: the click's box
+// (AppState::view_progress_shown) and the startup screen
+// (AppState::store_open_shown) both ask it, through
+// AppState::progress_delay_passed.
+class ProgressDelay {
+public:
+    // Whether a job `elapsed_s` old has waited out the delay.
+    static bool passed(double elapsed_s) { return elapsed_s >= kSeconds; }
+
+private:
+    // Part U1z removes this friend, with AppState::kViewProgressDelaySeconds.
+    friend class AppState;
+    friend struct ProgressDelayTestDoor;
+    static constexpr double kSeconds = 0.15;
+};
+
+// The open song's library entry: the one the song panel shows, or none. It
+// is replaced whole, by AppState::select and AppState::follow_selected_row,
+// or cleared, never patched one field at a time, so no field goes stale
+// after the library is read again (D114 item 7).
+class OpenSongEntry {
+public:
+    const std::optional<store::ChartLibraryEntry>& get() const { return entry_; }
+    void replace(store::ChartLibraryEntry entry) { entry_ = std::move(entry); }
+    void clear() { entry_.reset(); }
+
+private:
+    // Part U1z removes this friend, with AppState::selected.
+    friend class AppState;
+    friend struct OpenSongEntryTestDoor;
+    std::optional<store::ChartLibraryEntry> entry_;
+};
 
 class AppState {
 public:
@@ -480,8 +601,19 @@ public:
     // that read fails.
     std::vector<store::ChartLibraryEntry> library_matches() const;
 
+private:
+    // The open song's entry (OpenSongEntry above). Declared before its old
+    // name `selected` below, which refers to it.
+    OpenSongEntry open_song_;
+
+public:
     // Selection / song panel.
-    std::optional<store::ChartLibraryEntry> selected;
+    // The open song's library entry, read-only, or none when no song is
+    // selected. select and follow_selected_row replace it whole.
+    const std::optional<store::ChartLibraryEntry>& open_song_entry() const { return open_song_.get(); }
+    // The old name of the open song's entry, kept only so the tests still
+    // compile. Part U1z removes it.
+    std::optional<store::ChartLibraryEntry>& selected = open_song_.entry_;
     bool show_details = false;
     // Why the selection last changed, as the last select() was told. A table
     // hands it to selection_scroll (ui/list_scroll.h) when it moves its view
@@ -527,34 +659,20 @@ public:
     void select_chart(const std::string& hyhash);
 
     // Whether the selected chart's file exists, as of the last look
-    // (cached_file_check).
+    // (FileCheckCache, held in details_ui.file_check).
     bool selected_file_ok(double now);
-    // How long the UI trusts a cached "this file exists" answer (D54).
-    static constexpr double kFileCheckSeconds = 2.0;
-    // The one cached file check: calls `look` and keeps its answer when
-    // `checked_at` is -1 ("look now") or kFileCheckSeconds old; otherwise
-    // returns the kept answer. `checked_at` and `answer` are the caller's
-    // pair (the song panel's chart file).
-    template <class Look>
-    static bool cached_file_check(double& checked_at, bool& answer, double now, Look look) {
-        if (checked_at < 0.0 || now - checked_at >= kFileCheckSeconds) {
-            answer = look();
-            checked_at = now;
-        }
-        return answer;
-    }
+    // How long the UI trusts a cached "this file exists" answer (D54):
+    // FileCheckCache's own interval, named here for the tests.
+    static constexpr double kFileCheckSeconds = FileCheckCache::kSeconds;
     // How long a neutral status line stays (set_status); a problem never
     // fades.
     static constexpr double kStatusFadeSeconds = 6.0;
-    // A click's progress box shows only once its job has run this long, so
-    // a fast chart shows its paths with no box (D87 item 6).
-    static constexpr double kViewProgressDelaySeconds = 0.15;
-    // Whether a job `elapsed_s` old has waited out that delay: the one test
-    // the click's box (view_progress_shown) and the startup screen
-    // (store_open_shown) both ask.
-    static bool progress_delay_passed(double elapsed_s) {
-        return elapsed_s >= kViewProgressDelaySeconds;
-    }
+    // The progress delay (ProgressDelay), kept public only so the tests still
+    // compile. Part U1z removes it.
+    static constexpr double kViewProgressDelaySeconds = ProgressDelay::kSeconds;
+    // Whether a job `elapsed_s` old has waited out the progress delay
+    // (ProgressDelay::passed).
+    static bool progress_delay_passed(double elapsed_s) { return ProgressDelay::passed(elapsed_s); }
     // How long "Copied!" stays after the path is copied.
     static constexpr double kCopiedSeconds = 2.0;
     // Typing in the library search re-filters at most this often, so a burst
