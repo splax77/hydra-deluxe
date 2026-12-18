@@ -1235,7 +1235,8 @@ TEST_CASE("the v2.12.1 file's profiles table is rebuilt with the early-fill wind
         Profile mode_at_85 = at4();
         mode_at_85.lens.efill_window_ms = kMaxEarlyFillWindowMs;
         store.save(prepare_record(
-            "h", at4(), fixture_chart_at(4, static_cast<int>(kDefaultEarlyFillWindowMs))));
+            ChartHash::from_digest_hex("h"), at4(),
+            fixture_chart_at(4, static_cast<int>(kDefaultEarlyFillWindowMs))));
         store.save(prepare_record(ChartHash::from_digest_hex("h"),mode_at_85, fixture_chart_at(4, kMaxEarlyFillWindowMs)));
         CHECK(store.lookup_one(ChartHash::from_digest_hex("h"),at4()).status == RecordStatus::Ready);
         CHECK(store.lookup_one(ChartHash::from_digest_hex("h"),mode_at_85).status == RecordStatus::Ready);
@@ -1708,7 +1709,8 @@ TEST_CASE("a read on a failing database throws instead of answering empty") {
         RecordStore store(path);
         store.save(prepare_record(ChartHash::from_digest_hex("h"),profile, at_cap(4)));
         REQUIRE(store.settled_song_ids(profile) ==
-                std::unordered_map<std::string, RecordStatus>{{"h", RecordStatus::Ready}});
+                std::unordered_map<ChartHash, RecordStatus>{
+                    {ChartHash::from_digest_hex("h"), RecordStatus::Ready}});
         exec_on_file(path, "DROP TABLE records;");
         // The first read fails when it steps; by then the connection has
         // reloaded the schema, so the second fails when it compiles.
@@ -1877,7 +1879,7 @@ PathRow hand_path(int rank, std::optional<double> hardest_ms, int sqin_count) {
 }
 
 // A record for chart `id` under `profile` that holds `paths`, ready to save.
-PreparedRecord hand_record(const std::string& id, const Profile& profile,
+PreparedRecord hand_record(const ChartHash& id, const Profile& profile,
                            std::vector<PathRow> paths) {
     PreparedRecord prepared =
         prepare_record(id, profile, hydra::test::empty_analysis_under(profile));
@@ -2059,7 +2061,7 @@ TEST_CASE("set_hardest fills only a record's empty figures and ignores a rank it
     RecordStore store(":memory:");
     const Profile profile = hydra::test::at4();
     store.rebuild_chart_library({library_row("a", "A")});
-    store.save(hand_record("a", profile,
+    store.save(hand_record(ChartHash::from_digest_hex("a"), profile,
                            {hand_path(1, std::nullopt, 1), hand_path(2, std::nullopt, 2),
                             hand_path(3, held, 1)}));
     const std::vector<MissingHardestRow> before = store.rows_missing_hardest(profile);
@@ -2069,7 +2071,7 @@ TEST_CASE("set_hardest fills only a record's empty figures and ignores a rank it
 
     // Rank 3 already holds a figure, which the write leaves alone, and the
     // record has no rank 9.
-    store.set_hardest("a", before[0].profile_id,
+    store.set_hardest(ChartHash::from_digest_hex("a"), before[0].profile_id,
                       {{1, for_rank_1}, {2, for_rank_2}, {3, for_held_rank}, {9, for_missing_rank}});
     CHECK(store.rows_missing_hardest(profile).empty());
     CHECK(hydra::test::saved_figures(store, "a", profile) ==
