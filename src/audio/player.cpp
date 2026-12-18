@@ -35,14 +35,14 @@ void Playhead::seek_frames(int64_t frame) {
     position_ = std::clamp<int64_t>(frame, 0, length_);
 }
 
-void Playhead::seek_ms(double ms) {
+void Playhead::seek_ms(PlayedMs ms) {
     if (sample_rate_ <= 0) return;
-    seek_frames(frames_of_ms(ms, sample_rate_));
+    seek_frames(frames_of_ms(ms, sample_rate_).count());
 }
 
-double Playhead::position_ms() const { return ms_of_frames(position_, sample_rate_); }
+PlayedMs Playhead::position_ms() const { return ms_of_frames<PlayedMs>(Frames{position_}, sample_rate_); }
 
-double Playhead::length_ms() const { return ms_of_frames(length_, sample_rate_); }
+PlayedMs Playhead::length_ms() const { return ms_of_frames<PlayedMs>(Frames{length_}, sample_rate_); }
 
 int64_t Playhead::read_frames(float* out, int64_t frame_count) {
     if (frame_count <= 0) return 0;
