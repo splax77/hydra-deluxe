@@ -805,7 +805,7 @@ TEST_CASE("hydra_fillcompare reads the tool's own hydra.db without --db") {
             defaults.profile_with_fills(hydra::FillDeadlineRule::Ch11);
         CHECK(contains(empty.output,
                        hydra::app::report::nothing_under_settings(
-                           profile.chartmode, profile.cap.exact, std::string(),
+                           profile.chart_mode(), profile.cap_query().exact, std::string(),
                            hydra::app::GameMode::CloneHero)));
     }
 }

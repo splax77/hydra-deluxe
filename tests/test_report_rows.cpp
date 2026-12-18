@@ -914,7 +914,7 @@ TEST_CASE("generate_report reports a 1.0-fills database under the 1.0 rule") {
     CHECK(ch11.empty_reason == report::EmptyReason::NothingUnderSettings);
     CHECK(ch11.why_empty ==
           report::nothing_under_settings(
-              fixture_settings(4).profile().chartmode, 4,
+              fixture_settings(4).profile().chart_mode(), 4,
               std::string(fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long)) +
                   " fills",
               fixture_options(4).game));
@@ -1119,7 +1119,7 @@ TEST_CASE("generate_report: one seam frames the report for every entry point") {
     // The sentence frames the asked page's own chart mode, cap and fill rule
     // (nothing_under_settings, whose frame its own test checks).
     const std::string sentence = report::nothing_under_settings(
-        fixture_settings(8).profile().chartmode, 8,
+        fixture_settings(8).profile().chart_mode(), 8,
         std::string(fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long)) + " fills",
         fixture_options(8).game);
     CHECK(off.why_empty == sentence);
@@ -1160,8 +1160,8 @@ TEST_CASE("nothing_under_settings frames the chart mode, the cap and the fills")
     Settings hard = fixture_settings(1000);
     hard.view_difficulty = "Hard";
     hard.view_prodrums = false;
-    const std::string hard_mode = hard.profile().chartmode;
-    const std::string expert_mode = fixture_settings(8).profile().chartmode;
+    const std::string hard_mode = hard.profile().chart_mode();
+    const std::string expert_mode = fixture_settings(8).profile().chart_mode();
     REQUIRE(hard_mode != expert_mode);
     const std::string ch10 =
         std::string(fill_rule_name(FillDeadlineRule::Ch10, FillRuleNameStyle::Long)) + " fills";
