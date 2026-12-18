@@ -222,6 +222,8 @@ inline double edge_row_offset(const ScoreGraphEdge& e, const BackendSqueeze& row
     return offset_from_sp_end(row.timecode.ms(), e.dest->timecode.ms());
 }
 
+struct SearchSettings;  // search/pather.h; search_graph's friend line names it
+
 class ScoreGraph {
 public:
     // sp_meter_cap: bars the meter holds, or nullopt for no ceiling.
@@ -375,6 +377,11 @@ private:
     // before its chord; build then fills same_pad_inputs_.
     bool sqin_end_by_phrase_seen_ = false;
     std::optional<SamePadInputs> same_pad_inputs_;
+
+    // The one builder of a graph (search/pather.cpp), and the door tests use
+    // (tests/doors/score_graph_door.h).
+    friend ScoreGraph search_graph(const Song& song, const SearchSettings& settings);
+    friend struct ScoreGraphTestDoor;
 };
 
 }  // namespace hydra
