@@ -640,8 +640,7 @@
       "date": "2026-10-05",
       "decision": "audit finding 143 (phase 7 task LB2)",
       "added_by": "LB2",
-      "pattern": "\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*selected|\\bselected(\\w*(\\.|->))*notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\b",
-      "anchor": "selected",
+      "pattern": "\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*selected|\\bselected(\\w*(\\.|->))*notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\b|\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*(open\\b|open_song_entry\\(\\))|\\b(open|open_song_entry\\(\\))(\\.|->)notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*(open|open_song_entry\\(\\))\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*(open\\b|open_song_entry\\(\\))",
       "must_match": [
         "return selected && row.notespath == selected->notespath;",
         "if (view_row(i).notespath != selected->notespath) continue;",
@@ -651,13 +650,15 @@
         "if (selected->notespath == e.notespath) return true;",
         "if (selected->notespath != row.notespath) continue;",
         "if (selected->notespath == view_row(i).notespath) return i;",
-        "return selected && row_key(row) == row_key(*selected);",
-        "if (row_key(*selected) != row_key(r.entry)) continue;"
+        "return open && row_key(row) == row_key(*open);",
+        "if (row_key(*selected) != row_key(r.entry)) continue;",
+        "if (row_key(*app.open_song_entry()) != row_key(r.entry)) continue;"
       ],
       "must_not_match": [
         "const std::string selected_path = app.selected ? app.selected->notespath : std::string();",
         "const std::string selected_path = app.selected ? row_key(*app.selected) : std::string();",
-        "const bool selected = app.is_selected_row(row.entry);"
+        "const bool selected = app.is_selected_row(row.entry);",
+        "const std::optional<store::ChartLibraryEntry>& open = open_song_entry();"
       ],
       "owner_names": [
         {
@@ -669,7 +670,7 @@
       "scope": [
         "src"
       ],
-      "note": "---- app state, library screen and toolbar ---- A row's notespath or row_key compared with the selection's. Reading the selection's own key, as the library table does to remember which row it scrolled to, is no comparison and is left alone. Tests that check which song a click selected read the selection first and are left alone."
+      "note": "---- app state, library screen and toolbar ---- A row's notespath or row_key compared with the selection's, whether the selection is read as selected, as open_song_entry() or as the owner's local open. Reading the selection's own key, as the library table does to remember which row it scrolled to, is no comparison and is left alone. Tests that check which song a click selected read the selection first and are left alone."
     },
     {
       "question": "What tells one library row from another?",
