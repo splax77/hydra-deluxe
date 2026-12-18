@@ -28,6 +28,7 @@
 #include "ui/app_shell.h"
 #include "ui/app_state.h"
 #include "ui/column_widths.h"
+#include "ui/preview_overlay_key.h"
 
 
 namespace uitest {
@@ -41,7 +42,7 @@ struct RecordedFrame {
     hydra::app::GameMode mode = hydra::app::GameMode::CloneHero;  // AppState::game_mode()
     bool switch_pending = false;                                  // AppState::mode_switch_pending()
     hydra::ui::ViewedSong::State view_state = hydra::ui::ViewedSong::State::None;  // viewed.state
-    std::string overlay;          // PreviewController::overlay_path_key()
+    hydra::ui::PreviewOverlayKey overlay;  // PreviewController::overlay_path_key()
     bool activations = false;     // PreviewController::has_activations()
     size_t scrub_marks = 0;       // PreviewController::scrub_marks().size()
     bool sp_gauge = false;        // PreviewController::has_sp_gauge()
