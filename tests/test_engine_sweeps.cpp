@@ -338,13 +338,14 @@ TEST_CASE("legacy fill deadline analyzes every corpus chart end to end") {
 
         sweep_chart(tally, path, [&]() -> std::string {
             SearchSettings cfg = sweep_settings(0, std::nullopt);
-            cfg.legacy_fills = true;
+            cfg.fill_rule = FillDeadlineRule::Ch10;
             const HydraRecord legacy = analyze_chart(song, cfg);
             std::string d;
             // The record names the rule it ran under (analyze_chart stamps
             // it from the settings) and the cap it was given. The search
             // always returns a path, one with no activations at the least.
-            if (!legacy.legacy_fills) add_reason(d, "record does not name the 1.0 fill rule");
+            if (legacy.fill_rule != FillDeadlineRule::Ch10)
+                add_reason(d, "record does not name the 1.0 fill rule");
             if (legacy.sp_cap != cfg.sp_cap) add_reason(d, "record lost the SP cap");
             if (legacy.paths.empty()) add_reason(d, "no paths");
             if (d.empty()) ++analyzed;
@@ -702,7 +703,7 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     // (src/search/pather.h), so a new field stops the build here until it
     // gets its own binding name and its own moved() line below.
     [[maybe_unused]] const auto& [field_depth_mode, field_depth_value, field_ms_filter,
-                                  field_safe_paths, field_sp_cap, field_legacy_fills,
+                                  field_safe_paths, field_sp_cap, field_fill_rule,
                                   field_early_fill_window_ms, field_rules] = plain;
 
     // One field moved off the default must move the key.
@@ -726,8 +727,9 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     s.sp_cap = plain.sp_cap - 1;
     moved("sp_cap", s);
     s = plain;
-    s.legacy_fills = !plain.legacy_fills;
-    moved("legacy_fills", s);
+    s.fill_rule = plain.fill_rule == FillDeadlineRule::Ch10 ? FillDeadlineRule::Ch11
+                                                            : FillDeadlineRule::Ch10;
+    moved("fill_rule", s);
     s = plain;
     s.early_fill_window_ms = plain.early_fill_window_ms + 25.0;
     moved("early_fill_window_ms", s);

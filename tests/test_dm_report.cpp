@@ -39,7 +39,7 @@
 #include "net/dmbot_client.h"
 #include "net/http.h"
 #include "parse/song.h"
-#include "search/graph.h"     // fill_rule_for, fill_rule_name
+#include "search/graph.h"     // fill_rule_name
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "temp_util.h"
@@ -854,19 +854,24 @@ struct GateAnswers {
     std::string legacy_fills;
     std::string shuffle;
 };
+// The two fill versions the gate is asked about: Clone Hero 1.1, the one the
+// leaderboard plays, and 1.0.
+constexpr FillDeadlineRule kGateFills11 = FillDeadlineRule::Ch11;
+constexpr FillDeadlineRule kGateFills10 = FillDeadlineRule::Ch10;
+
 GateAnswers gate_answers() {
     using dmr::why_not_comparable;
     GateAnswers a;
-    a.non_expert = why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, false);
-    a.other_cap = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, false, false);
-    a.legacy_fills = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, false);
-    a.shuffle = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, true);
+    a.non_expert = why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, false);
+    a.other_cap = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills11, false);
+    a.legacy_fills = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, false);
+    a.shuffle = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, true);
     return a;
 }
 
 TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     using dmr::why_not_comparable;
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, false).empty());
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, false).empty());
 
     // Each rule broken alone refuses, each with its own sentence, which names
     // the value the leaderboard needs.
@@ -880,7 +885,7 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     }
     CHECK(a.non_expert.find(difficulty_name(Difficulty::Expert)) != std::string::npos);
     CHECK(a.other_cap.find(dmr::clone_hero_cap_phrase()) != std::string::npos);
-    CHECK(a.legacy_fills.find(fill_rule_name(fill_rule_for(false), FillRuleNameStyle::Long)) !=
+    CHECK(a.legacy_fills.find(fill_rule_name(kGateFills11, FillRuleNameStyle::Long)) !=
           std::string::npos);
     // It names the checkbox to untick by the panel row's own label.
     CHECK(a.legacy_fills.find(std::string("untick \"") + hydra::app::kLegacyFillsName + "\"") !=
@@ -890,26 +895,26 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     // with the same sentence.
     for (const Difficulty d : kAllDifficulties) {
         CAPTURE(difficulty_name(d));
-        CHECK(why_not_comparable(d, kCloneHeroSpCap, false, false) ==
+        CHECK(why_not_comparable(d, kCloneHeroSpCap, kGateFills11, false) ==
               (d == Difficulty::Expert ? std::string() : a.non_expert));
     }
     for (const int cap : {kCloneHeroSpCap - 1, kCloneHeroSpCap + 1, kCloneHeroSpCap + 4}) {
         CAPTURE(cap);
-        CHECK(why_not_comparable(Difficulty::Expert, cap, false, false) == a.other_cap);
+        CHECK(why_not_comparable(Difficulty::Expert, cap, kGateFills11, false) == a.other_cap);
     }
 
     // The first rule that fails names the reason, in the order Expert, cap,
     // fills, Note Shuffle.
-    CHECK(why_not_comparable(Difficulty::Easy, kCloneHeroSpCap + 1, true, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, true, true) == a.other_cap);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(Difficulty::Easy, kCloneHeroSpCap + 1, kGateFills10, true) == a.non_expert);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills10, true) == a.other_cap);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true) == a.legacy_fills);
 
     // The join refuses a 1.0-fills profile with the same sentence, as an
     // AlreadyPlain error, so a screen shows the sentence as it is.
     store::RecordStore store(":memory:");
     REQUIRE(fill_store(store) > 0);
     app::Settings legacy = testdm::settings();
-    legacy.legacy_fills = true;
+    legacy.fill_rule = kGateFills10;
     CHECK(join_refusal(store, legacy.profile_at_clone_hero_cap()) == a.legacy_fills);
 }
 
@@ -928,9 +933,9 @@ TEST_CASE("why_not_comparable for settings asks about the Clone Hero cap profile
         s.view_difficulty = difficulty_name(Difficulty::Hard);
         CHECK(why_not_comparable(s) == a.non_expert);
         s.view_difficulty = difficulty_name(Difficulty::Expert);
-        s.legacy_fills = true;
+        s.fill_rule = kGateFills10;
         CHECK(why_not_comparable(s) == a.legacy_fills);
-        s.legacy_fills = false;
+        s.fill_rule = kGateFills11;
         s.view_noteshuffle = true;
         CHECK(why_not_comparable(s) == a.shuffle);
     }
@@ -950,8 +955,8 @@ TEST_CASE("why_not_comparable refuses Note Shuffle, and only Note Shuffle change
     using dmr::why_not_comparable;
     const GateAnswers a = gate_answers();
     // An earlier rule still names the reason first.
-    CHECK(why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, true) == a.non_expert);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true) == a.legacy_fills);
 
     // The settings with Note Shuffle ticked and nothing else changed: the
     // toolbar's gate and the join both refuse them with the shuffle sentence,
@@ -983,7 +988,7 @@ TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's se
             s.view_prodrums = prodrums;
             CHECK(s.difficulty() == d);
             const std::string sentence =
-                dmr::why_not_comparable(d, kCloneHeroSpCap, s.legacy_fills, s.view_noteshuffle);
+                dmr::why_not_comparable(d, kCloneHeroSpCap, s.fill_rule, s.view_noteshuffle);
             CHECK_FALSE(sentence.empty());
             CHECK(join_refusal(store, s.profile_at_clone_hero_cap()) == sentence);
         }
@@ -1089,7 +1094,7 @@ TEST_CASE("collect_dm_rows reads the Clone Hero cap profile by name") {
 
     // A profile at another cap is refused with the gate's cap sentence.
     const std::string sentence = dmr::why_not_comparable(
-        whatif.difficulty(), whatif.sp_cap, whatif.legacy_fills, whatif.view_noteshuffle);
+        whatif.difficulty(), whatif.sp_cap, whatif.fill_rule, whatif.view_noteshuffle);
     REQUIRE_FALSE(sentence.empty());
     CHECK(join_refusal(store, whatif.profile()) == sentence);
 }
@@ -1106,6 +1111,9 @@ TEST_CASE("settings_change_touches: every analysis setting but the SP cap and th
     struct Change {
         app::Settings& t;
         void operator()(bool app::Settings::* m) const { t.*m = !(t.*m); }
+        void operator()(FillDeadlineRule app::Settings::* m) const {
+            t.*m = t.*m == kGateFills10 ? kGateFills11 : kGateFills10;
+        }
         void operator()(int app::Settings::* m) const { t.*m += 1; }
         void operator()(std::string app::Settings::* m) const {
             t.*m = t.*m == difficulty_name(Difficulty::Hard) ? difficulty_name(Difficulty::Expert)
