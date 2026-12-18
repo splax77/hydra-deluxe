@@ -33,6 +33,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file
 #include "display_fixtures.h"  // save_old_build_record, add_stale_records, other_rules_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "doors/store_profile_door.h"  // ProfileTestDoor, LensTestDoor
 #include "parse/song.h"
 #include "record_fixtures.h"  // tied_variant_record
@@ -221,7 +222,7 @@ TEST_CASE("RecordStore maintenance: a lookup, the Ready list and the record coun
     const Profile at4 = OldLibrary::profile();
     const HydraRecord& record = old_library_analysis();
     RecordStore store(old.path);
-    const int64_t old_records = store.record_count();
+    const int64_t old_records = RecordStoreTestDoor::record_count(store);
     REQUIRE(old_records > 0);
     for (const std::string& id : OldLibrary::song_ids()) {
         INFO(id);
@@ -236,7 +237,7 @@ TEST_CASE("RecordStore maintenance: a lookup, the Ready list and the record coun
     CHECK(store.lookup_one("h1", OldLibrary::profile(8)).status == RecordStatus::NotAnalyzed);
 
     CHECK(saved.record.best_path_text() == record.best_path().pathstring());
-    CHECK(store.record_count() == old_records + 1);
+    CHECK(RecordStoreTestDoor::record_count(store) == old_records + 1);
     CHECK(store.settled_song_ids(at4) ==
           std::unordered_map<std::string, RecordStatus>{{"h1", RecordStatus::Ready}});
 }
@@ -258,7 +259,7 @@ TEST_CASE("records at different caps coexist; each lookup sees only its own cap"
     RecordStore store(":memory:");
     save_record(store, "h", profile_at(4), analysis_at(4));
     save_record(store, "h", profile_at(8), analysis_at(8));
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
 
     // Exact lookups see exactly their cap.
     CHECK(store.lookup_one("h", profile_at(4)).status == RecordStatus::Ready);
@@ -419,7 +420,7 @@ TEST_CASE("the same chart at the same cap keeps one result per lens") {
     // lens A's ms limit is 10, lens B's is off.
     save_record(store, "h", profile_at(4, kLensA), at_cap_ms10(4));
     save_record(store, "h", profile_at(4, kLensB), analysis_at(4));
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
 
     CHECK(store.lookup_one("h", profile_at(4, kLensA)).status == RecordStatus::Ready);
     CHECK(store.lookup_one("h", profile_at(4, kLensB)).status == RecordStatus::Ready);
@@ -439,7 +440,7 @@ TEST_CASE("the same chart at the same cap keeps one result per lens") {
     const RecordRow redone_a = prepare_record("h", profile_at(4, kLensA), redone).record;
     REQUIRE(redone_a != first_a);
     save_record(store, "h", profile_at(4, kLensA), redone);
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
     CHECK(store.lookup_one("h", profile_at(4, kLensA)).record == redone_a);
     CHECK(store.lookup_one("h", profile_at(4, kLensB)).record ==
           prepare_record("h", profile_at(4, kLensB), analysis_at(4)).record);
@@ -450,7 +451,7 @@ TEST_CASE("a current-version save purges the chart's old-version records at ever
     const OldLibrary old("purge_old_versions");
     const std::vector<std::string> ids = OldLibrary::song_ids();
     RecordStore store(old.path);
-    const int64_t before = store.record_count();
+    const int64_t before = RecordStoreTestDoor::record_count(store);
     for (const std::string& id : ids) {
         INFO(id);
         CHECK(store.lookup_one(id, OldLibrary::profile()).status == RecordStatus::Stale);
@@ -469,7 +470,7 @@ TEST_CASE("a current-version save purges the chart's old-version records at ever
         CHECK(store.lookup_one(ids[i], OldLibrary::profile()).status == RecordStatus::Stale);
     }
     // One old record gone, one current record in.
-    CHECK(store.record_count() == before);
+    CHECK(RecordStoreTestDoor::record_count(store) == before);
 }
 
 // ---- the fill rule in the profile (docs/adr/0010) ---------------------------
@@ -500,14 +501,14 @@ TEST_CASE("1.0 and 1.1 results for one chart sit side by side") {
 
     // Saving the 1.0 result keeps the 1.1 one, and each lookup finds its own.
     save_record(store, "h", ch10, legacy_at_cap(4));
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
     CHECK(store.lookup_one("h", ch10).status == RecordStatus::Ready);
     CHECK(store.lookup_one("h", ch11).status == RecordStatus::Ready);
     CHECK(ready_ids_listed(store, ch10) == std::set<std::string>{"h"});
 
     // Re-analyzing under 1.0 replaces only the 1.0 record.
     save_record(store, "h", ch10, legacy_at_cap(4));
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
     CHECK(store.lookup_one("h", ch11).status == RecordStatus::Ready);
 }
 

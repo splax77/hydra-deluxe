@@ -36,6 +36,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file, exec_on_file
 #include "display_fixtures.h"  // save_old_build_record, kOldBuildStamp, other_rules_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "doors/store_profile_door.h"  // ProfileTestDoor, LensTestDoor
 #include "library_fixtures.h"  // library_row
 #include "parse/song.h"
@@ -230,10 +231,10 @@ TEST_CASE("an in-memory store reads through itself") {
     CHECK(&store.reader() == static_cast<StoreReads*>(&store));
 
     // Inside an open save group the reader sees what the store sees there.
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("h1", at4(), fixture().record));
     CHECK(same_answer(store.reader().lookup_one("h1", at4()), store.lookup_one("h1", at4())));
-    store.commit_save_group();
+    RecordStoreTestDoor::commit_save_group(store);
 }
 
 // ---- the reader of a store with a file (StoreReader) ------------------------
@@ -257,10 +258,10 @@ TEST_CASE("a reader sees a save group's chart only once the group commits") {
     RecordStore store(file.path);
     const RecordLookup before = store.reader().lookup_one("h1", at4());
 
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("h1", at4(), fixture().record));
     const RecordLookup during = store.reader().lookup_one("h1", at4());
-    store.commit_save_group();
+    RecordStoreTestDoor::commit_save_group(store);
 
     CHECK(same_answer(during, before));
     CHECK(same_answer(store.reader().lookup_one("h1", at4()), store.lookup_one("h1", at4())));
@@ -365,11 +366,11 @@ TEST_CASE("the reader counts records and library charts as the writer does") {
 
     // The writer's counts are the expected values; neither is zero, so a
     // reader that read nothing would not pass.
-    const int64_t records = store.record_count();
+    const int64_t records = RecordStoreTestDoor::record_count(store);
     const int64_t charts = store.chart_library_count();
     REQUIRE(records > 0);
     REQUIRE(charts > 0);
-    CHECK(store.reader().record_count() == records);
+    CHECK(RecordStoreTestDoor::record_count(store.reader()) == records);
     CHECK(store.reader().chart_library_count() == charts);
 }
 
@@ -377,16 +378,17 @@ TEST_CASE("a reader's counts see a save only once it commits") {
     StoreFile file("store_records");
     RecordStore store(file.path);
     store.save(prepare_record("h1", at4(), fixture().record));
-    const int64_t before = store.reader().record_count();
+    const int64_t before = RecordStoreTestDoor::record_count(store.reader());
 
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("h2", at4(), fixture().record));
-    const int64_t during = store.reader().record_count();
-    store.commit_save_group();
+    const int64_t during = RecordStoreTestDoor::record_count(store.reader());
+    RecordStoreTestDoor::commit_save_group(store);
 
     CHECK(during == before);
-    REQUIRE(store.record_count() != before);
-    CHECK(store.reader().record_count() == store.record_count());
+    REQUIRE(RecordStoreTestDoor::record_count(store) != before);
+    CHECK(RecordStoreTestDoor::record_count(store.reader()) ==
+          RecordStoreTestDoor::record_count(store));
 }
 
 // ---- a reader of the caller's own (OwnReader) and its hold ------------------
@@ -401,7 +403,8 @@ struct MomentReads {
     std::vector<std::string> charts;
 };
 MomentReads moment_reads(StoreReads& reads) {
-    return {reads.lookup_one("h2", at4()), reads.record_count(), reads.chart_index().song_ids()};
+    return {reads.lookup_one("h2", at4()), RecordStoreTestDoor::record_count(reads),
+            reads.chart_index().song_ids()};
 }
 void check_same_moment(const MomentReads& got, const MomentReads& want) {
     CHECK(same_answer(got.second, want.second));
@@ -411,12 +414,13 @@ void check_same_moment(const MomentReads& got, const MomentReads& want) {
 
 // A store whose library lists "h1", with a result saved for it.
 void list_and_save_first(RecordStore& store) {
-    store.rebuild_chart_library({library_row("h1", "h1")});
+    RecordStoreTestDoor::rebuild_chart_library(store, {library_row("h1", "h1")});
     store.save(prepare_record("h1", at4(), fixture().record));
 }
 // The writer moves on: the library lists "h2" too, and "h2" gets a result.
 void move_on(RecordStore& store) {
-    store.rebuild_chart_library({library_row("h1", "h1"), library_row("h2", "h2")});
+    RecordStoreTestDoor::rebuild_chart_library(store,
+                                               {library_row("h1", "h1"), library_row("h2", "h2")});
     store.save(prepare_record("h2", at4(), fixture().record));
 }
 
@@ -435,8 +439,9 @@ TEST_CASE("an own reader gives the writer's answer for every read") {
 
     const std::unique_ptr<OwnReader> reader = store.open_own_reader();
     check_answers_as_store(store, reader->reads());
-    REQUIRE(store.record_count() > 0);
-    CHECK(reader->reads().record_count() == store.record_count());
+    REQUIRE(store.holds_any_record());
+    CHECK(RecordStoreTestDoor::record_count(reader->reads()) ==
+          RecordStoreTestDoor::record_count(store));
     CHECK(reader->reads().chart_library_count() == store.chart_library_count());
     // The chart list reads, field for field, are in test_store_library.cpp
     // ("an own reader lists and indexes the library as the writer does").
@@ -501,9 +506,9 @@ TEST_CASE("a held own reader does not wait for a save group, and a save group do
     // A save group on the writer while the hold is open. The store sets no
     // busy timeout, so a writer the hold refused would throw here rather than
     // wait.
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("h2", at4(), fixture().record));
-    store.commit_save_group();
+    RecordStoreTestDoor::commit_save_group(store);
     CHECK(store.lookup_one("h2", at4()).status == RecordStatus::Ready);
 }
 
@@ -527,7 +532,7 @@ TEST_CASE("a hold open at a batch's end loses nothing, and the next batch's end 
     const std::unique_ptr<OwnReader> reader = store.open_own_reader();
     {
         const OwnReader::Hold hold = reader->hold();
-        reader->reads().record_count();  // the hold's moment
+        RecordStoreTestDoor::record_count(reader->reads());  // the hold's moment
         {
             const RecordStore::BatchWrites batch(store);
             save_four_charts(store);
@@ -557,16 +562,17 @@ TEST_CASE("the log keeps growing while a hold is open") {
         const std::unique_ptr<OwnReader> reader = store.open_own_reader();
         std::vector<uintmax_t> sizes;
         const auto save_groups = [&] {
-            reader->reads().record_count();  // the hold's moment, when there is one
+            // The hold's moment, when there is one.
+            RecordStoreTestDoor::record_count(reader->reads());
             const RecordStore::BatchWrites batch(store);
             // One page, the least there is, so every group's commit crosses
             // it and the checkpoint thread folds the log after each group.
             store.set_wal_autocheckpoint_for_test(1);
             for (int group = 0; group < 4; ++group) {
-                store.begin_save_group();
+                RecordStoreTestDoor::begin_save_group(store);
                 for (const char* id : {"a", "b", "c", "d"})
                     store.save(prepare_record(id, at4(), fixture().record));
-                store.commit_save_group();
+                RecordStoreTestDoor::commit_save_group(store);
                 // The fold is done before the next group starts, so the sizes
                 // do not depend on which thread runs first.
                 store.wait_for_batch_checkpoints_for_test();
@@ -623,7 +629,7 @@ TEST_CASE("closing an own reader lets go of the file") {
     {
         const OwnReader::Hold hold = reader->hold();
         reader->reads().lookup_one("h1", at4());
-        reader->reads().record_count();
+        RecordStoreTestDoor::record_count(reader->reads());
     }
     reader.reset();
     store.close();
@@ -635,7 +641,8 @@ TEST_CASE("an in-memory store's own reader reads through the store") {
     save_four_charts(store);
     const std::unique_ptr<OwnReader> reader = store.open_own_reader();
     check_answers_as_store(store, reader->reads());
-    CHECK(reader->reads().record_count() == store.record_count());
+    CHECK(RecordStoreTestDoor::record_count(reader->reads()) ==
+          RecordStoreTestDoor::record_count(store));
     CHECK(reader->reads().chart_library_count() == store.chart_library_count());
 
     // A hold changes nothing.
@@ -645,10 +652,10 @@ TEST_CASE("an in-memory store's own reader reads through the store") {
     }
 
     // Inside an open save group the own reader sees what the store sees there.
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("h1", at4(), fixture().record));
     CHECK(same_answer(reader->reads().lookup_one("h1", at4()), store.lookup_one("h1", at4())));
-    store.commit_save_group();
+    RecordStoreTestDoor::commit_save_group(store);
 }
 
 TEST_CASE("store: a saved analysis reads back Ready with its paths in rank order") {
@@ -769,7 +776,7 @@ TEST_CASE("store: one chart's results at two early-fill windows are two results"
         REQUIRE(got_85.status == RecordStatus::Ready);
         CHECK(got_default.record == saved_default.record);
         CHECK(got_85.record == saved_85.record);
-        CHECK(store.record_count() == 2);
+        CHECK(RecordStoreTestDoor::record_count(store) == 2);
     }
     // Two profile rows, one per window, and a reopen reads both again.
     CHECK(scalar_on_file(file.path, "SELECT COUNT(*) FROM profiles") == 2);
@@ -806,7 +813,7 @@ TEST_CASE("store: one chart's results at 100% and 150% are two results") {
         store.save(saved_150);
         CHECK(store.lookup_one("h1", at100).record == saved_100.record);
         CHECK(store.lookup_one("h1", at150).record == saved_150.record);
-        CHECK(store.record_count() == 2);
+        CHECK(RecordStoreTestDoor::record_count(store) == 2);
     }
     // A speed with no saved result reads Not analyzed, in either store.
     Profile at200 = at4();
@@ -875,7 +882,7 @@ TEST_CASE("store: one chart's results with Safe paths on and off are two results
         store.save(saved_on);
         CHECK(store.lookup_one("h1", off).record == saved_off.record);
         CHECK(store.lookup_one("h1", on).record == saved_on.record);
-        CHECK(store.record_count() == 2);
+        CHECK(RecordStoreTestDoor::record_count(store) == 2);
     }
     // A reopen reads both again, one profile row each.
     RecordStore reopened(file.path);
@@ -928,7 +935,7 @@ TEST_CASE("store: a save under the same profile replaces the record and every pa
     // The file holds the second save's path rows and nothing of the first's.
     CHECK(scalar_on_file(file.path, "SELECT COUNT(*) FROM record_paths") ==
           static_cast<int64_t>(second.record.paths.size()));
-    CHECK(store.record_count() == 1);
+    CHECK(RecordStoreTestDoor::record_count(store) == 1);
 }
 
 TEST_CASE("store: a lookup after a second save reads the second record, not the first") {
@@ -972,7 +979,8 @@ TEST_CASE("store: a save purges the chart's unreadable records in every mode, an
             CHECK(store.lookup_one(id, old_profile).status == RecordStatus::NotAnalyzed);
             CHECK(store.lookup_one(id, this_mode).status == RecordStatus::Ready);
         }
-        CHECK(store.record_count() == static_cast<int64_t>(OldLibrary::song_ids().size()));
+        CHECK(RecordStoreTestDoor::record_count(store) ==
+              static_cast<int64_t>(OldLibrary::song_ids().size()));
     }
     { RecordStore reopened(old.path); }
     // The old build's profile lost its last record, so the reopen deleted it,
@@ -1042,7 +1050,7 @@ TEST_CASE("store: a profile the scan's purge empties reads as nothing, and the n
         REQUIRE_FALSE(app::save_scan_as_library(store, after).has_value());
         CHECK(store.lookup_one(gone, gone_mode).status == RecordStatus::NotAnalyzed);
         CHECK(store.settled_song_ids(gone_mode).empty());
-        CHECK(store.record_count() == 1);
+        CHECK(RecordStoreTestDoor::record_count(store) == 1);
     }
     { RecordStore reopened(file.path); }
     CHECK(scalar_on_file(file.path, "SELECT COUNT(*) FROM profiles WHERE chartmode='" +
@@ -1059,11 +1067,11 @@ TEST_CASE("store: an open while another connection holds the write lock keeps th
     StoreFile file("store_records");
     {
         RecordStore store(file.path);
-        store.rebuild_chart_library({library_row("kept", "Kept")});
+        RecordStoreTestDoor::rebuild_chart_library(store, {library_row("kept", "Kept")});
         // Not in the library, so the next scan's purge empties its profile.
         store.save(prepare_record("gone", gone_mode, fixture().record));
         store.save(prepare_record("kept", kept_mode, fixture().record));
-        store.rebuild_chart_library({library_row("kept", "Kept")});
+        RecordStoreTestDoor::rebuild_chart_library(store, {library_row("kept", "Kept")});
     }
     // The purge emptied the gone mode's profile; it is still in the file.
     REQUIRE(profiles_in_mode(file.path, gone_mode.chart_mode()) == 1);
@@ -1102,11 +1110,11 @@ TEST_CASE("store: a record saved under another build's stamp reads back Stale fo
     const RecordLookup got = store.lookup_one(id, profile);
     CHECK(got.status == RecordStatus::Stale);
     CHECK(got.stale_build);
-    CHECK(store.record_count() == 3);
+    CHECK(RecordStoreTestDoor::record_count(store) == 3);
     // A save of the chart under this build's stamp replaces it (save's purge).
     store.save(prepare_record(id, profile, old_library_analysis()));
     CHECK(store.lookup_one(id, profile).status == RecordStatus::Ready);
-    CHECK(store.record_count() == 3);
+    CHECK(RecordStoreTestDoor::record_count(store) == 3);
 }
 
 TEST_CASE("store: a save keeps a readable record made under other rules (D51 call 8)") {
@@ -1124,27 +1132,27 @@ TEST_CASE("store: a save keeps a readable record made under other rules (D51 cal
     // current one wins the lookup, and the file still holds both profiles.
     store.save(prepare_record("h1", at4(), fixture().record));
     CHECK(store.lookup_one("h1", at4()).status == RecordStatus::Ready);
-    CHECK(store.record_count() == 3);
+    CHECK(RecordStoreTestDoor::record_count(store) == 3);
 }
 
 TEST_CASE("store: record_count counts every real record, under any profile, and no failure") {
     RecordStore store(":memory:");
-    CHECK(store.record_count() == 0);
+    CHECK(RecordStoreTestDoor::record_count(store) == 0);
     store.save(prepare_record("h1", at4(), fixture().record));
-    CHECK(store.record_count() == 1);
+    CHECK(RecordStoreTestDoor::record_count(store) == 1);
     // A save under the same profile replaces the record, so the count holds.
     store.save(prepare_record("h1", at4(), fixture().record));
-    CHECK(store.record_count() == 1);
+    CHECK(RecordStoreTestDoor::record_count(store) == 1);
     // The same chart in another mode is a second record; another chart a third.
     store.save(prepare_record("h1", at4("other mode"), fixture().record));
     store.save(prepare_record("h2", at4(), fixture().record));
-    CHECK(store.record_count() == 3);
+    CHECK(RecordStoreTestDoor::record_count(store) == 3);
     // A failure is not a real record.
     store.save(failed_chart("h3", kNoNotesChart).prepared);
-    CHECK(store.record_count() == 3);
+    CHECK(RecordStoreTestDoor::record_count(store) == 3);
     // A failure that replaces a real record takes it out of the count.
     store.save(failed_chart("h2", kNoNotesChart).prepared);
-    CHECK(store.record_count() == 2);
+    CHECK(RecordStoreTestDoor::record_count(store) == 2);
 }
 
 // ---- stored failures (REPORT-ALL-T1) ---------------------------------------
@@ -1293,7 +1301,7 @@ TEST_CASE("store: a real save replaces a failure, and a failure replaces a real 
     CHECK(got.failure_text == no_notes.text);
     CHECK(got.record.paths.empty());
     // The failure took the real record's place: no real record is left.
-    CHECK(store.record_count() == 0);
+    CHECK(RecordStoreTestDoor::record_count(store) == 0);
 }
 
 TEST_CASE("store: a failure replaces the real record's path rows in the file") {
@@ -1406,7 +1414,7 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
     PreparedRecord broken = prepare_record("broken", at4(), fixture().record);
     broken.record.paths.push_back(broken.record.paths.front());
 
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     store.save(prepare_record("kept", at4(), fixture().record));
     // The save fails as the store's own write failure, not any throw.
     bool threw = false;
@@ -1419,7 +1427,7 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
     CHECK(threw);
     CHECK_FALSE(store.save_group_lost());
     store.save(prepare_record("after", at4(), fixture().record));
-    store.commit_save_group();
+    RecordStoreTestDoor::commit_save_group(store);
 
     CHECK(store.lookup_one("kept", at4()).status == RecordStatus::Ready);
     CHECK(store.lookup_one("after", at4()).status == RecordStatus::Ready);
@@ -1432,14 +1440,14 @@ TEST_CASE("store: a full save group whose commit fails keeps nothing, and every 
     std::vector<std::string> ids;
     for (int i = 0; i < kSaveGroupSize; ++i) ids.push_back("chart" + std::to_string(i));
 
-    store.begin_save_group();
+    RecordStoreTestDoor::begin_save_group(store);
     for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
     // The whole group was there to lose.
-    CHECK(store.record_count() == kSaveGroupSize);
+    CHECK(RecordStoreTestDoor::record_count(store) == kSaveGroupSize);
     store.fail_next_group_commit_for_test();
-    CHECK_THROWS_AS(store.commit_save_group(), KindedError);
+    CHECK_THROWS_AS(RecordStoreTestDoor::commit_save_group(store), KindedError);
     CHECK_FALSE(store.save_group_open());
-    CHECK(store.record_count() == 0);
+    CHECK(RecordStoreTestDoor::record_count(store) == 0);
 
     for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
     const std::vector<RecordLookup> found = store.lookup(ids, at4());
@@ -1460,11 +1468,11 @@ TEST_CASE("store: a batch's save deletes another build's record that was there w
         RecordStore store(path);
         hydra::test::save_old_build_record(
             store, prepare_record("h1", at4("other mode"), fixture().record));
-        REQUIRE(store.record_count() == 1);
+        REQUIRE(RecordStoreTestDoor::record_count(store) == 1);
 
         const RecordStore::BatchWrites batch(store);
         store.save(prepare_record("h1", at4(), fixture().record));
-        CHECK(store.record_count() == 1);
+        CHECK(RecordStoreTestDoor::record_count(store) == 1);
         CHECK(store.lookup_one("h1", at4()).status == RecordStatus::Ready);
         CHECK(store.lookup_one("h1", at4("other mode")).status == RecordStatus::NotAnalyzed);
     }
@@ -1484,7 +1492,7 @@ TEST_CASE("store: a batch's save deletes another build's record this store filed
         REQUIRE(store.lookup_one("h1", at4()).status == RecordStatus::Stale);
 
         store.save(prepare_record("h1", at4(), fixture().record));
-        CHECK(store.record_count() == 1);
+        CHECK(RecordStoreTestDoor::record_count(store) == 1);
         CHECK(store.lookup_one("h1", at4()).status == RecordStatus::Ready);
     }
 }
@@ -1529,9 +1537,9 @@ TEST_CASE("store: a batch's save group waits out a lock another connection holds
         sqlite3_exec(holder, "ROLLBACK", nullptr, nullptr, nullptr);
     });
     CHECK_NOTHROW([&] {
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         store.save(prepare_record("h2", at4(), fixture().record));
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
     }());
     release.join();
     sqlite3_close(holder);
@@ -1545,12 +1553,12 @@ namespace {
 void save_in_groups(RecordStore& store, PreparedRecord record, int charts, int per_group,
                     const std::function<void()>& after_group) {
     for (int first = 0; first < charts; first += per_group) {
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         for (int i = first; i < first + per_group; ++i) {
             record.record.song_id = "chart" + std::to_string(i);
             store.save(record);
         }
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
         after_group();
     }
 }
@@ -1576,13 +1584,13 @@ int64_t page_reads_of_second_pass(bool in_batch) {
     };
     int charts = 0;
     while (file_bytes() <= limit_before && charts < kMostCharts) {
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         for (int i = 0; i < kPerGroup; ++i) {
             PreparedRecord next = record;
             next.record.song_id = "chart" + std::to_string(charts++);
             store.save(next);
         }
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
     }
     REQUIRE(file_bytes() > limit_before);
     // With no batch open the limit never moves.
@@ -1753,7 +1761,7 @@ TEST_CASE("store: the other rules' record a save kept reads Ready under those ru
     {
         RecordStore store(file.path);
         store.save(prepare_record("h", at4(), fixture().record));
-        CHECK(store.record_count() == 2);
+        CHECK(RecordStoreTestDoor::record_count(store) == 2);
         CHECK(store.lookup_one("h", at4()).status == RecordStatus::Ready);
     }
     {
@@ -1849,7 +1857,7 @@ TEST_CASE("store: rows missing the hardest figure are exactly the paths the engi
     REQUIRE(figure_without_squeeze_in > 0);
 
     RecordStore store(":memory:");
-    store.rebuild_chart_library(library);
+    RecordStoreTestDoor::rebuild_chart_library(store, library);
     for (const PreparedRecord& p : saves) {
         store.save(p);
         CHECK(store.lookup_one(p.record.song_id, profile).status == RecordStatus::Ready);
