@@ -201,7 +201,7 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     // one. The path's overlay can land a frame or two after the load itself.
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->shows_path(first_key); }, 10));
-    const std::string first_overlay = h.app->preview->overlay_path_key();
+    const hydra::ui::PreviewOverlayKey first_overlay = h.app->preview->overlay_path_key();
     IM_CHECK_NO_RET(h.app->preview->shows_path(first_key));
 
     // Park the playhead mid-song: a reload would rewind it to zero.
@@ -1495,7 +1495,7 @@ void check_preview_held_through(ImGuiTestContext* ctx, const char* what,
     }
     // Landing: a path on every frame, and only the old, the new or the
     // notes reload's empty identity.
-    const std::string& final_overlay = frames.back().overlay;
+    const hydra::ui::PreviewOverlayKey& final_overlay = frames.back().overlay;
     for (size_t i = opened_at; i < frames.size() && !ctx->IsError(); ++i) {
         const RecordedFrame& f = frames[i];
         if (!f.activations)

@@ -40,7 +40,7 @@
 #include "parse/song.h"
 #include "song_digest.h"
 #include "source_tree.h"
-#include "ui/preview_controller.h"  // PreviewSongKey
+#include "doors/preview_song_key_door.h"  // PreviewSongKey
 
 using namespace hydra;
 
@@ -1631,12 +1631,16 @@ TEST_CASE("Note Shuffle switch: a chart the game freezes on gives the freeze err
 }
 
 TEST_CASE("Note Shuffle switch: the Preview's song key differs when only the switch differs") {
-    const ui::PreviewSongKey off{"md5", {Difficulty::Expert, true, true, false}, kTestFillRule,
-                                 app::GameMode::CloneHero};
-    ui::PreviewSongKey on = off;
-    on.reading.noteshuffle = true;
+    const ChartReading plain{Difficulty::Expert, true, true, false};
+    ChartReading shuffled = plain;
+    shuffled.noteshuffle = true;
+    const ui::PreviewSongKey off =
+        ui::PreviewSongKeyTestDoor::make("md5", plain, kTestFillRule, app::GameMode::CloneHero);
+    const ui::PreviewSongKey on =
+        ui::PreviewSongKeyTestDoor::make("md5", shuffled, kTestFillRule, app::GameMode::CloneHero);
     CHECK(off != on);
-    CHECK(off == ui::PreviewSongKey{"md5", {Difficulty::Expert, true, true}, kTestFillRule, app::GameMode::CloneHero});
+    CHECK(off == ui::PreviewSongKeyTestDoor::make("md5", {Difficulty::Expert, true, true},
+                                                  kTestFillRule, app::GameMode::CloneHero));
 }
 
 TEST_CASE("Note Shuffle switch: the Dynamics pads follow the analysis's shuffle") {
