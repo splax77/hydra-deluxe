@@ -348,6 +348,16 @@ bool search_box(Memory& memory, const char* hint);
 // A dropdown of `labels`, at the width of its widest. True when `chosen`
 // changed.
 bool dropdown(const char* id, const std::vector<std::string>& labels, int& chosen);
+// The same dropdown over a report filter's choice, for the report windows.
+// The one place a FilterChoice becomes the plain index the dropdown above
+// takes, and the index it hands back becomes a FilterChoice again.
+inline bool dropdown(const char* id, const std::vector<std::string>& labels,
+                     app::report_view::FilterChoice& chosen) {
+    int index = static_cast<int>(chosen.index());
+    if (!dropdown(id, labels, index)) return false;
+    chosen = app::report_view::FilterChoice::at(static_cast<size_t>(index));
+    return true;
+}
 // The count line, right after the controls row's last item. Call it last on
 // that row.
 void count_line(Memory& memory, const std::string& text);
