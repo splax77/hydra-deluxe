@@ -453,8 +453,8 @@ TEST_CASE("a library chart keeps its rows for other chart modes, including Stale
     {
         RecordStore store(path);
         store.rebuild_chart_library({a, b});
-        const Profile rules{"rules", CapQuery::at(8), Lens{}};
-        const Profile build{"build", CapQuery::at(8), Lens{}};
+        const Profile rules = ProfileTestDoor::make("rules", CapQuery::at(8), Lens{});
+        const Profile build = ProfileTestDoor::make("build", CapQuery::at(8), Lens{});
         save_chart(store, a, "mode");
         save_chart(store, a, "other mode");
         save_chart(store, b);

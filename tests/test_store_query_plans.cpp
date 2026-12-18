@@ -279,7 +279,7 @@ void fill_profiles(RecordStore& store, int many = kManyRecords) {
     for (int i = 0; i < many; ++i)
         store.save(prepare_record("many" + std::to_string(i), at4("guitar"), fixture().record));
     store.save(prepare_record("single", at4("drums"), fixture().record));
-    store.save(prepare_record("single", Profile{"guitar", CapQuery::at(6), Lens{}}, at_cap(6)));
+    store.save(prepare_record("single", ProfileTestDoor::make("guitar", CapQuery::at(6), Lens{}), at_cap(6)));
 }
 
 // One new chart and one replaced chart, the two shapes a batch's save takes.
