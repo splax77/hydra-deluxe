@@ -226,18 +226,6 @@ struct SearchSettings;  // search/pather.h; search_graph's friend line names it
 
 class ScoreGraph {
 public:
-    // sp_meter_cap: bars the meter holds, or nullopt for no ceiling.
-    // rule: which game version decides when a fill spawns (default Ch11).
-    // rules: the user's rule choices; the graph prices squeeze-outs by
-    // rules.sqout_rule and hands the rest to the engine through rules().
-    // early_fill_window_ms: the early-fill window the search runs under
-    // (SearchSettings::early_fill_window_ms). The graph does not read it; it
-    // carries it to every engine run on this graph (run_search).
-    ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
-               FillDeadlineRule rule = FillDeadlineRule::Ch11,
-               const core::Rules& rules = core::default_rules(),
-               double early_fill_window_ms = kDefaultEarlyFillWindowMs);
-
     ScoreGraphNode* start() const { return start_; }
     // How many nodes and edges the graph made: every pool_index is below
     // these.
@@ -285,6 +273,20 @@ public:
     }
 
 private:
+    // Only the two friends at the end of the class call this: search_graph
+    // (search/pather.cpp) and the tests' door.
+    // sp_meter_cap: bars the meter holds, or nullopt for no ceiling.
+    // rule: which game version decides when a fill spawns (default Ch11).
+    // rules: the user's rule choices; the graph prices squeeze-outs by
+    // rules.sqout_rule and hands the rest to the engine through rules().
+    // early_fill_window_ms: the early-fill window the search runs under
+    // (SearchSettings::early_fill_window_ms). The graph does not read it; it
+    // carries it to every engine run on this graph (run_search).
+    ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
+               FillDeadlineRule rule = FillDeadlineRule::Ch11,
+               const core::Rules& rules = core::default_rules(),
+               double early_fill_window_ms = kDefaultEarlyFillWindowMs);
+
     // Graph construction.
     void build();
 
