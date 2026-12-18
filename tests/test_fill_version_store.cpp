@@ -58,7 +58,8 @@ TEST_CASE("the store writes Clone Hero 1.0 as 1 and 1.1 as 0 in the legacy_fills
         std::remove(path.c_str());
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(c.rule), record_under_rule(c.rule)));
+            store.save(prepare_record(ChartHash::from_digest_hex("h"), profile_under(c.rule),
+                                      record_under_rule(c.rule)));
         }
         CHECK(scalar_on_file(path, "SELECT COUNT(*) FROM profiles") == 1);
         CHECK(scalar_on_file(path, "SELECT legacy_fills FROM profiles") == c.column);
@@ -79,15 +80,16 @@ TEST_CASE("the store reads 1 in the legacy_fills column as Clone Hero 1.0 and 0 
         const std::string path = testtemp::temp_path("fill_version_read", ".db");
         std::remove(path.c_str());
         const FillDeadlineRule saved_under = other_rule(c.rule);
+        const ChartHash id = ChartHash::from_digest_hex("h");
         {
             RecordStore store(path);
-            store.save(prepare_record("h", profile_under(saved_under), record_under_rule(saved_under)));
+            store.save(prepare_record(id, profile_under(saved_under), record_under_rule(saved_under)));
         }
         exec_on_file(path, c.sql);
         {
             RecordStore reopened(path);
-            CHECK(reopened.lookup_one("h", profile_under(c.rule)).status == RecordStatus::Ready);
-            CHECK(reopened.lookup_one("h", profile_under(saved_under)).status ==
+            CHECK(reopened.lookup_one(id, profile_under(c.rule)).status == RecordStatus::Ready);
+            CHECK(reopened.lookup_one(id, profile_under(saved_under)).status ==
                   RecordStatus::NotAnalyzed);
         }
         std::remove(path.c_str());
