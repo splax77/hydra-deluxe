@@ -71,7 +71,7 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, FillDeadlineRu
 std::string why_not_comparable(const store::Profile& profile) {
     const Settings mode = Settings{}.with_known_chartmode(profile.chart_mode());
     return why_not_comparable(mode.difficulty(), profile.cap_query().exact,
-                              profile.lens_part().legacy_fills_on() != 0, mode.view_noteshuffle);
+                              profile.lens_part().fill_deadline_rule(), mode.view_noteshuffle);
 }
 
 std::string why_not_comparable(const Settings& settings) {

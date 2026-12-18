@@ -855,15 +855,15 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
 // The profile the gate is asked about, from the gate's four inputs: the chart
 // mode testdm::settings() spells at `difficulty` with Note Shuffle
 // `note_shuffle` (Clone Hero's spelling, the one the gate reads back), SP cap
-// `sp_cap`, and Clone Hero 1.0's fill rule when `legacy_fills`.
-store::Profile gate_profile(Difficulty difficulty, int sp_cap, bool legacy_fills,
+// `sp_cap`, and the fill rule `fill_rule`.
+store::Profile gate_profile(Difficulty difficulty, int sp_cap, FillDeadlineRule fill_rule,
                             bool note_shuffle) {
     app::Settings s = testdm::settings();
     s.view_difficulty = difficulty_name(difficulty);
     s.view_noteshuffle = note_shuffle;
     return store::ProfileTestDoor::make(s.chartmode_key(app::GameMode::CloneHero),
                                         store::CapQuery::at(sp_cap),
-                                        store::Lens::from(std::nullopt, 0, 0, legacy_fills));
+                                        store::Lens::from(std::nullopt, 0, 0, fill_rule));
 }
 
 // The gate's answer for each rule moved off the value the leaderboard plays

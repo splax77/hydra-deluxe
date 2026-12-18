@@ -58,7 +58,7 @@ Profile profile_with_mode(DepthMode mode) {
     Settings s;
     s.depth_mode = mode;
     Profile profile = at4();
-    profile.lens.depth_mode = s.lens().depth_mode;
+    LensTestDoor::depth_mode(ProfileTestDoor::lens(profile)) = s.lens().depth_unit();
     return profile;
 }
 

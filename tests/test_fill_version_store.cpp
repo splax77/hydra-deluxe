@@ -28,7 +28,7 @@ namespace {
 // The fixture's profile with `rule` in its lens and nothing else changed.
 Profile profile_under(FillDeadlineRule rule) {
     Profile profile = at4();
-    profile.lens.fill_rule = rule;
+    LensTestDoor::fill_rule(ProfileTestDoor::lens(profile)) = rule;
     return profile;
 }
 

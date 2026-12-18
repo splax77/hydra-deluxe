@@ -31,7 +31,7 @@ struct LensTestDoor {
     static int& ms_value(Lens& lens) { return lens.ms_value; }
     static int& depth_mode(Lens& lens) { return lens.depth_mode; }
     static int& depth_value(Lens& lens) { return lens.depth_value; }
-    static int& legacy_fills(Lens& lens) { return lens.legacy_fills; }
+    static FillDeadlineRule& fill_rule(Lens& lens) { return lens.fill_rule; }
     static int& efill_window_ms(Lens& lens) { return lens.efill_window_ms; }
     static int& speed_percent(Lens& lens) { return lens.speed_percent; }
     static int& safe_paths(Lens& lens) { return lens.safe_paths; }

@@ -187,7 +187,7 @@ public:
     int ms_limit_value() const { return ms_value; }
     int depth_unit() const { return depth_mode; }
     int depth_amount() const { return depth_value; }
-    int legacy_fills_on() const { return legacy_fills; }
+    FillDeadlineRule fill_deadline_rule() const { return fill_rule; }
     int early_fill_window_ms() const { return efill_window_ms; }
     int song_speed_percent() const { return speed_percent; }
     int safe_paths_on() const { return safe_paths; }
