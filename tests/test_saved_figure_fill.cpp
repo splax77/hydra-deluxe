@@ -24,6 +24,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"     // scalar_on_file
 #include "display_fixtures.h"  // save_old_build_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "search/graph.h"      // ScoreGraph
 #include "search/pathstring_read.h"
 #include "store/record_store.h"
@@ -34,6 +35,7 @@ using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::PreparedRecord;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 
 namespace {
 
@@ -250,7 +252,7 @@ TEST_CASE("a chart whose replay throws keeps its rows empty, and the fill goes o
     const std::vector<int> kept_ranks = fill_ranks(kept);
     REQUIRE_FALSE(throws_ranks.empty());
     REQUIRE_FALSE(kept_ranks.empty());
-    store.rebuild_chart_library({throws.entry, kept.entry});
+    RecordStoreTestDoor::rebuild_chart_library(store, {throws.entry, kept.entry});
     const auto save = [&](const FigureChart& chart, const std::vector<int>& emptied) {
         PreparedRecord prepared = fresh_record(chart);
         empty_ranks(prepared, emptied);
@@ -334,7 +336,7 @@ TEST_CASE("the fill on several workers writes the same figures as on one") {
     // runs first on the same store and answers stop part-way.
     const auto filled_on = [&](int workers, Counter& counter, Counter* stopped = nullptr) {
         RecordStore store(":memory:");
-        store.rebuild_chart_library(entries);
+        RecordStoreTestDoor::rebuild_chart_library(store, entries);
         for (const PreparedRecord& p : saved) store.save(p);
         if (stopped) {
             CHECK_FALSE(hydra::app::fill_saved_hardest(store, fill_settings(), stopped->fn(),
@@ -461,7 +463,7 @@ TEST_CASE("a result this build saves holds a saved figure on every path with a s
     RecordStore store(":memory:");
     const FigureChart smash = named_chart(kSmashMouth);
     const FigureChart everlong = named_chart(kEverlong);
-    store.rebuild_chart_library({smash.entry, everlong.entry});
+    RecordStoreTestDoor::rebuild_chart_library(store, {smash.entry, everlong.entry});
     const hydra::store::Profile profile = fill_settings().profile();
     int squeezed = 0;
     for (const FigureChart* chart : {&smash, &everlong}) {
@@ -505,7 +507,7 @@ TEST_CASE("a row under an older stamp is left alone by the fill") {
     Counter counter;
     {
         RecordStore store(db.path);
-        store.rebuild_chart_library({chart.entry});
+        RecordStoreTestDoor::rebuild_chart_library(store, {chart.entry});
         PreparedRecord prepared = fresh_record(chart);
         empty_ranks(prepared, emptied);
         hydra::test::save_old_build_record(store, prepared);
