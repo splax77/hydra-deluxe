@@ -387,8 +387,6 @@ public:
     // never touched (D276 item 1). It clears only on a restart with a fixed
     // file.
     std::string settings_error;
-    // Whether either file is bad, which turns analysis off.
-    bool analysis_blocked() const { return !rules_error.empty() || !settings_error.empty(); }
     // What the screens show while analysis is off: for each bad file, its
     // sentence from app/user_messages.h and the loader's error, the settings
     // file first (D103 item 24, D114 item 11, D276 item 1). Empty when
@@ -414,7 +412,7 @@ public:
     // changes nothing else: the mode, store, settings and library stay the
     // old mode's. Once those jobs have stopped, a later tick() reads `mode`'s
     // settings, remembers `mode` (remember_game_mode) and opens its store
-    // and library on store_open_job, as at startup. The tick() after that
+    // and library on jobs_'s store open, as at startup. The tick() after that
     // open finishes swaps all of them in together. Stage Tour's store opens
     // only when its install is found (stage_tour_install). With no
     // install the switch still goes through and the mode holds no store
@@ -662,10 +660,6 @@ public:
     // collects its report after this.
     void dismiss_batch();
 
-    // True while a batch is running. The analysis settings are locked then: a
-    // result is filed under the settings it ran with. A click's analysis
-    // does not lock it; a setting change restarts that one (D90 item 2).
-    bool batch_running() const;
     // Why the settings are locked: a batch, or nothing. A job finishes on its
     // own thread, so two reads of batch_running() in one frame can disagree;
     // a caller that needs both "locked?" and "by what?" reads this once.
@@ -693,8 +687,8 @@ public:
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
     // blocked (analysis_blocked), no batch is running (batch_running), no scan
-    // job is left (scan_job: one that ended is let go once collect_scan has
-    // read its rows), no mode switch waits to finish
+    // job is left (jobs_ holds no scan: one that ended is let go once
+    // collect_scan has read its rows), no mode switch waits to finish
     // (mode_switch_pending) and the mode holds a store
     // (stage_tour_without_install). start_batch enforces it; the toolbar's
     // Analyze button, the confirm's Start and the path report window's
@@ -798,9 +792,9 @@ public:
     // The threshold request_path_report reads: kReportConfirmAbove, lowered
     // only by tests, whose corpus is smaller.
     int report_confirm_above = kReportConfirmAbove;
-    // The batch the path report waits on, whose snapshot its window shows;
-    // null when it waits on none.
-    const BatchJob* path_report_batch() const;
+    // Whether the path report waits on the held batch, whose snapshot its
+    // window shows (batch_progress).
+    bool path_report_waits_on_batch() const;
     // Whether the path report window asks whether to analyze: the batch
     // confirm is the report's own, answered by the window's Analyze
     // (start_path_report_batch) or Cancel (cancel_path_report), never by the main
@@ -923,6 +917,21 @@ public:
     void cancel_dm_fetch();
     void cancel_dm_report();
 
+    // ---- the leaderboard fetch, for the picker ----
+    // Whether the fetch of the user list is held and still working.
+    bool dm_fetch_working() const;
+    // Whether it is held and done, waiting for the picker to read it.
+    bool dm_fetch_finished() const;
+    // The finished fetch's answers; false and empty when none is held.
+    bool dm_fetch_ok() const;
+    std::string dm_fetch_message() const;
+    std::string dm_fetch_error() const;
+    // The failed fetch's Close: lets the job go.
+    void dismiss_dm_fetch();
+    // Takes the fetched list into dm_users once, then lets the job go. A list
+    // dm_users already holds stays, and an empty fetch replaces nothing.
+    void land_dm_fetch_users();
+
     // Set by the song panel's "Rescan library" remedy, the Song folders'
     // "Scan now" and the app's own scan at open (request_rescan_on_open): the
     // main window calls start_scan on its next frame, which may refuse
@@ -1017,6 +1026,15 @@ public:
 private:
     // The tests' one way to the jobs (tests/doors/background_jobs_door.h).
     friend struct BackgroundJobsTestDoor;
+
+    // Whether either file is bad, which turns analysis off. Outside AppState,
+    // analysis_off_lines answers it.
+    bool analysis_blocked() const { return !rules_error.empty() || !settings_error.empty(); }
+    // True while a batch is running. The analysis settings are locked then: a
+    // result is filed under the settings it ran with. A click's analysis
+    // does not lock it; a setting change restarts that one (D90 item 2).
+    // Outside AppState, settings_lock answers it.
+    bool batch_running() const;
 
     explicit AppState(StartupSettings start);
     // The injecting form's work, with settings_error set before it starts:
@@ -1117,8 +1135,8 @@ private:
         // Whether the job holds a reference to `store`.
         enum class Store { Held, Unused };
         // Whether the app still waits for the job's result, or cancelled or
-        // replaced it and keeps it only until its thread ends (parked_reports
-        // and its neighbours).
+        // replaced it and keeps it only until its thread ends (jobs_'s parked
+        // lists, BackgroundJobs::parked_unfinished).
         enum class Place { Current, Parked };
         bool working;  // not finished; a finished one waiting to be collected is not working
         Store store;
@@ -1216,7 +1234,8 @@ private:
     // keeps the window's filters (ReportSlot::built_on_open). Request: the
     // window's Refresh or Try again.
     enum class PathReportCause { Request, Batch, Open };
-    // Starts report_job, parking one still running. The report lists the
+    // Starts the path report's job (BackgroundJobs::start_report), parking
+    // one still running. The report lists the
     // records filed under `run`.
     void launch_path_report(app::BatchRun run, PathReportCause cause);
     // request_path_report's work, for the cause given.
@@ -1236,7 +1255,8 @@ private:
     // The report window's question answered "no": its plans go, nothing
     // runs, and the report builds from what is stored (settle_report_wait).
     void decline_report_batch();
-    // Starts dm_report_job for the last player picked. None may be running.
+    // Starts the comparison's job (BackgroundJobs::start_dm_report) for the
+    // last player picked. None may be running.
     void launch_dm_report();
     std::string dm_player_id_;
     std::string dm_player_name_;

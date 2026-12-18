@@ -760,7 +760,7 @@ bool AppState::selected_file_ok(double now) {
     return ok;
 }
 
-bool AppState::batch_running() const { return batch_job && !batch_job->snapshot().finished; }
+bool AppState::batch_running() const { return jobs_.working(JobKind::Batch); }
 
 bool AppState::scan_running() const { return jobs_.working(JobKind::Scan); }
 
@@ -859,10 +859,7 @@ void AppState::begin_mode_switch(app::GameMode mode) {
     report_stopped_by_switch_ = path_report_build() == ReportBuild::Building;
     close_batch_confirm();
     report_wait_ = ReportWait::None;
-    if (report_job && !report_job->finished()) {
-        report_job->cancel();
-        parked_reports.push_back(std::move(report_job));
-    }
+    jobs_.park_working(JobKind::Report);
     dm_stopped_by_switch_ = park_dm_report();
     dm_picker_open = false;
     dm_picker_popup_pending = false;
@@ -874,27 +871,24 @@ void AppState::begin_mode_switch(app::GameMode mode) {
 std::vector<AppState::BackgroundJob> AppState::background_jobs() const {
     using Store = BackgroundJob::Store;
     using Place = BackgroundJob::Place;
-    const auto any_unfinished = [](const auto& jobs) {
-        return std::any_of(jobs.begin(), jobs.end(), [](const auto& j) { return !j->finished(); });
-    };
     return {
         // Opens a store of its own, never the one in `store`.
-        {store_open_job && !store_open_job->finished(), Store::Unused, Place::Current},
+        {jobs_.working(JobKind::StoreOpen), Store::Unused, Place::Current},
         {scan_running(), Store::Held, Place::Current},
         {batch_running(), Store::Held, Place::Current},
         // The click's job works until it exits, even when cancelled: tick()
         // still has to collect it, and start a request that waits for it.
         {view_pending || view_thread_alive(), Store::Held, Place::Current},
-        {report_job && !report_job->finished(), Store::Held, Place::Current},
-        {dm_fetch_job && !dm_fetch_job->finished(), Store::Unused, Place::Current},
-        {dm_report_job && !dm_report_job->finished(), Store::Held, Place::Current},
+        {jobs_.working(JobKind::Report), Store::Held, Place::Current},
+        {jobs_.working(JobKind::DmFetch), Store::Unused, Place::Current},
+        {jobs_.working(JobKind::DmReport), Store::Held, Place::Current},
         {preview && preview->threads_running(), Store::Unused, Place::Current,
          preview && preview->busy()},
-        {update_check_job && !update_check_job->finished(), Store::Unused, Place::Current},
-        {update_download_job && !update_download_job->finished(), Store::Unused, Place::Current},
-        {any_unfinished(parked_reports), Store::Held, Place::Parked},
-        {any_unfinished(parked_dm_reports), Store::Held, Place::Parked},
-        {any_unfinished(parked_dm_fetches), Store::Unused, Place::Parked},
+        {jobs_.working(JobKind::UpdateCheck), Store::Unused, Place::Current},
+        {jobs_.working(JobKind::UpdateDownload), Store::Unused, Place::Current},
+        {jobs_.parked_unfinished(JobKind::Report), Store::Held, Place::Parked},
+        {jobs_.parked_unfinished(JobKind::DmReport), Store::Held, Place::Parked},
+        {jobs_.parked_unfinished(JobKind::DmFetch), Store::Unused, Place::Parked},
     };
 }
 
@@ -913,7 +907,7 @@ bool AppState::any_job_running() const {
 }
 
 void AppState::start_mode_switch_open() {
-    if (!pending_mode_ || pending_start_ || store_open_job || store_in_use()) return;
+    if (!pending_mode_ || pending_start_ || jobs_.held(JobKind::StoreOpen) || store_in_use()) return;
     const app::GameMode mode = *pending_mode_;
     // The new mode's settings and rules are read without touching the open
     // mode's; they move in at the swap (finish_mode_switch).
@@ -927,7 +921,7 @@ void AppState::start_mode_switch_open() {
     pending_start_ = std::move(start);
     // Stage Tour with no install has no store to open, so nothing is waited
     // for (stage_tour_without_install).
-    if (!store_open_job) finish_mode_switch();
+    if (!jobs_.held(JobKind::StoreOpen)) finish_mode_switch();
 }
 
 void AppState::finish_mode_switch() {
@@ -938,13 +932,13 @@ void AppState::finish_mode_switch() {
     end_switch_holds();
     // Every job left has finished, and each holds the old store: they go
     // before it does, with the reports they built from it.
-    scan_job.reset();
-    batch_job.reset();
-    view_job.reset();
-    report_job.reset();
-    dm_report_job.reset();
-    parked_reports.clear();
-    parked_dm_reports.clear();
+    jobs_.drop(JobKind::Scan);
+    jobs_.drop(JobKind::Batch);
+    jobs_.drop(JobKind::View);
+    jobs_.drop(JobKind::Report);
+    jobs_.drop(JobKind::DmReport);
+    jobs_.join_parked(JobKind::Report);
+    jobs_.join_parked(JobKind::DmReport);
     path_report = PathReportSlot{};
     dm_report = DmReportSlot{};
     report_started = false;
@@ -986,7 +980,7 @@ bool AppState::can_analyze() const {
     // No scan job at all, not only none running: a scan that ended this frame
     // has not had its rows read yet (collect_scan), and a plan made before it
     // must not start.
-    return !analysis_blocked() && !batch_running() && !scan_job && !pending_mode_ &&
+    return !analysis_blocked() && !batch_running() && !jobs_.held(JobKind::Scan) && !pending_mode_ &&
            !stage_tour_without_install();
 }
 
@@ -1186,16 +1180,28 @@ void AppState::update_background_jobs() {
     collect_dm_report();
 
     // Let go of cancelled jobs once they have returned.
-    drop_finished_jobs(parked_reports);
-    drop_finished_jobs(parked_dm_fetches);
-    drop_finished_jobs(parked_dm_reports);
+    jobs_.sweep_parked();
 }
 
-void AppState::cancel_dm_fetch() {
-    if (!dm_fetch_job) return;
-    dm_fetch_job->cancel();
-    if (!dm_fetch_job->finished()) parked_dm_fetches.push_back(std::move(dm_fetch_job));
-    dm_fetch_job.reset();
+void AppState::cancel_dm_fetch() { jobs_.cancel_dm_fetch(); }
+
+bool AppState::dm_fetch_working() const { return jobs_.working(JobKind::DmFetch); }
+
+bool AppState::dm_fetch_finished() const { return jobs_.finished(JobKind::DmFetch); }
+
+bool AppState::dm_fetch_ok() const { return jobs_.dm_fetch_ok(); }
+
+std::string AppState::dm_fetch_message() const { return jobs_.dm_fetch_message(); }
+
+std::string AppState::dm_fetch_error() const { return jobs_.dm_fetch_error(); }
+
+void AppState::dismiss_dm_fetch() { jobs_.drop(JobKind::DmFetch); }
+
+void AppState::land_dm_fetch_users() {
+    // A list the picker already holds stays; an empty fetch replaces nothing.
+    std::vector<net::DmUser> users = jobs_.take_dm_fetch_users();
+    if (dm_users.empty() && !users.empty()) dm_users = std::move(users);
+    jobs_.drop(JobKind::DmFetch);
 }
 
 void AppState::cancel_dm_report() {
@@ -1203,15 +1209,13 @@ void AppState::cancel_dm_report() {
 }
 
 bool AppState::park_dm_report() {
-    if (!dm_report_job) return false;
+    if (!jobs_.held(JobKind::DmReport)) return false;
     // One that already finished has its result: keep it, not the cancel.
-    if (dm_report_job->finished()) {
+    if (jobs_.finished(JobKind::DmReport)) {
         collect_dm_report();
         return false;
     }
-    dm_report_job->cancel();
-    parked_dm_reports.push_back(std::move(dm_report_job));
-    dm_report_job.reset();
+    jobs_.cancel_and_park_dm_report();
     return true;
 }
 
@@ -1223,10 +1227,9 @@ void AppState::end_switch_holds() {
 }
 
 void AppState::start_dm_fetch() {
-    if (dm_fetch_job && !dm_fetch_job->finished()) return;
+    if (jobs_.working(JobKind::DmFetch)) return;
     dm_users.clear();
-    dm_fetch_job = std::make_unique<DmFetchUsersJob>();
-    dm_fetch_job->start();
+    jobs_.start_dm_fetch();
 }
 
 void AppState::reopen_dm_picker() {
@@ -1239,11 +1242,8 @@ void AppState::start_dm_report(const std::string& discord_id, const std::string&
     if (!dm_comparison_offered()) return;
     // A new player replaces one still building (D103 item 9). Parked, never
     // joined here.
-    if (dm_report_job && !dm_report_job->finished()) {
-        dm_report_job->cancel();
-        parked_dm_reports.push_back(std::move(dm_report_job));
-    }
-    dm_report_job.reset();
+    jobs_.park_working(JobKind::DmReport);
+    jobs_.drop(JobKind::DmReport);
     dm_player_id_ = discord_id;
     dm_player_name_ = username;
     // Remember the choice so the picker can pre-select it next time.
@@ -1284,7 +1284,7 @@ void AppState::save_report_export(const app::xlsx::Sheet& sheet, const std::stri
 
 void AppState::request_dm_report() {
     if (!store || dm_player_id_.empty()) return;
-    if (dm_report_job && !dm_report_job->finished()) return;
+    if (jobs_.working(JobKind::DmReport)) return;
     collect_dm_report();  // one that finished this frame lands first
     launch_dm_report();
 }
@@ -1297,20 +1297,19 @@ void AppState::launch_dm_report() {
     // Every route to a comparison build comes here; Stage Tour has none.
     if (!dm_comparison_offered()) return;
     dm_report.out_of_date_during_build = ReportOutOfDate::None;
-    dm_report_job = std::make_unique<DmReportJob>(*store, dm_player_id_, dm_player_name_,
-                                                  settings.profile_at_clone_hero_cap());
-    dm_report_job->start();
+    jobs_.start_dm_report(*store, dm_player_id_, dm_player_name_,
+                          settings.profile_at_clone_hero_cap());
 }
 
 ReportBuild AppState::path_report_build() const {
     if (report_stopped_by_switch_) return ReportBuild::Building;
-    if (report_job && !report_job->finished()) return ReportBuild::Building;
+    if (jobs_.working(JobKind::Report)) return ReportBuild::Building;
     return report_wait_ != ReportWait::None ? ReportBuild::Building : path_report.last;
 }
 
-const BatchJob* AppState::path_report_batch() const {
+bool AppState::path_report_waits_on_batch() const {
     const bool on_batch = report_wait_ == ReportWait::OwnBatch || report_wait_ == ReportWait::Batch;
-    return on_batch ? batch_job.get() : nullptr;
+    return on_batch && jobs_.held(JobKind::Batch);
 }
 
 void AppState::settle_report_wait() {
@@ -1318,7 +1317,7 @@ void AppState::settle_report_wait() {
         // The window's question was answered. Analyze ran the batch, which
         // the report now waits on; Cancel (decline_report_batch) leaves the
         // report to list what is stored.
-        if (batch_job && !batch_finish_seen_) {
+        if (jobs_.held(JobKind::Batch) && !batch_finish_seen_) {
             report_wait_ = ReportWait::OwnBatch;
         } else {
             report_wait_ = ReportWait::None;
@@ -1327,7 +1326,8 @@ void AppState::settle_report_wait() {
     }
     // The batch was let go before its finish was seen here: nothing says how
     // it ended, so the build counts as cancelled.
-    if ((report_wait_ == ReportWait::OwnBatch || report_wait_ == ReportWait::Batch) && !batch_job) {
+    if ((report_wait_ == ReportWait::OwnBatch || report_wait_ == ReportWait::Batch) &&
+        !jobs_.held(JobKind::Batch)) {
         report_wait_ = ReportWait::None;
         path_report.mark_cancelled();
     }
@@ -1335,7 +1335,7 @@ void AppState::settle_report_wait() {
 
 ReportBuild AppState::dm_report_build() const {
     if (dm_stopped_by_switch_) return ReportBuild::Building;
-    return dm_report_job && !dm_report_job->finished() ? ReportBuild::Building : dm_report.last;
+    return jobs_.working(JobKind::DmReport) ? ReportBuild::Building : dm_report.last;
 }
 
 void AppState::request_path_report() { request_path_report(PathReportCause::Request); }
@@ -1346,7 +1346,7 @@ void AppState::request_path_report(PathReportCause cause) {
     collect_path_report();  // one that finished this frame lands first
     // A batch still running builds the report when it finishes; the window
     // shows its progress meanwhile.
-    if (batch_job && !batch_finish_seen_) {
+    if (jobs_.held(JobKind::Batch) && !batch_finish_seen_) {
         report_wait_ = ReportWait::Batch;
         report_wait_cause_ = cause;
         return;
@@ -1399,14 +1399,10 @@ void AppState::decline_report_batch() {
 void AppState::launch_path_report(app::BatchRun run, PathReportCause cause) {
     // A build still running read an older library: it stops between charts,
     // and waits parked rather than freezing the window until then.
-    if (report_job && !report_job->finished()) {
-        report_job->cancel();
-        parked_reports.push_back(std::move(report_job));
-    }
-    report_job = std::make_unique<ReportJob>(*store, std::move(run));
+    // start_report parks it.
+    jobs_.start_report(*store, std::move(run));
     path_report_cause_ = cause;
     path_report.out_of_date_during_build = ReportOutOfDate::None;
-    report_job->start();
 }
 
 void AppState::cancel_path_report() {
@@ -1415,11 +1411,11 @@ void AppState::cancel_path_report() {
         decline_report_batch();
         return;
     }
-    if (report_job && !report_job->finished()) report_job->cancel();
+    if (jobs_.working(JobKind::Report)) jobs_.cancel(JobKind::Report);
     if (report_wait_ == ReportWait::None) return;
     // The report's own batch stops as the strip's Stop stops it. A batch the
     // user started is the user's to stop.
-    if (report_wait_ == ReportWait::OwnBatch && batch_job) batch_job->stop();
+    if (report_wait_ == ReportWait::OwnBatch) jobs_.stop_batch();
     report_wait_ = ReportWait::None;
     path_report.mark_cancelled();
 }
@@ -1460,15 +1456,16 @@ void AppState::open_path_report_once_shown() { open_report_when_shown_ = true; }
 
 namespace {
 
-// How a finished report job ends up in its slot. The one spelling both
-// collect_* functions share. Returns the job's outcome.
-template <class Result, class Job>
-ReportBuild land_report(ReportSlot<Result>& slot, const Job& job) {
+// How a finished report job's outcome (BackgroundJobs::take_report and
+// take_dm_report) ends up in its slot. The one spelling both collect_*
+// functions share. Returns the job's outcome.
+template <class Result>
+ReportBuild land_report(ReportSlot<Result>& slot, const ReportOutcome<Result>& job) {
     const ReportOutOfDate during =
         std::exchange(slot.out_of_date_during_build, ReportOutOfDate::None);
-    switch (job.outcome()) {
+    switch (job.outcome) {
         case JobOutcome::Done:
-            slot.result = job.result();
+            slot.result = job.result;
             slot.built_at = std::chrono::system_clock::now();
             slot.out_of_date = during;
             slot.last = ReportBuild::Ready;
@@ -1482,8 +1479,8 @@ ReportBuild land_report(ReportSlot<Result>& slot, const Job& job) {
             break;
         case JobOutcome::Failed:
             slot.last = ReportBuild::Failed;
-            slot.message = job.message();
-            slot.error = job.error();
+            slot.message = job.message;
+            slot.error = job.error;
             break;
     }
     return slot.last;
@@ -1492,8 +1489,8 @@ ReportBuild land_report(ReportSlot<Result>& slot, const Job& job) {
 }  // namespace
 
 void AppState::collect_path_report() {
-    if (!report_job || !report_job->finished()) return;
-    const std::unique_ptr<ReportJob> job = std::move(report_job);
+    const std::optional<ReportOutcome<app::report::GeneratedReport>> job = jobs_.take_report();
+    if (!job) return;
     const ReportBuild outcome = land_report(path_report, *job);
     // Only new rows carry a cause; a cancelled or failed build leaves the
     // rows, and what they were built for, as they were.
@@ -1505,7 +1502,7 @@ void AppState::collect_path_report() {
         path_report.window_open = true;
     // The finished strip shows the outcome. Dismissed before the report
     // landed, the outcome goes to the status line instead.
-    if (batch_job) return;
+    if (jobs_.held(JobKind::Batch)) return;
     if (outcome == ReportBuild::Ready)
         set_status(app::kPathReportReady);
     else if (outcome == ReportBuild::Failed)
@@ -1513,8 +1510,9 @@ void AppState::collect_path_report() {
 }
 
 void AppState::collect_dm_report() {
-    if (!dm_report_job || !dm_report_job->finished()) return;
-    const std::unique_ptr<DmReportJob> job = std::move(dm_report_job);
+    const std::optional<ReportOutcome<app::dm_report::GeneratedDmReport>> job =
+        jobs_.take_dm_report();
+    if (!job) return;
     land_report(dm_report, *job);
 }
 
@@ -1655,12 +1653,11 @@ void AppState::offer_update(const app::UpdateRelease& release) {
 }
 
 void AppState::check_updates_on_start() {
-    if (update_check_job || !app::installed_by_setup()) return;
-    update_check_job = std::make_unique<UpdateCheckJob>();
-    update_check_job->start();
+    if (jobs_.held(JobKind::UpdateCheck) || !app::installed_by_setup()) return;
+    jobs_.start_update_check();
 }
 
-bool AppState::update_check_running() const { return update_check_job != nullptr; }
+bool AppState::update_check_running() const { return jobs_.held(JobKind::UpdateCheck); }
 
 bool AppState::found_release_skipped() const {
     return update.found &&
@@ -1723,20 +1720,20 @@ void AppState::tick_updates() {
 }
 
 void AppState::collect_update_check() {
-    if (!update_check_job || !update_check_job->finished()) return;
-    const std::unique_ptr<UpdateCheckJob> job = std::move(update_check_job);
-    if (job->outcome() == JobOutcome::Cancelled) return;
+    const std::optional<UpdateCheckResult> job = jobs_.take_update_check();
+    if (!job) return;
+    if (job->outcome == JobOutcome::Cancelled) return;
     // What the check found is kept whatever the bar shows, so the Updated
     // note's OK can still offer it (dismiss_update_note).
-    if (!job->ok()) {
+    if (!job->ok) {
         // A failed check shows in the resting status, with the plain_error
         // sentence; the next start tries again.
         update.last_check = UpdateState::LastCheck::Failed;
-        update.check_error = job->message();
+        update.check_error = job->message;
         update.found.reset();
         return;
     }
-    const app::UpdateRelease& release = job->release();
+    const app::UpdateRelease& release = job->release;
     update.check_error.clear();
     if (!core::is_newer_version(release.version, core::running_version())) {
         update.last_check = UpdateState::LastCheck::UpToDate;
@@ -1752,7 +1749,7 @@ void AppState::collect_update_check() {
 
 void AppState::update_now() {
     using Phase = UpdateState::Phase;
-    if (update_download_job) return;
+    if (jobs_.held(JobKind::UpdateDownload)) return;
     // The resting bar's Update starts the download as the offer's does.
     if (update.phase == Phase::None && version_bar_status().update_button) update.release = update.found;
     if (!update.release) return;
@@ -1769,35 +1766,33 @@ void AppState::update_now() {
         update.detail = app::plain_error_detail(e);
         return;
     }
-    update_download_job =
-        std::make_unique<UpdateDownloadJob>(*update.release, folder, update_public_key, reuse);
+    jobs_.start_update_download(*update.release, std::move(folder), update_public_key, reuse);
     set_update_phase(Phase::Downloading, "Downloading " + core::named_version(update.release->version) + "...");
-    update_download_job->start();
 }
 
 void AppState::collect_update_download() {
     using Phase = UpdateState::Phase;
-    if (!update_download_job) return;
-    if (!update_download_job->finished()) {
-        if (update_download_job->verifying() && update.phase == Phase::Downloading)
+    if (!jobs_.held(JobKind::UpdateDownload)) return;
+    const std::optional<UpdateDownloadResult> job = jobs_.take_update_download();
+    if (!job) {
+        if (jobs_.update_download_verifying() && update.phase == Phase::Downloading)
             set_update_phase(Phase::Verifying, kUpdateVerifyingText);
         return;
     }
-    const std::unique_ptr<UpdateDownloadJob> job = std::move(update_download_job);
-    switch (job->outcome()) {
+    switch (job->outcome) {
         case JobOutcome::Cancelled:
             // Decision 4: Cancel goes back to the offer.
             offer_update(*update.release);
             return;
         case JobOutcome::Failed:
-            set_update_phase(Phase::Failed, job->message());
-            update.detail = job->error();
+            set_update_phase(Phase::Failed, job->message);
+            update.detail = job->error;
             return;
         case JobOutcome::Done: break;
     }
     set_update_phase(Phase::Launching, kUpdateLaunchingText);
     try {
-        installer_ended_ = launch_installer(job->installer_path(), installer_log_path());
+        installer_ended_ = launch_installer(job->installer_path, installer_log_path());
     } catch (const std::exception& e) {
         // The user's ruling during T3a: a start that fails is decision 10's
         // state, with Windows' reason under it; the download stays.
@@ -1808,7 +1803,8 @@ void AppState::collect_update_download() {
 }
 
 void AppState::skip_version() {
-    if (!update.release || update_download_job || update.phase == UpdateState::Phase::Launching)
+    if (!update.release || jobs_.held(JobKind::UpdateDownload) ||
+        update.phase == UpdateState::Phase::Launching)
         return;
     settings.skipped_update_version = core::version_text(update.release->version);
     committed_settings_.skipped_update_version = settings.skipped_update_version;
@@ -1817,13 +1813,13 @@ void AppState::skip_version() {
 }
 
 void AppState::later() {
-    if (update_download_job || update.phase == UpdateState::Phase::Launching) return;
+    if (jobs_.held(JobKind::UpdateDownload) || update.phase == UpdateState::Phase::Launching) return;
     update.release.reset();
     set_update_phase(UpdateState::Phase::None, {});
 }
 
 void AppState::cancel_update() {
-    if (update_download_job) update_download_job->cancel();
+    jobs_.cancel(JobKind::UpdateDownload);
 }
 
 void AppState::dismiss_update_note() {
@@ -1836,8 +1832,9 @@ void AppState::dismiss_update_note() {
 }
 
 uint64_t AppState::update_received() const {
-    if (!update_download_job || update.phase != UpdateState::Phase::Downloading) return 0;
-    return update_download_job->received();
+    if (!jobs_.held(JobKind::UpdateDownload) || update.phase != UpdateState::Phase::Downloading)
+        return 0;
+    return jobs_.update_download_received();
 }
 
 std::string AppState::update_megabytes_text() const {
