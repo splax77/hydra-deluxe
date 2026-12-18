@@ -34,6 +34,24 @@ struct LightConfig {
     Color specular{};
 };
 
+// The highway's far end: the file's track.time.secs_future, held where only
+// far_time reads it. load_preview_config sets the figure, and the free
+// function far_time in highway_draw.h asks this class.
+class FarEnd {
+public:
+    FarEnd() = default;
+    explicit FarEnd(float secs_future) : secs_future_(secs_future) {}
+
+    // The time at z_future with the playhead at now_s and the highway
+    // stretched by speed.
+    double far_time(double now_s, double speed) const { return now_s + speed * secs_future_; }
+
+private:
+    // Tests read the figure through this door (tests/doors/far_end_door.h).
+    friend struct FarEndTestDoor;
+    float secs_future_{};  // events this far ahead sit at z_future
+};
+
 struct PreviewConfig {
     struct View {
         Color background{};
@@ -51,7 +69,7 @@ struct PreviewConfig {
         float y{};  // the floor
         float x_left{}, x_right{};  // the note area
         float z_past{}, z_now{}, z_future{};
-        float secs_future{};  // events this far ahead sit at z_future
+        FarEnd far_end{};  // the file's secs_future; ask far_time
         Color color_normal{};
         Color color_solo{};
         Color railing_color{};

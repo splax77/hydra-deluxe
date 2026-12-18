@@ -37,7 +37,9 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/track_instant_door.h"  // TrackInstantTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -210,7 +212,8 @@ void check_same_track(const hydra::render::TrackState& got,
         CHECK(g[i].fill_ghost == w[i].fill_ghost);
         CHECK(g[i].sp_active == w[i].sp_active);
         CHECK(g[i].fill_lane == w[i].fill_lane);
-        CHECK(g[i].fill_lane_pad == w[i].fill_lane_pad);
+        CHECK(hydra::render::TrackInstantTestDoor::lane_pad(g[i]) ==
+              hydra::render::TrackInstantTestDoor::lane_pad(w[i]));
         CHECK(g[i].beat == w[i].beat);
     }
 }
@@ -262,9 +265,10 @@ void check_same_activations(const std::vector<hydra::app::PreviewActivation>& go
         CHECK(g.ms == w.ms);
         CHECK(g.skipped_fill_ticks == w.skipped_fill_ticks);
         CHECK(g.taken_fill == w.taken_fill);
-        CHECK(g.has_sp_end == w.has_sp_end);
+        using hydra::app::PreviewActivationTestDoor;
+        CHECK(PreviewActivationTestDoor::has_sp_end(g) == PreviewActivationTestDoor::has_sp_end(w));
         CHECK(g.sp_end_tick == w.sp_end_tick);
-        CHECK(g.sp_end_ms == w.sp_end_ms);
+        CHECK(PreviewActivationTestDoor::sp_end_ms(g) == PreviewActivationTestDoor::sp_end_ms(w));
         CHECK(g.sp_end_changes == w.sp_end_changes);
         CHECK(g.bank_rise_ticks == w.bank_rise_ticks);
         CHECK(g.lane == w.lane);

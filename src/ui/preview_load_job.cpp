@@ -380,7 +380,7 @@ std::string PreviewLoadJob::Progress::label() const {
 // with a byte rate. The gate check and the words are app::time_left_line's.
 std::string PreviewLoadJob::Progress::time_left_text() const {
     if (step != Step::Opening) return "";
-    return app::time_left_line(elapsed_s, kTimeLeftAfterSeconds, time_left_s);
+    return app::time_left_line(elapsed_s, time_left_s);
 }
 
 PreviewNotesJob::PreviewNotesJob(store::ChartLibraryEntry entry, const ChartReading& reading,

@@ -26,6 +26,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"  // sp_bars_to_measures
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -286,10 +287,10 @@ TEST_CASE("sp meter curve: the bank between windows is the record's, not a phras
 
         // Two bars is four measures: 8000 ms at 120 BPM 4/4, ending at tick 11520.
         REQUIRE(scene.activations.size() == 1);
-        CHECK(scene.activations[0].has_sp_end);
+        CHECK(PreviewActivationTestDoor::has_sp_end(scene.activations[0]));
         CHECK(scene.activations[0].sp_end_tick == 11520);
         const double end_ms = test::tick_ms(song, 11520);
-        CHECK(scene.activations[0].sp_end_ms == doctest::Approx(end_ms));
+        CHECK(PreviewActivationTestDoor::sp_end_ms(scene.activations[0]) == doctest::Approx(end_ms));
 
         // Each arrival's tick, as the song's own ms.
         const double first_ms = test::tick_ms(song, 960);
@@ -373,7 +374,8 @@ TEST_CASE("sp meter curve: a phrase collected mid-activation jumps the meter a b
         check_curve_well_formed(c);
 
         REQUIRE(scene.activations.size() == 1);
-        CHECK(scene.activations[0].sp_end_ms == doctest::Approx(test::tick_ms(song, 15360)));
+        CHECK(PreviewActivationTestDoor::sp_end_ms(scene.activations[0]) ==
+              doctest::Approx(test::tick_ms(song, 15360)));
 
         // Before the jump, on both sides of the phrase's last note, and after
         // it all the way to the extended deact node, the gauge reads the record.
@@ -411,9 +413,10 @@ TEST_CASE("sp meter curve: a squeezed-out phrase does not bank mid-drain") {
                 if (early_sqout(a)) ++early;
                 // The window's own drain stops at its end, or at a next
                 // activation that starts before it.
+                const double pa_end_ms = PreviewActivationTestDoor::sp_end_ms(pa);
                 const double stop = i + 1 < acts.size()
-                                        ? std::min(pa.sp_end_ms, scene.activations[i + 1].ms)
-                                        : pa.sp_end_ms;
+                                        ? std::min(pa_end_ms, scene.activations[i + 1].ms)
+                                        : pa_end_ms;
                 for (const SpMeterSegment& s : c.segments) {
                     const double m = s.start_ms;
                     if (!(m > pa.ms && m < stop)) continue;
@@ -445,7 +448,7 @@ TEST_CASE("sp meter curve: a squeezed-out phrase does not bank mid-drain") {
         REQUIRE(scene.activations.size() == 1);
         CHECK(scene.activations[0].sp_end_tick == 11520);
         const double end_ms = test::tick_ms(song, 11520);
-        CHECK(scene.activations[0].sp_end_ms == doctest::Approx(end_ms));
+        CHECK(PreviewActivationTestDoor::sp_end_ms(scene.activations[0]) == doctest::Approx(end_ms));
 
         // Straight through the phrase at 9600: the record has no step there,
         // so the gauge reads the same level on both sides of it.
@@ -998,14 +1001,14 @@ TEST_CASE("sp meter curve: every corpus gauge reads the record's level up to its
             size_t i = 0;
             for (const Activation& a : p->walk_activations()) {
                 const PreviewActivation& pa = scene.activations.at(i++);
-                CHECK(pa.has_sp_end);
+                CHECK(PreviewActivationTestDoor::has_sp_end(pa));
                 ++windows;
                 const std::optional<int64_t> end = a.window_end_tick();
                 CHECK(end.has_value());
                 if (!end.has_value()) continue;
                 CHECK(pa.sp_end_tick == *end);
                 const double end_ms = song.timing().ms_index().at(*end);
-                CHECK(pa.sp_end_ms == doctest::Approx(end_ms));
+                CHECK(PreviewActivationTestDoor::sp_end_ms(pa) == doctest::Approx(end_ms));
                 const double at_act = sp_meter_bars_at(c, pa.ms);
                 CHECK(at_act <= a.sp_meter() + 1e-9);
                 if (end == a.deact_tick()) CHECK(at_act >= a.sp_meter() - one_tick - 1e-9);
@@ -1036,7 +1039,8 @@ TEST_CASE("sp meter curve: every corpus gauge reads the record's level up to its
             for (const SpMeterSegment& s : c.segments) {
                 bool in_window = false;
                 for (const PreviewActivation& pa : scene.activations)
-                    if (s.end_ms > pa.ms && s.start_ms < pa.sp_end_ms) in_window = true;
+                    if (s.end_ms > pa.ms && s.start_ms < PreviewActivationTestDoor::sp_end_ms(pa))
+                        in_window = true;
                 if (in_window) continue;
                 CHECK(s.start_bars == s.end_bars);
                 CHECK(s.start_bars == std::floor(s.start_bars));
@@ -1061,7 +1065,8 @@ TEST_CASE("sp meter readout: bars banked over the cap") {
     int readouts = 0;
     for_each_corpus_scene([&](const Song&, const Path&, const PreviewScene& scene) {
         for (const PreviewActivation& pa : scene.activations) {
-            for (double ms : {pa.ms, (pa.ms + pa.sp_end_ms) / 2.0, pa.sp_end_ms}) {
+            const double pa_end_ms = PreviewActivationTestDoor::sp_end_ms(pa);
+            for (double ms : {pa.ms, (pa.ms + pa_end_ms) / 2.0, pa_end_ms}) {
                 const std::string r = sp_meter_readout(scene.sp_meter, ms);
                 CAPTURE(r);
                 const size_t slash = r.find('/');

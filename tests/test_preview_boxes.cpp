@@ -32,6 +32,7 @@
 #include "core/timing.h"  // sp_bars_to_measures
 #include "analyzed_chart.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -674,8 +675,9 @@ TEST_CASE("score box: the multiplier is the replay's, doubled on chords Star Pow
     // the end on it shows that chord's plain disc.
     int ends_checked = 0;
     for (const PreviewActivation& act : scene.activations) {
-        if (!act.has_sp_end) continue;
-        const double before = act.sp_end_ms - 1.0;
+        if (!PreviewActivationTestDoor::has_sp_end(act)) continue;
+        const double end_ms = PreviewActivationTestDoor::sp_end_ms(act);
+        const double before = end_ms - 1.0;
         CHECK(before > act.ms);
         const ReplayChord* in = struck_chord(r, before);
         CHECK(in != nullptr);
@@ -684,10 +686,10 @@ TEST_CASE("score box: the multiplier is the replay's, doubled on chords Star Pow
         CHECK(in->multiplier_shown == in->multiplier_after * kStarPowerMultiplier);
         CHECK(score_box_at(scene, before).detail ==
               score_detail(in->multiplier_shown, in->combo_after));
-        const ReplayChord* at_end = struck_chord(r, act.sp_end_ms);
+        const ReplayChord* at_end = struck_chord(r, end_ms);
         CHECK(at_end != nullptr);
         if (at_end == nullptr) continue;
-        CHECK(score_box_at(scene, act.sp_end_ms).detail ==
+        CHECK(score_box_at(scene, end_ms).detail ==
               score_detail(at_end->multiplier_after, at_end->combo_after));
         ++ends_checked;
     }
@@ -1054,10 +1056,11 @@ TEST_CASE("drain box: empties in reads the stored end, not a recount") {
     REQUIRE(first_end_tick < a.sp_end_tick);
 
     const double first_end_ms = pd.song->timing().ms_index().at(first_end_tick);
-    const double now = (first_end_ms + a.sp_end_ms) / 2.0;
+    const double end_ms = PreviewActivationTestDoor::sp_end_ms(a);
+    const double now = (first_end_ms + end_ms) / 2.0;
     const PreviewDrainBox box = drain_box_at(pd.scene, now);
     CHECK(box.active);
-    CHECK(box.detail == "empties in " + drain_seconds(a.sp_end_ms - now) + " s");
+    CHECK(box.detail == "empties in " + drain_seconds(end_ms - now) + " s");
 }
 
 TEST_CASE("drain box: an activation with no stored end stays idle") {
@@ -1068,16 +1071,18 @@ TEST_CASE("drain box: an activation with no stored end stays idle") {
     const Path& best = a.record.best_path();
     const PreviewScene with_end = build_preview_scene(a.song, &best);
     REQUIRE_FALSE(with_end.activations.empty());
-    REQUIRE(with_end.activations[0].has_sp_end);
+    REQUIRE(PreviewActivationTestDoor::has_sp_end(with_end.activations[0]));
     // A moment inside the first activation's window, where the full record
     // shows SP draining.
-    const double inside = (with_end.activations[0].ms + with_end.activations[0].sp_end_ms) / 2.0;
+    const double inside = (with_end.activations[0].ms +
+                           PreviewActivationTestDoor::sp_end_ms(with_end.activations[0])) /
+                          2.0;
     REQUIRE(drain_box_at(with_end, inside).active);
 
     Path no_end = best;
     no_end.activations[0].sp_end_steps.clear();
     const PreviewScene scene = build_preview_scene(a.song, &no_end);
-    REQUIRE_FALSE(scene.activations[0].has_sp_end);
+    REQUIRE_FALSE(PreviewActivationTestDoor::has_sp_end(scene.activations[0]));
 
     // At that moment the box is idle, and reads what it reads with no path
     // at all: the idle drain line.

@@ -20,6 +20,8 @@
 #include "core/song.h"  // cymbal_counts: the engine's rule for which pads are cymbals
 #include "corpus_default_cfg.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
+#include "doors/track_instant_door.h"  // TrackInstantTestDoor
 #include "record_fixtures.h"
 #include "preview_scene_fixtures.h"
 #include "render/track_state.h"
@@ -104,7 +106,9 @@ std::string instant_line(const TrackInstant& i, bool show_cymbals = true) {
     s += std::string(" od=") + toggle_code(i.overdrive) + " so=" + toggle_code(i.solo) +
          " fi=" + toggle_code(i.fill) + " ft=" + toggle_code(i.fill_taken) +
          " sp=" + toggle_code(i.sp_active) + " ln=" + toggle_code(i.fill_lane) +
-         " pad=" + (i.fill_lane_pad ? pad_code(*i.fill_lane_pad) : "-");
+         " pad=" + (TrackInstantTestDoor::lane_pad(i)
+                        ? pad_code(*TrackInstantTestDoor::lane_pad(i))
+                        : "-");
     return s;
 }
 
@@ -121,7 +125,8 @@ bool same_instant(const TrackInstant& a, const TrackInstant& b) {
     return a.overdrive == b.overdrive && a.solo == b.solo && a.fill == b.fill &&
            a.fill_taken == b.fill_taken && a.fill_ghost == b.fill_ghost &&
            a.sp_active == b.sp_active &&
-           a.fill_lane == b.fill_lane && a.fill_lane_pad == b.fill_lane_pad &&
+           a.fill_lane == b.fill_lane &&
+           TrackInstantTestDoor::lane_pad(a) == TrackInstantTestDoor::lane_pad(b) &&
            a.drum_lane_red == b.drum_lane_red && a.drum_lane_yellow == b.drum_lane_yellow &&
            a.drum_lane_blue == b.drum_lane_blue && a.drum_lane_green == b.drum_lane_green;
 }
@@ -338,14 +343,14 @@ TEST_CASE("build_track_state: the sp_active field reads sp_running_in") {
     PreviewActivation a;
     a.tick = 1000;
     a.ms = 1000.0;
-    a.has_sp_end = true;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
     a.sp_end_tick = 2000;
-    a.sp_end_ms = 2000.0;
+    PreviewActivationTestDoor::sp_end_ms(a) = 2000.0;
     PreviewActivation b = a;
     b.tick = 2000;
     b.ms = 2000.0;
     b.sp_end_tick = 3000;
-    b.sp_end_ms = 3000.0;
+    PreviewActivationTestDoor::sp_end_ms(b) = 3000.0;
     scene.activations = {a, b};
 
     const TrackState st = build_track_state(scene, TrackStateOptions{});
@@ -431,7 +436,7 @@ TEST_CASE("build_track_state: taken, offered and hidden fills toggle different s
                     CHECK(at.fill_taken == Toggle::On);
                     CHECK(at.fill == Toggle::Empty);
                     CHECK(at.fill_lane == (lit_lane ? Toggle::On : Toggle::Empty));
-                    CHECK(at.fill_lane_pad.has_value() == lit_lane);
+                    CHECK(TrackInstantTestDoor::lane_pad(at).has_value() == lit_lane);
                     CHECK(st.fill_at(mid) == std::optional<size_t>(i));
                     break;
                 case PreviewFillState::Offered:
@@ -823,8 +828,8 @@ TEST_CASE("build_track_state: a fill lane needs a taken fill and a pad") {
 
     const TrackInstant& lane_start = instant_at(st, taken.start_ms / 1000.0);
     CHECK(lane_start.fill_lane == Toggle::Start);
-    REQUIRE(lane_start.fill_lane_pad.has_value());
-    CHECK(*lane_start.fill_lane_pad == Pad::Green);
+    REQUIRE(TrackInstantTestDoor::lane_pad(lane_start).has_value());
+    CHECK(*TrackInstantTestDoor::lane_pad(lane_start) == Pad::Green);
     const double near_s = 6.5, far_s = 10.0;
     const std::vector<LaneSpan> lanes = st.make_lane_bounds(st.window(near_s, far_s), near_s, far_s);
     REQUIRE(lanes.size() == 1);
@@ -834,7 +839,7 @@ TEST_CASE("build_track_state: a fill lane needs a taken fill and a pad") {
 
     const TrackInstant& no_fill = instant_at(st, 9.5);
     CHECK(no_fill.fill_lane == Toggle::Empty);
-    CHECK_FALSE(no_fill.fill_lane_pad.has_value());
+    CHECK_FALSE(TrackInstantTestDoor::lane_pad(no_fill).has_value());
 
     CHECK(find(st.instants(), end_edge_s(scene, hidden.end_tick)) == nullptr);
     const TrackInstant inside_hidden = st.synthesize((hidden.start_ms + hidden.end_ms) / 2000.0);
@@ -851,8 +856,8 @@ PreviewActivation sp_activation(double ms, double end_ms, bool has_end) {
     PreviewActivation a;
     a.ms = ms;
     a.tick = static_cast<int64_t>(ms);
-    a.has_sp_end = has_end;
-    a.sp_end_ms = end_ms;
+    PreviewActivationTestDoor::has_sp_end(a) = has_end;
+    PreviewActivationTestDoor::sp_end_ms(a) = end_ms;
     a.sp_end_tick = static_cast<int64_t>(end_ms);
     return a;
 }
@@ -875,7 +880,8 @@ TEST_CASE("build_track_state: an activation with no SP window draws no Star Powe
     const TrackState st = build_track_state(scene, TrackStateOptions{});
 
     CHECK(instant_at(st, ordinary.ms / 1000.0).sp_active == Toggle::Start);
-    CHECK(instant_at(st, ordinary.sp_end_ms / 1000.0).sp_active == Toggle::End);
+    CHECK(instant_at(st, PreviewActivationTestDoor::sp_end_ms(ordinary) / 1000.0).sp_active ==
+          Toggle::End);
     for (const PreviewActivation& a : refused) {
         CAPTURE(a.ms);
         CHECK_FALSE(a.sp_window().has_value());
@@ -1053,9 +1059,10 @@ void randomize_overlay(PreviewScene& scene, std::mt19937& rng, const std::vector
         PreviewActivation a;
         a.ms = pick(2) == 0 ? moment() : 0.5 * pick(8000);
         a.tick = static_cast<int64_t>(a.ms);
-        a.has_sp_end = pick(6) != 0;
-        a.sp_end_ms = pick(3) == 0 ? moment() : a.ms + 0.5 * (static_cast<double>(pick(1200)) - 100.0);
-        a.sp_end_tick = static_cast<int64_t>(a.sp_end_ms);
+        PreviewActivationTestDoor::has_sp_end(a) = pick(6) != 0;
+        double& end_ms = PreviewActivationTestDoor::sp_end_ms(a);
+        end_ms = pick(3) == 0 ? moment() : a.ms + 0.5 * (static_cast<double>(pick(1200)) - 100.0);
+        a.sp_end_tick = static_cast<int64_t>(end_ms);
         if (pick(2) == 0) {
             a.has_lane = true;
             a.lane = static_cast<PreviewLane>(pick(5));
