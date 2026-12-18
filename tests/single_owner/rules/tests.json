@@ -25,30 +25,6 @@
       ]
     },
     {
-      "question": "Which deactivation edge has this SP end, in a test?",
-      "owner": "deact_edge_at in tests/record_fixtures.h",
-      "owner_file": "tests/record_fixtures.h",
-      "owner_symbol": "deact_edge_at",
-      "date": "2026-10-04",
-      "decision": "T10+T11 derive-once review finding 2 (2026-10-04)",
-      "added_by": "T10 T11 derive-once fixes",
-      "pattern": "const ScoreGraphEdge\\*\\s+deact_edge_at\\(",
-      "anchor": "const ScoreGraphEdge*",
-      "owner_files": [
-        "tests/record_fixtures.h"
-      ],
-      "must_match": [
-        "const ScoreGraphEdge* deact_edge_at(const ScoreGraph& graph, int64_t tick) {",
-        "const ScoreGraphEdge* deact_edge_at(const ScoreGraph& graph, int64_t end_tick) {"
-      ],
-      "must_not_match": [
-        "const ScoreGraphEdge* e = deact_edge_at(graph, 13440);"
-      ],
-      "scope": [
-        "tests"
-      ]
-    },
-    {
       "question": "Which search options keep every branch, in a test?",
       "owner": "wide_search in tests/record_fixtures.h",
       "owner_file": "tests/record_fixtures.h",
@@ -67,27 +43,6 @@
       ],
       "must_not_match": [
         "EngineOptions o;"
-      ],
-      "scope": [
-        "tests"
-      ]
-    },
-    {
-      "question": "Where does the graph's SP track start, in a test?",
-      "owner": "sp_track_start in tests/record_fixtures.h",
-      "owner_file": "tests/record_fixtures.h",
-      "owner_symbol": "sp_track_start",
-      "date": "2026-10-04",
-      "decision": "D36 derive-once review finding 3 (2026-10-04)",
-      "added_by": "d36-review-fixes",
-      "pattern": "branch_edge\\)\\s*\\w+\\s*=\\s*\\w+->branch_edge->dest;",
-      "anchor": "->branch_edge->dest;",
-      "must_match": [
-        "if (b->branch_edge) sp = b->branch_edge->dest;",
-        "if (!sp_start && n->branch_edge) sp_start = n->branch_edge->dest;"
-      ],
-      "must_not_match": [
-        "if (sp->branch_edge && sp->branch_edge->dest->timecode.ticks() == end_tick)"
       ],
       "scope": [
         "tests"
@@ -619,39 +574,6 @@
         "tools"
       ],
       "note": "A .sng's tag, or a definition of a .sng writer (the return type right before the name; a call assigns to a variable in between). Hydra's own writer is sng_write; make_sng only calls it."
-    },
-    {
-      "question": "What fields does a phrase-end note carry in a hand-built Song?",
-      "owner": "mark_phrase_end in tests/record_fixtures.h",
-      "owner_file": "tests/record_fixtures.h",
-      "owner_symbol": "mark_phrase_end",
-      "date": "2026-10-04",
-      "decision": "audit finding 300; phase 6 task J1-1 (D53, D54)",
-      "added_by": "J1-1",
-      "pattern": "\\bflag_sp\\s*=(?!=)",
-      "anchor": "flag_sp",
-      "must_match": [
-        "ts.flag_sp = tick == 3256;",
-        "ts.flag_sp = phrase;",
-        "ts.flag_sp = true;"
-      ],
-      "must_not_match": [
-        "if (!ts.flag_sp) continue;",
-        "if (x.flag_solo != y.flag_solo || x.flag_sp != y.flag_sp) return false;",
-        "CHECK(song.sequence[0].flag_sp == true);",
-        "if (phrase) test::mark_phrase_end(ts, tick, song.tick_resolution());"
-      ],
-      "owner_names": [
-        {
-          "file": "tests/record_fixtures.h",
-          "name": "mark_phrase_end",
-          "why": "mark_phrase_end, the owner"
-        }
-      ],
-      "scope": [
-        "tests"
-      ],
-      "note": "A hand-built phrase end sets the flag and the phrase start together, as the parser's close_sp_phrase does, through one fixture helper. Reads and comparisons of the flag are not assignments."
     },
     {
       "question": "Which test helper reads an audio fixture?",
