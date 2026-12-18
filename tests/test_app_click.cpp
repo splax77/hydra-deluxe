@@ -46,6 +46,7 @@
 #include "parse/song.h"
 #include "scoped_hook.h"
 #include "scratch_paths.h"
+#include "store/chart_fingerprint.h"  // sig_can_show_unchanged
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // HeldSaveGroup
 #include "temp_util.h"
@@ -100,10 +101,10 @@ std::pair<int64_t, int64_t> records_and_paths_in(const ScratchPaths& paths) {
 // The added note makes the file longer, so the fingerprint sees the edit by
 // its size with no wait for the file time to move; the first REQUIRE asks
 // the click's own check that it does.
-std::string add_note_after_scan(const std::string& tag, const ChartLibraryEntry& scanned) {
+hydra::store::ChartHash add_note_after_scan(const std::string& tag, const ChartLibraryEntry& scanned) {
     write_corpus_chart(tag, /*extra_note=*/true);
     REQUIRE(hydra::app::chart_changed_since(scanned.notespath, scanned.sig).has_value());
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
     return new_md5;
 }
@@ -252,7 +253,7 @@ TEST_CASE("clicking a chart edited since the scan re-identifies it and shows the
     // fingerprint to see it, as it does for a user's edit.
     Sleep(20);
     write_corpus_chart("click_edit", /*extra_note=*/true);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
 
     click(*app, scanned);
@@ -263,7 +264,7 @@ TEST_CASE("clicking a chart edited since the scan re-identifies it and shows the
     CHECK(row_of(*app, new_md5).status == RecordStatus::Ready);
     CHECK(app->store->lookup_one(scanned.md5, profile).status == RecordStatus::NotAnalyzed);
     CHECK(hydra::test::scalar_on_file(paths.db, "SELECT COUNT(*) FROM records WHERE song_id = '" +
-                                                    scanned.md5 + "'") == 0);
+                                                    scanned.md5.text() + "'") == 0);
     // The paths are the new file's.
     const hydra::app::AnalysisResult fresh = hydra::app::analyze_chart_file(
         scanned.notespath, app->settings.to_analysis_settings());
@@ -278,7 +279,7 @@ TEST_CASE("a click whose re-identify fails shows the error and saves nothing") {
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     Sleep(20);
     write_corpus_chart("click_reidfail", /*extra_note=*/true);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
     refuse_library_row_updates(paths);
 
@@ -349,7 +350,7 @@ void remove_click_ini(const ChartLibraryEntry& chart) {
     const std::string ini =
         std::filesystem::path(chart.notespath).parent_path().string() + "\\song.ini";
     REQUIRE(std::remove(ini.c_str()) == 0);
-    REQUIRE(hydra::app::chart_files_sig(chart.notespath).empty());
+    REQUIRE_FALSE(hydra::store::sig_can_show_unchanged(hydra::app::chart_files_sig(chart.notespath)));
 }
 
 }  // namespace
@@ -386,7 +387,7 @@ TEST_CASE("clicking an edited chart that lost its song.ini still re-identifies i
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     write_corpus_chart("click_editnoini", /*extra_note=*/true);
     remove_click_ini(scanned);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
 
     click(*app, scanned);
@@ -606,7 +607,7 @@ TEST_CASE("a click's worker writes a changed chart's hash before it saves") {
     const ChartLibraryEntry scanned = corpus_chart("click_hashfirst");
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     const Profile profile = app->settings.profile();
-    const std::string new_md5 = add_note_after_scan("click_hashfirst", scanned);
+    const hydra::store::ChartHash new_md5 = add_note_after_scan("click_hashfirst", scanned);
 
     {
         SaveGate gate;
@@ -701,7 +702,7 @@ namespace {
 
 // The click's save went through, and chart `md5`'s row says what the store,
 // read now, says for it.
-void check_row_shows_saved(const AppState& app, const std::string& md5) {
+void check_row_shows_saved(const AppState& app, const hydra::store::ChartHash& md5) {
     const hydra::store::RecordLookup found = app.store->lookup_one(md5, app.settings.profile());
     CHECK(found.status == RecordStatus::Ready);  // the job saved it
     CHECK(row_of(app, md5).shows_same_as(found));
@@ -757,7 +758,7 @@ TEST_CASE("a dropped click that wrote a new hash still reloads the library") {
     ScratchPaths paths("appstate_click_rehash_insave");
     const ChartLibraryEntry scanned = corpus_chart("click_rehash_insave");
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
-    const std::string new_md5 = add_note_after_scan("click_rehash_insave", scanned);
+    const hydra::store::ChartHash new_md5 = add_note_after_scan("click_rehash_insave", scanned);
 
     act_during_save(*app, scanned, [&] { app->close_details(); });
 
@@ -1001,7 +1002,7 @@ TEST_CASE("no hydra_rules.ini leaves analysis on") {
 TEST_CASE("under a bad hydra_rules.ini no stored record reads Ready") {
     ScratchPaths paths("appstate_badrules_stale");
     seeded_store(paths.db).reset();
-    const std::string seeded = library_entry(0).md5;
+    const hydra::store::ChartHash seeded = library_entry(0).md5;
     const Profile profile = hydra::test::batch_profile(kSeededCap);
 
     // Good (absent) rules file: the seeded record, written under the
