@@ -21,6 +21,8 @@
 #include "render/highway_draw.h"
 #include "render/track_state.h"
 #include "corpus_util.h"
+#include "doors/far_end_door.h"  // FarEndTestDoor
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "load_util.h"  // kTestFillRule
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
@@ -273,7 +275,7 @@ TEST_CASE("time_to_z: Onyx's linear time->depth map") {
         CAPTURE(speed);
         // far_time is now plus speed times secs_future.
         const double far_t = far_time(cfg, now, speed);
-        CHECK(far_t == doctest::Approx(now + speed * T.secs_future));
+        CHECK(far_t == doctest::Approx(now + speed * FarEndTestDoor::secs_future(T.far_end)));
         CHECK(time_to_z(cfg, now, now, speed) == doctest::Approx(T.z_now));
         CHECK(time_to_z(cfg, now, far_t, speed) == doctest::Approx(T.z_future));
         CHECK(z_to_time(cfg, now, T.z_future, speed) == doctest::Approx(far_t));
@@ -733,8 +735,8 @@ TEST_CASE("build_highway_draws: energy gems inside an SP phrase, tinted floor in
     PreviewActivation a;
     a.tick = 1300;
     a.ms = 1300.0;
-    a.has_sp_end = true;
-    a.sp_end_ms = 2000.0;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
+    PreviewActivationTestDoor::sp_end_ms(a) = 2000.0;
     scene.activations = {a};
     TrackState st = build_track_state(scene, TrackStateOptions{});
 
@@ -989,7 +991,7 @@ FlamFrames flam_frames(uint8_t flam_lanes) {
 // A speed that puts the far end of the highway past `last_s` with the
 // playhead at `now` (a free input: any such speed shows every gem).
 double speed_to_show(const PreviewConfig& cfg, double now, double last_s) {
-    return std::max(1.0, 2.0 * (last_s - now) / cfg.track.secs_future);
+    return std::max(1.0, 2.0 * (last_s - now) / FarEndTestDoor::secs_future(cfg.track.far_end));
 }
 
 // The frame `flams` draws with the shipped hook is the frame `plain` draws,
@@ -1310,7 +1312,8 @@ TEST_CASE("build_highway_draws: a ghost fill draws the offered strip's outline, 
         const PreviewSpan& f = pd.ghosted.fills[g].span;
         const double now = f.start_ms / 1000.0 - 0.05;  // a free input: 50 ms before it
         const double ahead = f.end_ms / 1000.0 + 0.1 - now;
-        const double speed = std::max(1.0, 2.0 * ahead / cfg.track.secs_future);
+        const double speed =
+            std::max(1.0, 2.0 * ahead / FarEndTestDoor::secs_future(cfg.track.far_end));
         whole += check_ghost_outline(ghosted, plain, cfg, view_at(cfg, now, speed)).whole;
     }
     CHECK(whole > 0);
@@ -1453,9 +1456,9 @@ PreviewActivation activation_until(double ms, double sp_end_ms) {
     PreviewActivation a;
     a.tick = static_cast<int64_t>(ms);
     a.ms = ms;
-    a.has_sp_end = true;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
     a.sp_end_tick = static_cast<int64_t>(sp_end_ms);
-    a.sp_end_ms = sp_end_ms;
+    PreviewActivationTestDoor::sp_end_ms(a) = sp_end_ms;
     return a;
 }
 

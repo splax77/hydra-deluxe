@@ -305,8 +305,8 @@ draws an empty window, and the startup screen appears only once the open has
 run that long (D100 item 2). The startup screen shows no time left; its
 time-left line went with the copy upgrade (D115 task A1-6a). The Song
 Preview's loading bar waits before it shows its time left
-(`kTimeLeftAfterSeconds` in src/ui/preview_load_job.h, checked by
-`app::time_left_line`). The "Copied!" flash after Copy path
+(`kTimeLeftAfterSeconds`, inside `app::time_left_line` in
+src/app/time_left.h). The "Copied!" flash after Copy path
 lasts 2 seconds, the library search refilters at most every 0.15 s while
 typing, and a running batch refreshes the library at most once a second
 (src/ui/app_state.cpp, src/ui/paths_tab.cpp, src/ui/library_table.cpp;

@@ -109,10 +109,6 @@ private:
     app::TimeLeftClock clock_ = app::TimeLeftClock::over_last_second();
 };
 
-// The loading bar's time left shows only once the load is this old
-// (app::time_left_line applies it; D48 Q20 owns the words, app::time_left_text).
-inline constexpr double kTimeLeftAfterSeconds = 3.0;
-
 // What PreviewLoadJob and PreviewNotesJob both read a chart's notes with and
 // draw over them, as their constructors take it.
 struct PreviewJobInputs {

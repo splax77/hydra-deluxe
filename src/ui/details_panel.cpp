@@ -120,7 +120,7 @@ void render_panel_header(AppState& app) {
 // so the states read the same everywhere.
 bool render_state_line(AppState& app) {
     if (!app.viewed.ready()) return false;
-    if (app.viewed.record->paths.empty()) {
+    if (!app.viewed.summary.has_scored_best_path()) {
         ImGui::TextUnformatted(app::kNoPathsFound);
         return false;
     }
@@ -137,8 +137,10 @@ void render_headline(AppState& app) {
     detail::draw_held_row(app, app.details_ui.headline, [&] {
         if (!render_state_line(app)) return;
         const Path& best = app.viewed.record->best_path();
-        // render_state_line returned true, so the record has paths and the
-        // optimal score has a value.
+        // render_state_line returned true, so the summary has a scored best
+        // path. The record is set beside it from the same analysis
+        // (AppState::update_view_job), so it has paths and the optimal score
+        // has a value.
         const int64_t optimal = *app.viewed.record->optimal_score();
         ImGui::PushStyleColor(ImGuiCol_Text, kBestPathColor);
         {
@@ -309,7 +311,10 @@ void render_song_panel(AppState& app) {
     // previous / next buttons swap the song in the middle of this frame.
     auto sync_selected_path = [&] {
         if (record_watcher.changed(app.record_generation)) {
-            selected_path = app.viewed.ready() && !app.viewed.record->paths.empty()
+            // The summary and the record are set together from the same
+            // analysis (AppState::update_view_job), so the summary has a
+            // scored best path exactly when the record has a path to point at.
+            selected_path = app.viewed.ready() && app.viewed.summary.has_scored_best_path()
                                 ? &app.viewed.record->best_path()
                                 : nullptr;
         }

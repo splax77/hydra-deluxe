@@ -16,6 +16,7 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
 
@@ -636,12 +637,15 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
         IM_CHECK_EQ_NO_RET(act.tick, rec.timecode.ticks());
         IM_CHECK_FLOAT_NEAR_EQ(act.ms, rec.timecode.ms(), 0.5);
         const std::optional<int64_t> end = rec.window_end_tick();
-        IM_CHECK_EQ_NO_RET(act.has_sp_end, end.has_value());
-        if (!end || !act.has_sp_end) continue;  // no window: nothing runs (checked above)
+        using hydra::app::PreviewActivationTestDoor;
+        const bool has_end = PreviewActivationTestDoor::has_sp_end(act);
+        const double end_ms = PreviewActivationTestDoor::sp_end_ms(act);
+        IM_CHECK_EQ_NO_RET(has_end, end.has_value());
+        if (!end || !has_end) continue;  // no window: nothing runs (checked above)
         IM_CHECK_EQ_NO_RET(act.sp_end_tick, *end);
-        IM_CHECK_NO_RET(act.sp_end_ms > act.ms);
+        IM_CHECK_NO_RET(end_ms > act.ms);
         ++walked;
-        for (double at : {act.ms, (act.ms + act.sp_end_ms) / 2.0}) {
+        for (double at : {act.ms, (act.ms + end_ms) / 2.0}) {
             pc.seek_ms(at);
             const hydra::app::PreviewDrainBox on = pc.drain_box();
             IM_CHECK_NO_RET(on.shown);
@@ -661,9 +665,9 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
         // At the SP end. The boxes read the playhead held inside the song, so
         // an end past where playback stops is never reached: SP still runs
         // there.
-        pc.seek_ms(act.sp_end_ms);
-        const bool next_begun = i + 1 < shown.size() && shown[i + 1].ms <= act.sp_end_ms;
-        const bool past_song = act.sp_end_ms > pc.playback_end_ms();
+        pc.seek_ms(end_ms);
+        const bool next_begun = i + 1 < shown.size() && shown[i + 1].ms <= end_ms;
+        const bool past_song = end_ms > pc.playback_end_ms();
         IM_CHECK_EQ_NO_RET(pc.drain_box().active, next_begun || past_song);
         if (!next_begun && !past_song) IM_CHECK_NO_RET(pc.drain_box().header == idle.header);
     }

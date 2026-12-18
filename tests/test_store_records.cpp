@@ -1684,6 +1684,28 @@ TEST_CASE("store: a record's best path text is rank 1's, and empty when it kept 
     CHECK(record_of(kH1, no_paths_at_cap(4)).best_path_text().empty());
 }
 
+TEST_CASE("store: a stored record has a scored best path exactly when it kept paths, scored "
+          "by its best one") {
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
+    // The fixture's real 4-bar analysis, which keeps paths, and the same
+    // analysis with every path taken out: "analyzed, and nothing survived".
+    store.save(prepare_record("paths", at4(), fixture().record));
+    store.save(prepare_record("none", at4(), no_paths_at_cap(4)));
+
+    const RecordLookup with_paths = store.lookup_one("paths", at4());
+    REQUIRE(with_paths.status == RecordStatus::Ready);
+    REQUIRE_FALSE(with_paths.record.paths.empty());
+    CHECK(with_paths.record.has_scored_best_path());
+    const PathSummary scored = with_paths.record.summary();
+    REQUIRE(scored.score.has_value());
+    CHECK(*scored.score == with_paths.record.paths.front().score);
+
+    const RecordLookup without = store.lookup_one("none", at4());
+    REQUIRE(without.status == RecordStatus::Ready);
+    REQUIRE(without.record.paths.empty());
+    CHECK_FALSE(without.record.has_scored_best_path());
+}
+
 // ---- the status rules -------------------------------------------------------
 //
 // Each case pins one rule lookup answers by: which stamps read Ready, why a

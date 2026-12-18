@@ -26,6 +26,7 @@
 #include "core/timing.h"   // MeasureIndex: Clone Hero's measure grid
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -607,10 +608,11 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
                 // so a fresh record always has one.
                 const std::optional<int64_t> d = a.window_end_tick();
                 CHECK(d.has_value());
-                CHECK(pa.has_sp_end == d.has_value());
+                CHECK(PreviewActivationTestDoor::has_sp_end(pa) == d.has_value());
                 if (d) {
                     CHECK(pa.sp_end_tick == *d);
-                    CHECK(pa.sp_end_ms == doctest::Approx(song.timecode(*d).ms()));
+                    CHECK(PreviewActivationTestDoor::sp_end_ms(pa) ==
+                          doctest::Approx(song.timecode(*d).ms()));
                 }
                 CHECK(pa.has_lane == (a.chord.count() > 0));
                 if (a.chord.count() > 0) {
@@ -679,8 +681,11 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
                         return x.tick == y.tick && x.ms == y.ms &&
                                x.skipped_fill_ticks == y.skipped_fill_ticks &&
                                x.taken_fill == y.taken_fill && x.notation == y.notation &&
-                               x.has_sp_end == y.has_sp_end &&
-                               x.sp_end_tick == y.sp_end_tick && x.sp_end_ms == y.sp_end_ms &&
+                               PreviewActivationTestDoor::has_sp_end(x) ==
+                                   PreviewActivationTestDoor::has_sp_end(y) &&
+                               x.sp_end_tick == y.sp_end_tick &&
+                               PreviewActivationTestDoor::sp_end_ms(x) ==
+                                   PreviewActivationTestDoor::sp_end_ms(y) &&
                                x.sp_end_changes == y.sp_end_changes &&
                                x.bank_rise_ticks == y.bank_rise_ticks &&
                                x.lane == y.lane && x.has_lane == y.has_lane &&

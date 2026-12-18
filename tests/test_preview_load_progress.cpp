@@ -29,6 +29,7 @@
 #include "chart_text.h"  // testchart::chart_text, section, line
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/stream_mix_door.h"  // StreamMixTestDoor
 #include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"
@@ -77,7 +78,8 @@ int64_t plain_frames(const std::string& path) {
     s.label = "song";
     s.path = path;
     one.push_back(hydra::audio::open_stem_reader(s));
-    hydra::audio::StreamMix plain(std::move(one), 48000, 2, 0);
+    hydra::audio::StreamMix plain =
+        hydra::audio::StreamMixTestDoor::make(std::move(one), 48000, 2, 0);
     return plain.length_frames();
 }
 

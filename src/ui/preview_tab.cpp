@@ -30,7 +30,7 @@ namespace {
 // the song has a Ready record with paths. A held row (draw_held_row).
 void render_path_picker(AppState& app) {
     HeldRow& row = app.details_ui.path_picker;
-    if (!app.viewed.ready() || app.viewed.record->paths.empty()) {
+    if (!app.viewed.ready() || !app.viewed.summary.has_scored_best_path()) {
         draw_held_row(app, row);
         return;
     }
