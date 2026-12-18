@@ -21,6 +21,7 @@
 #include "render/highway_draw.h"
 #include "render/track_state.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "load_util.h"  // kTestFillRule
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
@@ -733,8 +734,8 @@ TEST_CASE("build_highway_draws: energy gems inside an SP phrase, tinted floor in
     PreviewActivation a;
     a.tick = 1300;
     a.ms = 1300.0;
-    a.has_sp_end = true;
-    a.sp_end_ms = 2000.0;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
+    PreviewActivationTestDoor::sp_end_ms(a) = 2000.0;
     scene.activations = {a};
     TrackState st = build_track_state(scene, TrackStateOptions{});
 
@@ -1453,9 +1454,9 @@ PreviewActivation activation_until(double ms, double sp_end_ms) {
     PreviewActivation a;
     a.tick = static_cast<int64_t>(ms);
     a.ms = ms;
-    a.has_sp_end = true;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
     a.sp_end_tick = static_cast<int64_t>(sp_end_ms);
-    a.sp_end_ms = sp_end_ms;
+    PreviewActivationTestDoor::sp_end_ms(a) = sp_end_ms;
     return a;
 }
 

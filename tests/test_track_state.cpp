@@ -20,6 +20,7 @@
 #include "core/song.h"  // cymbal_counts: the engine's rule for which pads are cymbals
 #include "corpus_default_cfg.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "record_fixtures.h"
 #include "preview_scene_fixtures.h"
 #include "render/track_state.h"
@@ -338,14 +339,14 @@ TEST_CASE("build_track_state: the sp_active field reads sp_running_in") {
     PreviewActivation a;
     a.tick = 1000;
     a.ms = 1000.0;
-    a.has_sp_end = true;
+    PreviewActivationTestDoor::has_sp_end(a) = true;
     a.sp_end_tick = 2000;
-    a.sp_end_ms = 2000.0;
+    PreviewActivationTestDoor::sp_end_ms(a) = 2000.0;
     PreviewActivation b = a;
     b.tick = 2000;
     b.ms = 2000.0;
     b.sp_end_tick = 3000;
-    b.sp_end_ms = 3000.0;
+    PreviewActivationTestDoor::sp_end_ms(b) = 3000.0;
     scene.activations = {a, b};
 
     const TrackState st = build_track_state(scene, TrackStateOptions{});
@@ -851,8 +852,8 @@ PreviewActivation sp_activation(double ms, double end_ms, bool has_end) {
     PreviewActivation a;
     a.ms = ms;
     a.tick = static_cast<int64_t>(ms);
-    a.has_sp_end = has_end;
-    a.sp_end_ms = end_ms;
+    PreviewActivationTestDoor::has_sp_end(a) = has_end;
+    PreviewActivationTestDoor::sp_end_ms(a) = end_ms;
     a.sp_end_tick = static_cast<int64_t>(end_ms);
     return a;
 }
@@ -875,7 +876,8 @@ TEST_CASE("build_track_state: an activation with no SP window draws no Star Powe
     const TrackState st = build_track_state(scene, TrackStateOptions{});
 
     CHECK(instant_at(st, ordinary.ms / 1000.0).sp_active == Toggle::Start);
-    CHECK(instant_at(st, ordinary.sp_end_ms / 1000.0).sp_active == Toggle::End);
+    CHECK(instant_at(st, PreviewActivationTestDoor::sp_end_ms(ordinary) / 1000.0).sp_active ==
+          Toggle::End);
     for (const PreviewActivation& a : refused) {
         CAPTURE(a.ms);
         CHECK_FALSE(a.sp_window().has_value());
@@ -1053,9 +1055,10 @@ void randomize_overlay(PreviewScene& scene, std::mt19937& rng, const std::vector
         PreviewActivation a;
         a.ms = pick(2) == 0 ? moment() : 0.5 * pick(8000);
         a.tick = static_cast<int64_t>(a.ms);
-        a.has_sp_end = pick(6) != 0;
-        a.sp_end_ms = pick(3) == 0 ? moment() : a.ms + 0.5 * (static_cast<double>(pick(1200)) - 100.0);
-        a.sp_end_tick = static_cast<int64_t>(a.sp_end_ms);
+        PreviewActivationTestDoor::has_sp_end(a) = pick(6) != 0;
+        double& end_ms = PreviewActivationTestDoor::sp_end_ms(a);
+        end_ms = pick(3) == 0 ? moment() : a.ms + 0.5 * (static_cast<double>(pick(1200)) - 100.0);
+        a.sp_end_tick = static_cast<int64_t>(end_ms);
         if (pick(2) == 0) {
             a.has_lane = true;
             a.lane = static_cast<PreviewLane>(pick(5));

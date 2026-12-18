@@ -84,11 +84,14 @@ private:
     std::optional<double> answered_at_s_;
 };
 
-// The time-left line of a job `age_s` old whose gate is `gate_s`:
+// The Preview loading bar's time-left line for a load `age_s` old:
 // time_left_text's words for `time_left_s`, or "" before the gate or while the
-// rate is not known (`time_left_s` < 0).
-inline std::string time_left_line(double age_s, double gate_s, double time_left_s) {
-    if (age_s < gate_s || !(time_left_s >= 0.0)) return "";
+// rate is not known (`time_left_s` < 0). The gate is held here alone, so no
+// caller can compare a load's age against it (D48 Q20 owns the words).
+inline std::string time_left_line(double age_s, double time_left_s) {
+    // The line shows only once the load is this old.
+    constexpr double kTimeLeftAfterSeconds = 3.0;
+    if (age_s < kTimeLeftAfterSeconds || !(time_left_s >= 0.0)) return "";
     return time_left_text(time_left_s);
 }
 

@@ -37,6 +37,7 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
@@ -262,9 +263,10 @@ void check_same_activations(const std::vector<hydra::app::PreviewActivation>& go
         CHECK(g.ms == w.ms);
         CHECK(g.skipped_fill_ticks == w.skipped_fill_ticks);
         CHECK(g.taken_fill == w.taken_fill);
-        CHECK(g.has_sp_end == w.has_sp_end);
+        using hydra::app::PreviewActivationTestDoor;
+        CHECK(PreviewActivationTestDoor::has_sp_end(g) == PreviewActivationTestDoor::has_sp_end(w));
         CHECK(g.sp_end_tick == w.sp_end_tick);
-        CHECK(g.sp_end_ms == w.sp_end_ms);
+        CHECK(PreviewActivationTestDoor::sp_end_ms(g) == PreviewActivationTestDoor::sp_end_ms(w));
         CHECK(g.sp_end_changes == w.sp_end_changes);
         CHECK(g.bank_rise_ticks == w.bank_rise_ticks);
         CHECK(g.lane == w.lane);
