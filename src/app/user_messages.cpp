@@ -138,6 +138,8 @@ constexpr const char* kAudioDecode =
     "the song again.";
 constexpr const char* kPreviewAssets =
     "Some of Hydra's Preview files are missing. Reinstall Hydra to restore them.";
+constexpr const char* kNoSongLength =
+    "Hydra couldn't find this song's length, so the Preview can't play it.";
 constexpr const char* kStopped = "Stopped before it finished.";
 // The Path Builder's paste and path files. The paste sentence is the user's
 // own words (PB-4, 2026-10-29).
@@ -230,6 +232,7 @@ std::optional<KindSentence> kind_sentence(const KindedError& e) {
         case ErrorKind::SettingsFile: return KindSentence{settings_file_sentence()};
         case ErrorKind::AudioDecode: return KindSentence{kAudioDecode};
         case ErrorKind::PreviewAssets: return KindSentence{kPreviewAssets};
+        case ErrorKind::NoSongLength: return KindSentence{kNoSongLength};
         case ErrorKind::UpdateUnverified: return KindSentence{kUpdateUnverifiedSentence};
         case ErrorKind::PathTextRefused: return KindSentence{kPathTextRefused};
         case ErrorKind::PathFileRefused: return KindSentence{kPathFileRefused};

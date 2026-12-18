@@ -321,6 +321,8 @@ TEST_CASE("user_messages: a kinded error reads its kind's sentence, whatever its
         {ErrorKind::AudioDecode, kAudioDecode},
         {ErrorKind::PreviewAssets,
          "Some of Hydra's Preview files are missing. Reinstall Hydra to restore them."},
+        {ErrorKind::NoSongLength,
+         "Hydra couldn't find this song's length, so the Preview can't play it."},
         {ErrorKind::UpdateUnverified,
          "Hydra couldn't verify the update it downloaded, so it was not installed. Try again "
          "later, or download the release from GitHub yourself."},

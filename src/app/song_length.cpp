@@ -4,8 +4,10 @@
 
 #include <algorithm>
 
+#include "app/analysis.h"        // chart_timing_meta
 #include "app/preview_source.h"  // preview_audio_offset_ms, chart_ms_of_audio_ms
 #include "app/preview_view.h"    // has_song_length
+#include "core/error_kind.h"     // KindedError
 #include "core/strutil.h"        // parse_finite_number
 
 namespace hydra::app {
@@ -64,6 +66,35 @@ std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const S
     // The pad is in the file's time, like the stated length, so the clock
     // divides it by the speed too (CR-46 on docs/clone-hero/01-reading-a-chart.md).
     return *length + kSongEndPadMs / speed_ratio();
+}
+
+double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scanned,
+                              const std::string& notespath, const Song& song) {
+    const bool stage_tour = song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay;
+    if (stage_tour && !scanned) {
+        // A row read with no timing is one whose scan stamp this build does
+        // not read timing from (store::RecordStore::list_chart_library).
+        throw KindedError(ErrorKind::NoSongLength,
+                          "The library's saved song list has no length for this song, because the scan "
+                          "that saved it is one this version of Hydra does not read lengths from. A "
+                          "library scan reads it again.");
+    }
+    const store::ChartTimingMeta meta = chart_timing_meta(scanned, notespath);
+    if (const std::optional<double> length = song_length_ms(meta, song)) return *length;
+    if (stage_tour && !stated_length_ms(meta.length_ms))
+        // The scan stores the game's SongLength through stated_length_ms
+        // (app::stage_tour_library_entries), so a row with none is a song the
+        // game's song list gave no length Hydra can use.
+        throw KindedError(ErrorKind::NoSongLength,
+                          "The library's saved song list has no length for this song: the game's song "
+                          "list states none Hydra can use.");
+    if (stage_tour)
+        throw KindedError(ErrorKind::NoSongLength,
+                          "The song's stated length, plus the game's end delay, ends before the song "
+                          "starts.");
+    throw KindedError(ErrorKind::NoSongLength,
+                      "The chart states no usable length, and neither its end event nor its last note "
+                      "gives one.");
 }
 
 }  // namespace hydra::app

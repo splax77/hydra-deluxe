@@ -296,13 +296,9 @@ std::vector<PreviewAudioStem> srb_audio_from(const std::vector<uint8_t>& buf,
 }  // namespace
 
 std::optional<double> read_ini_delay_ms(const std::string& ini_path) {
-    std::map<std::string, std::string> ini;
-    try {
-        ini = read_song_ini_keys(ini_path);
-    } catch (const std::exception&) {
-        return std::nullopt;  // no song.ini, or unreadable: no delay
-    }
-    return ini_delay_ms(ini);
+    // A song.ini that cannot be read throws its read error: a delay quietly
+    // taken as none would play the audio out of step with the notes.
+    return ini_delay_ms(read_song_ini_keys(ini_path));
 }
 
 std::optional<double> ini_delay_ms(const std::map<std::string, std::string>& ini) {

@@ -1882,8 +1882,11 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     const ScopedGameMode mode(hydra::app::GameMode::StageTour);
     PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([place] { return place; });
-    ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
-    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
+    // The library scan's own entry for the song, with the manifest's length.
+    const std::vector<ChartLibraryEntry> listed =
+        hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan().entries;
+    REQUIRE(listed.size() == 1);
+    const ChartLibraryEntry& entry = listed[0];
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());

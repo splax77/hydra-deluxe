@@ -71,10 +71,9 @@ inline render::TrackStateOptions track_options(bool pro) {
 // with where chart time 0 sits in the audio, and the song's length.
 struct PreviewNotes {
     app::PreviewSong ps;
-    // app::song_length_ms (D255). Empty when the owner gives none or its
-    // read failed: the Preview then has no end and the clock runs free
-    // (PreviewTransport::length_ms).
-    std::optional<double> song_length_ms;
+    // app::preview_song_length_ms (D255). A song with no length never
+    // reaches here: the read fails with the reason instead.
+    double song_length_ms = 0.0;
 };
 
 // Reads `entry`'s notes under one ChartReading and fill rule from

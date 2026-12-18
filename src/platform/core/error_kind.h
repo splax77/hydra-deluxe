@@ -45,6 +45,7 @@ enum class ErrorKind {
     SettingsFile,
     AudioDecode,
     PreviewAssets,
+    NoSongLength,  // the Preview found no song length; the text names why (app::preview_song_length_ms)
     UpdateUnverified,  // an update refused before install; the text names which check failed
     // The Path Builder's refusals. Each text names the reason (which window or
     // which entry of the file did not fit).
