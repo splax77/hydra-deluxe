@@ -519,6 +519,22 @@ TEST_CASE("single-owner: a named place its file no longer holds fails") {
     }
 }
 
+// A one-line definition pasted again outside the original is a copy, not a
+// second place of the owner's name; a real overload (another signature) is
+// still the owner's.
+TEST_CASE("single-owner: a pasted copy of a one-line owner definition fails, a real overload passes") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string one_line = "int compute(int x) { return made_up_answer(x); }\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line}}).empty());
+
+    const std::vector<std::string> copied = scan_made_up(rule, {{kOwnerFile, one_line + one_line}});
+    REQUIRE(copied.size() == 1);
+    CHECK(names_all(copied[0], {std::string(kOwnerFile) + ":2:", rule.question, rule.rules_file}));
+
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line + "int compute(long x) { return made_up_answer(x); }\n"}})
+              .empty());
+}
+
 // An owner name covers the line that declares it (precheck::declarations): a
 // variable, a member function or a #define. A second declaration of the name
 // in the file is a copy and fails, and a line inside a function that only

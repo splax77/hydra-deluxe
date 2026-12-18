@@ -365,14 +365,32 @@ namespace {
 // sits in that function too, so each name is asked on its own
 // (place_named_at, declaration_named_at) rather than through the innermost
 // place.
+//
+// A place whose lines read exactly as an earlier place of the same name does
+// is a pasted copy, not an owner: the same head with the same body cannot be
+// a second overload. So a copy of a one-line definition pasted outside the
+// original holds no line, while a real overload (another signature) does.
 std::optional<size_t> owner_name_at(const std::vector<precheck::NamedPlace>& places,
-                                    const std::vector<precheck::Declaration>& decls, const OwnerRule& r,
+                                    const std::vector<precheck::Declaration>& decls,
+                                    const std::vector<std::string>& lines, const OwnerRule& r,
                                     const std::string& rel, int line) {
+    const auto text_of = [&](const precheck::NamedPlace& p) {
+        std::string out;
+        for (int i = p.line; i <= p.last_line && i <= static_cast<int>(lines.size()); ++i)
+            out += hydra::trim(lines[static_cast<size_t>(i) - 1]) + "\n";
+        return out;
+    };
+    const auto is_copy = [&](const precheck::NamedPlace& p) {
+        const std::string mine = text_of(p);
+        for (const precheck::NamedPlace& q : places)
+            if (q.name == p.name && q.line < p.line && text_of(q) == mine) return true;
+        return false;
+    };
     for (size_t k = 0; k < r.owner_names.size(); ++k) {
         if (r.owner_names[k].file != rel) continue;
         const std::string& name = r.owner_names[k].name;
-        if (precheck::place_named_at(places, name, line) || precheck::declaration_named_at(decls, name, line))
-            return k;
+        const precheck::NamedPlace* held = precheck::place_named_at(places, name, line);
+        if ((held && !is_copy(*held)) || precheck::declaration_named_at(decls, name, line)) return k;
     }
     return std::nullopt;
 }
@@ -452,7 +470,7 @@ void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, 
             for (const std::string& o : rule.owner_files) skip = skip || rel == o;
             for (const Exempt& x : rule.exempt) skip = skip || rel == x.file;
             if (skip || !flags_line(c, line)) continue;
-            RowHit hit{ci, lineno, t, owner_name_at(places, decls, rule, rel, lineno), Take::unlisted, std::nullopt};
+            RowHit hit{ci, lineno, t, owner_name_at(places, decls, lines, rule, rel, lineno), Take::unlisted, std::nullopt};
             if (!hit.owner_name) {
                 size_t taken_index = 0;
                 hit.take = take_listed_line(s.listed, s.used, rule.question, rel, t, &taken_index);
