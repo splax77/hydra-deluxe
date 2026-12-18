@@ -1785,7 +1785,7 @@ TEST_CASE("jobs: results read in slices match one read") {
     // their order, Ready, another build's, other rules' and both.
     size_t late_at = 0;
     for (size_t i = 1; i < scanned.size(); ++i)
-        if (scanned[i].md5 > scanned[late_at].md5) late_at = i;
+        if (scanned[late_at].md5 < scanned[i].md5) late_at = i;
     std::vector<size_t> saved_at;
     for (size_t i = 0; i < scanned.size(); ++i) {
         if (i == late_at) continue;
