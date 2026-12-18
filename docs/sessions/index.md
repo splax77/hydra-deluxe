@@ -711,6 +711,12 @@
 - 2026-12-17 742eaea0 Replace single-owner scan handoff (2026-12-17) | scan, planning, agents, tests, review | The session ended with a plan for replacing the single-owner scan, reviewed and shown to the user, and a handoff for building it that the user approved for a later session. Nothing was built or started.
 - 2026-12-17 aa5394f0 Saving thread limits analysis handoff (2026-12-17) | analysis, batch-counts, batch-running, record, performance | The work ended merged into main, not pushed. The session was compacted once.
 - 2026-12-17 54340abf Stage Tour Guitar hit window (2026-12-17) | timing-step, docs | The session ended with the user having the answer: Stage Tour guitar gets a fixed 100 ms early window and a late window of the gap sum divided by 3, kept between 50 and 100 ms. Nothing in the repo was changed, and no commit was made.
+- 2026-12-17 193b747c Build single owner by name handoff (2026-12-17) | planning, agents, review, tests | The session ended with wave 1 fully reviewed and merged onto the join branch, and the join's failed test round fixed and signed but not yet rebuilt.
+- 2026-12-18 14398f3c Build single owner by name wave 2 (2026-12-18) | planning, agents, review, tests | All 14 parts of wave 2 are reviewed and signed, the last one being the rules cleanup. Nothing was built, merged or pushed in this session.
+- 2026-12-18 cffacc6c Single-owner-by-name handoff wave 3 (2026-12-18) | agents, review, squeeze, sp-phrase, path | The record ends at 02:01 UTC in the middle of wave 3: C1 to C6, C8 and C9a are signed, C7 and C9t2 were at review, C9t1 was cut and waiting, and C10, C11 and Z3 were not started.
+- 2026-12-18 57524ec6 Single-owner-by-name handoff wave 4 (2026-12-18) | agents, record, profile, lens, review | The session ended with every wave 4 task except Z4 reviewed and signed, and its last question, whether to write a handoff for Z4, was not answered.
+- 2026-12-18 00bbff9a Build single owner by name handoff wave 5 (2026-12-18) | agents, review, tests, layering-rule, planning | Ended at 01:46 UTC with wave 5's code reviewed and joined, but with three saved-rule scan checks still failing and Z5 waiting for a choice of rules format.
+- 2026-12-18 3438fc3d Single-owner-by-name handoff wave 6 (2026-12-18) | planning, agents, review, tests | The session ended while the wave 6 join's test run was still reporting failures; the record stops with a CMake fix brief being written.
 
 ## Proposed tags
 
