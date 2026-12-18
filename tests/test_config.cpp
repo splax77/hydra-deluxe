@@ -18,6 +18,7 @@
 
 #include "app/analysis.h"  // AnalysisSettings
 #include "app/config.h"
+#include "app/depth_mode_int.h"  // depth_mode_int
 #include "app/report_files.h"  // replacing_temp_path
 #include "core/model.h"
 #include "core/strutil.h"
@@ -123,7 +124,7 @@ TEST_CASE("settings round-trip through an INI file") {
     s.view_bass2x = false;
     s.view_noteshuffle = true;
     s.depth_value = 25;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.mslimit_enabled = false;
     s.mslimit_value = 42;
     s.safe_paths = !Settings{}.safe_paths;
@@ -689,7 +690,6 @@ TEST_CASE("settings: a value outside its range loads at the nearest edge") {
     };
     const NumberKey number_keys[] = {
         {"depth_value", &Settings::depth_value},
-        {"depth_mode", &Settings::depth_mode},
         {"mslimit_value", &Settings::mslimit_value},
         {"backendlimit_value", &Settings::backendlimit_value},
         {"preview_volume", &Settings::preview_volume},
@@ -738,7 +738,7 @@ TEST_CASE("settings: a value outside its range loads at the nearest edge") {
     CHECK(load_ini_text("range_cap3", "sp_cap=-3\n").sp_cap == 1);
     // "depth_mode=7 reads 1" (D270 call 2): points, as the search reads it.
     const Settings mode7 = load_ini_text("range_mode7", "depth_mode=7\n");
-    CHECK(mode7.depth_mode == 1);
+    CHECK(hydra::depth_mode_int(mode7.depth_mode) == 1);
     CHECK(mode7.search_depth_mode() == hydra::DepthMode::Points);
 }
 
@@ -956,7 +956,7 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
     s.sp_cap = 32;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.depth_value = 5000;
     const store::Profile p = s.profile();
     CHECK(p.chartmode == s.chartmode_key());
@@ -993,7 +993,7 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
     run.sp_cap = 4;
     run.mslimit_enabled = true;
     run.mslimit_value = 10;
-    run.depth_mode = 0;
+    run.depth_mode = hydra::DepthMode::Scores;
     run.depth_value = 4;
     run.fill_rule = hydra::FillDeadlineRule::Ch11;
     const store::Profile filed = run.profile();
@@ -1022,7 +1022,7 @@ Settings every_key_part_changed() {
     s.sp_cap = 32;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.depth_value = 5000;
     s.fill_rule = hydra::FillDeadlineRule::Ch10;
     return s;
@@ -1254,8 +1254,8 @@ TEST_CASE("save_file that cannot land keeps the old file whole and leaves no .tm
 }
 
 // A value other than the field's default, for each kind of field in
-// kAnalysisFields: the other switch position, the other fill version, the next
-// number, another difficulty name.
+// kAnalysisFields: the other switch position, the other fill version, the
+// other score range mode, the next number, another difficulty name.
 static void change_analysis_field(Settings& t, const hydra::app::AnalysisField& f) {
     struct Change {
         Settings& t;
@@ -1265,6 +1265,10 @@ static void change_analysis_field(Settings& t, const hydra::app::AnalysisField& 
                                                          : hydra::FillDeadlineRule::Ch10;
         }
         void operator()(int Settings::* m) const { t.*m += 1; }
+        void operator()(hydra::DepthMode Settings::* m) const {
+            t.*m = t.*m == hydra::DepthMode::Points ? hydra::DepthMode::Scores
+                                                    : hydra::DepthMode::Points;
+        }
         void operator()(std::string Settings::* m) const {
             t.*m = t.*m == "Hard" ? "Expert" : "Hard";
         }
@@ -1398,7 +1402,7 @@ TEST_CASE("config: describe_settings uses the app's words") {
     // Each value is set here, so the words below follow from the test's own
     // settings and not from the fields' defaults.
     Settings s;
-    s.depth_mode = 0;
+    s.depth_mode = hydra::DepthMode::Scores;
     s.depth_value = 4;
     s.sp_cap = 4;
     s.mslimit_enabled = true;
@@ -1411,7 +1415,7 @@ TEST_CASE("config: describe_settings uses the app's words") {
     s.mslimit_enabled = false;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).timing == "off");
 
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).depth == "4 points");
     s.depth_value = 1;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).depth == "1 point");

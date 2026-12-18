@@ -1115,6 +1115,9 @@ TEST_CASE("settings_change_touches: every analysis setting but the SP cap and th
             t.*m = t.*m == kGateFills10 ? kGateFills11 : kGateFills10;
         }
         void operator()(int app::Settings::* m) const { t.*m += 1; }
+        void operator()(DepthMode app::Settings::* m) const {
+            t.*m = t.*m == DepthMode::Points ? DepthMode::Scores : DepthMode::Points;
+        }
         void operator()(std::string app::Settings::* m) const {
             t.*m = t.*m == difficulty_name(Difficulty::Hard) ? difficulty_name(Difficulty::Expert)
                                                              : difficulty_name(Difficulty::Hard);

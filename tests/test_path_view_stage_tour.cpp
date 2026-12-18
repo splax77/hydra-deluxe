@@ -395,7 +395,7 @@ TEST_CASE("Every squeeze badge carries its row's safe or short tag: Stage Tour w
 
 TEST_CASE("Path buttons: a path in a fold carries its score and notation as one line") {
     for_each_stage_tour_record([&](const HydraRecord& rec) {
-        const PathButtonsView list = build_path_buttons(rec, /*depth_mode=*/0, 2);
+        const PathButtonsView list = build_path_buttons(rec, hydra::DepthMode::Scores, 2);
         for (const PathButtonView& b : list.buttons) {
             CAPTURE(b.notation);
             if (b.fold.empty())

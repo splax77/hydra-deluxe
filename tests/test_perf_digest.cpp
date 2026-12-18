@@ -34,7 +34,7 @@ namespace {
 app::Settings digest_run_settings(const char* difficulty, bool pro, bool bass2x) {
     app::Settings s = digest::digest_settings(difficulty, pro, bass2x);
     s.sp_cap = kCloneHeroSpCap;
-    s.depth_mode = 0;  // scores
+    s.depth_mode = hydra::DepthMode::Scores;
     s.depth_value = 4;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
