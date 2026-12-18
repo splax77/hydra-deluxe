@@ -70,7 +70,7 @@ const CorpusPage& shared_title_page() {
         const BatchRun run = settings.batch_run();
         std::vector<corpus::ChartWithPaths> charts = corpus::charts_with_paths(run.settings, 3);
         REQUIRE(charts.size() == 3);
-        store::RecordStore store(":memory:");
+        store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
         std::vector<store::ChartLibraryEntry> library;
         for (const corpus::ChartWithPaths& c : charts)
             library.push_back(corpus::scanned_entry(c.chart, kSharedTitle));

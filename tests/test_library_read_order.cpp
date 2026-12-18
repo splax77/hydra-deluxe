@@ -44,7 +44,7 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     const auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
     REQUIRE(items.size() > 1);
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     RecordStoreTestDoor::rebuild_chart_library(store, items);
 
     // Three read orders: by name, unsorted (what read_library asks for) and

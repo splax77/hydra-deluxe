@@ -262,7 +262,7 @@ struct CopiesPage {
     std::string html;
 };
 CopiesPage copies_page() {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     CopiesPage p;
     p.library = file_copies(store);
     p.rows = compare(store);
@@ -277,7 +277,7 @@ CopiesPage copies_page() {
 // and 1.1 scores, best paths and act counts, the note count, the 1.1 score
 // minus the 1.0 score, and the status that difference's sign names.
 TEST_CASE("collect_fill_rows: each row's delta and status follow its two real scores") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<ScoredChart>& charts = scored_charts();
     std::vector<store::ChartLibraryEntry> library;
     for (const ScoredChart& c : charts) library.push_back(c.entry);
@@ -311,7 +311,7 @@ TEST_CASE("collect_fill_rows: each row's delta and status follow its two real sc
 }
 
 TEST_CASE("collect_fill_rows: a chart with a record under one rule only still gets a row") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const ScoredChart& old_only = scored_charts()[0];
     const ScoredChart& new_only = scored_charts()[1];
     store::RecordStoreTestDoor::rebuild_chart_library(store, {old_only.entry, new_only.entry});
@@ -348,7 +348,7 @@ TEST_CASE("collect_fill_rows: a chart with a record under one rule only still ge
 // Its failures under both rules are filed as the batch files them
 // (app::prepare_failed_chart), and it gets no row.
 TEST_CASE("collect_fill_rows: a chart that failed under both rules gets no row") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const ScoredChart& scored = scored_charts()[0];
     const store::ChartLibraryEntry failing =
         scan_row(corpus::testdata_root() + "\\parse_edge\\c15_unterminated_drums.chart");
@@ -378,7 +378,7 @@ TEST_CASE("collect_fill_rows: a chart that failed under both rules gets no row")
 // names the library scan read for the chart.
 TEST_CASE("collect_fill_rows: both rules' records in one database give one row named from its "
           "library") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const ScoredChart& c = scored_charts()[0];
     file_both(store, c);
 
@@ -393,7 +393,7 @@ TEST_CASE("collect_fill_rows: both rules' records in one database give one row n
 
 // D79 item 3: each status counts its charts' library rows.
 TEST_CASE("tally_fill_rows counts every status by its charts' library rows") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     const std::vector<FillCompareRow> rows = compare(store);
     REQUIRE(rows.size() == scored_charts().size());
@@ -403,7 +403,7 @@ TEST_CASE("tally_fill_rows counts every status by its charts' library rows") {
 // D79 item 3 and D115: a chart the scan finds in several folders counts each
 // copy, in its row and in the report's tally.
 TEST_CASE("collect_fill_rows and generate_fill_report count each chart's library copies") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     const std::vector<FillCompareRow> rows = compare(store);
     REQUIRE(rows.size() == scored_charts().size());
@@ -421,7 +421,7 @@ TEST_CASE("collect_fill_rows and generate_fill_report count each chart's library
 // chart's library copies, and the script's STATUS object carries every
 // status word fill_report.h gives a row.
 TEST_CASE("fill page: each row's data carries its library copies and the script every status") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     const std::vector<FillCompareRow> rows = compare(store);
     const std::string html = app::fill_report::generate_fill_report(store, testdm::settings()).html;
@@ -448,7 +448,7 @@ TEST_CASE("fill page: each row's data carries its library copies and the script 
 // placeholder, and carries both best paths, both rules' short names and the
 // report windows' search hint.
 TEST_CASE("generate_fill_report fills every placeholder of a real chart's page") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     file_both(store, scored_charts()[0]);
     const std::vector<FillCompareRow> rows = compare(store);
     REQUIRE(rows.size() == 1);
@@ -494,7 +494,7 @@ TEST_CASE("build_fill_html: text columns sort on the windows' folded text") {
 // D114 item 4: the count line's total is counted's wording of the library's
 // copies, so one chart reads "1 of 1 chart", as the windows' count lines do.
 TEST_CASE("build_fill_html: the count line's total is singular at one chart") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     file_both(store, scored_charts()[0]);
     const std::string one =
         app::fill_report::generate_fill_report(store, testdm::settings()).html;
@@ -522,7 +522,7 @@ TEST_CASE("report payload: each row's search field is the Library's search_field
 TEST_CASE("generate_fill_report: tally and framing behind one seam") {
     // The empty-page sentence is in the open mode's words; this test is Clone Hero's.
     const ScopedGameMode open_mode(app::GameMode::CloneHero);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     const app::fill_report::GeneratedFillReport result =
         app::fill_report::generate_fill_report(store, testdm::settings());
@@ -533,7 +533,7 @@ TEST_CASE("generate_fill_report: tally and framing behind one seam") {
     // An empty database: zero stats, no page, and the settings sentence
     // (finding 105, D50 item 3), so hydra_fillcompare prints what the seam
     // says instead of deciding it again.
-    store::RecordStore empty(":memory:");
+    store::RecordStore empty = store::RecordStoreTestDoor::open(":memory:");
     const app::fill_report::GeneratedFillReport none =
         app::fill_report::generate_fill_report(empty, testdm::settings());
     CHECK(none.stats.total == 0);
@@ -558,7 +558,7 @@ TEST_CASE("collect_fill_rows: the names go through display_title, display_artist
     const std::string chart = corpus::chart_named("SoundHaven - Focus");
     REQUIRE_FALSE(chart.empty());
     const store::ChartLibraryEntry entry = scan_row(chart);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     for (FillDeadlineRule rule : {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11})
         file_under(store, rule, entry.md5,
@@ -576,7 +576,7 @@ TEST_CASE("collect_fill_rows: the names go through display_title, display_artist
 
 // The subtitle words one chart with counted's singular noun.
 TEST_CASE("generate_fill_report: one chart reads \"1 chart\" in the subtitle") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     file_both(store, scored_charts()[0]);
     const app::fill_report::GeneratedFillReport result =
         app::fill_report::generate_fill_report(store, testdm::settings());
@@ -597,7 +597,7 @@ TEST_CASE("collect_fill_rows: a record under both rules with a score under one i
         CAPTURE(scored_name);
         const FillDeadlineRule unscored =
             scored == FillDeadlineRule::Ch10 ? FillDeadlineRule::Ch11 : FillDeadlineRule::Ch10;
-        store::RecordStore store(":memory:");
+        store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
         store::RecordStoreTestDoor::rebuild_chart_library(store, {c.entry});
         file_under(store, scored, c.entry.md5, record_under(c, scored));
         put_no_paths(store, legacy_fills_for(unscored), c.entry.md5);
@@ -624,7 +624,7 @@ TEST_CASE("collect_fill_rows: a record under both rules with a score under one i
 // Every chart lands in exactly one part, the "in both" charts included, so
 // the parts add up to the total. D114 item 2 words that part kInBothPhrase.
 TEST_CASE("generate_fill_report: a score on one side only is counted, and the parts add up") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     // file_copies filed the second chart under 1.0 only; a 1.1 record that
     // kept no path puts it in both, with a score on one side only.
@@ -650,7 +650,7 @@ TEST_CASE("generate_fill_report: a database with no chart library stops with the
           "report's sentence") {
     // A real chart's analyses under both rules, as hydra_batch with folder
     // arguments files them, and no library.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const ScoredChart& c = scored_charts()[0];
     for (FillDeadlineRule rule : {FillDeadlineRule::Ch10, FillDeadlineRule::Ch11})
         file_under(store, rule, c.entry.md5, record_under(c, rule));
@@ -663,7 +663,7 @@ TEST_CASE("generate_fill_report: a database with no chart library stops with the
 TEST_CASE("collect_fill_rows: a result whose chart the library doesn't list is left out") {
     // The library lists the first scored chart only; every scored chart's
     // analyses under both rules are filed.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const std::vector<ScoredChart>& charts = scored_charts();
     store::RecordStoreTestDoor::rebuild_chart_library(store, {charts[0].entry});
     for (const ScoredChart& c : charts)

@@ -139,7 +139,7 @@ ChartLibraryEntry listed_entry(const std::string& notespath) {
     REQUIRE(errors.empty());
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
-    hydra::store::RecordStore db(":memory:");
+    hydra::store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
@@ -563,7 +563,7 @@ TEST_CASE("a cancelled click job stops before counting") {
     const hydra::app::Settings settings;
     // Before the job, which writes to it on its thread and must not outlive it.
     const hydra::test::StoreFile file("preview_cancelled_click_job");
-    hydra::store::RecordStore store(file.path);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
     REQUIRE(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
     ViewJob job(entry, settings.profile(), settings.to_analysis_settings(),
                 /*analysis_off=*/false, /*generation=*/0, store);
@@ -1340,7 +1340,7 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
     CHECK(app::chart_changed_since(scanned.notespath, "").has_value());
 
     // The library list hands the Preview the same fingerprint the scan stored.
-    store::RecordStore db(":memory:");
+    store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
