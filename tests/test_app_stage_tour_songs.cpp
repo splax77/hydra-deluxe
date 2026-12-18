@@ -179,7 +179,7 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
 
     const hydra::ui::BatchJob::SavedRows saved = t.app.batch_job->take_saved_rows();
     REQUIRE(saved.answers.size() == 1);
-    CHECK(saved.answers[0].first == "song_a");
+    CHECK(saved.answers[0].first.text() == "song_a");
     CHECK(saved.answers[0].second.status == hydra::store::RecordStatus::Ready);
     CHECK(saved.answers[0].second.record == hydra::store::record_of(
                                                        hydra::store::ChartHash::from_stage_tour_id("song_a"), expected.record));

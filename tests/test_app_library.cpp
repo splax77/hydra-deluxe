@@ -275,7 +275,7 @@ TEST_CASE("a batch result for an open Ready chart changes its row and keeps the 
     CHECK(row_of(*app, song.md5).best_label() != label_before);
     // The row reads what the store now holds, as a second app's read of it.
     AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
-    second.refresh_library_row(song.md5.text());
+    second.refresh_library_row(song.md5);
     CHECK(row_of(*app, song.md5).best_label() == row_of(second, song.md5).best_label());
     CHECK(app->view_job == nullptr);
     REQUIRE(app->viewed.ready());
@@ -309,7 +309,7 @@ TEST_CASE("refresh_library_row picks up one chart's new result") {
 
     save_engine_result(*app, asked);
     save_engine_result(*app, *other);
-    REQUIRE(app->refresh_library_row(refreshed.text()));
+    REQUIRE(app->refresh_library_row(refreshed));
 
     REQUIRE(app->library_shown_count() == before.size());
     size_t copies = 0;
@@ -569,7 +569,7 @@ TEST_CASE("a batch's end sorts once, and the next batch sorts when it ends") {
     // the finished batch stays on its strip. The top chart outscores every
     // other, so a sort would move it.
     save_held_result(app, kTopHeld);
-    REQUIRE(app.refresh_library_row(held_entry(kTopHeld).md5.text()));
+    REQUIRE(app.refresh_library_row(held_entry(kTopHeld).md5));
     REQUIRE(best_path_order(scored_held(app)) != first_end);
     app.tick_library(refresh_frame(2));
     app.tick_library(refresh_frame(3));
@@ -699,7 +699,7 @@ TEST_CASE("a lookup the batch could not make shows the store's problem") {
 
     // The same failure through the window's own row read (read_store).
     app->dismiss_status();
-    CHECK_FALSE(app->refresh_library_row(held_entry(0).md5.text()));
+    CHECK_FALSE(app->refresh_library_row(held_entry(0).md5));
     CHECK(app->status_is_problem);
     CHECK(app->status_message == from_tick);
     CHECK_FALSE(from_tick.empty());
@@ -786,8 +786,8 @@ TEST_CASE("a failed chart whose failure the batch stored shows on its row, and o
     app->tick_library(0.0);
 
     AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
-    second.refresh_library_row(kept.text());
-    second.refresh_library_row(not_kept.text());
+    second.refresh_library_row(kept);
+    second.refresh_library_row(not_kept);
     CHECK(row_of(second, kept).status != RecordStatus::NotAnalyzed);  // the store kept it
     CHECK(row_of(*app, kept).status == row_of(second, kept).status);
     CHECK(row_of(*app, kept).best_label() == row_of(second, kept).best_label());
@@ -848,7 +848,7 @@ TEST_CASE("one song's stored result keeps its row in place, with no batch runnin
     REQUIRE(at < before.size());
 
     save_engine_result(*app, lower);
-    REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart).text()));
+    REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart)));
     CHECK(shown_notespaths(*app) == before);
     CHECK(app->library_row_at(at).status == RecordStatus::Ready);
     CHECK(app->library_row_at(at).summary.has_scored_best_path());
@@ -862,7 +862,7 @@ TEST_CASE("a settings change's re-read of the summaries sorts a held order at on
     // The top chart's own result: its row reads it in place, below the
     // unscored rows a sort would put after it.
     save_held_result(*app, kTopHeld);
-    REQUIRE(app->refresh_library_row(held_entry(kTopHeld).md5.text()));
+    REQUIRE(app->refresh_library_row(held_entry(kTopHeld).md5));
     REQUIRE(scored_held(*app) == std::vector<int>{kTopHeld});
     REQUIRE(shown_held(*app) == best_path_order({}));
     app->refresh_library_summaries();
@@ -1992,7 +1992,7 @@ TEST_CASE("a library reload whose reads fail keeps the library and says so") {
     const corpus::ChartWithPaths& analyzed = scratch_chart_with_paths();
     const hydra::store::ChartHash analyzed_md5 = hydra::app::hash_chart_file(analyzed.chart);
     save_engine_result(*app, analyzed);
-    REQUIRE(app->refresh_library_row(analyzed_md5.text()));
+    REQUIRE(app->refresh_library_row(analyzed_md5));
     REQUIRE(row_of(*app, analyzed_md5).status == RecordStatus::Ready);
     const std::vector<std::string> before = shown_notespaths(*app);
     hydra::test::exec_on_file(paths.db, "DROP TABLE charts; DROP TABLE records;");
