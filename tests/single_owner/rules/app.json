@@ -945,6 +945,9 @@
       "added_by": "M7-2c",
       "pattern": "\\bsig_of\\(",
       "anchor": "sig_of(",
+      "scope": [
+        "src/app/analysis.cpp"
+      ],
       "must_match": [
         "pc.sig = sig_of(*notes, found_ini);",
         "return sig_unchanged(sig, sig_of(*notes, ini));"
