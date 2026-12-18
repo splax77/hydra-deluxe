@@ -43,6 +43,7 @@
 #include "core/model.h"  // kCloneHeroSpCap
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // NoNotesError
+#include "store/chart_hash.h"  // ChartHash
 #include "store/record_store.h"  // failure_record
 #include "ui/app_state.h"     // kExportSavedPrefix
 #include "ui/library_jobs.h"  // set_report_hold_for_test
@@ -1133,7 +1134,7 @@ std::string no_notes_reason() {
 // for a chart with no Expert Pro Drums notes (app/analysis.cpp), saved on the
 // scratch db. It returns the chart's title.
 std::string store_first_chart_failure(Harness& h) {
-    const std::string md5 = h.app->library_row_at(0).entry.md5;
+    const hydra::store::ChartHash md5 = h.app->library_row_at(0).entry.md5;
     const std::string title = h.app->library_row_at(0).title;
     h.app->store->save(hydra::store::failure_record(md5, h.app->settings.profile(),
                                                     hydra::ErrorKind::NoNotes, no_notes_reason()));
@@ -1608,7 +1609,7 @@ void test_row_click(ImGuiTestContext* ctx) {
     scan_library(ctx);
     if (ctx->IsError()) return;
     const std::string title = quoted_title(h, 0);
-    const std::string md5 = h.app->library_row_at(0).entry.md5;
+    const hydra::store::ChartHash md5 = h.app->library_row_at(0).entry.md5;
     auto selected_md5 = [&] { return h.app->selected ? h.app->selected->md5.text() : std::string(); };
 
     // The chart stored under two chart modes; the report lists the second.
@@ -1635,7 +1636,7 @@ void test_row_click(ImGuiTestContext* ctx) {
     ctx->SetRef(path_window());
     ctx->ItemClick("**/1");
     ctx->Yield(2);
-    IM_CHECK_STR_EQ_NO_RET(selected_md5().c_str(), md5.c_str());
+    IM_CHECK_STR_EQ_NO_RET(selected_md5().c_str(), md5.text().c_str());
     IM_CHECK_STR_EQ_NO_RET(h.app->settings.chartmode_key().c_str(), mode_b.c_str());
     h.app->close_path_report();  // it covers the toolbar
     if (ctx->IsError()) return;
