@@ -90,7 +90,7 @@ app::ScanItem saved_library_row(const std::string& song_id, const app::AnalysisS
     std::vector<app::ScanItem> rows;
     {
         const std::unique_ptr<store::RecordStore> library = app::open_store(db, core::RulesStamp::of(run.rules));
-        rows = library->list_chart_library_copies(song_id);
+        rows = library->list_chart_library_copies(store::ChartHash::from_stage_tour_id(song_id));
     }
     if (rows.empty()) throw app::unscanned_song_error(song_id);
     return std::move(rows.front());
