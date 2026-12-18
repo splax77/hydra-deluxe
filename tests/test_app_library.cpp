@@ -2044,7 +2044,8 @@ size_t first_single_copy_row(const AppState& app, const hydra::store::ChartHash&
 TEST_CASE("opening a song does not wait for a save") {
     ScratchPaths paths("appstate_readeropen");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
-    const auto chart = app->library_row_at(first_single_copy_row(*app, "")).entry;
+    const auto chart =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash())).entry;
     CHECK(returns_while_held(*app->store, [&] {
         app->select(chart, hydra::ui::SelectionSource::Click);
     }));
@@ -2063,7 +2064,8 @@ TEST_CASE("opening a song does not wait for a save") {
 TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     ScratchPaths paths("appstate_readerselectchart");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
-    const hydra::ui::LibraryRow& hidden_row = app->library_row_at(first_single_copy_row(*app, ""));
+    const hydra::ui::LibraryRow& hidden_row =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash()));
     const hydra::store::ChartHash hidden = hidden_row.entry.md5;
     const std::string hidden_title = hidden_row.title;
     // A search for another chart's title, in quotes, hides it.
@@ -2135,7 +2137,8 @@ TEST_CASE("a failed reader read shows the store's problem") {
     // opens it again, and the store's seam makes that open fail.
     dynamic_cast<hydra::store::StoreReader&>(app->store->reader()).close();
     app->store->fail_next_reader_open_for_test();
-    const auto chart = app->library_row_at(first_single_copy_row(*app, "")).entry;
+    const auto chart =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash())).entry;
     app->select(chart, hydra::ui::SelectionSource::Click);
     CHECK(app->status_is_problem);
     const std::string from_select = app->status_message;

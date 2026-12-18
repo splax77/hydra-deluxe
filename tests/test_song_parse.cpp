@@ -1631,12 +1631,13 @@ TEST_CASE("Note Shuffle switch: a chart the game freezes on gives the freeze err
 }
 
 TEST_CASE("Note Shuffle switch: the Preview's song key differs when only the switch differs") {
-    const ui::PreviewSongKey off{"md5", {Difficulty::Expert, true, true, false}, kTestFillRule,
+    const store::ChartHash md5 = store::ChartHash::from_digest_hex("md5");
+    const ui::PreviewSongKey off{md5, {Difficulty::Expert, true, true, false}, kTestFillRule,
                                  app::GameMode::CloneHero};
     ui::PreviewSongKey on = off;
     on.reading.noteshuffle = true;
     CHECK(off != on);
-    CHECK(off == ui::PreviewSongKey{"md5", {Difficulty::Expert, true, true}, kTestFillRule, app::GameMode::CloneHero});
+    CHECK(off == ui::PreviewSongKey{md5, {Difficulty::Expert, true, true}, kTestFillRule, app::GameMode::CloneHero});
 }
 
 TEST_CASE("Note Shuffle switch: the Dynamics pads follow the analysis's shuffle") {

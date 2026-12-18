@@ -1469,11 +1469,12 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {
     using hydra::FillDeadlineRule;
     using hydra::ui::PreviewSongKey;
+    const hydra::store::ChartHash md5 = hydra::store::ChartHash::from_digest_hex("prevctl");
     hydra::app::Settings s;
     s.fill_rule = FillDeadlineRule::Ch11;
-    const PreviewSongKey off{"prevctl", s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
+    const PreviewSongKey off{md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
     s.fill_rule = FillDeadlineRule::Ch10;
-    const PreviewSongKey on{"prevctl", s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
+    const PreviewSongKey on{md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
     CHECK(off.reading == on.reading);
     CHECK(off != on);
     CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
@@ -1484,8 +1485,10 @@ TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song"
 TEST_CASE("the Preview's song key: the game alone makes a different song") {
     using hydra::ui::PreviewSongKey;
     const hydra::ChartReading reading{Difficulty::Expert, true, false, false};
-    const PreviewSongKey ch{"song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero};
-    const PreviewSongKey st{"song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour};
+    const PreviewSongKey ch{hydra::store::ChartHash::from_digest_hex("song_a"), reading,
+                            kTestFillRule, hydra::app::GameMode::CloneHero};
+    const PreviewSongKey st{hydra::store::ChartHash::from_stage_tour_id("song_a"), reading,
+                            kTestFillRule, hydra::app::GameMode::StageTour};
     CHECK_FALSE(ch.same_chart(st));
     CHECK(ch != st);
 }
