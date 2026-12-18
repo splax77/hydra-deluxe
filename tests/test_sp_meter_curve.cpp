@@ -26,6 +26,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"  // sp_bars_to_measures
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -678,7 +679,7 @@ TEST_CASE("sp meter curve: a late squeeze-in refills on the squeezed chord") {
     // Finding 5's chart: the best path squeezes a phrase in past the SP end
     // in force. Every tick below is the record's.
     Song song = test::make_late_sqin_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     std::vector<Path> paths = run_search(graph, EngineOptions{});
     REQUIRE(!paths.empty());
     const Path& best = paths.front();
@@ -764,7 +765,7 @@ TEST_CASE("sp meter curve: a squeezed-out bar arrives on the squeezed chord") {
 
 TEST_CASE("sp meter curve: an early squeeze-out ends above empty and its bar arrives on the chord") {
     Song song = test::make_early_sqout_song();
-    ScoreGraph graph(song, 4);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
     // The best path collects 12960 instead and keeps SP running over the
     // second fill, so search wide and pick the path that squeezed out.
     EngineOptions opts = test::wide_search();
