@@ -64,22 +64,12 @@
           "file": "src/ui/column_widths.cpp",
           "name": "place_columns",
           "why": "place_columns: the shown open columns' total; place_columns: split_of, the one place a column's split is worked out; the floor check and the whole-pixel width both call it"
-        },
-        {
-          "file": "src/ui/report_window.cpp",
-          "name": "column_spec",
-          "why": "report_frame::column_spec copies the report view's share into the column's spec, as it copies truncate; it works out no width"
-        },
-        {
-          "file": "src/app/report_view.h",
-          "name": "with_share",
-          "why": "with_share, the one helper path_columns and dm_columns write their shares through"
         }
       ],
       "scope": [
-        "src"
+        "src/ui/column_widths.cpp"
       ],
-      "note": "The shares live once, in each table's column list (the ColumnSpec lists in src/ui and the report views' column lists in src/app). Code that reads a share outside place_columns would be working out a width of its own."
+      "note": "The shares live once, in each table's column list (the ColumnSpec lists in src/ui and the report views' column lists in src/app). Code that reads a share outside place_columns would be working out a width of its own. The rule reads only column_widths.cpp: ColumnSpec::share is private, set through its constructor and read only by text_shares_sum_to_100 and place_columns, so only code in that file can still read it."
     }
   ]
 }
