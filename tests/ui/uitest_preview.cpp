@@ -16,6 +16,7 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../doors/open_song_entry_door.h"
 #include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
 
@@ -1175,8 +1176,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
     // reloads and fails. The panel prints the plain sentence for it, which
     // quotes the chart's own refusal and so runs long. (A missing file's
     // plain sentence holds no path and fits on one line, so it can't test this.)
-    IM_CHECK(h.app->selected.has_value());
-    if (!h.app->selected) return;
+    IM_CHECK(h.app->open_song_entry().has_value());
+    if (!h.app->open_song_entry()) return;
     const std::string chart = h.temp_dir + "\\notes.chart";
     {
         const std::string text = testchart::chart_text(
@@ -1187,8 +1188,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
         std::fputs(text.c_str(), f);
         std::fclose(f);
     }
-    h.app->selected->notespath = chart;
-    h.app->selected->md5 = "0123456789abcdef0123456789abcdef";
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->notespath = chart;
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->md5 = "0123456789abcdef0123456789abcdef";
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
     if (ctx->IsError()) return;
     ctx->Yield(3);

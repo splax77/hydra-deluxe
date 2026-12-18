@@ -1449,13 +1449,14 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     const double length = *app.viewed.song_length_ms;
     // The length on screen is the owner's (app::analysis_song_length) for the
     // open chart: what the scan read for it and the chart's own notes.
-    IM_CHECK_NO_RET(app.selected.has_value());
-    if (!app.selected) return;
+    const std::optional<hydra::store::ChartLibraryEntry>& open = app.open_song_entry();
+    IM_CHECK_NO_RET(open.has_value());
+    if (!open) return;
     const hydra::Song song =
-        hydra::load_songpath(app.selected->notespath, app.settings.reading(), app.settings.rules,
+        hydra::load_songpath(open->notespath, app.settings.reading(), app.settings.rules,
                              hydra::fill_rule_for(app.settings.legacy_fills));
     const hydra::store::SongLength owner =
-        hydra::app::analysis_song_length(app.selected->timing, app.selected->notespath, song);
+        hydra::app::analysis_song_length(open->timing, open->notespath, song);
     IM_CHECK_NO_RET(owner.ms.has_value());
     if (!owner.ms) return;
     IM_CHECK_EQ_NO_RET(length, *owner.ms);
@@ -1817,7 +1818,7 @@ std::optional<ShownSqueeze> shown_squeeze_in_open_song(hydra::ui::AppState& app)
                                                app.viewed.timing ? &*app.viewed.timing : nullptr,
                                                app.settings.rules.sqout_rule);
                 if (ends && ends->priced && ends->priced->shown())
-                    return ShownSqueeze{app.selected ? app.selected->title : "", b, a, k};
+                    return ShownSqueeze{app.open_song_entry() ? app.open_song_entry()->title : "", b, a, k};
             }
     }
     return std::nullopt;
@@ -1850,7 +1851,8 @@ std::optional<ShownSqueeze> open_first_shown_squeeze(ImGuiTestContext* ctx,
             ctx->LogInfo("\"%s\": path button %zu, activation %d, squeeze %zu",
                          found->title.c_str(), found->button, hydra::app::activation_number(found->act),
                          found->k);
-            IM_CHECK_RETV(h.app->selected && h.app->selected->title == found->title, std::nullopt);
+            IM_CHECK_RETV(h.app->open_song_entry() && h.app->open_song_entry()->title == found->title,
+                          std::nullopt);
             return found;
         }
     }
@@ -2169,7 +2171,7 @@ void test_paths_effective_switch(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == *other_title);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == *other_title);
     // Fails if a song change turns the switch off.
     IM_CHECK_NO_RET(effective_figures_on(h));
     if (ctx->IsError()) return;
