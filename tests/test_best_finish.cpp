@@ -104,7 +104,7 @@ TEST_CASE("best finish: every window of a corpus best path pinned in full, with 
         CHECK(own != nullptr);
         if (own == nullptr) return;
         CHECK(own->totalscore() == target.paths.front().totalscore());
-        CHECK(replay_stored_path(song, *own, cfg.rules, {}, fill_rule_for(cfg.legacy_fills))
+        CHECK(replay_stored_path(song, *own, cfg.rules, {}, cfg.fill_rule)
                   .result.final.total() == own->totalscore());
     });
 }
