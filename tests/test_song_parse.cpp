@@ -1314,9 +1314,9 @@ TEST_CASE("chart_files: loose-folder notes names match in any case") {
     CHECK(notes_file_format("Notes.Chart") == ChartFormat::Chart);
     CHECK(notes_file_format("notes.sng") == ChartFormat::None);
     CHECK(notes_file_format("mynotes.mid") == ChartFormat::None);
-    CHECK(is_song_ini("song.ini"));
-    CHECK(is_song_ini("Song.INI"));
-    CHECK_FALSE(is_song_ini("song.ini.bak"));
+    CHECK(find_song_ini(std::vector<DirEntry>{DirEntry{"song.ini"}}) != nullptr);
+    CHECK(find_song_ini(std::vector<DirEntry>{DirEntry{"Song.INI"}}) != nullptr);
+    CHECK(find_song_ini(std::vector<DirEntry>{DirEntry{"song.ini.bak"}}) == nullptr);
 }
 
 TEST_CASE("chart_files: a path's format comes from its extension in any case") {

@@ -17,7 +17,7 @@
 #include "app/preview_source.h" // is_song_stem
 #include "core/stars.h"         // kCloneHeroRules.star_icons: the top of the stars: filter
 #include "core/winstr.h"        // list_dir, join_folder
-#include "parse/chart_files.h"  // pick_notes_file, is_song_ini
+#include "parse/chart_files.h"  // pick_notes_file, find_song_ini
 #include "replay_find.h"
 #include "testdata_dirs.h"      // corpus::root
 
@@ -61,7 +61,7 @@ TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file t
         // The scan takes a folder chart only beside its song.ini.
         CHECK_FALSE(c.song_ini.empty());
         if (c.song_ini.empty()) continue;
-        CHECK(is_song_ini(c.song_ini.substr(c.folder.size() + 1)));
+        CHECK(find_song_ini(std::vector<DirEntry>{DirEntry{c.song_ini.substr(c.folder.size() + 1)}}) != nullptr);
         CHECK(c.timing == app::read_chart_timing_meta(c.entry.notespath));
     }
     CHECK(folder_charts > 0);
