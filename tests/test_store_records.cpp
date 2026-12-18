@@ -428,7 +428,7 @@ namespace {
 struct MomentReads {
     RecordLookup second;
     int64_t records = 0;
-    std::vector<std::string> charts;
+    std::vector<ChartHash> charts;
 };
 MomentReads moment_reads(StoreReads& reads) {
     return {reads.lookup_one(kH2, at4()), reads.record_count(), reads.chart_index().song_ids()};
@@ -595,7 +595,8 @@ TEST_CASE("the log keeps growing while a hold is open") {
             for (int group = 0; group < 4; ++group) {
                 store.begin_save_group();
                 for (const char* id : {"a", "b", "c", "d"})
-                    store.save(prepare_record(id, at4(), fixture().record));
+                    store.save(prepare_record(ChartHash::from_digest_hex(id), at4(),
+                                              fixture().record));
                 store.commit_save_group();
                 // The fold is done before the next group starts, so the sizes
                 // do not depend on which thread runs first.
@@ -993,8 +994,9 @@ TEST_CASE("store: a save purges the chart's unreadable records in every mode, an
     REQUIRE(profiles_in_mode(old.path, old_profile.chartmode) == 1);
     {
         RecordStore store(old.path);
-        for (const std::string& id : OldLibrary::song_ids()) {
-            INFO(id);
+        for (const std::string& old_id : OldLibrary::song_ids()) {
+            INFO(old_id);
+            const ChartHash id = ChartHash::from_digest_hex(old_id);
             CHECK(store.lookup_one(id, old_profile).status == RecordStatus::Stale);
             store.save(prepare_record(id, this_mode, fixture().record));
             CHECK(store.lookup_one(id, old_profile).status == RecordStatus::NotAnalyzed);
@@ -1052,8 +1054,8 @@ TEST_CASE("store: a profile the scan's purge empties reads as nothing, and the n
     std::filesystem::remove_all(folders.gone);
     const std::vector<app::ScanItem> after = folders.scan();
     REQUIRE(after.size() == 1);
-    const std::string kept = after.front().md5;
-    const std::string gone = both[0].md5 == kept ? both[1].md5 : both[0].md5;
+    const ChartHash kept = after.front().md5;
+    const ChartHash gone = both[0].md5 == kept ? both[1].md5 : both[0].md5;
     REQUIRE(gone != kept);
     const Profile gone_mode = at4("gone mode");
 
@@ -1125,7 +1127,7 @@ TEST_CASE("store: a record saved under another build's stamp reads back Stale fo
     OldLibrary old("other_build");
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
-    const std::string id = OldLibrary::song_ids().front();
+    const ChartHash id = ChartHash::from_digest_hex(OldLibrary::song_ids().front());
 
     const RecordLookup got = store.lookup_one(id, profile);
     CHECK(got.status == RecordStatus::Stale);
@@ -1348,17 +1350,19 @@ TEST_CASE("store: settled_song_ids lists exactly lookup's Ready and CantAnalyze 
     store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
     store.save(failed_chart(kElsewhere, kNoNotesChart, elsewhere_profile).prepared);
 
-    std::vector<std::string> ids = OldLibrary::song_ids();
-    ids.insert(ids.end(), {"ready", "failed", "rules", "elsewhere", "never"});
-    std::unordered_map<std::string, RecordStatus> settled_by_lookup;
+    std::vector<ChartHash> ids;
+    for (const std::string& old_id : OldLibrary::song_ids())
+        ids.push_back(ChartHash::from_digest_hex(old_id));
+    ids.insert(ids.end(), {kReady, kFailed, kRules, kElsewhere, kNever});
+    std::unordered_map<ChartHash, RecordStatus> settled_by_lookup;
     const std::vector<RecordLookup> found = store.lookup(ids, profile);
     for (size_t i = 0; i < ids.size(); ++i)
         if (found[i].status == RecordStatus::Ready || found[i].status == RecordStatus::CantAnalyze)
             settled_by_lookup.emplace(ids[i], found[i].status);
     CHECK(store.settled_song_ids(profile) == settled_by_lookup);
-    CHECK(settled_by_lookup == std::unordered_map<std::string, RecordStatus>{
-                                   {"ready", RecordStatus::Ready},
-                                   {"failed", RecordStatus::CantAnalyze}});
+    CHECK(settled_by_lookup == std::unordered_map<ChartHash, RecordStatus>{
+                                   {kReady, RecordStatus::Ready},
+                                   {kFailed, RecordStatus::CantAnalyze}});
 }
 
 TEST_CASE("store: a profile whose only record is a failure is kept") {
@@ -1367,8 +1371,8 @@ TEST_CASE("store: a profile whose only record is a failure is kept") {
     TwoSongFolders folders("failure_kept");
     const std::vector<app::ScanItem> scan = folders.scan();
     REQUIRE(scan.size() == 2);
-    const std::string failed_id = scan[0].md5;
-    const std::string real_id = scan[1].md5;
+    const ChartHash failed_id = scan[0].md5;
+    const ChartHash real_id = scan[1].md5;
     const Profile failed_mode = at4("failed mode");
     const Profile real_mode = at4();
     REQUIRE(failed_mode.chartmode != real_mode.chartmode);
@@ -1395,18 +1399,18 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
     OldLibrary old("siblings");
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
-    const std::string build = OldLibrary::song_ids().front();
+    const ChartHash build = ChartHash::from_digest_hex(OldLibrary::song_ids().front());
     const HydraRecord& analysis = old_library_analysis();
     store.save(prepare_record(kReady, profile, analysis));
     store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
     store.save(prepare_record(kElsewhere, Profile{"other mode", profile.cap, profile.lens},
                               analysis));
-    store.save(prepare_record("elsewhere",
+    store.save(prepare_record(kElsewhere,
                               Profile{profile.chartmode, CapQuery::at(8), profile.lens},
                               old_library_analysis(8)));
 
     const std::vector<RecordLookup> got =
-        store.lookup({"ready", build, "rules", "elsewhere", "never", "ready"}, profile);
+        store.lookup({kReady, build, kRules, kElsewhere, kNever, kReady}, profile);
     REQUIRE(got.size() == 6);
     CHECK(got[0].status == RecordStatus::Ready);
     CHECK(got[1].status == RecordStatus::Stale);
@@ -1453,11 +1457,12 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
 TEST_CASE("store: a full save group whose commit fails keeps nothing, and every chart saves again "
           "alone") {
     RecordStore store(":memory:");
-    std::vector<std::string> ids;
-    for (int i = 0; i < kSaveGroupSize; ++i) ids.push_back("chart" + std::to_string(i));
+    std::vector<ChartHash> ids;
+    for (int i = 0; i < kSaveGroupSize; ++i)
+        ids.push_back(ChartHash::from_digest_hex("chart" + std::to_string(i)));
 
     store.begin_save_group();
-    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    for (const ChartHash& id : ids) store.save(prepare_record(id, at4(), fixture().record));
     // The whole group was there to lose.
     CHECK(store.record_count() == kSaveGroupSize);
     store.fail_next_group_commit_for_test();
@@ -1465,11 +1470,11 @@ TEST_CASE("store: a full save group whose commit fails keeps nothing, and every 
     CHECK_FALSE(store.save_group_open());
     CHECK(store.record_count() == 0);
 
-    for (const std::string& id : ids) store.save(prepare_record(id, at4(), fixture().record));
+    for (const ChartHash& id : ids) store.save(prepare_record(id, at4(), fixture().record));
     const std::vector<RecordLookup> found = store.lookup(ids, at4());
     REQUIRE(found.size() == ids.size());
     for (size_t i = 0; i < ids.size(); ++i) {
-        CAPTURE(ids[i]);
+        CAPTURE(ids[i].text());
         CHECK(found[i].status == RecordStatus::Ready);
     }
 }
