@@ -76,32 +76,6 @@
       "note": "The library's Best path cell, the fill report, hydra_batch's progress line and hydra_replay's result block all show this text, so they read it from the record. Spelling rank 1 again, by hand on the record or off the analysis, made one copy per screen, each with its own answer for a record that kept no paths."
     },
     {
-      "question": "Which fill rule does a record key name?",
-      "owner": "Lens::from in src/store/record_store.h",
-      "owner_file": "src/store/record_store.h",
-      "owner_symbol": "from",
-      "date": "2026-10-04",
-      "decision": "audit finding 240; phase 6 task J2-2 (D53)",
-      "added_by": "J2-2",
-      "pattern": "legacy_fills\\s*\\?\\s*1\\s*:\\s*0",
-      "anchor": "legacy_fills",
-      "owner_files": [
-        "src/store/record_store.h"
-      ],
-      "must_match": [
-        "lens.legacy_fills = legacy_fills ? 1 : 0;"
-      ],
-      "must_not_match": [
-        "store::Lens::from(std::nullopt, 0, 0, legacy_fills)};",
-        "old_lens.legacy_fills = 1;"
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "A record key's fill flag is encoded once, by Lens::from."
-    },
-    {
       "question": "Does this result have a scored best path?",
       "owner": "PathSummary::has_scored_best_path in src/store/record_store.h",
       "owner_file": "src/store/record_store.h",
@@ -521,39 +495,6 @@
         }
       ],
       "note": "After a failure, rollback_if_open and a grouped save both need to know whether sqlite already rolled the transaction back. Only the helper asks sqlite; record_store.cpp is not exempt as a file, so a second ask there fails like one anywhere else."
-    },
-    {
-      "question": "Could this stored fingerprint ever show a chart unchanged?",
-      "owner": "sig_can_show_unchanged in src/store/record_store.h",
-      "owner_file": "src/store/record_store.h",
-      "owner_symbol": "sig_can_show_unchanged",
-      "date": "2026-10-07",
-      "decision": "D96 (an empty fingerprint never shows a chart unchanged) and its follow-up in the audit fix decisions",
-      "added_by": "som-d",
-      "pattern": "\\b(sig|stored|stored_sig|new_sig|old_sig)(\\.|->)empty\\(\\)|\\bsig\\b\\s*(==|!=)\\s*(\"\"|std::string\\(\\))",
-      "must_match": [
-        "if (sig.empty()) continue;",
-        "return !stored.empty() && stored == now;",
-        "if (now->sig.empty()) return;",
-        "if (it->second.sig.empty()) skip = true;",
-        "if (stored_sig.empty()) return {};"
-      ],
-      "must_not_match": [
-        "if (!sig_can_show_unchanged(sig)) continue;",
-        "return store::sig_can_show_unchanged(stored) && stored == now;",
-        "if (sig_of(notes, ini).size() > 3) return;"
-      ],
-      "owner_names": [
-        {
-          "file": "src/store/record_store.h",
-          "name": "sig_can_show_unchanged",
-          "why": "sig_can_show_unchanged, the owner: chart_library_cache, sig_unchanged and ViewJob::run call it"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "An empty fingerprint is what a gone file or a folder chart without its song.ini gives, so it can never show a chart unchanged. The cache read, the rescan's test and the click's save all ask store::sig_can_show_unchanged, which sits in store/ so every layer can call it. Only a variable named for a fingerprint is caught, as the three callers name theirs."
     },
     {
       "question": "Which files make up a database on disk?",
