@@ -43,6 +43,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file
 #include "display_fixtures.h"  // save_batch_record, save_old_build_record, other_rules_record
+#include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "env_util.h"  // read_env
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // NoNotesError
@@ -88,7 +89,8 @@ std::vector<ChartLibraryEntry> fake_charts(int n) {
 
 BatchRun test_run() {
     BatchRun run;
-    run.profile.chartmode = "jobs-test";
+    run.profile = hydra::store::ProfileTestDoor::make("jobs-test", run.profile.cap_query(),
+                                                      run.profile.lens_part());
     return run;
 }
 
@@ -1346,7 +1348,8 @@ TEST_CASE("jobs: a finished batch hands the memory its charts freed back to Wind
 TEST_CASE("jobs: a report job keeps the profile of the run it was given") {
     RecordStore store(":memory:");
     BatchRun run = test_run();
-    run.profile.lens = hydra::store::Lens::from(std::optional<int>(20), 1, 7);
+    hydra::store::ProfileTestDoor::lens(run.profile) =
+        hydra::store::Lens::from(std::optional<int>(20), 1, 7);
     const hydra::ui::ReportJob job(store, run);
     CHECK(job.profile() == run.profile);
 }
@@ -2002,7 +2005,10 @@ TEST_CASE("timing: the startup library read by part") {
 TEST_CASE("jobs: a cancelled leaderboard fetch is not an error") {
     hydra::net::set_fetcher({});  // the real WinHTTP transport
     RecordStore store(":memory:");
-    hydra::ui::DmReportJob job(store, "1", "someone", hydra::store::Profile{"jobs-test"});
+    hydra::ui::DmReportJob job(
+        store, "1", "someone",
+        hydra::store::ProfileTestDoor::make("jobs-test", hydra::store::CapQuery{},
+                                            hydra::store::Lens{}));
     job.cancel();
     job.start();
     wait_until([&] { return job.finished(); }, "the cancelled fetch to finish");
