@@ -366,7 +366,7 @@ void check_beats_end_at_song_length(const std::string& notes, int stated_ms) {
     CHECK(r.scene.song_length_ms == song_end_ms);
     REQUIRE(r.song_length_ms.has_value());
     CHECK(*r.song_length_ms == song_end_ms);
-    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms == song_end_ms);
+    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms() == song_end_ms);
     REQUIRE_FALSE(r.scene.beats.empty());
     for (const hydra::app::PreviewBeat& b : r.scene.beats) CHECK(b.ms <= r.scene.song_length_ms);
     CHECK(r.scene.beats.back().ms == doctest::Approx(song_end_ms));
@@ -458,7 +458,7 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
     REQUIRE(load.ok());
     PreviewLoadJob::Result r = load.take_result();
     REQUIRE(r.song_length_ms.has_value());
-    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms);
+    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms());
     auto song = std::make_shared<const hydra::Song>(std::move(r.song));
     for (bool pro : {true, false}) {
         CAPTURE(pro);

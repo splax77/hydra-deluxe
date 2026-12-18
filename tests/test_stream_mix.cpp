@@ -26,6 +26,7 @@
 #include "audio/stream_mix.h"
 #include "audio/stretch_mix.h"
 #include "audio_util.h"
+#include "doors/stream_mix_door.h"  // StreamMixTestDoor
 
 using namespace hydra::audio;
 using testaudio::flac_cut_short;
@@ -79,7 +80,7 @@ std::unique_ptr<StemReader> open_bytes(const std::vector<uint8_t>& bytes) {
 StreamMix make_mix(const std::vector<std::vector<uint8_t>>& stems, int64_t pad) {
     std::vector<std::unique_ptr<StemReader>> readers;
     for (const auto& b : stems) readers.push_back(open_bytes(b));
-    return StreamMix(std::move(readers), 48000, 2, pad);
+    return StreamMixTestDoor::make(std::move(readers), 48000, 2, pad);
 }
 
 // The whole-stem path: decode each stem whole, mix, then prepend the pad.
@@ -357,7 +358,7 @@ TEST_CASE("StreamMix: a stem that stops early goes silent, the others keep playi
         std::vector<std::unique_ptr<StemReader>> readers;
         readers.push_back(open_bytes(good));
         readers.push_back(std::make_unique<FailingReader>(open_bytes(bad), fail_at));
-        StreamMix mix(std::move(readers), 48000, 2, 0);
+        StreamMix mix = StreamMixTestDoor::make(std::move(readers), 48000, 2, 0);
         DecodedAudio both = reference({good, bad}, 0);
         DecodedAudio alone = reference({good}, 0);
         CHECK(mix.length_frames() == both.frames());
@@ -392,7 +393,7 @@ TEST_CASE("StreamMix: read and seek never touch the heap after construction") {
 }
 
 TEST_CASE("StreamMix: no stems is just the front pad") {
-    StreamMix mix({}, 48000, 2, 480);
+    StreamMix mix = StreamMixTestDoor::make({}, 48000, 2, 480);
     CHECK(mix.length_frames() == 480);
     std::vector<float> got = read_frames(mix, 1000);
     CHECK(got.size() == 960);
@@ -452,7 +453,7 @@ TEST_CASE("Playhead plays a StreamMix to the end and auto-pauses") {
     DecodedAudio ref = reference(c.stems, c.pad);
     std::vector<std::unique_ptr<StemReader>> readers;
     for (const auto& b : c.stems) readers.push_back(open_bytes(b));
-    Playhead p(std::make_unique<StreamMix>(std::move(readers), 48000, 2, c.pad));
+    Playhead p(StreamMixTestDoor::make_unique(std::move(readers), 48000, 2, c.pad));
     REQUIRE(p.length_frames() == ref.frames());
     p.play();
     std::vector<float> got;
@@ -592,7 +593,7 @@ TEST_CASE("StreamMix: a reader with no channels or no rate is flagged, never dro
     std::vector<std::unique_ptr<StemReader>> readers;
     readers.push_back(std::make_unique<EmptyFormatReader>());
     readers.push_back(open_bytes(flac_cut_short()));
-    StreamMix mix(std::move(readers), 48000, 2, 0);
+    StreamMix mix = StreamMixTestDoor::make(std::move(readers), 48000, 2, 0);
     const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
     REQUIRE(stopped->size() == 2);
     CHECK(stopped->stopped(0));  // flagged before any read
@@ -605,7 +606,7 @@ TEST_CASE("StreamMix: a dropped stem keeps its place in the stopped-early record
     std::vector<std::unique_ptr<StemReader>> readers;
     readers.push_back(nullptr);
     readers.push_back(open_bytes(flac_cut_short()));
-    StreamMix mix(std::move(readers), 48000, 2, 0);
+    StreamMix mix = StreamMixTestDoor::make(std::move(readers), 48000, 2, 0);
     const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
     REQUIRE(stopped->size() == 2);
     read_frames(mix, mix.length_frames());

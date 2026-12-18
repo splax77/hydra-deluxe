@@ -1343,7 +1343,7 @@ TEST_CASE("scrub marks: each activation's onset over the scrubber's length") {
     // length; a shorter length clamps the marks past it to the bar's end.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     const std::vector<PreviewActivation>& acts = pd.scene.activations;
     REQUIRE(acts.size() >= 2);
@@ -1372,7 +1372,7 @@ TEST_CASE("song_fraction: has_song_length takes only a positive length") {
     // and a negative one are not.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     CHECK(has_song_length(*len));
     CHECK_FALSE(has_song_length(0.0));
@@ -1417,7 +1417,7 @@ TEST_CASE("scrub marks: a playhead past the last note parks the thumb at the rig
     // playhead; past the scrubber's end it stays parked at the end.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     const double last = last_note_ms(pd.bare);
     REQUIRE(*len > last);

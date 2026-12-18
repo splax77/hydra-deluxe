@@ -278,13 +278,45 @@ std::string unreadable_profiles_sql(const StoreResults& results = {});
 // chart's own content stops the analysis, failure_record).
 enum class RecordStatus { NotAnalyzed, Stale, Ready, CantAnalyze };
 
-// A song's length as app::analysis_song_length found it. `read` says whether
-// the length was worked out; a length the owner gave none for has `read` set
-// and no `ms`. Nothing stores it: the click shows it.
-struct SongLength {
-    bool read = false;
-    std::optional<double> ms;
-    static SongLength found(std::optional<double> ms) { return SongLength{true, ms}; }
+struct ChartTimingMeta;
+class SongLength;
+
+}  // namespace hydra::store
+
+namespace hydra {
+class Song;
+}  // namespace hydra
+
+namespace hydra::app {
+// The one maker of a SongLength with a value, defined in app/analysis.cpp. It
+// is declared here so SongLength can name it as its friend.
+store::SongLength analysis_song_length(const std::optional<store::ChartTimingMeta>& scanned,
+                                       const std::string& notespath, const Song& song);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
+// A song's length as app::analysis_song_length found it. read() says whether
+// the length was worked out; a length the owner gave none for has read() set
+// and no ms(). A default one is not read. Nothing stores it: the click shows
+// it.
+class SongLength {
+public:
+    SongLength() = default;
+
+    bool read() const { return read_; }
+    std::optional<double> ms() const { return ms_; }
+
+private:
+    friend SongLength app::analysis_song_length(const std::optional<ChartTimingMeta>& scanned,
+                                                const std::string& notespath, const Song& song);
+    // Parameter names differ from read() and ms(), so none hides a member.
+    SongLength(bool was_read, std::optional<double> length_ms)
+        : read_(was_read), ms_(length_ms) {}
+    static SongLength found(std::optional<double> length_ms) { return SongLength{true, length_ms}; }
+
+    bool read_ = false;
+    std::optional<double> ms_;
 };
 
 // ---- records (D115) --------------------------------------------------------

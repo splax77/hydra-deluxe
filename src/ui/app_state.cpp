@@ -733,7 +733,7 @@ void AppState::update_view_job() {
             v.timing = out.analysis->song.timing();
             v.chords = hydra::chord_times(out.analysis->song);
             v.reading = job->settings().reading();
-            v.song_length_ms = out.length.ms;
+            v.song_length_ms = out.length.ms();
             v.record = std::move(out.analysis->record);
         }
     }
