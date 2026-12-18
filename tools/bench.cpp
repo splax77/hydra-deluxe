@@ -828,7 +828,7 @@ bool same_row(const ui::LibraryRow& a, const ui::LibraryRow& b) {
            a.searchable.folder == b.searchable.folder && a.sort_keys == b.sort_keys &&
            a.status == b.status && a.stale_build == b.stale_build &&
            a.stale_rules == b.stale_rules && a.bestpath == b.bestpath &&
-           a.summary == b.summary && a.failure_kind == b.failure_kind &&
+           a.same_summary(b) && a.failure_kind == b.failure_kind &&
            a.failure_text == b.failure_text;
 }
 

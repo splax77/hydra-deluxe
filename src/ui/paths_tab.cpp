@@ -78,13 +78,6 @@ std::vector<app::InkRun> merged_runs(const std::vector<app::InkRun>& runs) {
     return out;
 }
 
-// The text `runs` draw, all of them in order.
-std::string joined_text(const std::vector<app::InkRun>& runs) {
-    std::string out;
-    for (const app::InkRun& r : runs) out += r.text;
-    return out;
-}
-
 // Draws `runs` as one text in `role`'s font, wrapped at the line's right
 // edge, each piece in its ink's colour (ink_color). A text in one ink is
 // ImGui's own wrapped
@@ -111,7 +104,7 @@ void draw_runs(const std::vector<app::InkRun>& in, TextRole role) {
     }
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (window->SkipItems) return;
-    const std::string text = joined_text(runs);
+    const std::string text = app::joined_text(runs);
     std::vector<size_t> ends;  // where each run ends in `text`
     ends.reserve(runs.size());
     for (size_t r = 0, at = 0; r < runs.size(); ++r) ends.push_back(at += runs[r].text.size());
@@ -569,8 +562,8 @@ constexpr TextRole kBackendCellRole[] = {TextRole::Figure, TextRole::Notation, T
 
 // The backend table's columns. Timing, Chord and Points never cut; Rating,
 // the one text column, takes all the room they leave (a share of 100) and
-// wraps inside it.
-constexpr size_t kRatingColumn = 3;
+// wraps inside it. The order is the one BackendRowView::cell_text reads.
+constexpr size_t kRatingColumn = app::kBackendRatingColumn;
 std::vector<ColumnSpec> backend_column_specs() {
     std::vector<ColumnSpec> specs = {
         {"Timing", false, 0.0f, measure_in_role(kBackendCellRole[0])},
@@ -582,20 +575,9 @@ std::vector<ColumnSpec> backend_column_specs() {
     return specs;
 }
 
-// Column `c`'s text in a backend row, the text its cell draws. The Rating is
-// the text its runs draw in the switch's state (rating_runs), so the column
-// is measured from what is on screen.
-std::string backend_cell(const app::BackendRowView& row, size_t c, bool effective_figures) {
-    switch (c) {
-        case 0: return row.timing;
-        case 1: return row.chord;
-        case 2: return row.points;
-        default: return joined_text(app::rating_runs(row, effective_figures));
-    }
-}
-
 // How tall each backend row's Rating is once it wraps at the width the rule
-// gave that column, in the column's cell role, for table_outer_height.
+// gave that column, in the column's cell role, for begin_small_table's table
+// height.
 std::vector<float> backend_rating_heights(const app::ActivationRowView& a,
                                           const ColumnLayout& layout, bool effective_figures) {
     ScopedFont font(kBackendCellRole[kRatingColumn]);
@@ -603,7 +585,7 @@ std::vector<float> backend_rating_heights(const app::ActivationRowView& a,
     heights.reserve(a.backends.size());
     for (const app::BackendRowView& row : a.backends)
         heights.push_back(ImGui::CalcTextSize(
-                              backend_cell(row, kRatingColumn, effective_figures).c_str(),
+                              row.cell_text(kRatingColumn, effective_figures).c_str(),
                               nullptr, false, layout.widths[kRatingColumn])
                               .y);
     return heights;
@@ -631,7 +613,7 @@ void render_backend_table(const app::ActivationRowView& a, bool effective_figure
     std::snprintf(id, sizeof(id), "##backends%d", a.number);
     if (begin_small_table(
             id, ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable, specs, a.backends.size(),
-            [&](size_t r, size_t c) { return backend_cell(a.backends[r], c, effective_figures); },
+            [&](size_t r, size_t c) { return a.backends[r].cell_text(c, effective_figures); },
             [&](const ColumnLayout& layout) {
                 return backend_rating_heights(a, layout, effective_figures);
             })) {
@@ -641,12 +623,12 @@ void render_backend_table(const app::ActivationRowView& a, bool effective_figure
         }
         for (const app::BackendRowView& row : a.backends) {
             ImGui::TableNextRow();
-            // Every cell draws backend_cell, the text its column is measured
-            // from, in its column's role.
+            // Every cell draws the row's cell_text, the text its column is
+            // measured from, in its column's role.
             for (size_t c = 0; c < kRatingColumn; ++c) {
                 ImGui::TableSetColumnIndex(static_cast<int>(c));
                 ScopedFont font(kBackendCellRole[c]);
-                ImGui::TextUnformatted(backend_cell(row, c, effective_figures).c_str());
+                ImGui::TextUnformatted(row.cell_text(c, effective_figures).c_str());
                 if (c == 0) {
                     const std::string note = app::timing_hover_note(row, effective_figures);
                     if (!note.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))

@@ -89,14 +89,41 @@ std::string multsqueeze_summary(const std::vector<MultSqueezeView>& squeezes);
 
 // ---- activations -----------------------------------------------------------
 
+// The text `runs` draw, all of them in order.
+std::string joined_text(const std::vector<InkRun>& runs);
+
+// The backend table's last column, Rating. Columns 0, 1 and 2 are Timing,
+// Chord and Points (BackendRowView::cell_text).
+inline constexpr size_t kBackendRatingColumn = 3;
+
+// One row of an activation's backend table. Its four cell texts are private:
+// a cell and its column's width both read cell_text, so the table never
+// shows one text and measures another.
 struct BackendRowView {
-    std::string timing;   // "%.1f" raw offset
+    // `timing` is the "%.1f" raw offset; `points` is what the engine paid for
+    // the row, 0 when uncounted; `rating` is summarystr + " (eff. ...)" +
+    // " <-- squeezed out", then " (-N)" if counted.
+    BackendRowView(std::string timing_text, std::string chord_text, std::string points_text,
+                   std::string rating_text);
+
+    // Column `column`'s text, the text its cell draws: Timing, Chord or
+    // Points as built, and from kBackendRatingColumn on the Rating as its runs
+    // draw it in the switch's state (rating_runs), so the column is measured
+    // from what is on screen.
+    std::string cell_text(size_t column, bool effective_figures) const;
+
     std::string tooltip;  // effective-ms explanation; empty when none
-    std::string chord;
-    std::string points;   // what the engine paid for the row; 0 when uncounted
-    std::string rating;   // summarystr + " (eff. ...)" + " <-- squeezed out", then " (-N)" if counted
-    TextSpan rating_eff;  // where `rating` holds its " (eff. ...)"; empty when it holds none
+    TextSpan rating_eff;  // where the Rating holds its " (eff. ...)"; empty when it holds none
     bool warn = false;    // a squeezed-out row the engine counts (it costs points)
+
+private:
+    friend std::vector<InkRun> rating_runs(const BackendRowView& row, bool effective_figures);
+    friend struct BackendRowViewTestDoor;
+
+    std::string timing;
+    std::string chord;
+    std::string points;
+    std::string rating;
 };
 
 // The pieces of a backend row's Rating cell, for the Effective figures switch

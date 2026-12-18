@@ -21,6 +21,7 @@
 #include "core/squeeze_rating.h"
 #include "core/rules.h"
 #include "corpus_util.h"
+#include "doors/backend_row_view_door.h"  // BackendRowViewTestDoor: a row's built texts
 #include "parse/chart_files.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -1384,16 +1385,17 @@ TEST_CASE("build_activations: the Paths tab's backend rows print rate_activation
             if (rows.size() != rate.backends.size()) continue;
             for (size_t r = 0; r < rows.size(); ++r) {
                 const NoteRating& note = rate.backends[r].note;
-                CAPTURE(rows[r].rating);
+                const std::string& rating = app::BackendRowViewTestDoor::rating(rows[r]);
+                CAPTURE(rating);
                 CAPTURE(rows[r].tooltip);
                 if (!note.effective_ms) {
-                    CHECK(rows[r].rating.find("eff.") == std::string::npos);
+                    CHECK(rating.find("eff.") == std::string::npos);
                     CHECK(rows[r].tooltip.empty());
                     continue;
                 }
                 ++rows_with_figure;
                 const std::string eff = format_ms(*note.effective_ms);
-                CHECK(rows[r].rating.find("(eff. " + eff + ")") != std::string::npos);
+                CHECK(rating.find("(eff. " + eff + ")") != std::string::npos);
                 CHECK(rows[r].tooltip.find("Effectively " + eff + " on the normal " +
                                            normal_budget) != std::string::npos);
                 CHECK(rows[r].tooltip.find("squeeze budget is " + format_ms(note.budget_ms) +

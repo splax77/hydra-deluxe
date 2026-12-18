@@ -41,7 +41,7 @@ void open_in_path_builder(AppState& app) {
     const app::GameMode game = app.game_mode();
     // The row's key is its chart file, or its song id for a Stage Tour song, which has no
     // file (row_key).
-    const std::string& chart = row_key(*app.selected);
+    const std::string& chart = row_key(*app.open_song_entry());
     try {
         app::launch_path_builder({game, chart});
     } catch (const std::exception& e) {
@@ -100,7 +100,7 @@ void render_panel_header(AppState& app) {
     hint("Close (Esc)");
 
     ImGui::SetCursorPos(ImVec2(left_x, top_y));
-    const store::ChartLibraryEntry& song = *app.selected;
+    const store::ChartLibraryEntry& song = *app.open_song_entry();
     {
         ScopedFont font(TextRole::SongTitle);
         text_ellipsized(display_title(song.title).c_str(), text_w);
@@ -211,8 +211,9 @@ void render_panel_notices(AppState& app) {
 }
 
 // The click's progress box, its cancel line and its error. Display only;
-// AppState::tick() owns the job. The box shows only once the job has run
-// kViewProgressDelaySeconds, and there's no "Done!" (D87 items 6 and 10).
+// AppState::tick() owns the job. The box shows only once the job has waited
+// out the progress delay (ProgressDelay, ui/app_state.h), and there's no
+// "Done!" (D87 items 6 and 10).
 void render_view_progress(AppState& app) {
     if (!app.view_progress_shown()) return;
     ImGui::BeginChild("analyzeprogress", ImVec2(0, px(140)), ImGuiChildFlags_Borders);
@@ -297,7 +298,7 @@ void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& dra
 }  // namespace detail
 
 void render_song_panel(AppState& app) {
-    if (!app.selected) return;
+    if (!app.open_song_entry()) return;
 
     // All of this panel's own state lives on AppState (DetailsViewState).
     const Path*& selected_path = app.details_ui.selected_path;
@@ -329,7 +330,7 @@ void render_song_panel(AppState& app) {
         detail::copy_selected_path(app);
 
     render_panel_header(app);
-    if (!app.selected) return;
+    if (!app.open_song_entry()) return;
     sync_selected_path();
     ImGui::Spacing();
     render_headline(app);

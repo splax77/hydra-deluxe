@@ -13,6 +13,7 @@
 
 #include "uitest_harness.h"
 
+#include "../doors/file_check_cache_door.h"
 #include "../testdata_dirs.h"
 #include "../wait_util.h"  // tests/ is not on the runner's include path
 
@@ -251,7 +252,7 @@ void test_pacing_hidden_preview_load(ImGuiTestContext* ctx) {
     pc.close();
     const int loads = pc.full_load_count();
     const hydra::app::Settings& s = h.app->settings;
-    pc.open(*h.app->selected, s.reading(), hydra::fill_rule_for(s.legacy_fills), nullptr, "",
+    pc.open(*h.app->open_song_entry(), s.reading(), hydra::fill_rule_for(s.legacy_fills), nullptr, "",
             s.sp_cap, s.rules);
     IM_CHECK_EQ(pc.full_load_count(), loads + 1);
     IM_CHECK(wait_until(ctx, [&] { return !pc.threads_running(); }, 120));
@@ -342,15 +343,14 @@ void test_pacing_panel_deadlines(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     park_mouse(ctx);
-    const auto file_check = [&] {
-        return h.app->details_ui.file_checked_at + AppState::kFileCheckSeconds;
-    };
+    const auto file_check = [&] { return h.app->details_ui.file_check.next_due(); };
     IM_CHECK(wait_until(ctx, [&] { return !h.decision.draw && h.decision.deadline == file_check(); },
                         kStillWaitSeconds));
 
     const double now = ImGui::GetTime();
     h.app->details_ui.copied_at = now;
-    h.app->details_ui.file_checked_at = now + 1.0;  // its deadline comes after the copy's
+    // Its deadline comes after the copy's.
+    hydra::ui::FileCheckCacheTestDoor::set_checked_at(h.app->details_ui.file_check, now + 1.0);
     ctx->Yield(3);
     IM_CHECK(on_screen(h, "Copied!"));
     IM_CHECK(h.decision.deadline.has_value());
