@@ -443,9 +443,9 @@ TEST_CASE("sng: a chart's id is the MD5 of the notes file inside it") {
                                       {{notes.name, notes.bytes}, {"drums.ogg", {9, 9, 9}}}));
 
     // The folder chart's own id is the same MD5.
-    CHECK(app::hash_chart_file(notes.path) == id);
-    CHECK(app::hash_chart_file(with_ogg) == id);
-    CHECK(app::hash_chart_file(other_audio) == id);
+    CHECK(app::hash_chart_file(notes.path).text() == id);
+    CHECK(app::hash_chart_file(with_ogg).text() == id);
+    CHECK(app::hash_chart_file(other_audio).text() == id);
 
     // The scan gives the same id, and still reads the names.
     auto [items, errors] = app::discover_charts({dir});
@@ -453,7 +453,7 @@ TEST_CASE("sng: a chart's id is the MD5 of the notes file inside it") {
     REQUIRE(items.size() == 2);
     for (const app::ScanItem& item : items) {
         CAPTURE(item.notespath);
-        CHECK(item.md5 == id);
+        CHECK(item.md5.text() == id);
         CHECK(item.title == title);
     }
 }

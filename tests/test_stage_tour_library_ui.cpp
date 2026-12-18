@@ -225,7 +225,7 @@ TEST_CASE("stage tour library: the Album and Charter cells are what the game's s
             if (e.md5 == row.entry.md5) listed = &e;
         CHECK(listed != nullptr);
         if (listed == nullptr) continue;
-        INFO(listed->md5);
+        INFO(listed->md5.text());
         // The song list names both, so an empty cell is a miss, not a match.
         CHECK_FALSE(listed->album.empty());
         CHECK_FALSE(listed->charter.empty());
