@@ -22,6 +22,12 @@
 
 namespace hydra {
 
+// How the engine's graph walk (enumerate, below) reads a node's branch edge,
+// which ScoreGraphNode keeps private. It is defined here and nowhere else.
+struct EngineGraphWalk {
+    static const ScoreGraphEdge* branch_edge(const ScoreGraphNode& n) { return n.branch_edge_; }
+};
+
 namespace {
 
 // "No value" for optional doubles a path carries; every comparison with NaN is
@@ -142,7 +148,7 @@ Enum enumerate(const ScoreGraph& graph) {
             const ScoreGraphNode* n = pend_nodes.back();
             pend_nodes.pop_back();
             eid(n->adv_edge);
-            eid(n->branch_edge);
+            eid(EngineGraphWalk::branch_edge(*n));
         }
         while (!pend_edges.empty()) {
             const ScoreGraphEdge* e = pend_edges.back();
@@ -170,7 +176,7 @@ Enum enumerate(const ScoreGraph& graph) {
         NodeView v{};
         v.tick = o->timecode.ticks();
         v.adv_edge = edge_of(o->adv_edge);
-        v.branch_edge = edge_of(o->branch_edge);
+        v.branch_edge = edge_of(EngineGraphWalk::branch_edge(*o));
         v.is_sp = o->is_sp ? 1 : 0;
         en.node_views.push_back(v);
     }
@@ -446,7 +452,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                                out_ticks.begin() + oa.bank_end);
     act.skipped_fill_ticks.assign(out_ticks.begin() + oa.skip_begin,
                                   out_ticks.begin() + oa.skip_end);
-    act.frontend_sp_points = node->branch_edge->frontend_sp_points;
+    // The activation edge leaving this node, as enumerate indexed it.
+    act.frontend_sp_points =
+        en.edges[(size_t)en.node_views[(size_t)oa.act_node].branch_edge]->frontend_sp_points;
     // A game with no early fill has no offsets to record: the activation's
     // stays empty, and so does the list beside its skipped fills.
     if (has_early_fill(*graph.song().game_rules)) {

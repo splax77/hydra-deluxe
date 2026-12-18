@@ -154,16 +154,28 @@ struct SqueezeChoice {
     bool late = false;
 };
 
+class ScoreGraph;
+struct EngineGraphWalk;  // search/engine.cpp
+
 struct ScoreGraphNode {
     Timecode timecode;
     ScoreGraphEdge* adv_edge = nullptr;
-    ScoreGraphEdge* branch_edge = nullptr;
     bool is_sp = false;
     std::optional<Chord> chord;
     // Where this node sits in its graph's node pool, below
     // ScoreGraph::node_pool_size; ScoreGraph::new_node sets it. The engine
     // looks a node up by it instead of hashing its address.
     int32_t pool_index = -1;
+
+private:
+    // The edge that toggles SP here: an activation edge on the base track, a
+    // deactivation edge on the SP track. ScoreGraph builds it and answers the
+    // tests' questions about it (sp_track_start, deact_edges, deact_edge_at);
+    // the engine's graph walk is its one other reader.
+    ScoreGraphEdge* branch_edge_ = nullptr;
+
+    friend class ScoreGraph;
+    friend struct EngineGraphWalk;
 };
 
 struct ScoreGraphEdge {
@@ -271,6 +283,18 @@ public:
     const SamePadInputs* same_pad_inputs() const {
         return same_pad_inputs_ ? &*same_pad_inputs_ : nullptr;
     }
+
+    // Where the SP track starts: the SP track is one chain, opened by the
+    // first branch edge on the base track (the first activation). nullptr
+    // when the base track has no branch edge.
+    const ScoreGraphNode* sp_track_start() const;
+    // Every deactivation edge, walking the SP track from sp_track_start: each
+    // SP-track node's branch edge, in track order.
+    std::vector<const ScoreGraphEdge*> deact_edges() const;
+    // The deactivation edge whose SP end is `end_tick`: the first of
+    // deact_edges whose destination sits at that tick. nullptr when there is
+    // none.
+    const ScoreGraphEdge* deact_edge_at(int64_t end_tick) const;
 
 private:
     // Only the two friends at the end of the class call this: search_graph

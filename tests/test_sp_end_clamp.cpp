@@ -49,8 +49,6 @@ const std::vector<TailNote> kTwoActivations = {
     {0, true}, {768, true}, {2304, false, true}, {2496, false, true},
     {3456, true}, {4608}, {6000}, {6528}, {7000}, {7680}};
 
-using test::deact_edge_at;
-
 // The edge's squeeze choice on the phrase chord at `chord_tick`, or nullptr.
 const SqueezeChoice* choice_at(const ScoreGraphEdge& e, int64_t chord_tick) {
     for (const SqueezeChoice& c : e.squeeze_choices)
@@ -119,7 +117,7 @@ TEST_CASE("SP end clamp: the squeeze-out edge expects extend_deacts' clamped end
 
     const Song song = build_fast_song(kOneActivation);
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, kCapBars);
-    const ScoreGraphEdge* e = deact_edge_at(graph, end_before);
+    const ScoreGraphEdge* e = graph.deact_edge_at(end_before);
     REQUIRE(e != nullptr);
     const SqueezeChoice* c = choice_at(*e, kCollectTick);
     REQUIRE(c != nullptr);
@@ -235,8 +233,8 @@ const std::vector<TailNote> kPlainTiesClamp = {
 TEST_CASE("SP end clamp: a plain bar tying the ceiling squeezes out only for its own end") {
     const Song song = build_fast_song(kPlainTiesClamp);
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
-    const ScoreGraphEdge* plain = deact_edge_at(graph, 4992);
-    const ScoreGraphEdge* clamp = deact_edge_at(graph, 5184);
+    const ScoreGraphEdge* plain = graph.deact_edge_at(4992);
+    const ScoreGraphEdge* clamp = graph.deact_edge_at(5184);
     REQUIRE(plain != nullptr);
     REQUIRE(clamp != nullptr);
     const SqueezeChoice* pc = choice_at(*plain, 3456);
@@ -350,7 +348,7 @@ TEST_CASE("SP end clamp: an unclamped window is unchanged") {
     // nothing clamps and the plain bar is extend_deacts' answer too.
     const Song song = build_fast_song(kOneActivation);
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, 3);
-    const ScoreGraphEdge* e = deact_edge_at(graph, 5376);
+    const ScoreGraphEdge* e = graph.deact_edge_at(5376);
     REQUIRE(e != nullptr);
     const SqueezeChoice* c = choice_at(*e, 3456);
     REQUIRE(c != nullptr);

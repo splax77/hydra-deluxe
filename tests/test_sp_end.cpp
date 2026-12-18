@@ -216,10 +216,8 @@ TEST_CASE("graph: every deactivation edge lists the chords squeeze_window_phrase
         const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
 
         std::set<const ScoreGraphEdge*> seen;
-        for (const ScoreGraphNode* sp = test::sp_track_start(graph); sp;
-             sp = sp->adv_edge ? sp->adv_edge->dest : nullptr) {
-            const ScoreGraphEdge* e = sp->branch_edge;
-            if (!e || !seen.insert(e).second) continue;
+        for (const ScoreGraphEdge* e : graph.deact_edges()) {
+            if (!seen.insert(e).second) continue;
             ++edges;
             const Timecode& end = e->dest->timecode;
             const std::vector<const SongTimestamp*> window =
@@ -236,7 +234,6 @@ TEST_CASE("graph: every deactivation edge lists the chords squeeze_window_phrase
     CHECK(claimed > 0);
 }
 
-using test::deact_edge_at;
 using test::extension_of;
 
 // A squeeze choice's facts on two hand-built beat songs (record_fixtures.h).
@@ -258,7 +255,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
         const int64_t end = beat_song_end(song);
         const int64_t phrase = end - song.tick_resolution();
         const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
-        const ScoreGraphEdge* e = deact_edge_at(graph, end);
+        const ScoreGraphEdge* e = graph.deact_edge_at(end);
         REQUIRE(e != nullptr);
         REQUIRE(e->squeeze_choices.size() == 1);
         const SqueezeChoice& c = e->squeeze_choices[0];
@@ -283,7 +280,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
         const int64_t end = beat_song_end(song);
         const int64_t phrase = end + song.tick_resolution();
         const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
-        const ScoreGraphEdge* e = deact_edge_at(graph, end);
+        const ScoreGraphEdge* e = graph.deact_edge_at(end);
         REQUIRE(e != nullptr);
         REQUIRE(e->squeeze_choices.size() == 1);
         const SqueezeChoice& c = e->squeeze_choices[0];
@@ -300,7 +297,7 @@ TEST_CASE("graph: a squeeze choice before or after the SP end, pinned") {
         // The next phrase after the two banked ones is well past the window.
         const Song song = test::beat_song({480, 1920, 15360}, {kBeatActTick}, 21120);
         const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
-        const ScoreGraphEdge* e = deact_edge_at(graph, beat_song_end(song));
+        const ScoreGraphEdge* e = graph.deact_edge_at(beat_song_end(song));
         REQUIRE(e != nullptr);
         CHECK(e->squeeze_choices.empty());
     }
@@ -337,7 +334,7 @@ TEST_CASE("graph: the tick and ms tests of 'after the SP end' agree across a tem
     // The graph lists the three phrases at that end, each late exactly when
     // it is after the end tick, and its offset answers the same way.
     const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4);
-    const ScoreGraphEdge* at_end = deact_edge_at(graph, end_tick);
+    const ScoreGraphEdge* at_end = graph.deact_edge_at(end_tick);
     REQUIRE(at_end != nullptr);
     std::vector<int64_t> listed;
     for (const SqueezeChoice& c : at_end->squeeze_choices) {
@@ -998,10 +995,8 @@ TEST_CASE("graph: a deactivation edge's rows are a range of the graph's rows") {
         CHECK(all == song.sequence.size());
 
         std::set<const ScoreGraphEdge*> seen;
-        for (const ScoreGraphNode* sp = test::sp_track_start(graph); sp;
-             sp = sp->adv_edge ? sp->adv_edge->dest : nullptr) {
-            const ScoreGraphEdge* e = sp->branch_edge;
-            if (!e || !seen.insert(e).second) continue;
+        for (const ScoreGraphEdge* e : graph.deact_edges()) {
+            if (!seen.insert(e).second) continue;
             ++edges;
             CAPTURE(e->dest->timecode.ticks());
             CHECK(e->backend_begin <= e->backend_end);
