@@ -460,13 +460,15 @@
       "date": "2026-10-04",
       "decision": "audit finding 122; container ranged-reads derive-once review of cbd1ee6, finding 1 (2026-10-04)",
       "added_by": "container ranged reads",
-      "pattern": "(bool|void)\\s+\\w*(same|equal)\\w*\\(const (hydra::)?Song&|\\.sequence\\[i\\]\\.timecode\\.ticks\\(\\)\\s*==",
+      "pattern": "(bool|void)\\s+\\w*(same|equal)\\w*\\(const (hydra::)?Song&\\s*\\w+,\\s*const (hydra::)?Song&|\\.sequence\\[i\\]\\.timecode\\.ticks\\(\\)\\s*==\\s*\\w+\\.sequence\\[",
       "must_match": [
         "void check_same_notes(const Song& got, const Song& want) {",
         "CHECK(via_bytes.sequence[i].timecode.ticks() == via_path.sequence[i].timecode.ticks());"
       ],
       "must_not_match": [
-        "CHECK(testsong::songs_equal(direct, via_srb));"
+        "CHECK(testsong::songs_equal(direct, via_srb));",
+        "if (song.sequence[i].timecode.ticks() == tick) return i;",
+        "bool same_measure_share(const Song& a, const SongTimestamp& fa, const Song& b,"
       ],
       "owner_lines": [
         {

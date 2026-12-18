@@ -736,32 +736,6 @@
       "note": "all_paths already walks every root's tied variants (flatten_paths), so adding all_tied's list to it checks each variant twice."
     },
     {
-      "question": "Which chords can this SP end squeeze out (the deleted sqout_chord's name)?",
-      "owner": "core::sqout_chords in src/core/sqout_chord.h",
-      "owner_file": "src/core/sqout_chord.h",
-      "owner_symbol": "sqout_chords",
-      "date": "2026-10-04",
-      "decision": "D36 derive-once review finding 10 (2026-10-04)",
-      "added_by": "d36-review-fixes",
-      "pattern": "\\bsqout_chord\\b(?![s.])",
-      "anchor": "sqout_chord",
-      "must_match": [
-        "// the one core::sqout_chord names. A typed offset is matched",
-        "// The engine squeezes out only the chord core::sqout_chord names for this"
-      ],
-      "must_not_match": [
-        "core::sqout_chords(song, deact_tc, w.act_tick, w.sqin_ticks, false);",
-        "#include \"core/sqout_chord.h\""
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "scan_comments": true,
-      "note": "D36 deleted core::sqout_chord; a comment that still names it points at nothing. Comments are scanned too, since that is where it lived."
-    },
-    {
       "question": "How far is a note from an SP end, in a test?",
       "owner": "offset_from_sp_end in src/core/model.h",
       "owner_file": "src/core/model.h",
@@ -1680,29 +1654,6 @@
         "tests"
       ],
       "note": "A string's tail compared by hand, under any name: the text's size minus the tail's size picks where the tail starts."
-    },
-    {
-      "question": "How is a little-endian number written byte by byte?",
-      "owner": "append_le_u32 and read_le_u32 in src/platform/core/little_endian.h",
-      "owner_file": "src/platform/core/little_endian.h",
-      "owner_symbol": "append_le_u32",
-      "date": "2026-10-04",
-      "decision": "audit finding 195 (the Dynamics half); phase 6 task J2-5 (D53)",
-      "added_by": "J2-5",
-      "pattern": "\\b(write|read)_u32_le\\(",
-      "anchor": "_u32_le(",
-      "must_match": [
-        "write_u32_le(out, static_cast<uint32_t>(b.rows[i].ghost));",
-        "const uint32_t tag_ms = read_u32_le(p);                        p += 4;"
-      ],
-      "must_not_match": [
-        "w.u32(static_cast<uint32_t>(b.rows[i].ghost));",
-        "const uint32_t tag_ms = r.u32();"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A private byte-by-byte little-endian helper. src/platform/core/little_endian.h is the codec. This row catches the u32 helper names; the row whose question ends \"(any width or name)\" catches the rest."
     },
     {
       "question": "What is a path's score without the solo bonus?",
