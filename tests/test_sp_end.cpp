@@ -591,7 +591,7 @@ TEST_CASE("SP end history: a squeeze-out measures from the deact node") {
     // The best path collects the phrase instead and keeps SP running over the
     // second fill, so search wide and pick the activation that squeezed out.
     EngineOptions opts = test::wide_search();
-    opts.target_act_ticks = std::vector<int64_t>{act_tick, second_fill};
+    pin_windows(opts, activation_pins({act_tick, second_fill}));
     const std::vector<Path> paths = run_search(graph, opts);
     const Activation* act = test::find_act(
         paths, [](const Activation& a) { return a.squeezed_out_tick().has_value(); });
@@ -892,7 +892,7 @@ TEST_CASE("Bank: a squeezed-out bar arrives on the squeezed chord") {
     // The best path collects 12960 instead and keeps SP running over the
     // second fill, so search wide and pick the path that squeezed out.
     EngineOptions opts = test::wide_search();
-    opts.target_act_ticks = std::vector<int64_t>{5760, 17280};
+    pin_windows(opts, activation_pins({5760, 17280}));
     const std::vector<Path> paths = run_search(graph, opts);
     const Path* found = nullptr;
     for (const Path& p : paths)

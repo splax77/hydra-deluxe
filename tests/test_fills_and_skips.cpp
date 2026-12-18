@@ -69,14 +69,14 @@ TEST_CASE("search: a later-ready path never knocks out one an upcoming fill stil
     REQUIRE_FALSE(best.empty());
 
     EngineOptions target;
-    target.target_act_ticks = std::vector<int64_t>{last_fill};
+    pin_windows(target, activation_pins({last_fill}));
     std::vector<Path> late;
     REQUIRE_NOTHROW(late = run_search(graph, target));
     REQUIRE_FALSE(late.empty());
 
     // A, which activated at the first fill, cannot spawn the last one.
     EngineOptions a_then_late;
-    a_then_late.target_act_ticks = std::vector<int64_t>{first_fill, last_fill};
+    pin_windows(a_then_late, activation_pins({first_fill, last_fill}));
     CHECK_THROWS(run_search(graph, a_then_late));
 
     CAPTURE(best.front().pathstring());
@@ -117,7 +117,7 @@ TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
     REQUIRE(refused.back() > shown.front());
 
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{act_tick};
+    pin_windows(opts, activation_pins({act_tick}));
     const std::vector<Path> paths = run_search(graph, opts);
     REQUIRE(!paths.empty());
     REQUIRE(paths.front().activations.size() == 1);
@@ -149,7 +149,7 @@ TEST_CASE("Skipped fills: under the 1.1 rule a fill exactly at the reach edge is
         const Song song = early_fill_song(ready, /*second_fill=*/true);
         ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules(), window_ms);
         EngineOptions opts;
-        opts.target_act_ticks = std::vector<int64_t>{kEfFillC};
+        pin_windows(opts, activation_pins({kEfFillC}));
         const std::vector<Path> paths = run_search(graph, opts);
         CHECK(!paths.empty());
         if (paths.empty()) return std::vector<int64_t>{};

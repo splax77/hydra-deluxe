@@ -22,6 +22,7 @@
 #include "corpus_util.h"
 #include "core/model.h"
 #include "core/replay.h"
+#include "doors/engine_options_door.h"
 #include "doors/path_door.h"
 #include "fast_tempo_charts.h"
 #include "parse/song.h"
@@ -124,7 +125,7 @@ std::vector<Path> unfiltered_target(const Song& song, const SearchSettings& sett
                                     const std::vector<int64_t>& ticks) {
     const ScoreGraph graph = search_graph(song, settings);
     EngineOptions options = test::wide_search();
-    options.target_act_ticks = ticks;
+    pin_windows(options, activation_pins(ticks));
     return run_search(graph, options);
 }
 
@@ -578,7 +579,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
             CAPTURE(hard);
             EngineOptions pinned = best_finish_options(cfg, pins);
             pinned.ms_filter = 0.0;
-            pinned.hard_ms_filter = hard;
+            EngineOptionsTestDoor::set_hard_ms_filter(pinned, hard);
             const std::vector<Path> kept = keep_prefix_paths(run_search(graph, pinned), pins);
             CHECK_FALSE(kept.empty());
             for (const Path* p : roots_and_tied(kept)) {
@@ -590,7 +591,7 @@ TEST_CASE("free after: a pinned window over the Path limit survives a soft and a
 
             // The same limit with the pins taken off drops that window.
             if (hard) {
-                pinned.target_act_ticks.reset();
+                EngineOptionsTestDoor::clear_target_act_ticks(pinned);
                 pinned.target_deact_ticks.clear();
                 CHECK(keep_prefix_paths(run_search(graph, pinned), pins).empty());
             }

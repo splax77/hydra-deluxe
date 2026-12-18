@@ -19,10 +19,17 @@ namespace hydra {
 // depth_value + 1 distinct scores, Points everything within depth_value points.
 enum class DepthMode { Scores, Points };
 
+// One window a target search pins (search/pather.h).
+struct PinnedWindow;
+
 // Everything one run_search call can be asked to do, in one value, so no two
 // flags can be swapped at a call site. The defaults are a plain best-path
 // search: score depth 0, no timing limit, no constraints.
 struct EngineOptions {
+    EngineOptions() = default;
+    // A search at the given depth, everything else at its default.
+    EngineOptions(DepthMode mode, int value) : depth_mode(mode), depth_value(value) {}
+
     // Which losing paths to keep (see DepthMode) and how many.
     DepthMode depth_mode = DepthMode::Scores;
     int depth_value = 0;
@@ -34,11 +41,9 @@ struct EngineOptions {
     // aside (E1). It removes almost all activation branching, so such a
     // search is far cheaper.
     bool no_skips = false;
-    // Make ms_filter a requirement. By default an over-limit path still
-    // survives while nothing outscores it, so the best path can need more
-    // timing than the limit allows; with this set it is dropped outright.
-    // The all-0 pass sets it (allzero_options).
-    bool hard_ms_filter = false;
+    // Whether ms_filter is a requirement (the private field below says what
+    // that means). The all-0 pass (allzero_options) is its one writer.
+    bool hard_ms_filter() const { return hard_ms_filter_; }
     // The user's "Safe paths" option: drop outright every path that holds a
     // squeeze or early fill whose Dynamic Hit Window row reads short, the top
     // path too. It judges every activation, a pinned one too
@@ -48,16 +53,11 @@ struct EngineOptions {
     // own switch: it reads neither ms_filter nor hard_ms_filter, and they do
     // not read it. Off, the search does no part of this work.
     bool safe_paths = false;
-    // When set, the node ticks the search must activate at, ascending, and
-    // nowhere else. It replaces no_skips's rule for the same branch point, so
-    // the search returns exactly one path (the caller's) with all its squeeze
-    // variants, priced the engine's own way. An unrealizable set (an
-    // activation with SP under kSpActivationBars, a fill the engine cannot
-    // spawn in time, a tick that is not a fill node) empties the frontier,
-    // which surfaces as the usual std::runtime_error. A pinned activation is
-    // never judged by ms_filter: the caller chose it, so the limit judges
-    // only the activations the search chooses itself. safe_paths judges it.
-    std::optional<std::vector<int64_t>> target_act_ticks;
+    // The activation ticks the search is pinned to (the private field below
+    // says what they do); pin_windows is their one writer.
+    const std::optional<std::vector<int64_t>>& target_act_ticks() const {
+        return target_act_ticks_;
+    }
     // With target_act_ticks: follow the pins only up to the last pinned
     // activation, and let every later fill branch as a plain search does, so
     // the search finds the best path that starts with the pinned windows.
@@ -70,7 +70,34 @@ struct EngineOptions {
     // every squeeze choice in a pinned window, so that window keeps one path
     // (search_target over PinnedWindow, search/pather.h).
     std::vector<int64_t> target_deact_ticks;
+
+private:
+    // Make ms_filter a requirement. By default an over-limit path still
+    // survives while nothing outscores it, so the best path can need more
+    // timing than the limit allows; with this set it is dropped outright.
+    bool hard_ms_filter_ = false;
+    // When set, the node ticks the search must activate at, ascending, and
+    // nowhere else. It replaces no_skips's rule for the same branch point, so
+    // the search returns exactly one path (the caller's) with all its squeeze
+    // variants, priced the engine's own way. An unrealizable set (an
+    // activation with SP under kSpActivationBars, a fill the engine cannot
+    // spawn in time, a tick that is not a fill node) empties the frontier,
+    // which surfaces as the usual std::runtime_error. A pinned activation is
+    // never judged by ms_filter: the caller chose it, so the limit judges
+    // only the activations the search chooses itself. safe_paths judges it.
+    std::optional<std::vector<int64_t>> target_act_ticks_;
+
+    // The one writer of each private field (both in search/pather.cpp), and
+    // the door tests use (tests/doors/engine_options_door.h).
+    friend EngineOptions allzero_options();
+    friend void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& windows);
+    friend struct EngineOptionsTestDoor;
 };
+
+// Pins `windows` on `options`: their act ticks as the activations the search
+// must take, and the ends of the windows pinned in full. Defined in
+// search/pather.cpp; every caller that pins windows on a search goes here.
+void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& windows);
 
 // Run the BFS over the graph and return finished, best-score-first,
 // variant-prepared Paths.

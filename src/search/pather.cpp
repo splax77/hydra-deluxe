@@ -70,7 +70,7 @@ EngineOptions allzero_options() {
     // required early fill on the path is 0 ms or easier. It is a requirement,
     // and it ignores the user's Path limit.
     options.ms_filter = 0.0;
-    options.hard_ms_filter = true;
+    options.hard_ms_filter_ = true;
     return options;
 }
 
@@ -272,10 +272,7 @@ ScoreGraph search_graph(const Song& song, const SearchSettings& settings) {
                       settings.early_fill_window_ms);
 }
 
-namespace {
-
-// Pins `windows` on `options`: their act ticks as the activations the search
-// must take, and the ends of the windows pinned in full. Both target runs and
+// Pins `windows` on `options` (see search/engine.h). Both target runs and
 // best_finish_options pin windows here.
 void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& windows) {
     std::vector<int64_t> ticks;
@@ -284,8 +281,10 @@ void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& window
         ticks.push_back(w.act_tick);
         if (w.deact_tick) options.target_deact_ticks.push_back(*w.deact_tick);
     }
-    options.target_act_ticks = ticks;
+    options.target_act_ticks_ = ticks;
 }
+
+namespace {
 
 // The one target run both search_target entry points make, over a graph
 // already built: activate at exactly the windows' act ticks (sorted, pinned

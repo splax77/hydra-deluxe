@@ -1354,7 +1354,7 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     const Song song = test::make_ch10_fill_song();
     ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{28800};
+    pin_windows(opts, activation_pins({28800}));
     HydraRecord rec;
     rec.paths = run_search(graph, opts);
     REQUIRE(!rec.paths.empty());
@@ -1375,7 +1375,7 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     // The pinned activation passes fills on its way, so the list is not empty,
     // and each tick it names is a fill the chart carries before that
     // activation. The ticks come from the song, never a typed number.
-    const int64_t act_tick = opts.target_act_ticks->front();
+    const int64_t act_tick = opts.target_act_ticks()->front();
     REQUIRE_FALSE(dumped[0]["activations"].empty());
     const std::vector<int64_t> skipped =
         dumped[0]["activations"][0]["skipped_fill_ticks"].get<std::vector<int64_t>>();

@@ -355,7 +355,7 @@ TEST_CASE("build_preview_scene: under the 1.0 rule the offered fill is the one t
 
     ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{fill_chords[2]};
+    pin_windows(opts, activation_pins({fill_chords[2]}));
     std::vector<Path> paths = run_search(graph, opts);
     REQUIRE(!paths.empty());
     const Path& path = paths.front();

@@ -646,11 +646,11 @@ public:
           has_ms_filter_(options.ms_filter.has_value()),
           ms_filter_(options.ms_filter.value_or(0.0)),
           no_skips_(options.no_skips),
-          hard_ms_filter_(options.hard_ms_filter),
-          target_act_ticks_(options.target_act_ticks ? &*options.target_act_ticks
-                                                     : nullptr),
-          target_deact_ticks_(options.target_act_ticks ? &options.target_deact_ticks
+          hard_ms_filter_(options.hard_ms_filter()),
+          target_act_ticks_(options.target_act_ticks() ? &*options.target_act_ticks()
                                                        : nullptr),
+          target_deact_ticks_(options.target_act_ticks() ? &options.target_deact_ticks
+                                                         : nullptr),
           free_after_(options.free_after),
           graph_(graph),
           safe_paths_(options.safe_paths),

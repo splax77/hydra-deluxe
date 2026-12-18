@@ -679,7 +679,7 @@ TEST_CASE("run_search: EngineOptions carries each knob to the engine") {
         pinned.depth_mode = DepthMode::Points;
         pinned.depth_value = kKeepEveryPathBand;
         const std::vector<int64_t> ticks = test::act_ticks(best.front());
-        pinned.target_act_ticks = ticks;
+        pin_windows(pinned, activation_pins(ticks));
         const std::vector<Path> again = run_search(graph, pinned);
         CHECK_FALSE(again.empty());
         if (again.empty()) continue;

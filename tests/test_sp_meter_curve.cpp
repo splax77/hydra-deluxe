@@ -768,7 +768,7 @@ TEST_CASE("sp meter curve: an early squeeze-out ends above empty and its bar arr
     // The best path collects 12960 instead and keeps SP running over the
     // second fill, so search wide and pick the path that squeezed out.
     EngineOptions opts = test::wide_search();
-    opts.target_act_ticks = std::vector<int64_t>{5760, 17280};
+    pin_windows(opts, activation_pins({5760, 17280}));
     std::vector<Path> paths = run_search(graph, opts);
     const Path* found = nullptr;
     for (const Path& p : paths)
