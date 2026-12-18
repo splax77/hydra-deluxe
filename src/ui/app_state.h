@@ -1045,11 +1045,11 @@ public:
     void land_dm_fetch_users();
 
     // Set by the song panel's "Rescan library" remedy, the Song folders'
-    // "Scan now" and the app's own scan at open (request_rescan_on_open): the
-    // main window calls start_scan on its next frame, which may refuse
-    // (start_scan).
+    // "Scan now" and the app's own scan at the startup open
+    // (request_rescan_on_open): the main window calls start_scan on its next
+    // frame, which may refuse (start_scan).
     bool request_scan = false;
-    // True while the scan the app asked for on open (request_rescan_on_open)
+    // True while the scan the app asked for on its own (request_rescan_on_open)
     // is pending or running. Cleared when the scan is collected
     // (collect_scan) or refused (start_scan).
     bool scan_started_by_open = false;
@@ -1272,13 +1272,22 @@ private:
     std::optional<StartupSettings> pending_start_;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
-    // The scan the app starts on its own at every open, a mode switch's
-    // included (take_opened_store), or after the set-aside box when there is
-    // one (startup_notice_closed). Asks for a scan (request_scan,
+    // The scan the app starts on its own: for the window's startup open
+    // (take_opened_store, when startup_open_pending_ is set), or after the
+    // set-aside box when there is one (startup_notice_closed). A switch the
+    // user asks for (set_game_mode) asks for it only through that box. Asks
+    // for a scan (request_scan,
     // scan_started_by_open, and scan_for_older_version as `older_version`
     // says), or asks for nothing when can_scan or
     // scan_blocked_by_missing_folder turns it away.
     void request_rescan_on_open(bool older_version);
+    // True from the moment the window starts its startup open (the
+    // AppState(StartupSettings) constructor) until take_opened_store takes
+    // that open's library. A failed Stage Tour open at a start leaves it set:
+    // the Clone Hero open that follows (collect_store_open) is still the
+    // startup's. A start in Stage Tour with no install opens nothing, so it
+    // is never set.
+    bool startup_open_pending_ = false;
     // Clears scan_started_by_open and scan_for_older_version.
     void clear_open_scan_marks();
     // Asks app::first_missing_chart_folder before every scan starts

@@ -165,9 +165,9 @@ std::vector<std::optional<std::vector<uint8_t>>> database_files(const Harness& h
 // The longest a test waits for a switch's open, in seconds.
 constexpr double kSwitchWaitSeconds = 30;
 
-// Waits out the scan every open asks for, a switch's included: the mode
-// buttons are greyed until it ends. Its news leaves the status line, which
-// would fade on its own clock and move what is under it.
+// Waits out any scan asked for or running, such as the startup open's: the
+// mode buttons are greyed until it ends. Its news leaves the status line,
+// which would fade on its own clock and move what is under it.
 void wait_open_scan(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     IM_CHECK(wait_until(ctx, [&] {
@@ -178,7 +178,9 @@ void wait_open_scan(ImGuiTestContext* ctx) {
 }
 
 // Clicks the toolbar's mode segment `label` and waits until the app is in
-// `mode` with that mode's store open and scanned.
+// `mode` with that mode's store open and no scan asked for or running. A
+// switch's open asks for no scan, so a test that needs the new mode's rows
+// scans after it.
 void switch_mode(ImGuiTestContext* ctx, const char* label, GameMode mode) {
     Harness& h = harness(ctx);
     wait_open_scan(ctx);

@@ -92,6 +92,7 @@ AppState::AppState(StartupSettings start)
     rules_error = std::move(start.rules_error);
     set_stage_tour_install(std::move(start.install));
     start_store_open(game_mode(), settings, rules_error, stage_tour_install_);
+    startup_open_pending_ = jobs_.held(JobKind::StoreOpen);
 }
 
 // The store opens on its own thread, so the window draws while an old file
@@ -181,6 +182,8 @@ void AppState::collect_store_open() {
                 pending_start_.reset();
                 remember_game_mode(app::GameMode::CloneHero);
             } else {
+                // startup_open_pending_ stays set, so Clone Hero's open asks
+                // for the startup's scan.
                 begin_mode_switch(app::GameMode::CloneHero);
             }
             return;
@@ -197,10 +200,12 @@ void AppState::take_opened_store(StoreOpenResult& opened) {
     library = std::move(opened.library);
     library.set_query(search, app::game_rules(game_mode()));
     startup_notice_ = std::move(opened.startup_notice);
-    // Every open asks for a scan, a mode switch's included. A set-aside file
-    // asks for its scan when its box closes (startup_notice_closed), so it
-    // never asks here too.
-    if (startup_notice_.empty()) request_rescan_on_open(opened.rescan_needed);
+    // Only the window's startup open asks for a scan (startup_open_pending_);
+    // a switch the user asks for asks for none here. A set-aside file asks
+    // for its scan when its box closes (startup_notice_closed), so it never
+    // asks here too.
+    const bool startup_open = std::exchange(startup_open_pending_, false);
+    if (startup_open && startup_notice_.empty()) request_rescan_on_open(opened.rescan_needed);
     // The library read failed after the store opened: the same problem line
     // a failed reload shows, over an empty library. Set after the scan's ask,
     // so a missing chart folder's line does not replace it.
@@ -395,8 +400,8 @@ std::vector<ReportedChart> reported_charts(const LibraryModel& library) {
 bool AppState::reload_after_scan() {
     if (scan_reloaded_ || !jobs_.finished(JobKind::Scan)) return false;
     scan_reloaded_ = true;
-    // Every open scans, mostly with no report in memory, so the rows are
-    // compared only when there is one to mark.
+    // A scan often runs with no report in memory, so the rows are compared
+    // only when there is one to mark.
     const bool compare = any_report_to_mark();
     std::vector<ReportedChart> before;
     if (compare) before = reported_charts(library);
@@ -416,8 +421,8 @@ void AppState::collect_scan() {
     last_scan = std::move(done);
     jobs_.drop(JobKind::Scan);
     clear_open_scan_marks();
-    // Written once: every open scans now, and a second write would only
-    // repeat the file's warning when it cannot be written.
+    // Written once: every start of Hydra scans, and a second write would
+    // only repeat the file's warning when it cannot be written.
     if (!last_scan->cancelled && !settings.is_rescan) {
         settings.is_rescan = true;
         commit_settings();
@@ -965,8 +970,9 @@ void AppState::finish_mode_switch() {
     // failed to load.
     if (start.version_adopted) save_settings();
     if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));
-    // Cleared before the new store moves in: the open's scan request asks
-    // can_scan, which refuses while a switch waits.
+    // Cleared before the new store moves in: the startup open's scan request
+    // (take_opened_store), which a failed Stage Tour start's Clone Hero open
+    // makes here, asks can_scan, which refuses while a switch waits.
     pending_mode_.reset();
 }
 
