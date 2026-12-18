@@ -32,12 +32,15 @@ enum class FillDeadlineRule { Ch11, Ch10 };
 
 // A timecode paired with a chord and gameplay modifiers.
 struct SongTimestamp {
+    SongTimestamp() = default;
+    SongTimestamp(Timecode at, Chord notes) : timecode(at), chord(std::move(notes)) {}
+
     Timecode timecode;
     Chord chord;
     bool flag_solo = false;
     bool flag_sp = false;
     std::optional<int64_t> activation_length;
-    // On the note that ends an SP phrase (flag_sp == true), the tick the phrase
+    // On the note that ends an SP phrase (ends_sp_phrase()), the tick the phrase
     // began at. The parser otherwise discards the phrase start once the end
     // flag is set; the Preview needs the whole span to shade the phrase, so it
     // is kept here. nullopt on every other note. Not part of the search or the
@@ -45,6 +48,16 @@ struct SongTimestamp {
     std::optional<int64_t> sp_phrase_start;
 
     bool has_activation() const { return activation_length.has_value(); }
+
+    // Whether this chord ends an SP phrase, so hitting it awards the phrase.
+    // Which chord that is: close_sp_phrase in parse/song.cpp.
+    bool ends_sp_phrase() const { return flag_sp; }
+    // Marks this chord as the end of the SP phrase that began at `start_tick`:
+    // the end flag and the phrase start, written together.
+    void mark_sp_phrase_end(int64_t start_tick) {
+        flag_sp = true;
+        sp_phrase_start = start_tick;
+    }
 };
 
 // The chords either side of a tick, and the one a fill takes there. Each is
@@ -270,6 +283,10 @@ public:
     void check_activations(const core::Rules& rules, FillDeadlineRule fills);
 
 private:
+    // The one other place that reads the meter maps, or copies them into
+    // another song: tests/doors/song_door.h.
+    friend struct SongTestDoor;
+
     // The two generators check_activations chooses between. 1.0's reads no
     // rule: its numbers are the game's own literals.
     void place_fills_ch10();

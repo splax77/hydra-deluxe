@@ -712,10 +712,7 @@ void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick) {
     if (song.sequence.empty()) return;
     SongTimestamp& last = song.sequence.back();
     const int64_t t = last.timecode.ticks();
-    if (t >= start_tick && t < end_tick) {
-        last.flag_sp = true;
-        last.sp_phrase_start = start_tick;
-    }
+    if (t >= start_tick && t < end_tick) last.mark_sp_phrase_end(start_tick);
 }
 
 namespace {

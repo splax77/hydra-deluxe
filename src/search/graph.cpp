@@ -203,7 +203,7 @@ void ScoreGraph::build() {
 
         store_new_backend(timestamp, sg.sp, sg.sqout_sp);
 
-        if (timestamp.flag_sp) {
+        if (timestamp.ends_sp_phrase()) {
             // Deacts within the squeeze window keep a non-extended copy (SqOut).
             // The one statement of "this end can give this phrase back": each
             // extension from such an end says so (SpExtension::sqout_node).

@@ -39,7 +39,7 @@ inline std::vector<const SongTimestamp*> squeeze_window_phrases(const Song& song
     while (it != seq.begin() && inside(*std::prev(it))) --it;
     std::vector<const SongTimestamp*> out;
     for (; it != seq.end() && inside(*it); ++it)
-        if (it->flag_sp) out.push_back(&*it);
+        if (it->ends_sp_phrase()) out.push_back(&*it);
     return out;
 }
 
@@ -114,7 +114,7 @@ inline std::vector<PreviousPhrase> previous_phrases(const Song& song) {
     PreviousPhrase last;
     for (const SongTimestamp& ts : seq) {
         out.push_back(last);
-        if (ts.flag_sp) last = PreviousPhrase{&ts, last.ordinal + 1};
+        if (ts.ends_sp_phrase()) last = PreviousPhrase{&ts, last.ordinal + 1};
     }
     out.push_back(last);
     return out;

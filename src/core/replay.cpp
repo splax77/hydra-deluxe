@@ -157,7 +157,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
         }
         row.is_fill = ts.has_activation();
         row.is_solo = ts.flag_solo;
-        row.is_sp_phrase_end = ts.flag_sp;
+        row.is_sp_phrase_end = ts.ends_sp_phrase();
         row.combo_before = sg.combo_before;
         row.multiplier = sg.multiplier;
         row.multiplier_after = sg.multiplier_after;

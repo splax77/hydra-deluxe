@@ -145,7 +145,7 @@ std::vector<FarActivation> far_squeezes(const Song& song, const Path& path, doub
         const int64_t d = *fa.deact_tick;
         const double d_ms = song.timing().timecode(d).ms();
         for (const SongTimestamp& ts : song.sequence) {
-            if (!ts.flag_sp || !core::after_sp_end(ts.timecode.ticks(), d)) continue;
+            if (!ts.ends_sp_phrase() || !core::after_sp_end(ts.timecode.ticks(), d)) continue;
             if (offset_from_sp_end(ts.timecode.ms(), d_ms) > reach_ms) continue;
             fa.phrases.push_back(
                 far_phrase(song, chords, act, SqueezeKind::SqIn, ts.timecode.ticks(), last, std::nullopt));

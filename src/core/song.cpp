@@ -83,7 +83,7 @@ Song::Song(int64_t resolution) : tick_resolution_(resolution) {
 int Song::sp_phrase_count() const {
     int n = 0;
     for (const SongTimestamp& ts : sequence)
-        if (ts.flag_sp) ++n;
+        if (ts.ends_sp_phrase()) ++n;
     return n;
 }
 

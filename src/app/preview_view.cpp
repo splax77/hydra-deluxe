@@ -362,7 +362,7 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
         }
 
         // SP phrase: the end note carries the start tick the parser kept.
-        if (ts.flag_sp && ts.sp_phrase_start.has_value())
+        if (ts.ends_sp_phrase() && ts.sp_phrase_start.has_value())
             scene.sp_phrases.push_back(
                 span_from_ticks(song, *ts.sp_phrase_start, ts.timecode.ticks()));
     }
