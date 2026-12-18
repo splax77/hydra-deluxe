@@ -184,13 +184,6 @@
       "must_not_match": [
         "constexpr int kMaxReservoir = MA_DR_MP3_MAX_BITRESERVOIR_BYTES;"
       ],
-      "owner_names": [
-        {
-          "file": "src/audio/ma_reader.cpp",
-          "name": "struct",
-          "why": "dr_mp3's own struct field, in the verbatim copy (kept byte for byte)"
-        }
-      ],
       "scope": [
         "src/audio/ma_reader.cpp"
       ],
