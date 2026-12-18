@@ -26,6 +26,7 @@
 #include "app/stagetour_song.h"  // open_stage_tour_songs, stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
 #include "core/rules.h"          // RulesStamp
 #include "core/winstr.h"         // join_folder, os_path
+#include "doors/background_jobs_door.h"
 #include "pb_open_util.h"        // scratch_settings
 #include "pathbuilder/pb_state.h"
 #include "scoped_game_mode.h"
@@ -47,6 +48,9 @@
 namespace st = hydra::stagetour;
 using hydra::app::GameMode;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobs;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -110,11 +114,12 @@ struct StageTourApp {
     // still running then fails the test.
     void scan() {
         app.start_scan();
-        REQUIRE(app.scan_job != nullptr);
-        for (int i = 0; i < 2000 && !app.scan_job->snapshot().finished; ++i)
+        BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(app);
+        REQUIRE(jobs.held(JobKind::Scan));
+        for (int i = 0; i < 2000 && !jobs.finished(JobKind::Scan); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        REQUIRE(app.scan_job->snapshot().finished);
-        CHECK(app.scan_job->snapshot().errors.empty());
+        REQUIRE(jobs.finished(JobKind::Scan));
+        CHECK(jobs.scan_snapshot().value().errors.empty());
         app.tick_library(0.0);  // reads the rows and lets the job go, as a frame does
     }
 
@@ -122,10 +127,11 @@ struct StageTourApp {
     // a batch still running then fails the test.
     hydra::ui::BatchJob::Snapshot analyze() {
         app.start_batch(false);
-        REQUIRE(app.batch_job != nullptr);
-        for (int i = 0; i < 4000 && !app.batch_job->snapshot().finished; ++i)
+        BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(app);
+        REQUIRE(jobs.held(JobKind::Batch));
+        for (int i = 0; i < 4000 && !jobs.finished(JobKind::Batch); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        const hydra::ui::BatchJob::Snapshot snap = app.batch_job->snapshot();
+        const hydra::ui::BatchJob::Snapshot snap = jobs.batch_snapshot().value();
         REQUIRE(snap.finished);
         return snap;
     }
@@ -177,7 +183,8 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     const hydra::app::AnalysisResult expected = hydra::app::stage_tour_item_analyzer(hydra::app::open_stage_tour_songs(
         t.folder, st::Decrypt::PassThrough, t.app.stage_tour_install().build_id))(item, run.settings, {});
 
-    const hydra::ui::BatchJob::SavedRows saved = t.app.batch_job->take_saved_rows();
+    const hydra::ui::BatchJob::SavedRows saved =
+        BackgroundJobsTestDoor::jobs(t.app).take_batch_saved_rows();
     REQUIRE(saved.answers.size() == 1);
     CHECK(saved.answers[0].first == "song_a");
     CHECK(saved.answers[0].second.status == hydra::store::RecordStatus::Ready);

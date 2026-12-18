@@ -20,6 +20,7 @@
 #include "app_state_fixtures.h"
 #include "core/model.h"
 #include "db_file_util.h"  // exec_on_file
+#include "doors/background_jobs_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -34,7 +35,10 @@ using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::RecordStatus;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobs;
+using hydra::ui::BackgroundJobsTestDoor;
 using hydra::ui::GenerationWatcher;
+using hydra::ui::JobKind;
 using hydra::ui::ViewedSong;
 using testwait::wait_until;
 
@@ -89,7 +93,7 @@ TEST_CASE("commit_settings analyzes the open song again on an SP cap change") {
 
     app->settings.sp_cap = new_cap;
     app->commit_settings();
-    REQUIRE(app->view_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     settle(*app);
     CHECK(app->viewed.ready());
     CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
@@ -110,7 +114,7 @@ TEST_CASE("commit_settings analyzes again when the ms limit or the score range c
     const int seeded_ms = app->settings.mslimit_value;
     app->settings.mslimit_value = seeded_ms + 5;
     app->commit_settings();
-    REQUIRE(app->view_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     CHECK(Settings::load_file(paths.ini).mslimit_value == seeded_ms + 5);
     settle(*app);
     CHECK(app->viewed.ready());
@@ -121,7 +125,7 @@ TEST_CASE("commit_settings analyzes again when the ms limit or the score range c
     // The score range is part of the same identity.
     app->settings.depth_value += 1;
     app->commit_settings();
-    REQUIRE(app->view_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     settle(*app);
     CHECK(app->viewed.ready());
     CHECK(app->store->lookup_one(song.md5, app->settings.profile()).status ==
@@ -144,19 +148,20 @@ TEST_CASE("a burst of setting changes ends with one analysis of the final settin
     const int last_cap = first_cap + 4;
     app->settings.sp_cap = first_cap;
     app->edit_settings();
-    REQUIRE(app->view_job != nullptr);
-    const int first_generation = app->view_job->generation();
+    BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*app);
+    REQUIRE(jobs.held(JobKind::View));
+    const int first_generation = jobs.view_generation();
     latch.wait_entered(*app, 1);  // the first job is inside its analysis now
     for (int cap = first_cap + 1; cap <= last_cap; ++cap) {
         app->settings.sp_cap = cap;
         app->edit_settings();
         // The one slot still holds the first job; the latest request waits.
-        CHECK(app->view_job != nullptr);
-        if (app->view_job == nullptr) continue;
-        CHECK(app->view_job->generation() == first_generation);
+        CHECK(jobs.held(JobKind::View));
+        if (!jobs.held(JobKind::View)) continue;
+        CHECK(jobs.view_generation() == first_generation);
         CHECK(app->view_pending);
         app->tick(0.0);  // a frame: the held job hasn't ended, so nothing starts
-        CHECK(app->view_job->generation() == first_generation);
+        CHECK(jobs.view_generation() == first_generation);
     }
     const int final_generation = app->view_generation.n;
     latch.release();
@@ -165,11 +170,11 @@ TEST_CASE("a burst of setting changes ends with one analysis of the final settin
     bool pending_with_no_job = false;
     wait_until(
         [&] {
-            if (!app->view_job && !app->view_pending) return true;
+            if (!jobs.held(JobKind::View) && !app->view_pending) return true;
             // While a request waits, the job still running is an older one.
-            if (app->view_pending && !app->view_job) pending_with_no_job = true;
+            if (app->view_pending && !jobs.held(JobKind::View)) pending_with_no_job = true;
             app->tick(0.0);
-            if (app->view_job) started.insert(app->view_job->generation());
+            if (jobs.held(JobKind::View)) started.insert(jobs.view_generation());
             return false;
         },
         "the held click jobs and the waiting request to end");

@@ -20,6 +20,7 @@
 #include "app/analysis.h"  // discover_charts
 #include "app/config.h"
 #include "corpus_util.h"  // root
+#include "doors/background_jobs_door.h"
 #include "scratch_paths.h"
 #include "store/record_store.h"
 #include "ui/app_state.h"
@@ -29,6 +30,9 @@
 using hydra::app::Settings;
 using hydra::store::RecordStore;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobs;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -131,7 +135,7 @@ TEST_CASE("song panel: nothing is locked while idle") {
     auto app = app_with_corpus(paths);
     CHECK(app->settings_lock() == AppState::SettingsLock::None);
     CHECK_FALSE(app->view_running());
-    CHECK_FALSE(app->batch_running());
+    CHECK_FALSE(app->settings_lock() == AppState::SettingsLock::Batch);
 }
 
 // The settings button reads the lock once per frame, so a batch that ends on
@@ -144,12 +148,13 @@ TEST_CASE("song panel: a running batch locks the settings as a batch, then unloc
     ScratchPaths paths("panel_batchlock");
     auto app = app_with_corpus(paths);
     app->start_batch(false);
-    REQUIRE(app->batch_job != nullptr);
-    app->batch_job->pause();
+    BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*app);
+    REQUIRE(jobs.held(JobKind::Batch));
+    jobs.pause_batch();
     CHECK(app->settings_lock() == AppState::SettingsLock::Batch);
 
-    app->batch_job->stop();
-    testwait::wait_until([&] { return app->batch_job->snapshot().finished; },
+    jobs.stop_batch();
+    testwait::wait_until([&] { return jobs.finished(JobKind::Batch); },
                          "the stopped batch to finish");
     CHECK(app->settings_lock() == AppState::SettingsLock::None);
 }
