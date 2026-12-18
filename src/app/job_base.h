@@ -78,13 +78,27 @@ protected:
 // that weighs its two inputs, the run's return and the cancel flag.
 enum class JobOutcome { Done, Cancelled, Failed };
 
+// A result job's finished flag. Only ResultJobBase can raise it, and only its
+// run_guarded and fail do, so a derived job cannot mark itself finished
+// another way. Raising it publishes everything the worker wrote before it
+// (the render thread's finished() load acquires).
+class FinishedFlag {
+public:
+    bool is_set() const { return set_.load(); }
+
+private:
+    friend class ResultJobBase;
+    void raise() { set_.store(true); }
+
+    std::atomic<bool> set_{false};
+};
+
 // Adds the finished flag, the ok/error result surface and the guarded-run
 // tail shared by the jobs that produce one result instead of a mutex-guarded
-// snapshot. The finished flag's release-store publishes everything the
-// worker wrote before it (the render thread's finished() load acquires).
+// snapshot.
 class ResultJobBase : public JobBase {
 public:
-    bool finished() const { return finished_.load(); }
+    bool finished() const { return finished_.is_set(); }
     // How the run ended, read once finished() is true. A run that returned
     // ok is Done even when a Cancel came after its last step: its result is
     // whole, so the reports keep it (cancel_dm_report says the same). The
@@ -117,7 +131,7 @@ protected:
             fail(e);
             return;
         }
-        finished_.store(true);
+        finished_.raise();
     }
 
     // Records a failed run: the details line, the plain message unless the
@@ -127,24 +141,16 @@ protected:
         error_ = app::plain_error_detail(e);
         if (!is_cancelled()) message_ = app::plain_error(e);
         ok_ = false;
-        finished_.store(true);
+        finished_.raise();
     }
 
-    std::atomic<bool> finished_{false};
     bool ok_ = false;
     std::string error_;
     std::string message_;
-};
 
-// Lets go of the cancelled or replaced jobs in `parked` whose threads have
-// ended (finished()). The one place a parked list is swept, so the UI thread
-// never waits on a job it has given up. Call it once per frame.
-template <class Job>
-void drop_finished_jobs(std::vector<std::unique_ptr<Job>>& parked) {
-    parked.erase(std::remove_if(parked.begin(), parked.end(),
-                                [](const std::unique_ptr<Job>& j) { return j->finished(); }),
-                 parked.end());
-}
+private:
+    FinishedFlag finished_;
+};
 
 }  // namespace hydra::ui
 
