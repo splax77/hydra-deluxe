@@ -25,6 +25,7 @@
 #include "core/winstr.h"
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/open_song_entry_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -69,7 +70,7 @@ inline std::unique_ptr<hydra::ui::AppState> app_on(const ScratchPaths& paths) {
     REQUIRE(app->library_shown_count() == static_cast<size_t>(kChartCount));
     REQUIRE(app->library_row_at(0).entry.md5 == library_entry(0).md5);
     REQUIRE(app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
-    app->selected = library_entry(0);
+    hydra::ui::OpenSongEntryTestDoor::replace(*app, library_entry(0));
     return app;
 }
 

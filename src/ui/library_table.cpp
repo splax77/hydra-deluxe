@@ -99,7 +99,7 @@ std::string search_tip_cell(const app::SearchTip& tip, size_t c) {
 }
 
 // How tall each tip's meaning is once it wraps at the width the rule gave
-// that column, for table_outer_height.
+// that column, for begin_small_table's table height.
 std::vector<float> search_tip_meaning_heights(const std::vector<app::SearchTip>& tips,
                                               const ColumnLayout& layout) {
     ScopedFont font(TextRole::Label);
@@ -506,7 +506,8 @@ void render_table(AppState& app, ImVec2 size) {
 
     const std::vector<size_t>& order = app.library_view_order();
     const std::vector<LibraryRow>& rows = app.library.rows();
-    const std::string selected_path = app.selected ? row_key(*app.selected) : std::string();
+    const std::optional<store::ChartLibraryEntry>& open_song = app.open_song_entry();
+    const std::string selected_path = open_song ? row_key(*open_song) : std::string();
 
     // A new selection asks the scroll owner (ui/list_scroll.h), once, how to
     // move the list to its row. Only a change of the selected song counts: a

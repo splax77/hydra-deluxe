@@ -37,6 +37,7 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/preview_song_key_door.h"
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -61,6 +62,7 @@ using hydra::store::ChartLibraryEntry;
 using hydra::ui::ViewJob;
 using hydra::ui::PreviewController;
 using hydra::ui::PreviewLoadJob;
+using hydra::ui::PreviewOverlayKey;
 using testwait::wait_finished;
 using testwait::wait_until;
 using testwait::wait_until_or_gone;
@@ -720,7 +722,7 @@ TEST_CASE("switching paths builds the new overlay off the UI thread") {
     PreviewController pc(nullptr, nullptr);
     pc.open(entry_for(chart), {Difficulty::Expert, true, true}, kTestFillRule, nullptr, "",4);
     wait_loaded(pc);
-    const std::string before = pc.overlay_path_key();
+    const PreviewOverlayKey before = pc.overlay_path_key();
 
     // open() returns at once: the old overlay is still up, and nothing reloads.
     pc.open(entry_for(chart), {Difficulty::Expert, true, true}, kTestFillRule, &best, best_key,4);
@@ -757,7 +759,7 @@ TEST_CASE("shows_path: the same path at another cap, and a different path") {
     CHECK(pc.shows_path(best_key));
     CHECK_FALSE(pc.shows_path(other_key));
     CHECK_FALSE(pc.shows_path(""));
-    const std::string at_cap4 = pc.overlay_path_key();
+    const PreviewOverlayKey at_cap4 = pc.overlay_path_key();
 
     // The same path at cap 1: the cap-4 overlay stays up until the rebuild
     // lands, and both are this path's.
@@ -793,7 +795,7 @@ TEST_CASE("set_ghost_path: the ghost's fills land on the scene, and clearing it 
     settle(pc);
     REQUIRE_FALSE(pc.has_error());
     CHECK(pc.scene().ghost_fills.empty());
-    const std::string no_ghost = pc.overlay_path_key();
+    const PreviewOverlayKey no_ghost = pc.overlay_path_key();
     // The fills the path's activations stand on, in activation order.
     std::vector<size_t> taken;
     for (const PreviewActivation& a : pc.scene().activations)
@@ -1091,7 +1093,7 @@ namespace {
 // jumps work, the scrubber's marks and whether a gauge is drawn, plus how
 // many scenes have gone up so far.
 struct DrawnPicture {
-    std::string overlay;
+    PreviewOverlayKey overlay;
     bool activations = false;
     std::vector<double> marks;
     bool gauge = false;
@@ -1196,7 +1198,7 @@ TEST_CASE("a held Preview swaps the new notes and the new path in once") {
             CHECK(pc.has_activations());
             // The notes reload clears the identity while the old scene stays
             // drawn (start_notes_job); nothing else may be drawn.
-            const std::string& now = pc.overlay_path_key();
+            const PreviewOverlayKey& now = pc.overlay_path_key();
             CHECK((now == before.overlay || now.empty() || pc.shows_path(new_key)));
             return !pc.busy();
         },
@@ -1221,12 +1223,12 @@ TEST_CASE("a held Preview swaps a new path and cap in once") {
     const DrawnPicture before = open_and_hold(pc, entry, analyzed.record.best_path());
 
     pc.open(entry, shown_reading(), kTestFillRule, &new_path, new_key, 1);
-    std::string new_overlay;
+    PreviewOverlayKey new_overlay;
     wait_until(
         [&] {
             pc.poll();
             CHECK(pc.has_activations());
-            const std::string& now = pc.overlay_path_key();
+            const PreviewOverlayKey& now = pc.overlay_path_key();
             if (now != before.overlay) {
                 CHECK(pc.shows_path(new_key));
                 if (new_overlay.empty()) new_overlay = now;
@@ -1465,23 +1467,29 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
 // version's fills, as another mode does.
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {
     using hydra::ui::PreviewSongKey;
+    using hydra::ui::PreviewSongKeyTestDoor;
     hydra::app::Settings s;
     s.legacy_fills = false;
-    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
+    const PreviewSongKey off = PreviewSongKeyTestDoor::make(
+        "prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero);
     s.legacy_fills = true;
-    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
-    CHECK(off.reading == on.reading);
+    const PreviewSongKey on = PreviewSongKeyTestDoor::make(
+        "prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero);
+    CHECK(off.reading() == on.reading());
     CHECK(off != on);
-    CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
+    CHECK(off.fills() != on.fills());  // the keys differ in their fill rule alone
 }
 
 // A Stage Tour song's md5 is its song id, so the game keeps it apart from a
 // Clone Hero chart with the same text there.
 TEST_CASE("the Preview's song key: the game alone makes a different song") {
     using hydra::ui::PreviewSongKey;
+    using hydra::ui::PreviewSongKeyTestDoor;
     const hydra::ChartReading reading{Difficulty::Expert, true, false, false};
-    const PreviewSongKey ch{"song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero};
-    const PreviewSongKey st{"song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour};
+    const PreviewSongKey ch =
+        PreviewSongKeyTestDoor::make("song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero);
+    const PreviewSongKey st =
+        PreviewSongKeyTestDoor::make("song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour);
     CHECK_FALSE(ch.same_chart(st));
     CHECK(ch != st);
 }
