@@ -634,7 +634,7 @@ int cmd_score(const Args& a, const app::Settings& s) {
 int cmd_dump(const Args& a, const app::Settings& s) {
     if (a.chart.empty()) { usage(); return 2; }
 
-    const std::string hyhash = app::hash_chart_file(a.chart);
+    const store::ChartHash hyhash = app::hash_chart_file(a.chart);
     if (hyhash.empty()) {
         std::fprintf(stderr, "cannot hash chart: %s\n", a.chart.c_str());
         return 1;
@@ -647,7 +647,7 @@ int cmd_dump(const Args& a, const app::Settings& s) {
     // "source" is always "analyzed". It stays in the JSON so scripts that read
     // it still work.
     emit(json{{"hydra_replay_build", replay_build()},
-              {"hyhash", hyhash},
+              {"hyhash", hyhash.text()},
               {"chartmode", s.chartmode_key()},
               {"speed_percent", analysis.song.speed_percent()},
               {"safe_paths", s.safe_paths},
@@ -692,7 +692,7 @@ int cmd_target(const Args& a, const app::Settings& s) {
         throw std::runtime_error(
             "--ticks, --path and --acts each name the path to find; give one of them");
 
-    const std::string hyhash = app::hash_chart_file(a.chart);
+    const store::ChartHash hyhash = app::hash_chart_file(a.chart);
     const std::vector<int64_t> ticks = parse_ticks(a.ticks);
 
     Song song = load_songpath(a.chart, s.reading(), s.rules, s.fill_rule);
@@ -735,7 +735,7 @@ int cmd_target(const Args& a, const app::Settings& s) {
                             {"sqout_tick", w.squeezed_out.value_or(-1)}});
     }
 
-    emit(json{{"hyhash", hyhash},
+    emit(json{{"hyhash", hyhash.text()},
               {"chartmode", s.chartmode_key()},
               {"source", "target"},
               {"sp_cap", cfg.sp_cap},

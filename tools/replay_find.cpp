@@ -32,7 +32,7 @@ json found_chart_json(const FoundChart& c) {
     json stems = json::array();
     for (const app::PreviewAudioStem& s : c.stems) stems.push_back(stem_json(s));
     const store::ChartLibraryEntry& e = c.entry;
-    return json{{"md5", e.md5},
+    return json{{"md5", e.md5.text()},
                 {"title", e.title},
                 {"artist", e.artist},
                 {"charter", e.charter},
@@ -67,9 +67,11 @@ std::vector<store::ChartLibraryEntry> find_rows(
     std::vector<store::ChartLibraryEntry> out;
     if (!request.md5.empty()) {
         // Compared as typed: a song id is lowercased only at the leaderboard
-        // boundary (the scan row for normalize_chart_hash's callers).
+        // boundary (the scan row for normalize_chart_hash's callers), and no
+        // store::ChartHash maker is for text a person typed, so the entry's
+        // id is read out as text.
         for (const store::ChartLibraryEntry& e : library)
-            if (e.md5 == request.md5) out.push_back(e);
+            if (e.md5.text() == request.md5) out.push_back(e);
         return out;
     }
     // find has no best path, so the stars: filter is never applied; the game
