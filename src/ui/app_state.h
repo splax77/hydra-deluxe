@@ -310,13 +310,14 @@ private:
     friend ReportWindowInput<R> input_from_slot(const Slot<R>& slot, ReportBuild state);
     friend struct ReportSlotTestDoor;
     std::optional<std::chrono::system_clock::time_point> batch_finished;
+    // How the latest finished build ended (ReportOutcome above). Only
+    // mark_ready, mark_failed and mark_cancelled below change it, and
+    // last_build is the one reader, so no code can copy a whole outcome in.
+    ReportOutcome last;
 
 public:
     bool window_open = false;
-    // How the latest finished build ended (ReportOutcome above); last_build
-    // reads it. Failed carries the plain sentence and raw text. Only
-    // mark_ready, mark_failed and mark_cancelled below change it.
-    ReportOutcome last;
+    // Failed carries the plain sentence and raw text.
     std::string message;
     std::string error;
     // An out-of-date event that landed while a build was running. That build

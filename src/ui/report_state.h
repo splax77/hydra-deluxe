@@ -27,8 +27,10 @@ enum class ReportOutOfDate { None, Library, Settings };
 
 struct AnalysisOffLine;
 // Draws the lines (ui/widgets.h, which defines it inline); declared here
-// because AnalysisOffLine names it as the one reader of its words.
-inline void analysis_off_notice(const std::vector<AnalysisOffLine>& lines, bool with_errors);
+// because AnalysisOffLine names it as the one reader of its words. Not marked
+// inline here: a file that includes this header without widgets.h would
+// otherwise get warning C4506 (no definition for an inline function).
+void analysis_off_notice(const std::vector<AnalysisOffLine>& lines, bool with_errors);
 
 // One bad file's line while analysis is off: its sentence (app/user_messages.h)
 // and the loader's error. AppState::analysis_off_lines is the one place that
