@@ -19,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "core/error_kind.h"
 
@@ -309,6 +310,13 @@ uint64_t file_size_bytes(const std::string& utf8_path) {
     return *size;
 }
 
+ByteSource ByteSource::from_reader(uint64_t byte_count, Reader reader) {
+    ByteSource src;
+    src.size = byte_count;
+    src.reader_ = std::move(reader);
+    return src;
+}
+
 size_t range_length(uint64_t size, uint64_t offset, size_t length) {
     const uint64_t available = offset < size ? size - offset : 0;
     return static_cast<size_t>(std::min<uint64_t>(length, available));
@@ -326,9 +334,7 @@ ByteSource file_byte_source(const std::string& utf8_path) {
     const std::optional<uint64_t> size = open_handle_size_bytes(h);
     if (!size) throw KindedError(ErrorKind::SongFileMissing, "cannot read file size: " + utf8_path);
 
-    ByteSource src;
-    src.size = *size;
-    src.read = [file, total = *size](uint64_t offset, size_t length) {
+    return ByteSource::from_reader(*size, [file, total = *size](uint64_t offset, size_t length) {
         std::vector<uint8_t> buf(range_length(total, offset, length));
         size_t got = 0;
         while (got < buf.size()) {
@@ -348,20 +354,16 @@ ByteSource file_byte_source(const std::string& utf8_path) {
         }
         buf.resize(got);
         return buf;
-    };
-    return src;
+    });
 }
 
 ByteSource memory_byte_source(const std::vector<uint8_t>& bytes) {
-    ByteSource src;
-    src.size = bytes.size();
-    src.read = [&bytes](uint64_t offset, size_t length) {
+    return ByteSource::from_reader(bytes.size(), [&bytes](uint64_t offset, size_t length) {
         const size_t n = range_length(bytes.size(), offset, length);
         if (n == 0) return std::vector<uint8_t>{};
         const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(offset);
         return std::vector<uint8_t>(from, from + static_cast<std::ptrdiff_t>(n));
-    };
-    return src;
+    });
 }
 
 size_t next_piece_read(size_t last) {
