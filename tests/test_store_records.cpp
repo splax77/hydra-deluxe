@@ -73,11 +73,11 @@ const ChartHash kH1 = ChartHash::from_digest_hex("h1");
 const ChartHash kH2 = ChartHash::from_digest_hex("h2");
 const ChartHash kH3 = ChartHash::from_digest_hex("h3");
 const ChartHash kH = ChartHash::from_digest_hex("h");
-const ChartHash kReady = ChartHash::from_digest_hex("ready");
+const ChartHash kReadyChart = ChartHash::from_digest_hex("ready");
 const ChartHash kFailed = ChartHash::from_digest_hex("failed");
-const ChartHash kBuild = ChartHash::from_digest_hex("build");
+const ChartHash kBuildChart = ChartHash::from_digest_hex("build");
 const ChartHash kNever = ChartHash::from_digest_hex("never");
-const ChartHash kRules = ChartHash::from_digest_hex("rules");
+const ChartHash kRulesChart = ChartHash::from_digest_hex("rules");
 const ChartHash kElsewhere = ChartHash::from_digest_hex("elsewhere");
 const ChartHash kKept = ChartHash::from_digest_hex("kept");
 const ChartHash kGone = ChartHash::from_digest_hex("gone");
@@ -565,16 +565,16 @@ TEST_CASE("a hold open at a batch's end loses nothing, and the next batch's end 
         // The guard's checkpoint could not pass the hold, so the log is not
         // emptied; every result is still read back from the writer.
         CHECK(wal_size(file) > 0);
-        CHECK(store.lookup_one(kReady, at4()).status == RecordStatus::Ready);
+        CHECK(store.lookup_one(kReadyChart, at4()).status == RecordStatus::Ready);
         CHECK(store.lookup_one(kFailed, at4()).status == RecordStatus::CantAnalyze);
-        CHECK(store.lookup_one(kBuild, at4()).status == RecordStatus::Stale);
+        CHECK(store.lookup_one(kBuildChart, at4()).status == RecordStatus::Stale);
     }
     {
         const RecordStore::BatchWrites batch(store);
     }
     CHECK(wal_size(file) == 0);
     // The results reached the file: a second connection reads them too.
-    CHECK(store.reader().lookup_one(kReady, at4()).status == RecordStatus::Ready);
+    CHECK(store.reader().lookup_one(kReadyChart, at4()).status == RecordStatus::Ready);
 }
 
 TEST_CASE("the log keeps growing while a hold is open") {
@@ -1206,10 +1206,12 @@ TEST_CASE("store: the remembered failures are exactly the four the chart's conte
     RecordStore store(":memory:");
     for (const auto& c : charts) {
         CAPTURE(c.path);
-        const ChartFailure failed = failed_chart_at(c.path, c.path, c.settings, at4());
+        // The chart's path stands in for its hash.
+        const ChartHash id = ChartHash::from_digest_hex(c.path);
+        const ChartFailure failed = failed_chart_at(id, c.path, c.settings, at4());
         CHECK(failed.kind == c.want);
         store.save(failed.prepared);
-        const RecordLookup got = store.lookup_one(c.path, at4());
+        const RecordLookup got = store.lookup_one(id, at4());
         CHECK(got.status == RecordStatus::CantAnalyze);
         CHECK(got.failure_kind == std::optional<ErrorKind>(c.want));
         remembered.insert(c.want);
@@ -1345,15 +1347,15 @@ TEST_CASE("store: settled_song_ids lists exactly lookup's Ready and CantAnalyze 
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
     const Profile elsewhere_profile{"other mode", profile.cap, profile.lens};
-    store.save(prepare_record(kReady, profile, old_library_analysis()));
+    store.save(prepare_record(kReadyChart, profile, old_library_analysis()));
     store.save(failed_chart(kFailed, kNoNotesChart, profile).prepared);
-    store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
+    store.save(prepare_record(kRulesChart, profile, other_rules_analysis(OldLibrary::settings())));
     store.save(failed_chart(kElsewhere, kNoNotesChart, elsewhere_profile).prepared);
 
     std::vector<ChartHash> ids;
     for (const std::string& old_id : OldLibrary::song_ids())
         ids.push_back(ChartHash::from_digest_hex(old_id));
-    ids.insert(ids.end(), {kReady, kFailed, kRules, kElsewhere, kNever});
+    ids.insert(ids.end(), {kReadyChart, kFailed, kRulesChart, kElsewhere, kNever});
     std::unordered_map<ChartHash, RecordStatus> settled_by_lookup;
     const std::vector<RecordLookup> found = store.lookup(ids, profile);
     for (size_t i = 0; i < ids.size(); ++i)
@@ -1361,7 +1363,7 @@ TEST_CASE("store: settled_song_ids lists exactly lookup's Ready and CantAnalyze 
             settled_by_lookup.emplace(ids[i], found[i].status);
     CHECK(store.settled_song_ids(profile) == settled_by_lookup);
     CHECK(settled_by_lookup == std::unordered_map<ChartHash, RecordStatus>{
-                                   {kReady, RecordStatus::Ready},
+                                   {kReadyChart, RecordStatus::Ready},
                                    {kFailed, RecordStatus::CantAnalyze}});
 }
 
@@ -1401,8 +1403,8 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
     const Profile profile = OldLibrary::profile();
     const ChartHash build = ChartHash::from_digest_hex(OldLibrary::song_ids().front());
     const HydraRecord& analysis = old_library_analysis();
-    store.save(prepare_record(kReady, profile, analysis));
-    store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
+    store.save(prepare_record(kReadyChart, profile, analysis));
+    store.save(prepare_record(kRulesChart, profile, other_rules_analysis(OldLibrary::settings())));
     store.save(prepare_record(kElsewhere, Profile{"other mode", profile.cap, profile.lens},
                               analysis));
     store.save(prepare_record(kElsewhere,
@@ -1410,7 +1412,7 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
                               old_library_analysis(8)));
 
     const std::vector<RecordLookup> got =
-        store.lookup({kReady, build, kRules, kElsewhere, kNever, kReady}, profile);
+        store.lookup({kReadyChart, build, kRulesChart, kElsewhere, kNever, kReadyChart}, profile);
     REQUIRE(got.size() == 6);
     CHECK(got[0].status == RecordStatus::Ready);
     CHECK(got[1].status == RecordStatus::Stale);
@@ -1423,7 +1425,7 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
     CHECK(got[5].status == RecordStatus::Ready);
     CHECK(got[5].record == got[0].record);
     // Another lens at the same cap is not this profile either.
-    CHECK(store.lookup_one(kReady, Profile{profile.chartmode, profile.cap, Lens::from(20, 0, 4)})
+    CHECK(store.lookup_one(kReadyChart, Profile{profile.chartmode, profile.cap, Lens::from(20, 0, 4)})
               .status == RecordStatus::NotAnalyzed);
 }
 
@@ -1803,11 +1805,11 @@ TEST_CASE("store: a Stale lookup says why (another build or other rules), a Read
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
     const ChartHash build = ChartHash::from_digest_hex(OldLibrary::song_ids().front());
-    store.save(prepare_record(kRules, profile, other_rules_analysis(OldLibrary::settings())));
-    store.save(prepare_record(kReady, profile, old_library_analysis()));
+    store.save(prepare_record(kRulesChart, profile, other_rules_analysis(OldLibrary::settings())));
+    store.save(prepare_record(kReadyChart, profile, old_library_analysis()));
 
     // This build, other rules.
-    const RecordLookup by_rules = store.lookup_one(kRules, profile);
+    const RecordLookup by_rules = store.lookup_one(kRulesChart, profile);
     CHECK(by_rules.status == RecordStatus::Stale);
     CHECK(by_rules.stale_rules);
     CHECK_FALSE(by_rules.stale_build);
@@ -1819,7 +1821,7 @@ TEST_CASE("store: a Stale lookup says why (another build or other rules), a Read
     CHECK_FALSE(by_build.stale_rules);
 
     // A Ready record carries no reason.
-    const RecordLookup ready = store.lookup_one(kReady, profile);
+    const RecordLookup ready = store.lookup_one(kReadyChart, profile);
     CHECK(ready.status == RecordStatus::Ready);
     CHECK_FALSE(ready.stale_build);
     CHECK_FALSE(ready.stale_rules);
