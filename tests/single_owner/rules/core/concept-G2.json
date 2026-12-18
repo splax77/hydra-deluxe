@@ -19,7 +19,7 @@
         {
           "file": "src/platform/core/winstr.cpp",
           "name": "join_folder",
-          "why": "join_folder, beside the owner in the same file; rules/core.json quotes this line as join_folder's owner line, so it keeps its own spelling"
+          "why": "join_folder, beside the owner in the same file; rules/core.json names join_folder as an owner, so this line keeps its own spelling"
         }
       ],
       "must_match": [

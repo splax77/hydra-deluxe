@@ -236,7 +236,7 @@
       "scope": [
         "src/parse/song.cpp"
       ],
-      "note": "A drum-track pitch typed as a bare case label, or a note-off gate's bare comparison. The marker table names each pitch once and has no case label, so nothing in song.cpp matches and no owner line is listed."
+      "note": "A drum-track pitch typed as a bare case label, or a note-off gate's bare comparison. The marker table names each pitch once and has no case label, so nothing in song.cpp matches and no owner name is listed."
     },
     {
       "question": "Where does a solo section start and end?",

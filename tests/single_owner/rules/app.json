@@ -2136,7 +2136,7 @@
           "why": "Settings::search_depth_mode, the owner"
         }
       ],
-      "note": "A drift asks for the owner line to be updated. The owner is the one line that compares the int, however the comparison is spelled."
+      "note": "The owner is the one place that compares the int, however the comparison is spelled."
     },
     {
       "question": "Is this the Hydra.exe the installer put in place?",

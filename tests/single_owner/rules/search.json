@@ -503,7 +503,7 @@
           "why": "allzero_options, the owner of the 0 ms limit (D85)"
         }
       ],
-      "note": "The owner line pins the whole line, so a drift asks for it to be updated. The shortcut that skips the all-0 pass reads the limit from allzero_options."
+      "note": "The shortcut that skips the all-0 pass reads the limit from allzero_options."
     }
   ]
 }
