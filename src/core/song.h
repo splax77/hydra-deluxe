@@ -136,6 +136,8 @@ void check_timing_maps(int64_t tick_resolution,
 inline constexpr int kDefaultTimeSigNumerator = 4;
 inline constexpr int kDefaultTimeSigDenominator = 4;
 
+class Song;
+
 // A song's two meter maps, both keyed by tick: ticks per measure, and the
 // chart's own time signatures as (numerator, denominator). std::map keeps
 // them sorted, which the timing indexes rely on. The signature map is display
@@ -145,11 +147,6 @@ inline constexpr int kDefaultTimeSigDenominator = 4;
 // door (tests/doors/song_door.h) is the only other place that reads them.
 class SongMeter {
 public:
-    // Records the time signature at `tick` in both maps together, at the
-    // song's `resolution`. Its one caller is the free apply_timesig (below
-    // Song), the entry its callers use.
-    void apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator);
-
     // Refuses maps that cannot measure time (check_timing_maps), then builds
     // `timing` from these maps and `bpm_changes` at `speed_ratio`. Its one
     // caller is Song::build_timing.
@@ -158,6 +155,12 @@ public:
 
 private:
     friend struct SongMeterTestDoor;
+    // The free apply_timesig (below Song) is the only caller of the writer.
+    friend void apply_timesig(Song& song, int64_t tick, int numerator, int denominator);
+
+    // Records the time signature at `tick` in both maps together, at the
+    // song's `resolution`.
+    void apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator);
 
     std::map<int64_t, int64_t> tpm_changes_;
     std::map<int64_t, std::pair<int, int>> timesig_changes_;
