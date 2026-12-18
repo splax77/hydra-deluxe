@@ -754,7 +754,8 @@ void check_profile_fits(const Profile& profile, const HydraRecord& record, const
     // The record's own Safe paths setting as a lens stores it (Lens::from).
     // It is its own key part: neither side of it reads the ms limit above.
     const Lens record_safe =
-        Lens::from(std::nullopt, 0, 0, false, static_cast<int>(kDefaultEarlyFillWindowMs),
+        Lens::from(std::nullopt, 0, 0, FillDeadlineRule::Ch11,
+                   static_cast<int>(kDefaultEarlyFillWindowMs),
                    kNormalSpeedPercent, record.safe_paths);
     if (profile.lens.safe_paths != record_safe.safe_paths)
         throw std::invalid_argument(w + "key asks for Safe paths " +
