@@ -17,22 +17,24 @@
 #include "core/model.h"
 #include "core/rules.h"  // Rules, default_rules
 #include "corpus_util.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"  // testtemp::temp_path
 
 namespace hydra::test {
 
 // The search settings fixture() runs under, at `cap` bars, with ms limit
-// `ms`, Clone Hero 1.0's fill rule when `legacy_fills`, and `rules`.
+// `ms`, the fill rule `fill_rule`, and `rules`.
 inline app::AnalysisSettings store_fixture_settings(
-    int cap = 4, std::optional<double> ms = std::nullopt, bool legacy_fills = false,
+    int cap = 4, std::optional<double> ms = std::nullopt,
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11,
     const core::Rules& rules = core::default_rules()) {
     app::AnalysisSettings settings;
     settings.sp_cap = cap;
     settings.depth_mode = DepthMode::Scores;
     settings.depth_value = 0;
     settings.ms_filter = ms;
-    settings.legacy_fills = legacy_fills;
+    settings.fill_rule = fill_rule;
     settings.rules = rules;
     return settings;
 }
@@ -124,13 +126,21 @@ inline HydraRecord no_paths_at_cap(int cap) {
 
 // The figures chart `id`'s Ready record under `profile` holds, in rank order.
 inline std::vector<std::optional<double>> saved_figures(store::RecordStore& store,
-                                                        const std::string& id,
+                                                        const store::ChartHash& id,
                                                         const store::Profile& profile) {
     const store::RecordLookup found = store.lookup_one(id, profile);
     REQUIRE(found.status == store::RecordStatus::Ready);
     std::vector<std::optional<double>> out;
     for (const store::PathRow& p : found.record.paths) out.push_back(p.hardest_ms);
     return out;
+}
+
+// The same for a chart id given as text. The id stands in for a scanned chart
+// file's hash, so it is made as the scan makes one: a digest.
+inline std::vector<std::optional<double>> saved_figures(store::RecordStore& store,
+                                                        const std::string& id,
+                                                        const store::Profile& profile) {
+    return saved_figures(store, store::ChartHash::from_digest_hex(id), profile);
 }
 
 // Lists `entry` as the library and saves the analysis of the corpus chart

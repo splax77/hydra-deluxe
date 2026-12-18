@@ -24,26 +24,26 @@ TEST_CASE("Playhead starts paused at the start with the mix's format") {
     CHECK(t.length_frames() == 4800);
     CHECK(t.channels() == 2);
     CHECK(t.sample_rate() == 48000);
-    CHECK(t.length_ms() == doctest::Approx(100.0));  // 4800 / 48000 s
-    CHECK(t.position_ms() == doctest::Approx(0.0));
+    CHECK(t.length_ms().ms() == doctest::Approx(100.0));  // 4800 / 48000 s
+    CHECK(t.position_ms().ms() == doctest::Approx(0.0));
 }
 
 // The one frames-and-ms conversion (audit finding 182). Frames to ms is exact
 // division; a rate of 0 (no audio) reads as 0 ms. Ms to frames rounds to the
 // nearest frame, a half away from zero.
 TEST_CASE("ms_of_frames and frames_of_ms convert at the sample rate") {
-    CHECK(ms_of_frames(4800, 48000) == 100.0);
-    CHECK(ms_of_frames(240000, 48000) == 5000.0);
-    CHECK(ms_of_frames(4800, 0) == 0.0);
-    CHECK(frames_of_ms(100.0, 48000) == 4800);
-    CHECK(frames_of_ms(2.5, 1000) == 3);
-    CHECK(frames_of_ms(2.4, 1000) == 2);
-    CHECK(frames_of_ms(-2.5, 1000) == -3);
+    CHECK(ms_of_frames<PlayedMs>(Frames{4800}, 48000).ms() == 100.0);
+    CHECK(ms_of_frames<PlayedMs>(Frames{240000}, 48000).ms() == 5000.0);
+    CHECK(ms_of_frames<PlayedMs>(Frames{4800}, 0).ms() == 0.0);
+    CHECK(frames_of_ms(PlayedMs{100.0}, 48000).count() == 4800);
+    CHECK(frames_of_ms(PlayedMs{2.5}, 1000).count() == 3);
+    CHECK(frames_of_ms(PlayedMs{2.4}, 1000).count() == 2);
+    CHECK(frames_of_ms(PlayedMs{-2.5}, 1000).count() == -3);
     // One second is `rate` frames at any rate, both ways.
     for (const int rate : {48000, 44100}) {
         CAPTURE(rate);
-        CHECK(frames_of_ms(1000.0, rate) == rate);
-        CHECK(ms_of_frames(rate, rate) == 1000.0);
+        CHECK(frames_of_ms(PlayedMs{1000.0}, rate).count() == rate);
+        CHECK(ms_of_frames<PlayedMs>(Frames{rate}, rate).ms() == 1000.0);
     }
 }
 
@@ -81,7 +81,7 @@ TEST_CASE("read_frames while playing copies frames and advances the clock") {
     for (int i = 0; i < 6; ++i) CHECK(out[i] == doctest::Approx(expect[i]));
     // The clock reads the frames served, at the mix's own rate, through the
     // one frames-to-ms conversion.
-    CHECK(t.position_ms() == ms_of_frames(kAsked, t.sample_rate()));
+    CHECK(t.position_ms() == ms_of_frames<PlayedMs>(Frames{kAsked}, t.sample_rate()));
 }
 
 TEST_CASE("read_frames past the end zero-fills, auto-pauses, clamps position") {
@@ -135,7 +135,7 @@ TEST_CASE("seek clamps to the valid range in both frames and ms") {
     CHECK(t.position_frames() == 0);
     t.seek_frames(999);
     CHECK(t.position_frames() == 100);  // clamped to length
-    t.seek_ms(0.5);                     // 0.5 ms at 48 kHz = 24 frames
+    t.seek_ms(PlayedMs{0.5});           // 0.5 ms at 48 kHz = 24 frames
     CHECK(t.position_frames() == 24);
 }
 

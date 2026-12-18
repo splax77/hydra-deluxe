@@ -154,7 +154,10 @@ inline uint64_t record_hash(const HydraRecord& r) {
     h = fnv_opt(h, r.ms_limit);
     h = fnv_opt(h, r.sp_cap);
     v(true);  // a fixed byte of the hash input: every pinned digest includes it
-    v(r.legacy_fills);
+    // The fill rule as one byte, 1 for Clone Hero 1.0 and 0 for 1.1, so two
+    // builds' digests of the same answer match byte for byte.
+    const bool ch10_fills = r.fill_rule == FillDeadlineRule::Ch10;
+    v(ch10_fills);
     h = fnv_list(h, r.multsqueezes, [](uint64_t g, const MultSqueeze& m) {
         g = fnv_str(g, m.chord().code());
         const int combo = m.combo();
@@ -289,8 +292,8 @@ inline uint64_t failure_hash(const std::string& text) { return fnv_str(kSeed, te
 inline uint64_t chart_parse_hash(const std::string& notespath, const app::AnalysisSettings& st,
                                  std::string* fail = nullptr) {
     try {
-        const Song song = load_songpath_with_notes(notespath, st.reading(), st.rules,
-                                                   fill_rule_for(st.legacy_fills));
+        const Song song =
+            load_songpath_with_notes(notespath, st.reading(), st.rules, st.fill_rule);
         const uint64_t h = song_digest(song);
         // The count needs the 2x kicks kept (app::analysis_parse_counts_dynamics).
         return app::analysis_parse_counts_dynamics(st.bass2x)

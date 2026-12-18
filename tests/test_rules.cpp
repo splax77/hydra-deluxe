@@ -553,7 +553,7 @@ TEST_CASE("rules: max_tied_paths is one count per score, inside paths first") {
     REQUIRE_FALSE(chart.empty());
 
     SearchSettings settings;
-    settings.legacy_fills = true;
+    settings.fill_rule = FillDeadlineRule::Ch10;
     settings.ms_filter = 0.0;
 
     // Under the default tie limit both sides of the top score are kept, so

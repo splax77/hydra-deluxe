@@ -22,7 +22,7 @@ namespace hydra::ui {
 struct DmWindow : report_frame::WindowState<app::dm_report::GeneratedDmReport,
                                            app::dm_report::DmReportRow,
                                            app::dm_report_view::StatusChoice> {
-    int status = app::report_view::kEveryRowChoice;
+    app::report_view::FilterChoice status;
 };
 
 std::shared_ptr<DmWindow> new_dm_window() { return std::make_shared<DmWindow>(); }
@@ -40,7 +40,7 @@ constexpr const char* kDmHeading = "vs dmleaderboards";
 // The controls' choices, handed to the view.
 void apply_filters(DmWindow& w) {
     w.view->set_search(w.memory.search);
-    w.view->set_keep(dm_view_rules::dm_keep(w.choices[static_cast<size_t>(w.status)].status));
+    w.view->set_keep(dm_view_rules::dm_keep(w.choices[w.status.index()].status));
     w.tiles_dirty = true;
 }
 
@@ -55,7 +55,7 @@ void drop_rows(DmWindow& w) {
 void rebuild(DmWindow& w, const std::shared_ptr<const GeneratedDmReport>& result) {
     drop_rows(w);
     w.memory.reset();
-    w.status = app::report_view::kEveryRowChoice;
+    w.status = app::report_view::FilterChoice::every_row();
     w.tiles_dirty = true;
     w.built_from = result;
     if (!result || result->rows.empty()) return;
@@ -90,7 +90,7 @@ void draw_body(DmWindow& w, const report_frame::Frame& frame, const DmReportInpu
     if (view.visible().empty()) {
         if (report_frame::nothing_matches()) {
             w.memory.clear_search();
-            w.status = app::report_view::kEveryRowChoice;
+            w.status = app::report_view::FilterChoice::every_row();
             apply_filters(w);
         }
         return;

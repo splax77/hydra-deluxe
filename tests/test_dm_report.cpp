@@ -39,7 +39,7 @@
 #include "net/dmbot_client.h"
 #include "net/http.h"
 #include "parse/song.h"
-#include "search/graph.h"     // fill_rule_for, fill_rule_name
+#include "search/graph.h"     // fill_rule_name
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "temp_util.h"
@@ -58,8 +58,13 @@ using testdm::make_score;
 namespace {
 
 // A song id no chart in any test store has: a score on a song the library
-// never listed.
-const std::string kUnlistedHash = "00ff00ff00ff00ff00ff00ff00ff00ff";
+// never listed. It is a leaderboard's identifier, so it is made the way the
+// leaderboard's reply makes one (app::normalize_chart_hash).
+const store::ChartHash kUnlistedHash = app::normalize_chart_hash("00ff00ff00ff00ff00ff00ff00ff00ff");
+
+// kHash's chart as the shared fixture stores it (testdm::fill_store): a chart
+// file's hash, made as the scan makes one, a digest.
+const store::ChartHash kHashId = store::ChartHash::from_digest_hex(kHash);
 
 // A corpus chart folder whose song.ini names carry Clone Hero rich-text tags,
 // as a real charter writes them: its artist and its charter are tagged.
@@ -155,7 +160,7 @@ std::string join_refusal(store::RecordStore& store, const store::Profile& profil
 }
 
 // The names `store`'s library lists chart `song_id` under (its naming copy).
-store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::string& song_id) {
+store::ChartLibraryEntry listed_names(store::RecordStore& store, const store::ChartHash& song_id) {
     const store::ChartIndex library = store.chart_index();
     const store::ChartLibraryEntry* named = library.naming(song_id);
     REQUIRE(named != nullptr);
@@ -164,7 +169,7 @@ store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::stri
 
 // A score on `song_id` whose leaderboard entry is an "unknown song" one, with
 // no usable metadata, so the row takes the library's names.
-net::DmScore unknown_song_score(const std::string& song_id) {
+net::DmScore unknown_song_score(const store::ChartHash& song_id) {
     net::DmScore s = make_score(song_id, 0);
     s.known = false;
     return s;
@@ -222,7 +227,7 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     // Each joined row's Timing required is the figure the store saved for the
     // record's rank-1 path, shown as the path report shows it (shown_timing),
     // and its cell is the path report's ms text for that figure.
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     REQUIRE_FALSE(found.record.paths.empty());
     const std::optional<double> rank1_ms = shown_timing(found.record.paths.front().hardest_ms);
@@ -239,7 +244,7 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     CHECK(dm_cell("timing", rows[3]) == app::report::kDash);
 
     // The leaderboard's own name wins over the library's when it has one.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(scores[0].song_name) != display_title(listed.title));
     CHECK(rows[0].song == display_title(scores[0].song_name));
 }
@@ -253,7 +258,7 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     const int off_speed = net::kBaseSpeedPercent + 50;
     REQUIRE_FALSE(net::is_base_speed(off_speed));
     const net::DmScore fast = make_score(kHash, optimal - 10, off_speed);
-    const net::DmScore unknown_meta = unknown_song_score(kHash);
+    const net::DmScore unknown_meta = unknown_song_score(kHashId);
 
     std::vector<DmReportRow> rows =
         dmr::collect_dm_rows(store, {fast, unknown_meta}, testdm::profile());
@@ -262,11 +267,11 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     // An off-speed score keeps Hydra's numbers, its Timing required with
     // them: the store's own summary figure, as shown_timing shows it.
     CHECK(rows[0].optimal == optimal);
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     CHECK(rows[0].timing_required == shown_timing(found.record.summary().hardest_ms));
     // An "unknown song" entry takes the library's name for its chart.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(listed.title) != display_title(unknown_meta.song_name));
     CHECK(rows[1].song == display_title(listed.title));
 }
@@ -314,8 +319,8 @@ TEST_CASE("dmbot JSON parsers handle canned payloads") {
     // Both arrays' entries, each one row.
     const size_t entries = scores_json["scores"].size() + scores_json["unknown_scores"].size();
     REQUIRE(scores.size() == entries);
-    CHECK(scores[0].identifier == to_lower_ascii(known_json["identifier"].get<std::string>()));
-    CHECK(scores[0].identifier != known_json["identifier"].get<std::string>());
+    CHECK(scores[0].identifier.text() == to_lower_ascii(known_json["identifier"].get<std::string>()));
+    CHECK(scores[0].identifier.text() != known_json["identifier"].get<std::string>());
     CHECK(scores[0].charter == known_json["charter_refs"][0].get<std::string>() + ", " +
                                    known_json["charter_refs"][1].get<std::string>());
     CHECK(scores[0].score == known_json["score"].get<int64_t>());
@@ -708,7 +713,7 @@ TEST_CASE("dm comparison: Timing required reads the path report's rank-1 Hardest
         app::report::collect_rows(store, options).rows;
     const auto best = std::find_if(path_rows.begin(), path_rows.end(),
                                    [](const app::report::ReportRow& r) {
-                                       return r.hyhash == kHash && r.rank == 1;
+                                       return r.hyhash == kHashId && r.rank == 1;
                                    });
     REQUIRE(best != path_rows.end());
 
@@ -789,10 +794,10 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
     constexpr const char* kEmpty = "abcdef00112233445566778899aabbcc";
     testdm::save_no_paths(store, kEmpty);
     store::ChartLibraryEntry analyzed;
-    analyzed.md5 = kHash;
+    analyzed.md5 = kHashId;
     analyzed.title = "Stored Title";
     store::ChartLibraryEntry empty;
-    empty.md5 = kEmpty;
+    empty.md5 = store::ChartHash::from_digest_hex(kEmpty);
     empty.title = "Empty Title";
     store.rebuild_chart_library({analyzed, empty});
 
@@ -854,19 +859,24 @@ struct GateAnswers {
     std::string legacy_fills;
     std::string shuffle;
 };
+// The two fill versions the gate is asked about: Clone Hero 1.1, the one the
+// leaderboard plays, and 1.0.
+constexpr FillDeadlineRule kGateFills11 = FillDeadlineRule::Ch11;
+constexpr FillDeadlineRule kGateFills10 = FillDeadlineRule::Ch10;
+
 GateAnswers gate_answers() {
     using dmr::why_not_comparable;
     GateAnswers a;
-    a.non_expert = why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, false);
-    a.other_cap = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, false, false);
-    a.legacy_fills = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, false);
-    a.shuffle = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, true);
+    a.non_expert = why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, false);
+    a.other_cap = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills11, false);
+    a.legacy_fills = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, false);
+    a.shuffle = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, true);
     return a;
 }
 
 TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     using dmr::why_not_comparable;
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, false).empty());
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, false).empty());
 
     // Each rule broken alone refuses, each with its own sentence, which names
     // the value the leaderboard needs.
@@ -880,7 +890,7 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     }
     CHECK(a.non_expert.find(difficulty_name(Difficulty::Expert)) != std::string::npos);
     CHECK(a.other_cap.find(dmr::clone_hero_cap_phrase()) != std::string::npos);
-    CHECK(a.legacy_fills.find(fill_rule_name(fill_rule_for(false), FillRuleNameStyle::Long)) !=
+    CHECK(a.legacy_fills.find(fill_rule_name(kGateFills11, FillRuleNameStyle::Long)) !=
           std::string::npos);
     // It names the checkbox to untick by the panel row's own label.
     CHECK(a.legacy_fills.find(std::string("untick \"") + hydra::app::kLegacyFillsName + "\"") !=
@@ -890,26 +900,26 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     // with the same sentence.
     for (const Difficulty d : kAllDifficulties) {
         CAPTURE(difficulty_name(d));
-        CHECK(why_not_comparable(d, kCloneHeroSpCap, false, false) ==
+        CHECK(why_not_comparable(d, kCloneHeroSpCap, kGateFills11, false) ==
               (d == Difficulty::Expert ? std::string() : a.non_expert));
     }
     for (const int cap : {kCloneHeroSpCap - 1, kCloneHeroSpCap + 1, kCloneHeroSpCap + 4}) {
         CAPTURE(cap);
-        CHECK(why_not_comparable(Difficulty::Expert, cap, false, false) == a.other_cap);
+        CHECK(why_not_comparable(Difficulty::Expert, cap, kGateFills11, false) == a.other_cap);
     }
 
     // The first rule that fails names the reason, in the order Expert, cap,
     // fills, Note Shuffle.
-    CHECK(why_not_comparable(Difficulty::Easy, kCloneHeroSpCap + 1, true, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, true, true) == a.other_cap);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(Difficulty::Easy, kCloneHeroSpCap + 1, kGateFills10, true) == a.non_expert);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills10, true) == a.other_cap);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true) == a.legacy_fills);
 
     // The join refuses a 1.0-fills profile with the same sentence, as an
     // AlreadyPlain error, so a screen shows the sentence as it is.
     store::RecordStore store(":memory:");
     REQUIRE(fill_store(store) > 0);
     app::Settings legacy = testdm::settings();
-    legacy.legacy_fills = true;
+    legacy.fill_rule = kGateFills10;
     CHECK(join_refusal(store, legacy.profile_at_clone_hero_cap()) == a.legacy_fills);
 }
 
@@ -928,9 +938,9 @@ TEST_CASE("why_not_comparable for settings asks about the Clone Hero cap profile
         s.view_difficulty = difficulty_name(Difficulty::Hard);
         CHECK(why_not_comparable(s) == a.non_expert);
         s.view_difficulty = difficulty_name(Difficulty::Expert);
-        s.legacy_fills = true;
+        s.fill_rule = kGateFills10;
         CHECK(why_not_comparable(s) == a.legacy_fills);
-        s.legacy_fills = false;
+        s.fill_rule = kGateFills11;
         s.view_noteshuffle = true;
         CHECK(why_not_comparable(s) == a.shuffle);
     }
@@ -950,8 +960,8 @@ TEST_CASE("why_not_comparable refuses Note Shuffle, and only Note Shuffle change
     using dmr::why_not_comparable;
     const GateAnswers a = gate_answers();
     // An earlier rule still names the reason first.
-    CHECK(why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, true) == a.non_expert);
+    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true) == a.legacy_fills);
 
     // The settings with Note Shuffle ticked and nothing else changed: the
     // toolbar's gate and the join both refuse them with the shuffle sentence,
@@ -983,7 +993,7 @@ TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's se
             s.view_prodrums = prodrums;
             CHECK(s.difficulty() == d);
             const std::string sentence =
-                dmr::why_not_comparable(d, kCloneHeroSpCap, s.legacy_fills, s.view_noteshuffle);
+                dmr::why_not_comparable(d, kCloneHeroSpCap, s.fill_rule, s.view_noteshuffle);
             CHECK_FALSE(sentence.empty());
             CHECK(join_refusal(store, s.profile_at_clone_hero_cap()) == sentence);
         }
@@ -1089,7 +1099,7 @@ TEST_CASE("collect_dm_rows reads the Clone Hero cap profile by name") {
 
     // A profile at another cap is refused with the gate's cap sentence.
     const std::string sentence = dmr::why_not_comparable(
-        whatif.difficulty(), whatif.sp_cap, whatif.legacy_fills, whatif.view_noteshuffle);
+        whatif.difficulty(), whatif.sp_cap, whatif.fill_rule, whatif.view_noteshuffle);
     REQUIRE_FALSE(sentence.empty());
     CHECK(join_refusal(store, whatif.profile()) == sentence);
 }
@@ -1106,7 +1116,13 @@ TEST_CASE("settings_change_touches: every analysis setting but the SP cap and th
     struct Change {
         app::Settings& t;
         void operator()(bool app::Settings::* m) const { t.*m = !(t.*m); }
+        void operator()(FillDeadlineRule app::Settings::* m) const {
+            t.*m = t.*m == kGateFills10 ? kGateFills11 : kGateFills10;
+        }
         void operator()(int app::Settings::* m) const { t.*m += 1; }
+        void operator()(DepthMode app::Settings::* m) const {
+            t.*m = t.*m == DepthMode::Points ? DepthMode::Scores : DepthMode::Points;
+        }
         void operator()(std::string app::Settings::* m) const {
             t.*m = t.*m == difficulty_name(Difficulty::Hard) ? difficulty_name(Difficulty::Expert)
                                                              : difficulty_name(Difficulty::Hard);

@@ -233,7 +233,7 @@ const char* const kRecordFiles[] = {"profiles-default-only.db", "profiles-defaul
 // rollback-journal mode, as the checked-in files are, so the tool's read-only
 // open reads it without a WAL file beside it.
 std::string save_library(const std::string& path, const std::vector<hydra::app::ScanItem>& items,
-                         const std::string& md5) {
+                         const hydra::store::ChartHash& md5) {
     std::string naming;
     {
         hydra::store::RecordStore store(path);
@@ -424,7 +424,7 @@ TEST_CASE("compare_db: two libraries with the same rows that name a chart by dif
     // The chart's rows in scan order, and which charts the scan found more
     // than once.
     std::vector<size_t> copies;
-    std::map<std::string, int> rows_of;
+    std::map<hydra::store::ChartHash, int> rows_of;
     for (size_t i = 0; i < items.size(); ++i) {
         ++rows_of[items[i].md5];
         if (items[i].md5 == copy.md5) copies.push_back(i);
@@ -455,7 +455,7 @@ TEST_CASE("compare_db: two libraries with the same rows that name a chart by dif
     CHECK(r.naming_compared == charts_with_copies);
     CHECK(r.naming_differ == 1);
     REQUIRE(r.naming_differing_keys.size() == 1);
-    CHECK(r.naming_differing_keys[0].find(copy.md5) != std::string::npos);
+    CHECK(r.naming_differing_keys[0].find(copy.md5.text()) != std::string::npos);
     CHECK(r.differs());
 
     // The report names the chart, and counts the files as different, with

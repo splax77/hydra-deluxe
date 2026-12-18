@@ -52,7 +52,7 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
         [](const std::string& p) { return read_file_bytes(p); }, notespath);
     auto chart = std::make_unique<OpenChart>(
         app::resolve_preview_song(notespath, container, run.reading(), run.rules,
-                                  fill_rule_for(run.legacy_fills))
+                                  run.fill_rule)
             .song);
     OpenChart& c = *chart;
     c.chart_path = notespath;
@@ -90,7 +90,7 @@ app::ScanItem saved_library_row(const std::string& song_id, const app::AnalysisS
     std::vector<app::ScanItem> rows;
     {
         const std::unique_ptr<store::RecordStore> library = app::open_store(db, core::RulesStamp::of(run.rules));
-        rows = library->list_chart_library_copies(song_id);
+        rows = library->list_chart_library_copies(store::ChartHash::from_stage_tour_id(song_id));
     }
     if (rows.empty()) throw app::unscanned_song_error(song_id);
     return std::move(rows.front());

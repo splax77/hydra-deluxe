@@ -25,7 +25,6 @@
 #include "core/model.h"
 #include "core/stars.h"
 #include "core/winstr.h"  // join_folder, os_path
-#include "search/graph.h"  // fill_rule_for
 #include "ui/details_parts.h"  // kOpenInPathBuilderLabel and its hints
 #include "imgui_internal.h"
 #include "ui/app_state.h"
@@ -241,7 +240,7 @@ void test_legacy_fills(ImGuiTestContext* ctx) {
                 ImGuiItemFlags_Disabled) != 0;
     };
     IM_CHECK(analyzed_with_paths(ctx));
-    IM_CHECK_NO_RET(!h.app->viewed.record->legacy_fills);
+    IM_CHECK_NO_RET(h.app->viewed.record->fill_rule == hydra::FillDeadlineRule::Ch11);
     const std::string best11 = h.app->viewed.record->best_path().pathstring();
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(!compare_disabled());
@@ -250,25 +249,28 @@ void test_legacy_fills(ImGuiTestContext* ctx) {
 
     set_legacy_fills(ctx, true);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
-    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).legacy_fills);
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10; }, 5));
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).fill_rule ==
+                    hydra::FillDeadlineRule::Ch10);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(compare_disabled());
     if (ctx->IsError()) return;
 
     IM_CHECK(analyzed_with_paths(ctx));
-    IM_CHECK_NO_RET(h.app->viewed.record->legacy_fills);
+    IM_CHECK_NO_RET(h.app->viewed.record->fill_rule == hydra::FillDeadlineRule::Ch10);
     IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
     IM_CHECK_NO_RET(h.app->store->record_count() == 2);
     if (ctx->IsError()) return;
 
     set_legacy_fills(ctx, false);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK(analyzed_with_paths(ctx));
     IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
-    IM_CHECK_NO_RET(!h.app->viewed.record->legacy_fills);
+    IM_CHECK_NO_RET(h.app->viewed.record->fill_rule == hydra::FillDeadlineRule::Ch11);
     IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the 1.1 row was already there
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best11) != std::string::npos; },
@@ -507,7 +509,7 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
     hydra::ChartReading expert = h.app->settings.reading();
     expert.difficulty = hydra::Difficulty::Expert;
     const hydra::app::DynamicsBreakdown at_expert = hydra::app::count_dynamics(hydra::app::load_dynamics_song(
-        h.app->selected->notespath, expert, hydra::fill_rule_for(h.app->settings.legacy_fills)));
+        h.app->selected->notespath, expert, h.app->settings.fill_rule));
     IM_CHECK_NO_RET(at_expert.row(hydra::app::DynamicsRow::Kick2x).all() > 0);
     IM_CHECK_NO_RET(!hydra::app::dynamics_kick2x_fact(at_expert).empty());
     // None reached Hard: no 2x kick row, so no header fact.

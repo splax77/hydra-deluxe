@@ -407,9 +407,9 @@ struct PathButtonsView {
 
 // Pointers into `record`, like build_path_list's. The viewed record is always
 // the one stored under the current Score range (records are keyed by it), so
-// the caller passes the current Settings::depth_mode and depth_value; the
-// int is read through Settings::search_depth_mode.
-PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, int depth_value);
+// the caller passes the current Settings::depth_mode and depth_value.
+PathButtonsView build_path_buttons(const HydraRecord& record, DepthMode depth_mode,
+                                   int depth_value);
 
 // The ImGui id of one item in the Preview's path picker: its shown `label`,
 // then "##" and its place in build_path_buttons' list. The suffix keeps two
@@ -477,7 +477,7 @@ public:
                            bool pro_drums = true);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
-                                   int depth_mode, int depth_value);
+                                   DepthMode depth_mode, int depth_value);
     // What the Paths tab has unfolded (see PathsTabUi).
     PathsTabUi& ui() { return ui_; }
     const PathsTabUi& ui() const { return ui_; }
@@ -501,7 +501,7 @@ private:
     int details_builds_ = 0;
 
     int buttons_generation_ = -1;
-    int buttons_depth_mode_ = -1;
+    std::optional<DepthMode> buttons_depth_mode_;  // empty before the first build
     int buttons_depth_value_ = -1;
     PathButtonsView buttons_;
     int buttons_builds_ = 0;

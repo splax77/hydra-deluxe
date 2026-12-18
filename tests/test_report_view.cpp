@@ -121,7 +121,7 @@ std::vector<DmReportRow> corpus_scores() {
         if (!seen) best.push_back(&r);
     }
     REQUIRE(best.size() >= 4);
-    for (const ReportRow& r : corpus_report_rows()) CHECK(r.hyhash != testdm::kHash);
+    for (const ReportRow& r : corpus_report_rows()) CHECK(r.hyhash.text() != testdm::kHash);
 
     const auto score = [](const std::string& id, int64_t points, int speed, const char* posted,
                           std::optional<int> rank) {
@@ -134,13 +134,13 @@ std::vector<DmReportRow> corpus_scores() {
         return s;
     };
     std::vector<net::DmScore> scores(kScoreCount);
-    scores[kUnder] = score(best[0]->hyhash, best[0]->score - 2000, net::kBaseSpeedPercent,
+    scores[kUnder] = score(best[0]->hyhash.text(), best[0]->score - 2000, net::kBaseSpeedPercent,
                            "2024-05-01T12:00:00Z", 3);
-    scores[kAbove] = score(best[1]->hyhash, best[1]->score + 1234, net::kBaseSpeedPercent,
+    scores[kAbove] = score(best[1]->hyhash.text(), best[1]->score + 1234, net::kBaseSpeedPercent,
                            "2023-01-02T00:00:00Z", 1);
     scores[kAbove].is_fc = true;
-    scores[kAt] = score(best[2]->hyhash, best[2]->score, net::kBaseSpeedPercent, "", 7);
-    scores[kOtherSpeed] = score(best[3]->hyhash, best[3]->score + 50,
+    scores[kAt] = score(best[2]->hyhash.text(), best[2]->score, net::kBaseSpeedPercent, "", 7);
+    scores[kOtherSpeed] = score(best[3]->hyhash.text(), best[3]->score + 50,
                                 net::kBaseSpeedPercent + 50, "2025-12-31T23:59:59Z", 12);
     scores[kMissing] = score(testdm::kHash, 5000, net::kBaseSpeedPercent,
                              "2022-06-15T08:30:00Z", std::nullopt);
@@ -674,7 +674,7 @@ TEST_CASE("dm comparison cells read as the page wrote them") {
         return column_named(cols, id).sort_key(r);
     };
     for (const DmReportRow& r : rows) {
-        INFO(r.identifier << " " << r.status);
+        INFO(r.identifier.text() << " " << r.status);
         CHECK(cell_of(cols, "song", r) == r.song);
         CHECK(cell_of(cols, "artist", r) == r.artist);
         CHECK(cell_of(cols, "charter", r) == r.charter);

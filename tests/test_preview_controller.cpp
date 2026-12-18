@@ -44,6 +44,8 @@
 #include "stagetour/song_file.h"  // Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
 #include "stagetour_install.h"      // stinstall::write_install
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "temp_util.h"
@@ -55,7 +57,6 @@
 #include "warp_util.h"
 
 using hydra::Difficulty;
-using hydra::fill_rule_for;
 using hydra::kTestFillRule;
 using hydra::store::ChartLibraryEntry;
 using hydra::ui::ViewJob;
@@ -111,7 +112,7 @@ PreviewController::AudioDeviceFactory no_device_factory() {
 // takes the chart as unchanged and draws the path it is given.
 ChartLibraryEntry entry_for(const std::string& notespath) {
     ChartLibraryEntry e = corpus::scanned_entry(notespath);
-    e.sig.clear();
+    e.sig = hydra::store::ChartFingerprint();
     return e;
 }
 
@@ -1336,7 +1337,7 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
     CHECK_FALSE(app::chart_changed_since(scanned.notespath, scanned.sig).has_value());
-    CHECK(app::chart_changed_since(scanned.notespath, "").has_value());
+    CHECK(app::chart_changed_since(scanned.notespath, store::ChartFingerprint()).has_value());
 
     // The library list hands the Preview the same fingerprint the scan stored.
     store::RecordStore db(":memory:");
@@ -1347,12 +1348,14 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
 
     // {fingerprint, expected chart_changed}: the scan's own fingerprint skips
     // the hash, so the wrong md5 goes unnoticed; a stale one or none hashes.
-    const std::pair<std::string, bool> cases[] = {
-        {scanned.sig, false}, {scanned.sig + ":stale", true}, {"", true}};
+    const std::pair<store::ChartFingerprint, bool> cases[] = {
+        {scanned.sig, false},
+        {store::ChartFingerprint::from_text(scanned.sig.stored_text() + ":stale"), true},
+        {store::ChartFingerprint(), true}};
     for (const auto& [sig, changed] : cases) {
-        CAPTURE(sig);
+        CAPTURE(sig.stored_text());
         ChartLibraryEntry entry = listed[0];
-        entry.md5 = "0123456789abcdef0123456789abcdef";
+        entry.md5 = store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
         entry.sig = sig;
         PreviewController pc(nullptr, nullptr);
         pc.set_audio_device_factory(no_device_factory());
@@ -1431,7 +1434,7 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     bass.bass2x = !reading.bass2x;
     ChartReading shuffled = reading;
     shuffled.noteshuffle = !reading.noteshuffle;
-    const FillDeadlineRule other_fills = fill_rule_for(true);
+    const FillDeadlineRule other_fills = FillDeadlineRule::Ch10;
     REQUIRE(other_fills != kTestFillRule);
     const Part parts[] = {
         {"difficulty", hard, kTestFillRule},   {"Pro Drums", plain, kTestFillRule},
@@ -1460,16 +1463,18 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     CHECK_FALSE(pc.has_error());
 }
 
-// The Preview tab builds its key's fill rule from the "1.0 rules" setting
-// (fill_rule_for), so ticking it reloads the notes under the other game
+// The Preview tab takes its key's fill rule from the "1.0 rules" setting
+// (Settings::fill_rule), so ticking it reloads the notes under the other game
 // version's fills, as another mode does.
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {
+    using hydra::FillDeadlineRule;
     using hydra::ui::PreviewSongKey;
+    const hydra::store::ChartHash md5 = hydra::store::ChartHash::from_digest_hex("prevctl");
     hydra::app::Settings s;
-    s.legacy_fills = false;
-    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
-    s.legacy_fills = true;
-    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
+    s.fill_rule = FillDeadlineRule::Ch11;
+    const PreviewSongKey off{md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
+    s.fill_rule = FillDeadlineRule::Ch10;
+    const PreviewSongKey on{md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
     CHECK(off.reading == on.reading);
     CHECK(off != on);
     CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
@@ -1480,8 +1485,10 @@ TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song"
 TEST_CASE("the Preview's song key: the game alone makes a different song") {
     using hydra::ui::PreviewSongKey;
     const hydra::ChartReading reading{Difficulty::Expert, true, false, false};
-    const PreviewSongKey ch{"song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero};
-    const PreviewSongKey st{"song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour};
+    const PreviewSongKey ch{hydra::store::ChartHash::from_digest_hex("song_a"), reading,
+                            kTestFillRule, hydra::app::GameMode::CloneHero};
+    const PreviewSongKey st{hydra::store::ChartHash::from_stage_tour_id("song_a"), reading,
+                            kTestFillRule, hydra::app::GameMode::StageTour};
     CHECK_FALSE(ch.same_chart(st));
     CHECK(ch != st);
 }
@@ -1562,8 +1569,8 @@ void check_audio_at_clock(PreviewController& pc, const DeviceSpy& spy, double be
     // half the wait. Audio moved to the clock's place runs out before that;
     // audio left where play() put it (chart time 0) still has all of them.
     const int64_t asked =
-        left_from_start - hydra::audio::frames_of_ms(before_ms, spy.sample_rate) +
-        hydra::audio::frames_of_ms(kReopenWaitMs / 2.0, spy.sample_rate);
+        left_from_start - hydra::audio::frames_of_ms(hydra::audio::PlayedMs{before_ms}, spy.sample_rate).count() +
+        hydra::audio::frames_of_ms(hydra::audio::PlayedMs{kReopenWaitMs / 2.0}, spy.sample_rate).count();
     CAPTURE(left_after_open);
     CAPTURE(left_from_start);
     CHECK(left_after_open < asked);
@@ -1863,7 +1870,7 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([place] { return place; });
     ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());

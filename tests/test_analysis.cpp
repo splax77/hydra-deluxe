@@ -47,6 +47,8 @@
 #include "parse/song.h"
 #include "sng_util.h"
 #include "srb_util.h"
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
@@ -81,6 +83,12 @@ TEST_CASE("discover_charts returns nothing for an empty root list") {
 }
 
 namespace {
+
+// The chart id a test names by hand. Each one stands in for a scanned chart
+// file's hash, so it is made as the scan makes one: a digest.
+hydra::store::ChartHash chart_id(const std::string& text) {
+    return hydra::store::ChartHash::from_digest_hex(text);
+}
 
 // A scan row for one real chart file, for the run_batch cases that analyze it.
 ScanItem chart_item(const std::string& chart) {
@@ -258,16 +266,17 @@ TEST_CASE("charts_with_result counts a Ready record and not a Stale or sibling-p
     // Under the run's profile, but Stale: another build wrote it.
     hydra::test::save_old_build_record(
         store, hydra::store::prepare_record(
-                   "stale", settings.profile(),
+                   chart_id("stale"), settings.profile(),
                    analyze_chart_file(corpus::first_chart_with_notes(),
                                       settings.to_analysis_settings())
                        .record));
-    REQUIRE(store.lookup_one("stale", run.profile).status == hydra::store::RecordStatus::Stale);
-    REQUIRE(store.lookup_one("sibling", run.profile).status ==
+    REQUIRE(store.lookup_one(chart_id("stale"), run.profile).status ==
+            hydra::store::RecordStatus::Stale);
+    REQUIRE(store.lookup_one(chart_id("sibling"), run.profile).status ==
             hydra::store::RecordStatus::NotAnalyzed);
 
     CHECK(charts_with_result(store, run, /*redo=*/false) ==
-          SettledCharts{{"ready", hydra::store::RecordStatus::Ready}});
+          SettledCharts{{chart_id("ready"), hydra::store::RecordStatus::Ready}});
     CHECK(charts_with_result(store, run, /*redo=*/true).empty());
 }
 
@@ -276,20 +285,21 @@ TEST_CASE("a result saved without the passed-over fill price reads Stale under b
     // a passed-over fill's accent or ghost double under 1.1 (SC-43). The user
     // chose that such results read Stale until re-analysed, 1.0 ones too.
     const std::string before_fill_price = "3.5.0+samepad";
-    for (const bool legacy_fills : {false, true}) {
-        CAPTURE(legacy_fills);
+    for (const hydra::FillDeadlineRule fill_rule :
+         {hydra::FillDeadlineRule::Ch11, hydra::FillDeadlineRule::Ch10}) {
+        CAPTURE(fill_rule);
         Settings settings;
-        settings.legacy_fills = legacy_fills;
+        settings.fill_rule = fill_rule;
         const BatchRun run = settings.batch_run();
         hydra::store::RecordStore store(":memory:");
         store.save_under_build_for_test(
             hydra::store::prepare_record(
-                "saved", settings.profile(),
+                chart_id("saved"), settings.profile(),
                 analyze_chart_file(corpus::first_chart_with_notes(),
                                    settings.to_analysis_settings())
                     .record),
             before_fill_price);
-        CHECK(store.lookup_one("saved", run.profile).status ==
+        CHECK(store.lookup_one(chart_id("saved"), run.profile).status ==
               hydra::store::RecordStatus::Stale);
     }
 }
@@ -465,14 +475,14 @@ TEST_CASE("a batch gets one worker per processor thread, and one when the count 
 TEST_CASE("save_scan_as_library stores every ScanItem field") {
     static_assert(std::is_same_v<ScanItem, hydra::store::ChartLibraryEntry>);
     ScanItem item;
-    item.md5 = "the md5";
+    item.md5 = chart_id("the md5");
     item.title = "the title";
     item.artist = "the artist";
     item.charter = "the charter";
     item.album = "the album";
     item.notespath = "the notespath";
     item.rootfolder = "the rootfolder";
-    item.sig = "the sig";
+    item.sig = hydra::store::ChartFingerprint::from_text("the sig");
     item.timing = hydra::store::ChartTimingMeta{123000.0, 45.0};
 
     hydra::store::RecordStore store(":memory:");
@@ -480,28 +490,28 @@ TEST_CASE("save_scan_as_library stores every ScanItem field") {
     const std::vector<hydra::store::ChartLibraryEntry> rows = store.list_chart_library(0, 10);
     REQUIRE(rows.size() == 1);
     const hydra::store::ChartLibraryEntry& e = rows[0];
-    CHECK(e.md5 == "the md5");
+    CHECK(e.md5.text() == "the md5");
     CHECK(e.title == "the title");
     CHECK(e.artist == "the artist");
     CHECK(e.charter == "the charter");
     CHECK(e.album == "the album");
     CHECK(e.notespath == "the notespath");
     CHECK(e.rootfolder == "the rootfolder");
-    CHECK(e.sig == "the sig");
+    CHECK(e.sig == hydra::store::ChartFingerprint::from_text("the sig"));
     REQUIRE(e.timing);
     CHECK(*e.timing == hydra::store::ChartTimingMeta{123000.0, 45.0});
 }
 
 // Audit finding 192: one spelling of a chart hash for matching.
 TEST_CASE("normalize_chart_hash lowers a hash and leaves a lowercase one alone") {
-    CHECK(normalize_chart_hash("0123456789ABCDEFabcdef0123456789") ==
+    CHECK(normalize_chart_hash("0123456789ABCDEFabcdef0123456789").text() ==
           "0123456789abcdefabcdef0123456789");
-    CHECK(normalize_chart_hash("0123456789abcdefabcdef0123456789") ==
+    CHECK(normalize_chart_hash("0123456789abcdefabcdef0123456789").text() ==
           "0123456789abcdefabcdef0123456789");
     // The scan's own hash is already in that spelling.
-    const std::string md5 = hash_chart_file(corpus::first_chart_with_notes());
+    const hydra::store::ChartHash md5 = hash_chart_file(corpus::first_chart_with_notes());
     REQUIRE(!md5.empty());
-    CHECK(normalize_chart_hash(md5) == md5);
+    CHECK(normalize_chart_hash(md5.text()) == md5);
 }
 
 namespace {
@@ -511,7 +521,7 @@ std::vector<ScanItem> fake_items(int n) {
     std::vector<ScanItem> items;
     for (int i = 0; i < n; ++i) {
         ScanItem item;
-        item.md5 = "fake" + std::to_string(i);
+        item.md5 = chart_id("fake" + std::to_string(i));
         item.title = "fake " + std::to_string(i);
         item.notespath = "fake_" + std::to_string(i) + ".chart";
         item.timing = hydra::store::ChartTimingMeta{};  // states nothing, so no file is read
@@ -655,12 +665,13 @@ TEST_CASE("plan_batch: a second copy runs with its first and counts as a row") {
     // D51 call 10: the copy is not run again. D76: it adds a row to its
     // chart, so the plan's rows add up to the scan's.
     const std::vector<ScanItem> items = items_with_a_copy();
-    const BatchPlan plan = plan_batch(items, {{"fake2", hydra::store::RecordStatus::Ready}});
+    const BatchPlan plan =
+        plan_batch(items, {{chart_id("fake2"), hydra::store::RecordStatus::Ready}});
 
     REQUIRE(plan.todo.size() == 2);
-    CHECK(plan.todo[0].md5 == "fake0");
+    CHECK(plan.todo[0].md5.text() == "fake0");
     CHECK(plan.todo[0].notespath == "fake_0.chart");  // the first copy wins
-    CHECK(plan.todo[1].md5 == "fake1");
+    CHECK(plan.todo[1].md5.text() == "fake1");
     CHECK(plan.rows == std::vector<int>{2, 1});
     CHECK(plan.skipped == 1);
     CHECK(plan.todo_rows() + plan.skipped == static_cast<int>(items.size()));
@@ -668,11 +679,12 @@ TEST_CASE("plan_batch: a second copy runs with its first and counts as a row") {
 
 TEST_CASE("plan_batch: every copy of a stored chart counts as skipped") {
     std::vector<ScanItem> items = items_with_a_copy();
-    const BatchPlan plan = plan_batch(items, {{"fake0", hydra::store::RecordStatus::Ready}});
+    const BatchPlan plan =
+        plan_batch(items, {{chart_id("fake0"), hydra::store::RecordStatus::Ready}});
 
     REQUIRE(plan.todo.size() == 2);
-    CHECK(plan.todo[0].md5 == "fake1");
-    CHECK(plan.todo[1].md5 == "fake2");
+    CHECK(plan.todo[0].md5.text() == "fake1");
+    CHECK(plan.todo[1].md5.text() == "fake2");
     CHECK(plan.skipped == 2);
     CHECK(plan.cant_analyze == 0);
     CHECK(plan.todo_rows() + plan.skipped == static_cast<int>(items.size()));
@@ -682,11 +694,12 @@ TEST_CASE("plan_batch: a stored failure is skipped and counted as can't analyze,
     // The user's answer 6, 2026-10-15: a chart that can't be analyzed is
     // skipped like one with a result, and the confirm counts it in rows.
     std::vector<ScanItem> items = items_with_a_copy();
-    const BatchPlan plan = plan_batch(items, {{"fake0", hydra::store::RecordStatus::CantAnalyze},
-                                              {"fake2", hydra::store::RecordStatus::Ready}});
+    const BatchPlan plan =
+        plan_batch(items, {{chart_id("fake0"), hydra::store::RecordStatus::CantAnalyze},
+                           {chart_id("fake2"), hydra::store::RecordStatus::Ready}});
 
     REQUIRE(plan.todo.size() == 1);
-    CHECK(plan.todo[0].md5 == "fake1");
+    CHECK(plan.todo[0].md5.text() == "fake1");
     CHECK(plan.skipped == 3);
     CHECK(plan.cant_analyze == 2);  // fake0 and its copy
     CHECK(plan.todo_rows() + plan.skipped == static_cast<int>(items.size()));
@@ -701,7 +714,8 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
         copy.notespath = "copy" + std::to_string(items.size()) + "_" + copy.notespath;
         items.push_back(copy);
     }
-    const BatchPlan plan = plan_batch(items, {{"fake2", hydra::store::RecordStatus::Ready}});
+    const BatchPlan plan =
+        plan_batch(items, {{chart_id("fake2"), hydra::store::RecordStatus::Ready}});
 
     // Each chart to run is ChartIndex's: its order, its naming copy and its
     // copy count.
@@ -709,8 +723,8 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
     REQUIRE(plan.todo.size() == 2);
     REQUIRE(plan.rows.size() == 2);
     for (size_t i = 0; i < plan.todo.size(); ++i) {
-        const std::string& id = index.song_ids()[i];
-        CAPTURE(id);
+        const hydra::store::ChartHash& id = index.song_ids()[i];
+        CAPTURE(id.text());
         CHECK(plan.todo[i].md5 == id);
         CHECK(index.naming(id) != nullptr);
         if (index.naming(id) == nullptr) continue;
@@ -720,7 +734,7 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
     // The numbers, from the six rows above: A has 3 rows, B 2, and C's one
     // row is skipped.
     CHECK(plan.rows == std::vector<int>{3, 2});
-    CHECK(plan.skipped == index.copies("fake2"));
+    CHECK(plan.skipped == index.copies(chart_id("fake2")));
     CHECK(plan.skipped == 1);
 }
 
@@ -858,10 +872,10 @@ std::string refused_save_line(hydra::store::RecordStore& store, const ScanItem& 
 
 // A trigger on the store file at `path` that refuses every record saved for
 // chart `md5`, the way a full disk or locked file refuses a save.
-void refuse_records_for(const std::string& path, const std::string& md5) {
+void refuse_records_for(const std::string& path, const hydra::store::ChartHash& md5) {
     const std::string sql = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
                             " WHEN NEW.song_id = '" +
-                            md5 + "' BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+                            md5.text() + "' BEGIN SELECT RAISE(ABORT, 'refused'); END;";
     hydra::test::exec_on_file(path, sql.c_str());
 }
 
@@ -1017,7 +1031,7 @@ TEST_CASE("run_batch stores nothing for a song file it can't open") {
     run_planned(fake_items(1), run, store, /*redo=*/false, 1, callbacks);
 
     CHECK(last.failed == 1);
-    CHECK(store.lookup_one("fake0", run.profile).status ==
+    CHECK(store.lookup_one(chart_id("fake0"), run.profile).status ==
           hydra::store::RecordStatus::NotAnalyzed);
     CHECK(charts_with_result(store, run, /*redo=*/false).empty());
 }
@@ -1034,10 +1048,11 @@ void record_failure_calls(BatchCallbacks& callbacks, std::vector<std::string>& c
                                   const std::string&) { calls.push_back("error|" + title); };
     callbacks.on_failure_saved = [&calls](const ScanItem& item,
                                           const hydra::store::PreparedRecord& rec) {
-        calls.push_back("saved|" + item.md5 + "|" + item.notespath + "|" + rec.record.song_id);
+        calls.push_back("saved|" + item.md5.text() + "|" + item.notespath + "|" +
+                        rec.record.song_id.text());
     };
     callbacks.on_result = [&calls](const ScanItem& item, const hydra::store::PreparedRecord&) {
-        calls.push_back("result|" + item.md5);
+        calls.push_back("result|" + item.md5.text());
     };
 }
 
@@ -1065,7 +1080,8 @@ TEST_CASE("run_batch hands on_failure_saved the chart whose failure it stored") 
     REQUIRE(store.lookup_one(item.md5, run.profile).status ==
             hydra::store::RecordStatus::CantAnalyze);
     const std::string error = "error|" + item.title;
-    const std::string saved = "saved|" + item.md5 + "|" + item.notespath + "|" + item.md5;
+    const std::string saved =
+        "saved|" + item.md5.text() + "|" + item.notespath + "|" + item.md5.text();
     CHECK(calls == std::vector<std::string>{error, saved, error, saved});
 }
 
@@ -1116,9 +1132,9 @@ TEST_CASE("run_batch hands on_failure_saved nothing when the failure record's sa
         hydra::store::RecordStore store(path);
         run_planned(items, run, store, /*redo=*/false, 1, callbacks);
 
-        CHECK(store.lookup_one("fake0", run.profile).status ==
+        CHECK(store.lookup_one(chart_id("fake0"), run.profile).status ==
               hydra::store::RecordStatus::CantAnalyze);
-        CHECK(store.lookup_one("fake1", run.profile).status ==
+        CHECK(store.lookup_one(chart_id("fake1"), run.profile).status ==
               hydra::store::RecordStatus::NotAnalyzed);
         const std::string saved0 = "saved|fake0|" + items[0].notespath + "|fake0";
         const std::vector<std::string> expected = {"error|" + items[0].title, saved0,
@@ -1154,7 +1170,7 @@ TEST_CASE("run_batch hands on_failure_saved nothing after a run fails as a whole
     CHECK_THROWS_AS(run_planned(fake_items(3), run, store, /*redo=*/false, 1, callbacks),
                     std::runtime_error);
     // fake0 is on disk, yet no callback named it or anything after it.
-    CHECK(store.lookup_one("fake0", run.profile).status ==
+    CHECK(store.lookup_one(chart_id("fake0"), run.profile).status ==
           hydra::store::RecordStatus::CantAnalyze);
     CHECK(calls.empty());
 }
@@ -1165,22 +1181,24 @@ TEST_CASE("prepare_failed_chart: a remembered kind becomes a failure record, any
 
     const hydra::NoNotesError no_expert(hydra::Difficulty::Expert, true);
     const std::optional<hydra::store::PreparedRecord> no_notes =
-        prepare_failed_chart("h", profile, no_expert);
+        prepare_failed_chart(chart_id("h"), profile, no_expert);
     REQUIRE(no_notes.has_value());
-    CHECK(no_notes->record.song_id == "h");
+    CHECK(no_notes->record.song_id.text() == "h");
     CHECK(no_notes->record.failure_kind == hydra::ErrorKind::NoNotes);
     CHECK(no_notes->record.failure_text == no_expert.what());
 
-    const std::optional<hydra::store::PreparedRecord> unreadable = prepare_failed_chart(
-        "h", profile, hydra::KindedError(hydra::ErrorKind::ChartUnreadable, "expected a header"));
+    const std::optional<hydra::store::PreparedRecord> unreadable =
+        prepare_failed_chart(chart_id("h"), profile,
+                             hydra::KindedError(hydra::ErrorKind::ChartUnreadable,
+                                                "expected a header"));
     REQUIRE(unreadable.has_value());
     CHECK(unreadable->record.failure_kind == hydra::ErrorKind::ChartUnreadable);
     CHECK(unreadable->record.failure_text == "expected a header");
 
     CHECK_FALSE(prepare_failed_chart(
-        "h", profile, hydra::KindedError(hydra::ErrorKind::SongFileMissing, "x")));
-    CHECK_FALSE(prepare_failed_chart("h", profile, std::runtime_error("no kind")));
-    CHECK_FALSE(prepare_failed_chart("h", profile, std::bad_alloc()));
+        chart_id("h"), profile, hydra::KindedError(hydra::ErrorKind::SongFileMissing, "x")));
+    CHECK_FALSE(prepare_failed_chart(chart_id("h"), profile, std::runtime_error("no kind")));
+    CHECK_FALSE(prepare_failed_chart(chart_id("h"), profile, std::bad_alloc()));
 }
 
 // A hand-built run can ask for a cap its search did not run at. Each chart's
@@ -1711,7 +1729,7 @@ TEST_CASE("run_batch: cancel during a group starts no new chart, reports every c
     // Every stored chart was reported, and nothing was stored unreported.
     CHECK(store.record_count() == results);
     // No group was left open: a plain save still runs its own transaction.
-    store.save(hydra::store::prepare_record("after", run.profile, real.record));
+    store.save(hydra::store::prepare_record(chart_id("after"), run.profile, real.record));
     CHECK(store.record_count() == results + 1);
 }
 
@@ -1818,7 +1836,7 @@ TEST_CASE("the scan's items come out in walk order whatever order they were hash
     CHECK(titles == walk_order);
     REQUIRE(!items.empty());
     // The MD5 of the 4 MB pattern, from Python's hashlib.
-    CHECK(items.back().md5 == "aad8b8e4d120d0df7a7fda991d5dab03");
+    CHECK(items.back().md5.text() == "aad8b8e4d120d0df7a7fda991d5dab03");
 }
 
 // S1 review: two roots spelled differently can reach one folder, here
@@ -2093,15 +2111,16 @@ TEST_CASE("chart_files_sig_at gives chart_files_sig's fingerprint without listin
     // A file the scan never saw, beside one chart.
     testtemp::write_bytes(root + "\\nokeys\\album.png", testtemp::bytes_of("png"));
     for (const ScanItem& item : items) {
-        const std::string listed = chart_files_sig(item.notespath);
-        REQUIRE_FALSE(listed.empty());
+        const hydra::store::ChartFingerprint listed = chart_files_sig(item.notespath);
+        REQUIRE(hydra::store::sig_can_show_unchanged(listed));
         CHECK(chart_files_sig_at(item.notespath, item.ini_path) == listed);
         CHECK(listed == item.sig);
     }
     // A gone song.ini gives the empty fingerprint, as chart_files_sig does.
     std::filesystem::remove(hydra::os_path(items[0].ini_path));
-    CHECK(chart_files_sig_at(items[0].notespath, items[0].ini_path).empty());
-    CHECK(chart_files_sig(items[0].notespath).empty());
+    CHECK_FALSE(hydra::store::sig_can_show_unchanged(
+        chart_files_sig_at(items[0].notespath, items[0].ini_path)));
+    CHECK_FALSE(hydra::store::sig_can_show_unchanged(chart_files_sig(items[0].notespath)));
 }
 
 // ---- the saved result follows the keys the batch trusts ---------------------

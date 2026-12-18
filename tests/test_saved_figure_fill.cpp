@@ -70,7 +70,8 @@ void save_old(RecordStore& store, const FigureChart& chart, const std::vector<in
 }
 
 // The saved figure of every rank of chart `md5`'s record, in rank order.
-std::vector<std::optional<double>> figures_of(RecordStore& store, const std::string& md5) {
+std::vector<std::optional<double>> figures_of(RecordStore& store,
+                                              const hydra::store::ChartHash& md5) {
     return hydra::test::saved_figures(store, md5, fill_settings().profile());
 }
 
@@ -300,7 +301,7 @@ TEST_CASE("the fill on several workers writes the same figures as on one") {
     std::vector<ChartLibraryEntry> entries;
     std::vector<PreparedRecord> saved;
     std::vector<std::string> passed_over;
-    std::set<std::string> ids;
+    std::set<hydra::store::ChartHash> ids;
     for (const std::string& file : corpus::chart_paths()) {
         if (saved.size() == want) break;
         const hydra::HydraRecord* record = analyzed_or_refused(file);
@@ -471,7 +472,7 @@ TEST_CASE("a result this build saves holds a saved figure on every path with a s
         for (const hydra::store::PathRow& p : found.record.paths) {
             if (p.sqin_count == 0) continue;
             ++squeezed;
-            CAPTURE(chart->entry.md5);
+            CAPTURE(chart->entry.md5.text());
             CAPTURE(p.rank);
             CHECK(p.hardest_ms.has_value());
         }

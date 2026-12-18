@@ -26,7 +26,7 @@
 #include "core/timing.h"       // SongTiming
 #include "corpus_util.h"       // corpus::chart_paths, song, analyzed
 #include "parse/stagetour_chart.h"
-#include "search/graph.h"      // fill_rule_for
+#include "search/graph.h"
 #include "search/pather.h"     // analyze_chart, SearchSettings
 #include "stage_tour_songs.h"  // stage_tour_song, stage_tour_test_plans
 #include "store/record_store.h"  // record_of
@@ -189,7 +189,8 @@ TEST_CASE("Stage Tour's average multiplier divides the whole score, solo points 
         CHECK(lines.front().size() >= shown.size());
         if (lines.front().size() < shown.size()) return;
         CHECK(lines.front().substr(lines.front().size() - shown.size()) == shown);
-        const store::RecordRow row = store::record_of("stage tour test song", rec);
+        const store::RecordRow row =
+            store::record_of(store::ChartHash::from_stage_tour_id("stage tour test song"), rec);
         CHECK_FALSE(row.paths.empty());
         if (row.paths.empty()) return;
         CHECK(row.paths.front().avgmult == whole);
@@ -354,7 +355,7 @@ TEST_CASE("Every squeeze badge carries its row's safe or short tag: Stage Tour w
         const Settings settings{};
         const Song song = stagetour::read_stagetour_chart(stchart::song_file(stinstall::late_rich_fills_chart()),
                                                           settings.reading(), settings.rules,
-                                                          fill_rule_for(settings.legacy_fills))
+                                                          settings.fill_rule)
                               .song;
         REQUIRE(song.game_rules == &kStageTourRules);
         const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
@@ -395,7 +396,7 @@ TEST_CASE("Every squeeze badge carries its row's safe or short tag: Stage Tour w
 
 TEST_CASE("Path buttons: a path in a fold carries its score and notation as one line") {
     for_each_stage_tour_record([&](const HydraRecord& rec) {
-        const PathButtonsView list = build_path_buttons(rec, /*depth_mode=*/0, 2);
+        const PathButtonsView list = build_path_buttons(rec, hydra::DepthMode::Scores, 2);
         for (const PathButtonView& b : list.buttons) {
             CAPTURE(b.notation);
             if (b.fold.empty())

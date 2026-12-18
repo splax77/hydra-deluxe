@@ -75,7 +75,7 @@ CorpusPathRun check_every_corpus_path(const app::AnalysisSettings& cfg, Check ch
         // corpus::song parses under kTestFillRule only, so under another fill
         // rule the chart is loaded and analysed the app's way instead.
         std::optional<app::AnalysisResult> own;
-        if (fill_rule_for(cfg.legacy_fills) != kTestFillRule) {
+        if (cfg.fill_rule != kTestFillRule) {
             try {
                 own.emplace(app::analyze_chart_file(path, cfg));
             } catch (const NoNotesError&) {
@@ -112,7 +112,7 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
         app::Settings settings;
     };
     app::Settings legacy;
-    legacy.legacy_fills = true;
+    legacy.fill_rule = FillDeadlineRule::Ch10;
     app::Settings hard;
     hard.view_difficulty = "Hard";
     const Case cases[] = {
@@ -124,7 +124,7 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
     for (const Case& c : cases) {
         CAPTURE(c.name);
         const app::AnalysisSettings cfg = c.settings.to_analysis_settings();
-        const FillDeadlineRule rule = fill_rule_for(cfg.legacy_fills);
+        const FillDeadlineRule rule = cfg.fill_rule;
         const CorpusPathRun run = check_every_corpus_path(
             cfg, [rule](const Song& song, const Path& p) -> std::string {
                 // Priced under the rule the path was analysed under, with
@@ -179,7 +179,7 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
 TEST_CASE("replay reproduces the engine's score for every path of the Stage Tour test songs") {
     namespace st = test::stage_tour;
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    const FillDeadlineRule rule = fill_rule_for(cfg.legacy_fills);
+    const FillDeadlineRule rule = cfg.fill_rule;
     int compared_with_clone_hero = 0;
     for (const st::NamedPlan& named : st::stage_tour_test_plans()) {
         CAPTURE(named.name);
@@ -1339,7 +1339,7 @@ TEST_CASE("result block: an empty record writes a null score and an empty bestpa
     REQUIRE(best.has_value());
     const json full = result_json(rec);
     CHECK(full["score"].get<int64_t>() == *best);
-    const std::string best_text = store::record_of(std::string(), rec).best_path_text();
+    const std::string best_text = store::record_of(store::ChartHash(), rec).best_path_text();
     CHECK_FALSE(best_text.empty());
     CHECK(full["bestpath"].get<std::string>() == best_text);
 }
@@ -2225,15 +2225,15 @@ namespace {
 
 namespace pf = hydra::test::passed_fill;
 
-SearchSettings pf_settings(bool legacy_fills) {
+SearchSettings pf_settings(FillDeadlineRule fill_rule) {
     SearchSettings settings;
-    settings.legacy_fills = legacy_fills;
+    settings.fill_rule = fill_rule;
     return settings;
 }
 
-Path pf_pinned(const Song& song, std::vector<int64_t> ticks, bool legacy_fills) {
+Path pf_pinned(const Song& song, std::vector<int64_t> ticks, FillDeadlineRule fill_rule) {
     const TargetResult t =
-        search_target(song, pf_settings(legacy_fills), activation_pins(std::move(ticks)));
+        search_target(song, pf_settings(fill_rule), activation_pins(std::move(ticks)));
     REQUIRE(!t.paths.empty());
     return t.paths.front();
 }
@@ -2266,15 +2266,16 @@ size_t fill_a_note_place(const Song& song) {
 TEST_CASE("passed-over fill: a stored path replays faithfully under the rule it was found under") {
     for (const bool accented : {true, false}) {
         const Song song = accented ? pf::chart_x() : pf::chart_y();
-        for (const bool legacy_fills : {false, true}) {
+        for (const FillDeadlineRule fill_rule : {FillDeadlineRule::Ch11, FillDeadlineRule::Ch10}) {
             for (const int64_t act : {pf::kFillB, pf::kFillA}) {
+                const bool ch10_fills = fill_rule == FillDeadlineRule::Ch10;
                 CAPTURE(accented);
-                CAPTURE(legacy_fills);
+                CAPTURE(ch10_fills);
                 CAPTURE(act);
-                const Path p = pf_pinned(song, {act}, legacy_fills);
+                const Path p = pf_pinned(song, {act}, fill_rule);
                 CHECK(lists_fill_a(passed_fill_ticks(p)) == (act == pf::kFillB));
-                const PathReplay pr = replay_stored_path(song, p, pf_settings(legacy_fills).rules,
-                                                         {}, fill_rule_for(legacy_fills));
+                const PathReplay pr = replay_stored_path(song, p, pf_settings(fill_rule).rules,
+                                                         {}, fill_rule);
                 CHECK(pr.faithful());
                 CHECK(pr.result.final.chart_base_score() == p.chart_base_score());
             }
@@ -2291,11 +2292,11 @@ TEST_CASE("passed-over fill: the replay row of a passed-over accented fill pays 
     const size_t place = fill_a_note_place(x);
 
     const ReplayResult on_x =
-        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, false), pf_settings(false).rules, {},
-                           FillDeadlineRule::Ch11).result;
+        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, FillDeadlineRule::Ch11),
+                           pf_settings(FillDeadlineRule::Ch11).rules, {}, FillDeadlineRule::Ch11).result;
     const ReplayResult on_y =
-        replay_stored_path(y, pf_pinned(y, {pf::kFillB}, false), pf_settings(false).rules, {},
-                           FillDeadlineRule::Ch11).result;
+        replay_stored_path(y, pf_pinned(y, {pf::kFillB}, FillDeadlineRule::Ch11),
+                           pf_settings(FillDeadlineRule::Ch11).rules, {}, FillDeadlineRule::Ch11).result;
     const ReplayChord* row_x = fill_a_row(on_x);
     const ReplayChord* row_y = fill_a_row(on_y);
     REQUIRE(row_x != nullptr);
@@ -2308,10 +2309,11 @@ TEST_CASE("passed-over fill: the replay row of a passed-over accented fill pays 
     CHECK(row_x->notes[place].dynamics_bonus == 0);
 
     const ChordScoreTable table =
-        chord_score_table(x, pf_settings(true).rules.sqout_rule, ChordScoreDetail::WithNotes);
+        chord_score_table(x, pf_settings(FillDeadlineRule::Ch10).rules.sqout_rule,
+                          ChordScoreDetail::WithNotes);
     const ReplayResult legacy =
-        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, true), pf_settings(true).rules, {},
-                           FillDeadlineRule::Ch10).result;
+        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, FillDeadlineRule::Ch10),
+                           pf_settings(FillDeadlineRule::Ch10).rules, {}, FillDeadlineRule::Ch10).result;
     const ReplayChord* row_legacy = fill_a_row(legacy);
     REQUIRE(row_legacy != nullptr);
     const int bonus = table.notes.at(table.rows.at(static_cast<size_t>(row_legacy->index))
@@ -2328,20 +2330,20 @@ TEST_CASE("passed-over fill: the replay row of a passed-over accented fill pays 
 TEST_CASE("passed-over fill: hydra_replay score takes a window list's passed-over fills from the engine") {
     const Song x = pf::chart_x();
 
-    const Path passes = pf_pinned(x, {pf::kFillB}, false);
+    const Path passes = pf_pinned(x, {pf::kFillB}, FillDeadlineRule::Ch11);
     const std::vector<ReplayWindow> windows = windows_for_path(passes);
-    const WindowScore scored = score_windows(x, pf_settings(false), windows);
+    const WindowScore scored = score_windows(x, pf_settings(FillDeadlineRule::Ch11), windows);
     REQUIRE(scored.result.has_value());
     CHECK(lists_fill_a(scored.passed_fills));
     CHECK(scored.result->final.total() == passes.totalscore());
 
-    const Path legacy = pf_pinned(x, {pf::kFillB}, true);
+    const Path legacy = pf_pinned(x, {pf::kFillB}, FillDeadlineRule::Ch10);
     const std::vector<ReplayWindow> legacy_windows = windows_for_path(legacy);
-    const WindowScore legacy_scored = score_windows(x, pf_settings(true), legacy_windows);
+    const WindowScore legacy_scored = score_windows(x, pf_settings(FillDeadlineRule::Ch10), legacy_windows);
     REQUIRE(legacy_scored.result.has_value());
     CHECK(legacy_scored.passed_fills.empty());
     CHECK(legacy_scored.result->final ==
-          replay_path(x, legacy_windows, pf_settings(true).rules).final);
+          replay_path(x, legacy_windows, pf_settings(FillDeadlineRule::Ch10).rules).final);
     CHECK(legacy_scored.result->final.total() == legacy.totalscore());
 }
 
@@ -2351,9 +2353,9 @@ TEST_CASE("passed-over fill: hydra_replay score takes a window list's passed-ove
 // Unavailable, which is what the second check shows.
 TEST_CASE("passed-over fill: the Preview's score box prices a 1.0 result under 1.0") {
     const Song x = pf::chart_x();
-    const Path legacy = pf_pinned(x, {pf::kFillB}, true);
+    const Path legacy = pf_pinned(x, {pf::kFillB}, FillDeadlineRule::Ch10);
     REQUIRE(lists_fill_a(passed_fill_ticks(legacy)));
-    const core::Rules& rules = pf_settings(true).rules;
+    const core::Rules& rules = pf_settings(FillDeadlineRule::Ch10).rules;
 
     CHECK(replay_stored_path(x, legacy, rules, {}, FillDeadlineRule::Ch10).faithful());
     const app::PreviewScene scene = app::build_preview_scene(

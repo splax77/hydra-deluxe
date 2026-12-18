@@ -13,12 +13,14 @@
 #include <vector>
 
 #include "app/analysis.h"  // discover_charts
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "corpus_util.h"      // corpus::analyzed
 #include "store_fixtures.h"  // OldLibrary
 #include "testdata_dirs.h"  // corpus::root
 #include "ui/library_model.h"
 
+using hydra::store::ChartHash;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::LibraryOrder;
 using hydra::store::RecordLookup;
@@ -73,11 +75,15 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     // Stale lookup carries no record, so they are saved under the profile they
     // are read with and come back Ready.
     const hydra::store::Profile profile = OldLibrary::profile();
-    const std::vector<std::string> ids = OldLibrary::song_ids();
-    for (const std::string& id : ids) {
+    // Each id is a corpus chart file's hash, so it is made as the scan makes
+    // one: a digest.
+    std::vector<ChartHash> ids;
+    for (const std::string& id : OldLibrary::song_ids())
+        ids.push_back(ChartHash::from_digest_hex(id));
+    for (const ChartHash& id : ids) {
         const auto row = std::find_if(by_name.begin(), by_name.end(),
                                       [&](const ChartLibraryEntry& e) { return e.md5 == id; });
-        CHECK_MESSAGE(row != by_name.end(), "no corpus row has the hash " << id);
+        CHECK_MESSAGE(row != by_name.end(), "no corpus row has the hash " << id.text());
         if (row == by_name.end()) continue;
         store.save(hydra::store::prepare_record(
             id, profile, corpus::analyzed(row->notespath, OldLibrary::settings())));
@@ -86,7 +92,7 @@ TEST_CASE("library: the shown order does not depend on the order the rows were r
     REQUIRE(lookups.size() == ids.size());
     std::set<int64_t> scores;
     for (size_t i = 0; i < ids.size(); ++i) {
-        CAPTURE(ids[i]);
+        CAPTURE(ids[i].text());
         CHECK(lookups[i].status == hydra::store::RecordStatus::Ready);
         CHECK(lookups[i].record.summary().has_scored_best_path());
         if (!lookups[i].record.summary().has_scored_best_path()) continue;

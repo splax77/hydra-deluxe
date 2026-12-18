@@ -22,7 +22,7 @@ using app::dm_report::DmReportRow;
 using testdm::fill_store;
 using testdm::kHash;
 using testdm::kMode;
-const auto score_at = testdm::make_score;
+using testdm::make_score;
 
 // Speeds either side of the base one; any speed but the base is off speed.
 const int kFaster = net::kBaseSpeedPercent + 50;
@@ -45,10 +45,10 @@ TEST_CASE("s2 offspeed: an off-speed score on a listed chart is 'other speed'; o
     // fill_store lists kHash only, so the third hash is a chart the library
     // doesn't list.
     const std::vector<net::DmScore> scores = {
-        score_at(kHash, optimal + 5, kFaster),     // would read "above optimal"
-        score_at(kHash, optimal - 1000, kSlower),  // would read "under optimal"
-        score_at("00ff00ff00ff00ff00ff00ff00ff00ff", 123, kFaster),  // not listed (D284 item 2)
-        score_at(kHash, optimal - 1000, net::kBaseSpeedPercent),  // base speed: under optimal
+        make_score(kHash, optimal + 5, kFaster),     // would read "above optimal"
+        make_score(kHash, optimal - 1000, kSlower),  // would read "under optimal"
+        make_score("00ff00ff00ff00ff00ff00ff00ff00ff", 123, kFaster),  // not listed (D284 item 2)
+        make_score(kHash, optimal - 1000, net::kBaseSpeedPercent),  // base speed: under optimal
     };
     const std::vector<DmReportRow> rows =
         app::dm_report::collect_dm_rows(store, scores, testdm::profile());
@@ -114,9 +114,11 @@ TEST_CASE("s2 offspeed: the counts sentence names other speeds only when there a
 TEST_CASE("s2 offspeed: the subtitle counts every score; the Other speed tile counts 'other speed'") {
     store::RecordStore store(":memory:");
     const int64_t optimal = fill_store(store);
-    const std::vector<net::DmScore> scores = {score_at(kHash, optimal - 1, net::kBaseSpeedPercent),
-                                              score_at(kHash, optimal + 5, kFaster),
-                                              score_at(kHash, optimal - 9, kSlower)};
+    const std::vector<net::DmScore> scores = {
+        make_score(kHash, optimal - 1, net::kBaseSpeedPercent),
+        make_score(kHash, optimal + 5, kFaster),
+        make_score(kHash, optimal - 9, kSlower),
+    };
     int off_speed = 0;
     for (const net::DmScore& s : scores)
         if (!net::is_base_speed(s.speed)) ++off_speed;

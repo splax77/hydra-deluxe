@@ -126,7 +126,7 @@ TEST_CASE("replay find: a hash returns every row carrying it") {
     REQUIRE_FALSE(library.empty());
     for (const store::ChartLibraryEntry& e : library) {
         CAPTURE(e.notespath);
-        const std::vector<store::ChartLibraryEntry> got = find_rows(library, FindRequest{"", e.md5});
+        const std::vector<store::ChartLibraryEntry> got = find_rows(library, FindRequest{"", e.md5.text()});
         CHECK(std::all_of(got.begin(), got.end(),
                           [&](const store::ChartLibraryEntry& f) { return f.md5 == e.md5; }));
         CHECK(std::count_if(library.begin(), library.end(),

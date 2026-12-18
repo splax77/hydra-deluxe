@@ -51,10 +51,11 @@ namespace {
 
 constexpr int kRate = 48000;           // Opus always decodes at 48 kHz
 // 120 ms, the largest Opus packet, in frames at kRate (frames_of_ms owns the
-// conversion).
-const int kMaxFrame = static_cast<int>(frames_of_ms(120.0, kRate));
+// conversion). Both spans are in the file's own time; the reader counts the
+// frames as plain integers, so each is read out with count().
+const int kMaxFrame = static_cast<int>(frames_of_ms(AudioFileMs{120.0}, kRate).count());
 // 400 ms decoder warm-up before a seek target, in frames at kRate.
-const int64_t kPreRoll = frames_of_ms(400.0, kRate);
+const int64_t kPreRoll = frames_of_ms(AudioFileMs{400.0}, kRate).count();
 constexpr uint64_t kProgressStep = 4ull << 20;  // report at least every 4 MB
 constexpr std::size_t kMaxPageBytes = 27 + 255 + 255 * 255;
 
