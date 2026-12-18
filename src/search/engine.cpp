@@ -15,6 +15,7 @@
 
 #include "core/backend_value.h"
 #include "core/note_window.h"
+#include "core/replay.h"  // sqin_phrase_ticks
 #include "core/scoring.h"  // forced_sp_points, ForcedSpRow
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
@@ -534,11 +535,8 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     // The rows the same-pad order forces this window to pay, as the search
     // paid them where the window closed (create_deactivated_path).
     if (oa.deact_edge >= 0) {
-        std::vector<int64_t> sqin_ticks;
-        for (const SpEndStep& s : act.sp_end_steps)
-            if (s.is_sqin()) sqin_ticks.push_back(s.tick);
         const std::vector<ForcedSpRow> forced = window_forced_sp(
-            graph, sqin_ticks, en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
+            graph, sqin_phrase_ticks(act), en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
             act.sqout_tick);
         for (BackendSqueeze& row : act.backends)
             row.forced_sp_points = forced_on(forced, row.timecode.ticks());
