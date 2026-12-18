@@ -33,6 +33,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file
 #include "display_fixtures.h"  // save_old_build_record, add_stale_records, other_rules_record
+#include "doors/store_profile_door.h"  // ProfileTestDoor, LensTestDoor
 #include "parse/song.h"
 #include "record_fixtures.h"  // tied_variant_record
 #include "search/graph.h"
@@ -82,7 +83,7 @@ const std::vector<Config> kMatrix = {
 // The profile these tests file a record under: chart mode `mode`, SP cap
 // `cap` and `lens`.
 Profile profile_at(int cap, const Lens& lens = {}, const std::string& mode = "mode") {
-    return Profile{mode, CapQuery::at(cap), lens};
+    return ProfileTestDoor::make(mode, CapQuery::at(cap), lens);
 }
 
 // The profile a chart analyzed under `cfg` is saved under: its cap, and its
@@ -333,7 +334,7 @@ TEST_CASE("prepare_record refuses a profile whose ms limit isn't the analysis's"
     CHECK_THROWS_AS(prepare_record("h", profile_at(4, kLensC), ten), std::invalid_argument);
 
     // The matching lens is fine, and rides onto the prepared record.
-    CHECK(prepare_record("h", profile_at(4, kLensA), ten).profile.lens == kLensA);
+    CHECK(prepare_record("h", profile_at(4, kLensA), ten).profile.lens_part() == kLensA);
 
     // The limit is checked both ways (finding 130): an analysis made with a
     // limit is refused under a lens that has the limit off, too.
@@ -393,16 +394,16 @@ TEST_CASE("Profile compares on every part of the identity") {
     CHECK(kLensA != Lens::from(10, 0, 20, /*legacy_fills=*/true));
     CHECK(kLensA != Lens::from(10, 0, 20, false, kMaxEarlyFillWindowMs));
     // A lens left to its default names the setting's default window.
-    CHECK(Lens{}.efill_window_ms == static_cast<int>(kDefaultEarlyFillWindowMs));
-    CHECK(kLensA.efill_window_ms == static_cast<int>(kDefaultEarlyFillWindowMs));
+    CHECK(Lens{}.early_fill_window_ms() == static_cast<int>(kDefaultEarlyFillWindowMs));
+    CHECK(kLensA.early_fill_window_ms() == static_cast<int>(kDefaultEarlyFillWindowMs));
     // Safe paths is part of it too, and a lens left to its default has it off.
     CHECK(kLensA != Lens::from(10, 0, 20, false, static_cast<int>(kDefaultEarlyFillWindowMs),
                                kNormalSpeedPercent, /*safe_paths=*/true));
-    CHECK(Lens{}.safe_paths == 0);
-    CHECK(kLensA.safe_paths == 0);
+    CHECK(Lens{}.safe_paths_on() == 0);
+    CHECK(kLensA.safe_paths_on() == 0);
 
     // ...except the ms value when the limit is off: an off limit stores 0.
-    CHECK(Lens::from(std::nullopt, 0, 4).ms_value == 0);
+    CHECK(Lens::from(std::nullopt, 0, 4).ms_limit_value() == 0);
 }
 
 // ---- lens identity --------------------------------------------------------
@@ -479,7 +480,7 @@ namespace {
 // twin in nothing else.
 const Lens kLegacy = [] {
     Lens lens;
-    lens.legacy_fills = 1;
+    LensTestDoor::legacy_fills(lens) = 1;
     return lens;
 }();
 
@@ -515,7 +516,7 @@ TEST_CASE("prepare_record refuses a profile that names the other fill rule") {
     const Profile ch11 = profile_at(4);
     CHECK_THROWS_AS(prepare_record("h", ch10, at_cap(4)), std::invalid_argument);
     CHECK_THROWS_AS(prepare_record("h", ch11, legacy_at_cap(4)), std::invalid_argument);
-    CHECK(prepare_record("h", ch10, legacy_at_cap(4)).profile.lens.legacy_fills == 1);
+    CHECK(prepare_record("h", ch10, legacy_at_cap(4)).profile.lens_part().legacy_fills_on() == 1);
 }
 
 TEST_CASE("lookups on one thread and saves on another share one store without error") {

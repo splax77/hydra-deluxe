@@ -249,7 +249,7 @@ const HydraRecord& record_under(const ScoredChart& c, FillDeadlineRule rule) {
 // cap, the profile generate_fill_report reads under.
 std::string nothing_reason(const app::Settings& s) {
     const store::Profile p = s.profile_with_fills(FillDeadlineRule::Ch11);
-    return app::report::nothing_under_settings(p.chartmode, p.cap.exact, std::string(),
+    return app::report::nothing_under_settings(p.chart_mode(), p.cap_query().exact, std::string(),
                                                app::GameMode::CloneHero);
 }
 
@@ -581,7 +581,7 @@ TEST_CASE("generate_fill_report: one chart reads \"1 chart\" in the subtitle") {
         app::fill_report::generate_fill_report(store, testdm::settings());
     REQUIRE(result.stats.total == 1);
     const std::string chartmode =
-        testdm::settings().profile_with_fills(FillDeadlineRule::Ch11).chartmode;
+        testdm::settings().profile_with_fills(FillDeadlineRule::Ch11).chart_mode();
     CHECK(result.html.find(app::html::html_escape(counted(1, "chart", "charts") + " in " +
                                                   chartmode + ": ")) != std::string::npos);
 }
