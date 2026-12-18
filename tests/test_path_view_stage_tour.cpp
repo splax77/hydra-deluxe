@@ -189,7 +189,8 @@ TEST_CASE("Stage Tour's average multiplier divides the whole score, solo points 
         CHECK(lines.front().size() >= shown.size());
         if (lines.front().size() < shown.size()) return;
         CHECK(lines.front().substr(lines.front().size() - shown.size()) == shown);
-        const store::RecordRow row = store::record_of("stage tour test song", rec);
+        const store::RecordRow row =
+            store::record_of(store::ChartHash::from_stage_tour_id("stage tour test song"), rec);
         CHECK_FALSE(row.paths.empty());
         if (row.paths.empty()) return;
         CHECK(row.paths.front().avgmult == whole);
