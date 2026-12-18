@@ -117,23 +117,23 @@ int check_each_prices_alone(const Song& song, const SearchSettings& settings,
 // close: the leader's steps from that tick, its squeezes, its squeezed-out
 // note and its backend rows.
 void check_takes_leaders_close(const Activation& mine, const Activation& lead) {
-    REQUIRE(mine.sp_end_steps.size() >= 2);  // it folded with SP still running
-    CHECK(mine.sp_end_steps.front().tick == mine.timecode.ticks());
-    CHECK(mine.sp_end_steps.front().is_activation());
-    const int64_t fold = mine.sp_end_steps[1].tick;
+    REQUIRE(mine.sp_end_step_count() >= 2);  // it folded with SP still running
+    CHECK(mine.sp_end_step(0).tick == mine.timecode.ticks());
+    CHECK(mine.sp_end_step(0).is_activation());
+    const int64_t fold = mine.sp_end_step(1).tick;
     CHECK(core::activation_can_squeeze(mine.timecode.ticks(), fold));
     std::vector<SpEndStep> leaders_after;
-    for (const SpEndStep& s : lead.sp_end_steps)
+    for (const SpEndStep& s : lead.sp_end_walk())
         if (s.tick >= fold) leaders_after.push_back(s);
-    const std::vector<SpEndStep> mine_after(mine.sp_end_steps.begin() + 1,
-                                            mine.sp_end_steps.end());
+    std::vector<SpEndStep> mine_after;
+    for (size_t k = 1; k < mine.sp_end_step_count(); ++k) mine_after.push_back(mine.sp_end_step(k));
     CHECK(mine_after == leaders_after);
     REQUIRE(mine.sqinouts.size() == lead.sqinouts.size());
     for (size_t i = 0; i < mine.sqinouts.size(); ++i) {
         CHECK(mine.sqinouts[i].kind == lead.sqinouts[i].kind);
         CHECK(mine.sqinouts[i].offset_ms == lead.sqinouts[i].offset_ms);
     }
-    CHECK(mine.sqout_tick == lead.sqout_tick);
+    CHECK(mine.squeezed_out_tick() == lead.squeezed_out_tick());
     CHECK(mine.backends == lead.backends);
 }
 
@@ -222,7 +222,7 @@ TEST_CASE("tied variants: a variant folded mid-SP takes its leader's closing SqI
     CHECK(in_close.sqinouts[0].kind == SqueezeKind::SqIn);
     REQUIRE(out_close.sqinouts.size() == 1);
     CHECK(out_close.sqinouts[0].kind == SqueezeKind::SqOut);
-    CHECK(out_close.sqout_tick.has_value());
+    CHECK(out_close.squeezed_out_tick().has_value());
     CHECK_FALSE(out_close.backends.empty());  // 16032 and the squeezed-out 16224
 
     // The leader collected 11328 in SP; the variant banked it before its own
@@ -264,7 +264,7 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     const Activation& lead = in_lead->activations.back();
     // The phrase the leader squeezed in: its SqIn step.
     const SpEndStep* sqin = nullptr;
-    for (const SpEndStep& s : lead.sp_end_steps)
+    for (const SpEndStep& s : lead.sp_end_walk())
         if (s.is_sqin()) sqin = &s;
     REQUIRE(sqin != nullptr);
 
@@ -279,9 +279,9 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     // It was never folded into '1+' while SP ran (the group key keeps them
     // apart): its window is its own activation step alone, with no squeeze,
     // and it folded where both SP ends fall, after SP.
-    REQUIRE(a.sp_end_steps.size() == 1);
-    CHECK(a.sp_end_steps.front().tick == a.timecode.ticks());
-    CHECK(a.sp_end_steps.front().is_activation());
+    REQUIRE(a.sp_end_step_count() == 1);
+    CHECK(a.sp_end_step(0).tick == a.timecode.ticks());
+    CHECK(a.sp_end_step(0).is_activation());
     CHECK(a.sqinouts.empty());
     CHECK(a.deact_tick() == lead.deact_tick());
     check_each_prices_alone(song, cfg, {banked});
@@ -306,10 +306,10 @@ TEST_CASE("tied variants: the banked-phrase charts analyze and every variant pri
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             for (const Activation& act : p->walk_activations()) {
-                CHECK_FALSE(act.sp_end_steps.empty());
-                if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
-                for (size_t k = 1; k < act.sp_end_steps.size(); ++k)
-                    CHECK(act.sp_end_steps[k].tick > act.timecode.ticks());
+                CHECK_FALSE(act.sp_end_step_count() == 0);
+                if (act.squeezed_out_tick()) CHECK(*act.squeezed_out_tick() > act.timecode.ticks());
+                for (size_t k = 1; k < act.sp_end_step_count(); ++k)
+                    CHECK(act.sp_end_step(k).tick > act.timecode.ticks());
             }
         }
         compared += check_each_prices_alone(song, cfg, test::all_tied(rec.paths));
@@ -342,7 +342,7 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             for (const Activation& a : p->walk_activations()) {
-                if (!a.sqout_tick) continue;
+                if (!a.squeezed_out_tick()) continue;
                 ++sqouts;
                 // The squeezed-out row's offset is measured from the node SP
                 // really ended on; the record's end must be that node.
@@ -350,7 +350,7 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
                 CHECK(a.sqout_row() != nullptr);
                 if (!a.deact_tick().has_value() || a.sqout_row() == nullptr) continue;
                 CHECK(a.sqout_row()->offset() ==
-                      offset_from_sp_end(song.timecode(*a.sqout_tick).ms(),
+                      offset_from_sp_end(song.timecode(*a.squeezed_out_tick()).ms(),
                                          song.timecode(*a.deact_tick()).ms()));
             }
         }
@@ -499,7 +499,7 @@ TEST_CASE("squeeze rule: twin SP ends a tick apart each squeeze only their own p
                     ++squeezes;
                     CHECK(q.offset_ms == own_ms);
                 }
-                if (a.sqout_tick) CHECK(a.deact_tick() == std::optional<int64_t>(own_end));
+                if (a.squeezed_out_tick()) CHECK(a.deact_tick() == std::optional<int64_t>(own_end));
             }
         }
         CHECK(squeezes > 0);
