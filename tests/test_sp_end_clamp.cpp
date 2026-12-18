@@ -75,7 +75,7 @@ std::vector<SqOutSeen> sqouts_of(const std::vector<Path>& paths, int64_t phrase_
     std::vector<SqOutSeen> out;
     for (const Path* p : flatten_paths(paths)) {
         for (const Activation& act : p->all_activations()) {
-            if (!act.sqout_tick || *act.sqout_tick != phrase_tick) continue;
+            if (!act.squeezed_out_tick() || *act.squeezed_out_tick() != phrase_tick) continue;
             const std::optional<int64_t> end = act.deact_tick();
             CHECK(end.has_value());
             if (!end.has_value()) continue;
@@ -206,9 +206,9 @@ TEST_CASE("SP end clamp: tied paths clamped from different ends keep their own s
         for (Want& w : want) {
             if (ticks != w.acts) continue;
             const Activation last = p->all_activations().back();
-            if (!last.sqout_tick) continue;
+            if (!last.squeezed_out_tick()) continue;
             INFO("window at " << w.acts.back());
-            CHECK(*last.sqout_tick == 14976);
+            CHECK(*last.squeezed_out_tick() == 14976);
             CHECK(last.deact_tick() == std::optional<int64_t>(w.own_end));
             CHECK(last.sqout_row() != nullptr);
             if (last.sqout_row() == nullptr) continue;
@@ -317,7 +317,7 @@ TEST_CASE("SP end clamp: a folded variant's Clamped step on its leader's SqIn ph
     auto step_at = [](const Path& p) -> std::optional<SpEndStep> {
         const std::vector<Activation> acts = p.all_activations();
         if (acts.empty()) return std::nullopt;
-        for (const SpEndStep& s : acts.back().sp_end_steps)
+        for (const SpEndStep& s : acts.back().sp_end_walk())
             if (s.tick == 12864) return s;
         return std::nullopt;
     };

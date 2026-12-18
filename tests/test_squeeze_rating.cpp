@@ -21,6 +21,7 @@
 #include "core/squeeze_rating.h"
 #include "core/rules.h"
 #include "corpus_util.h"
+#include "doors/activation_door.h"
 #include "parse/chart_files.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -113,7 +114,7 @@ Activation one_squeeze(SqueezeKind kind, double offset_ms, TransferScale sqin_sc
         row.timecode = Timecode::raw(5000);
         row.set_offset(offset_ms);
         act.backends.push_back(row);
-        act.sqout_tick = 5000;
+        ActivationTestDoor::set_sqout_tick(act, 5000);
     }
     test::set_transfer(act, sqin_scale, post);
     return act;
@@ -160,9 +161,9 @@ TEST_CASE("frontend_transfer_scales: measure-rate ratio, both directions") {
     const int64_t end2 = end1 + 2 * m716;       // 25200
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 5.0});
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 6.0});
-    act.sp_end_steps = {{0, plain_end, SpEndKind::Activation},
-                        {plain_end - 40, end1, SpEndKind::SqIn},
-                        {end1 - 20, end2, SpEndKind::SqIn}};
+    act.set_sp_end_steps({{0, plain_end, SpEndKind::Activation},
+                          {plain_end - 40, end1, SpEndKind::SqIn},
+                          {end1 - 20, end2, SpEndKind::SqIn}});
     auto sqin_scales = frontend_transfer_scales(act, st);
     REQUIRE(sqin_scales.has_value());
     REQUIRE(sqin_scales->sqins.size() == 2);
@@ -205,7 +206,7 @@ TEST_CASE("frontend_transfer_scales: each SqIn reads its own stored end") {
     Activation act;
     act.timecode = st.timecode(0);
     test::set_sp_meter(act, 2);
-    act.sp_end_steps = {{0, plain_end, K::Activation}, {plain_end - 80, sqin_end, K::SqIn}};
+    act.set_sp_end_steps({{0, plain_end, K::Activation}, {plain_end - 80, sqin_end, K::SqIn}});
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 5.0});
 
     auto scales = frontend_transfer_scales(act, st);
@@ -220,14 +221,17 @@ TEST_CASE("frontend_transfer_scales: each SqIn reads its own stored end") {
 
     // Nothing is stepped back from D: a phrase collected after the SqIn moves
     // D, and the SqIn's scale does not change.
-    act.sp_end_steps.push_back({13000, sqin_end + 3840, K::Collected});
+    const SpEndStepWalk walk = act.sp_end_walk();
+    std::vector<SpEndStep> steps(walk.begin(), walk.end());
+    steps.push_back({13000, sqin_end + 3840, K::Collected});
+    act.set_sp_end_steps(std::move(steps));
     auto later = frontend_transfer_scales(act, st);
     REQUIRE(later.has_value());
     REQUIRE(later->sqins.size() == 1);
     CHECK(later->sqins[0].late == doctest::Approx(bpm_front / bpm_front).epsilon(1e-12));
 
     // A SqIn with no SqIn step (an old record) is not guessed at.
-    act.sp_end_steps = {{0, sqin_end, K::Activation}};
+    act.set_sp_end_steps({{0, sqin_end, K::Activation}});
     CHECK_FALSE(frontend_transfer_scales(act, st).has_value());
 }
 
@@ -244,13 +248,13 @@ TEST_CASE("frontend_transfer_scales: a clamp moves the front anchor") {
 
     Activation act;
     act.timecode = st.timecode(act_tick);
-    act.sp_end_steps = {{act_tick, end_tick, K::Activation}};
+    act.set_sp_end_steps({{act_tick, end_tick, K::Activation}});
     auto unclamped = frontend_transfer_scales(act, st);
     REQUIRE(unclamped.has_value());
     // No clamp: measured from the activation.
     CHECK(unclamped->post.late == doctest::Approx(bpm_front / bpm_back).epsilon(1e-12));
 
-    act.sp_end_steps = {{act_tick, 5376, K::Activation}, {clamp_tick, end_tick, K::Clamped}};
+    act.set_sp_end_steps({{act_tick, 5376, K::Activation}, {clamp_tick, end_tick, K::Clamped}});
     auto clamped = frontend_transfer_scales(act, st);
     REQUIRE(clamped.has_value());
     // A clamp: measured from the clamped note, in the same tempo as the end.
@@ -274,7 +278,7 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
     // The measure-length ratio of one step, read straight from the tempo map.
     auto ratio_of_step = [](const Activation& act, size_t step, const SongTiming& t) {
         const int64_t anchor = act.end_anchor_tick(step);
-        const int64_t end = act.sp_end_steps[step].end_tick;
+        const int64_t end = act.sp_end_step(step).end_tick;
         return TransferScale{t.ms_per_measure_at(end - 1) / t.ms_per_measure_at(anchor - 1),
                              t.ms_per_measure_at(end) / t.ms_per_measure_at(anchor)};
     };
@@ -294,9 +298,9 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
             for (const Path* p : record.all_paths()) {
                 for (const Activation& act : p->all_activations()) {
                     ++acts;
-                    CHECK_FALSE(act.sp_end_steps.empty());
-                    if (act.sp_end_steps.empty()) continue;
-                    const size_t last = act.sp_end_steps.size() - 1;
+                    CHECK_FALSE(act.sp_end_step_count() == 0);
+                    if (act.sp_end_step_count() == 0) continue;
+                    const size_t last = act.sp_end_step_count() - 1;
                     CHECK(act.transfer_post.has_value());
                     if (!act.transfer_post.has_value()) continue;
                     const std::optional<TransferScale> post =
@@ -313,8 +317,8 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
                         const std::optional<size_t> step = act.squeeze_end_step(k);
                         CHECK(step.has_value());
                         if (!step.has_value()) continue;
-                        CHECK(*step < act.sp_end_steps.size());
-                        if (*step >= act.sp_end_steps.size()) continue;
+                        CHECK(*step < act.sp_end_step_count());
+                        if (*step >= act.sp_end_step_count()) continue;
                         CHECK(act.sqinouts[k].transfer.has_value());
                         if (!act.sqinouts[k].transfer.has_value()) continue;
                         const TransferScale want = ratio_of_step(act, *step, song.timing());
@@ -328,7 +332,7 @@ TEST_CASE("step_transfer_scale: equals every stored scale on the squeeze corpus 
 
                     // A step past the list's end is unset, never a number.
                     CHECK_FALSE(step_transfer_scale(act, last + 1, song.timing()).has_value());
-                    CHECK_FALSE(step_transfer_scale(act, act.sp_end_steps.size() + 7,
+                    CHECK_FALSE(step_transfer_scale(act, act.sp_end_step_count() + 7,
                                                     song.timing()).has_value());
                 }
             }
@@ -539,8 +543,8 @@ TEST_CASE("field fixture: Dumpweed SqOut end anchored on the deact node") {
     // section -> {early 98.0003/97.4999, late 1.0}.
     Activation act3 = act;
     act3.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 5.0});
-    act3.sp_end_steps = {{34560, 42240, SpEndKind::Activation},
-                         {42200, 46080, SpEndKind::SqIn}};
+    act3.set_sp_end_steps({{34560, 42240, SpEndKind::Activation},
+                           {42200, 46080, SpEndKind::SqIn}});
     auto scales3 = frontend_transfer_scales(act3, st);
     REQUIRE(scales3.has_value());
     CHECK(scales3->post.early == doctest::Approx(scales->post.early));
@@ -729,7 +733,7 @@ TEST_CASE("rate_activation: the squeeze-out is rated once, as its row, at post")
     squeezed_row.timecode = Timecode::raw(5000);
     squeezed_row.set_offset(-sqout_gap);
     act.backends.push_back(squeezed_row);
-    act.sqout_tick = 5000;
+    ActivationTestDoor::set_sqout_tick(act, 5000);
 
     ActivationRating r = rate_activation(act);
     REQUIRE(r.backends.size() == 1);

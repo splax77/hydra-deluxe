@@ -113,11 +113,11 @@ int check_rules_apart(const Song& song, const std::vector<const Path*>& paths,
             const std::vector<int64_t> sqins = sqin_phrase_ticks(act);
             for (const int64_t sq : sqins) {
                 CAPTURE(sq);
-                CHECK_FALSE(sqin_forces_sqout(chords, sq, *end, act.sqout_tick));
+                CHECK_FALSE(sqin_forces_sqout(chords, sq, *end, act.squeezed_out_tick()));
             }
             std::vector<ForcedSpRow> forced;
             CHECK_NOTHROW(forced = forced_sp_points(chords, table.rows, sqins, *end,
-                                                    act.sqout_tick, rule));
+                                                    act.squeezed_out_tick(), rule));
             if (!forced.empty()) ++forcing;
         }
         CHECK_NOTHROW(replay_stored_path(song, *path));
@@ -178,7 +178,8 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
                     const Chord& chord = song.sequence[(size_t)n.chord_place].chord;
                     if (chord.count() < 2 || c.paid_by.size() != 1 ||
                         core::counted_without_squeeze(c.paid_by[0].offset_ms, lw) ||
-                        core::sqout_position(c.tick, act.sqout_tick) == core::SqOutPosition::After)
+                        core::sqout_position(c.tick, act.squeezed_out_tick()) ==
+                            core::SqOutPosition::After)
                         continue;
                     ++kick_blue_forced;
                     std::vector<CategoryScores> per_note;
@@ -209,7 +210,8 @@ TEST_CASE("same-pad pay: a forced Backend row reads counted, and its Points cell
                 ++forced_rows;
                 const double off = row.offset();
                 CHECK(core::backend_row_value(off, row.sp_points, row.sqout_sp_points,
-                                              core::sqout_position(row.timecode.ticks(), act.sqout_tick),
+                                              core::sqout_position(row.timecode.ticks(),
+                                                                   act.squeezed_out_tick()),
                                               lw, row.forced_sp_points) > 0);
                 CHECK(backend_row_timing(off, false, lw, row.forced_sp_points) == 0.0);
                 CHECK(row.summarystr(false, std::nullopt, lw).find("(uncounted)") == std::string::npos);
@@ -279,7 +281,7 @@ TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is pa
                     continue;
                 ++in_leeway;
                 const core::SqOutPosition pos =
-                    core::sqout_position(row.timecode.ticks(), act.sqout_tick);
+                    core::sqout_position(row.timecode.ticks(), act.squeezed_out_tick());
                 CHECK(core::backend_row_value(off, row.sp_points, row.sqout_sp_points, pos, lw,
                                               row.forced_sp_points) ==
                       core::backend_row_value(off, row.sp_points, row.sqout_sp_points, pos, lw));
@@ -316,8 +318,8 @@ TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged
             const std::optional<int64_t> end = act.deact_tick();
             if (!end) continue;
             const std::vector<ForcedSpRow> forced = forced_sp_points(
-                chords, table.rows, sqin_phrase_ticks(act), *end, act.sqout_tick, rule);
-            for (const SpEndStep& step : act.sp_end_steps) {
+                chords, table.rows, sqin_phrase_ticks(act), *end, act.squeezed_out_tick(), rule);
+            for (const SpEndStep& step : act.sp_end_walk()) {
                 // A squeeze-in that was late where it was taken (its own
                 // moved end is before its chord) but that the final end
                 // reaches.

@@ -596,11 +596,11 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
                 CHECK(pa.tick == a.timecode.ticks());
                 CHECK(pa.ms == doctest::Approx(a.timecode.ms()));
                 CHECK(pa.skipped_fill_ticks == a.skipped_fill_ticks);
-                CHECK(pa.sp_end_changes.size() == a.sp_end_steps.size());
-                if (pa.sp_end_changes.size() == a.sp_end_steps.size()) {
-                    for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
-                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
-                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                CHECK(pa.sp_end_changes.size() == a.sp_end_step_count());
+                if (pa.sp_end_changes.size() == a.sp_end_step_count()) {
+                    for (size_t k = 0; k < a.sp_end_step_count(); ++k) {
+                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_step(k).tick);
+                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_step(k).end_tick);
                     }
                 }
                 // The engine stamps an end on every activation it produces,
@@ -825,7 +825,7 @@ TEST_CASE("overlay over another path's scene: equals build_preview_scene on the 
         Song song = make_sp_song({960, 5760}, /*last_tick=*/17280);
         Path collected;
         Activation act = sp_act_at(song, 3840, 2, 11520);
-        act.sp_end_steps = {{3840, 11520, SpEndKind::Activation}, {5760, 15360, SpEndKind::Collected}};
+        act.set_sp_end_steps({{3840, 11520, SpEndKind::Activation}, {5760, 15360, SpEndKind::Collected}});
         collected.activations = {act};
         Path plain = priced_path(song, {sp_act_at(song, 3840, 2, 11520)});
         for (int cap : {kCloneHeroSpCap, 2, 6}) {
@@ -1067,7 +1067,7 @@ TEST_CASE("preview scene: each activation's bar arrivals are the record's stored
                 INFO(chart << " | path " << p->pathstring() << " | activation " << i);
                 CHECK(scene.activations[i].bank_rise_ticks == acts[i].bank_rise_ticks);
                 ++lists_checked;
-                if (acts[i].sqout_tick) ++squeeze_outs;
+                if (acts[i].squeezed_out_tick()) ++squeeze_outs;
             }
             INFO(chart << " | path " << p->pathstring() << " | trailing bars");
             CHECK(scene.trailing_bank_ticks == p->trailing_bank_ticks);
