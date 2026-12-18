@@ -1088,6 +1088,9 @@ TEST_CASE("a library file v2.12.1 wrote opens, gains the album column, and keeps
         CHECK_FALSE(store.set_aside_path().has_value());
         CHECK(RecordStoreTestDoor::record_count(store) == static_cast<int64_t>(ids.size()));
         CHECK(store.chart_library_count() == library_rows_before);
+        // No row was ever scanned for an album, so none is in the rescan
+        // cache: the next scan reads every chart once.
+        CHECK(store.chart_library_cache().empty());
         const std::vector<RecordLookup> got = store.lookup(ids, batch_profile);
         REQUIRE(got.size() == ids.size());
         for (size_t i = 0; i < got.size(); ++i) {
