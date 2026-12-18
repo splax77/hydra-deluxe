@@ -28,7 +28,6 @@
 #include "wait_util.h"
 
 using hydra::app::Settings;
-using hydra::store::RecordStore;
 using hydra::store::RecordStoreTestDoor;
 using hydra::ui::AppState;
 
