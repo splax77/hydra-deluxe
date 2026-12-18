@@ -1609,7 +1609,7 @@ void test_row_click(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const std::string title = quoted_title(h, 0);
     const std::string md5 = h.app->library_row_at(0).entry.md5;
-    auto selected_md5 = [&] { return h.app->selected ? h.app->selected->md5 : std::string(); };
+    auto selected_md5 = [&] { return h.app->selected ? h.app->selected->md5.text() : std::string(); };
 
     // The chart stored under two chart modes; the report lists the second.
     const std::string mode_a = h.app->settings.chartmode_key();
