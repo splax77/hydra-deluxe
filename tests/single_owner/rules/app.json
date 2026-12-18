@@ -863,6 +863,11 @@
           "file": "src/store/chart_hash.h",
           "name": "normalize_chart_hash",
           "why": "normalize_chart_hash's declaration ahead of store::ChartHash, which names it the one maker that lowers a hash"
+        },
+        {
+          "file": "src/store/chart_hash.h",
+          "name": "ChartHash::app::normalize_chart_hash",
+          "why": "store::ChartHash's friend line, which lets normalize_chart_hash reach the private constructor"
         }
       ],
       "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope."
