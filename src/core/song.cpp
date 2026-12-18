@@ -56,18 +56,28 @@ void check_timing_maps(int64_t tick_resolution,
 // does one whose beat the grid cannot step (beat_under_a_tick in
 // core/timing.h). Anything else that
 // makes a measure last no time is refused by check_timing_maps.
-void apply_timesig(Song& song, int64_t tick, int numerator, int denominator) {
+void SongMeter::apply_timesig(int64_t resolution, int64_t tick, int numerator, int denominator) {
     if (numerator == 0) return;
     // A resolution of 0 or below is check_timing_maps' to refuse, with its
     // own sentence.
-    if (denominator <= 0 ||
-        (song.tick_resolution() > 0 && beat_under_a_tick(song.tick_resolution(), denominator)))
+    if (denominator <= 0 || (resolution > 0 && beat_under_a_tick(resolution, denominator)))
         throw ChartFileError(ErrorKind::ChartTimingRefused,
                              std::string(kTimeSignatureRefusalPrefix) + std::to_string(tick) +
                                  " has a bottom number that is out of range");
-    song.tpm_changes[tick] = song.tick_resolution() * static_cast<int64_t>(numerator) * 4 /
-                             static_cast<int64_t>(denominator);
-    song.timesig_changes[tick] = {numerator, denominator};
+    tpm_changes_[tick] =
+        resolution * static_cast<int64_t>(numerator) * 4 / static_cast<int64_t>(denominator);
+    timesig_changes_[tick] = {numerator, denominator};
+}
+
+void SongMeter::build_timing(std::optional<SongTiming>& timing, int64_t resolution,
+                             const std::map<int64_t, double>& bpm_changes,
+                             double speed_ratio) const {
+    check_timing_maps(resolution, tpm_changes_, bpm_changes);
+    timing.emplace(resolution, tpm_changes_, bpm_changes, timesig_changes_, speed_ratio);
+}
+
+void apply_timesig(Song& song, int64_t tick, int numerator, int denominator) {
+    song.meter_.apply_timesig(song.tick_resolution(), tick, numerator, denominator);
 }
 
 bool cymbal_counts(NoteColor pad, bool pro) {
