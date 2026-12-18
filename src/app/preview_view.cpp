@@ -198,8 +198,8 @@ SpMeterCurve build_sp_meter_curve(const PreviewScene& scene, const Path& path,
         // Nothing stamped (a hand-built activation): no window to draw. The
         // level and has_sp_end both come from the record's SP-end steps, so
         // the list being empty is the one check.
-        const std::vector<SpEndStep>& steps = rec.sp_end_steps;
-        if (steps.empty()) continue;
+        const size_t step_count = rec.sp_end_step_count();
+        if (step_count == 0) continue;
         // The record's level at `tick`; `just_before` reads a step's own tick
         // with the end in force before it.
         auto level = [&](int64_t tick, bool just_before) {
@@ -215,10 +215,10 @@ SpMeterCurve build_sp_meter_curve(const PreviewScene& scene, const Path& path,
             double ms;
         };
         std::vector<Cut> cuts;
-        for (size_t k = 1; k < steps.size(); ++k) {
-            const int64_t t = steps[k].tick;
+        for (size_t k = 1; k < step_count; ++k) {
+            const int64_t t = rec.sp_end_step(k).tick;
             cuts.push_back({t, timing.ms_index().at(t)});
-            const int64_t before = steps[k - 1].end_tick;
+            const int64_t before = rec.sp_end_step(k - 1).end_tick;
             if (before < t) cuts.push_back({before, timing.ms_index().at(before)});
         }
         // The tempo and meter changes strictly inside the window. Each index
@@ -253,10 +253,13 @@ SpMeterCurve build_sp_meter_curve(const PreviewScene& scene, const Path& path,
         // The last stretch runs to the window's end (Activation::window_end_tick).
         // That is the last step's end, empty there, unless an early
         // squeeze-out ended SP first: then the meter still holds a little on
-        // the squeezed chord, and the bank that follows drops it.
-        push_segment(curve, prev_ms, act.sp_end_ms, level(prev_tick, false),
-                     level(act.sp_end_tick, true));
-        cursor_ms = std::max(cursor_ms, act.sp_end_ms);
+        // the squeezed chord, and the bank that follows drops it. A window of
+        // no length (PreviewActivation::sp_window) has no last stretch.
+        if (const std::optional<std::pair<double, double>> w = act.sp_window()) {
+            push_segment(curve, prev_ms, w->second, level(prev_tick, false),
+                         level(act.sp_end_tick, true));
+            cursor_ms = std::max(cursor_ms, w->second);
+        }
     }
 
     // Bars banked after the last window, then the final value holds to the
@@ -362,7 +365,7 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
         }
 
         // SP phrase: the end note carries the start tick the parser kept.
-        if (ts.flag_sp && ts.sp_phrase_start.has_value())
+        if (ts.ends_sp_phrase() && ts.sp_phrase_start.has_value())
             scene.sp_phrases.push_back(
                 span_from_ticks(song, *ts.sp_phrase_start, ts.timecode.ticks()));
     }
@@ -490,7 +493,7 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
         pa.skipped_fill_ticks = a.skipped_fill_ticks;
         pa.bank_rise_ticks = p.bank_arrivals(i);
         // Each stored step's tick and end, as stored.
-        for (const SpEndStep& s : a.sp_end_steps) pa.sp_end_changes.push_back({s.tick, s.end_tick});
+        for (const SpEndStep& s : a.sp_end_walk()) pa.sp_end_changes.push_back({s.tick, s.end_tick});
         const std::optional<int64_t> window_end = a.window_end_tick();
         if (window_end) {
             pa.has_sp_end = true;

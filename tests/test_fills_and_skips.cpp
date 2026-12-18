@@ -25,6 +25,7 @@
 #include "core/scoring.h"
 #include "core/stars.h"
 #include "corpus_util.h"
+#include "doors/score_graph_door.h"
 #include "parse/song.h"
 #include "passed_fill_charts.h"
 #include "record_fixtures.h"
@@ -63,20 +64,20 @@ TEST_CASE("search: a later-ready path never knocks out one an upcoming fill stil
     REQUIRE(fills.size() >= 2);
     const int64_t first_fill = fills.front()->timecode.ticks();
     const int64_t last_fill = fills.back()->timecode.ticks();
-    ScoreGraph graph(song, 2);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 2);
     std::vector<Path> best;
     REQUIRE_NOTHROW(best = run_search(graph, EngineOptions{}));
     REQUIRE_FALSE(best.empty());
 
     EngineOptions target;
-    target.target_act_ticks = std::vector<int64_t>{last_fill};
+    pin_windows(target, activation_pins({last_fill}));
     std::vector<Path> late;
     REQUIRE_NOTHROW(late = run_search(graph, target));
     REQUIRE_FALSE(late.empty());
 
     // A, which activated at the first fill, cannot spawn the last one.
     EngineOptions a_then_late;
-    a_then_late.target_act_ticks = std::vector<int64_t>{first_fill, last_fill};
+    pin_windows(a_then_late, activation_pins({first_fill, last_fill}));
     CHECK_THROWS(run_search(graph, a_then_late));
 
     CAPTURE(best.front().pathstring());
@@ -91,14 +92,14 @@ TEST_CASE("search: a later-ready path never knocks out one an upcoming fill stil
 // the early-fill window, not before SP came ready) and none it refuses.
 TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
     Song song = test::make_ch10_fill_song();
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
     const std::vector<const SongTimestamp*> fills = fill_chords(song);
     REQUIRE(!fills.empty());
     const int64_t act_tick = fills.back()->timecode.ticks();
 
     double ready_ms = -1.0;
     for (const SongTimestamp& ts : song.sequence)
-        if (ts.flag_sp && ts.timecode.ticks() < act_tick) ready_ms = ts.timecode.ms();
+        if (ts.ends_sp_phrase() && ts.timecode.ticks() < act_tick) ready_ms = ts.timecode.ms();
     REQUIRE(ready_ms >= 0.0);
 
     std::vector<int64_t> shown, refused;
@@ -117,7 +118,7 @@ TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
     REQUIRE(refused.back() > shown.front());
 
     EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{act_tick};
+    pin_windows(opts, activation_pins({act_tick}));
     const std::vector<Path> paths = run_search(graph, opts);
     REQUIRE(!paths.empty());
     REQUIRE(paths.front().activations.size() == 1);
@@ -147,9 +148,10 @@ using test::kEfFillC;
 TEST_CASE("Skipped fills: under the 1.1 rule a fill exactly at the reach edge is stored") {
     auto passed_over = [](int64_t ready, double window_ms) {
         const Song song = early_fill_song(ready, /*second_fill=*/true);
-        ScoreGraph graph(song, 4, FillDeadlineRule::Ch11, core::default_rules(), window_ms);
+        const ScoreGraph graph =
+            ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch11, core::default_rules(), window_ms);
         EngineOptions opts;
-        opts.target_act_ticks = std::vector<int64_t>{kEfFillC};
+        pin_windows(opts, activation_pins({kEfFillC}));
         const std::vector<Path> paths = run_search(graph, opts);
         CHECK(!paths.empty());
         if (paths.empty()) return std::vector<int64_t>{};
@@ -369,7 +371,7 @@ static double corpus_fill_deadline_ms(const Song& song, int64_t tick, const app:
     const SongTimestamp* chord = fill_chord_at(song, tick);
     REQUIRE(chord != nullptr);
     return activation_fill_deadline_ms(song.timing(), tick, *chord->activation_length,
-                                       fill_rule_for(cfg.legacy_fills));
+                                       cfg.fill_rule);
 }
 
 // Every activation of every corpus path, the all-0 paths and every tied
@@ -450,7 +452,7 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
 TEST_CASE("Skipped fills: each passed-over fill keeps its own e_offset, not the first one's") {
     constexpr int64_t kReadyTick = 18048;
     const Song song = test::make_ch10_fill_song(kReadyTick);
-    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+    const ScoreGraph graph = ScoreGraphTestDoor::build(song, 4, FillDeadlineRule::Ch10);
 
     const std::vector<const SongTimestamp*> fills = fill_chords(song);
     REQUIRE(fills.size() == 3);
@@ -493,7 +495,7 @@ namespace {
 bool fill_spawns(const Song& song, const SongTimestamp& chord, int64_t ready,
                  const app::AnalysisSettings& cfg) {
     const double deadline = activation_fill_deadline_ms(song.timing(), chord.timecode.ticks(),
-                                                        *chord.activation_length, fill_rule_for(cfg.legacy_fills));
+                                                        *chord.activation_length, cfg.fill_rule);
     return !fill_refuses(fill_e_offset(deadline, song.timecode(ready).ms()), cfg.early_fill_window_ms);
 }
 
@@ -634,12 +636,11 @@ namespace {
 namespace pf = hydra::test::passed_fill;
 
 // The best path search_target finds on `song` that activates at exactly
-// `ticks`, under the 1.0 fills rule when `legacy_fills` and the 1.1 rule
-// otherwise. The search finishing at all means emit_path's check that the
-// running score equals the six lines held.
-Path pinned_path(const Song& song, std::vector<int64_t> ticks, bool legacy_fills) {
+// `ticks`, under the fill rule `rule`. The search finishing at all means
+// emit_path's check that the running score equals the six lines held.
+Path pinned_path(const Song& song, std::vector<int64_t> ticks, FillDeadlineRule rule) {
     SearchSettings settings;
-    settings.legacy_fills = legacy_fills;
+    settings.fill_rule = rule;
     const TargetResult t = search_target(song, settings, activation_pins(std::move(ticks)));
     REQUIRE(!t.paths.empty());
     return t.paths.front();
@@ -688,8 +689,8 @@ TEST_CASE("passed-over fill: under 1.1, passing over an accented fill note score
     const Song x = pf::chart_x();
     const Song y = pf::chart_y();
     REQUIRE(fill_a_note_bonus(x) > 0);
-    const Path on_x = pinned_path(x, {pf::kFillB}, false);
-    const Path on_y = pinned_path(y, {pf::kFillB}, false);
+    const Path on_x = pinned_path(x, {pf::kFillB}, FillDeadlineRule::Ch11);
+    const Path on_y = pinned_path(y, {pf::kFillB}, FillDeadlineRule::Ch11);
     REQUIRE(passed_fill_a(on_x));
     REQUIRE(passed_fill_a(on_y));
     CHECK(on_x.notes_points == on_y.notes_points);
@@ -698,23 +699,23 @@ TEST_CASE("passed-over fill: under 1.1, passing over an accented fill note score
     CHECK(on_x.score_solo == on_y.score_solo);
     CHECK(on_x.score_accents == on_y.score_accents);
     CHECK(on_x.score_ghosts == on_y.score_ghosts);
-    CHECK(on_y.totalscore() == pinned_path(y, {pf::kFillB}, true).totalscore());
+    CHECK(on_y.totalscore() == pinned_path(y, {pf::kFillB}, FillDeadlineRule::Ch10).totalscore());
 }
 
 // Pr2a: under 1.0 the same note keeps its doubling.
 TEST_CASE("passed-over fill: under 1.0, passing over an accented fill note still pays its accent") {
     const Song x = pf::chart_x();
     const Song y = pf::chart_y();
-    const Path on_x = pinned_path(x, {pf::kFillB}, true);
-    const Path on_y = pinned_path(y, {pf::kFillB}, true);
+    const Path on_x = pinned_path(x, {pf::kFillB}, FillDeadlineRule::Ch10);
+    const Path on_y = pinned_path(y, {pf::kFillB}, FillDeadlineRule::Ch10);
     REQUIRE(passed_fill_a(on_x));
     CHECK(on_x.totalscore() - on_y.totalscore() == fill_a_note_bonus(x));
 }
 
 // Pr5a: a path that activates on A did not pass it over, so its accent pays.
 TEST_CASE("passed-over fill: under 1.1, a path that activates on the fill keeps the accent") {
-    const Path on_x = pinned_path(pf::chart_x(), {pf::kFillA}, false);
-    const Path on_y = pinned_path(pf::chart_y(), {pf::kFillA}, false);
+    const Path on_x = pinned_path(pf::chart_x(), {pf::kFillA}, FillDeadlineRule::Ch11);
+    const Path on_y = pinned_path(pf::chart_y(), {pf::kFillA}, FillDeadlineRule::Ch11);
     REQUIRE_FALSE(passed_fill_a(on_x));
     CHECK(on_x.score_accents - on_y.score_accents == kNoteBasePoints);
 }
@@ -724,8 +725,8 @@ TEST_CASE("passed-over fill: under 1.1, a path that activates on the fill keeps 
 TEST_CASE("passed-over fill: under 1.1, a fill never offered keeps the accent") {
     const Song x = pf::chart_x();
     const Song y = pf::chart_y();
-    const Path on_x = pinned_path(x, {pf::kFill0, pf::kFillB}, false);
-    const Path on_y = pinned_path(y, {pf::kFill0, pf::kFillB}, false);
+    const Path on_x = pinned_path(x, {pf::kFill0, pf::kFillB}, FillDeadlineRule::Ch11);
+    const Path on_y = pinned_path(y, {pf::kFill0, pf::kFillB}, FillDeadlineRule::Ch11);
     REQUIRE_FALSE(passed_fill_a(on_x));
     CHECK(on_x.totalscore() - on_y.totalscore() == fill_a_note_bonus(x));
 }
@@ -734,10 +735,10 @@ TEST_CASE("passed-over fill: under 1.1, a fill never offered keeps the accent") 
 // so the star cutoffs that multiply it are too.
 TEST_CASE("passed-over fill: passing over an accented fill note leaves the base score and star cutoffs alone") {
     const Song x = pf::chart_x();
-    for (const bool legacy_fills : {false, true}) {
-        CAPTURE(legacy_fills);
-        const Path passes = pinned_path(x, {pf::kFillB}, legacy_fills);
-        const Path takes = pinned_path(x, {pf::kFillA}, legacy_fills);
+    for (const FillDeadlineRule rule : {FillDeadlineRule::Ch11, FillDeadlineRule::Ch10}) {
+        CAPTURE(fill_rule_name(rule, FillRuleNameStyle::Long));
+        const Path passes = pinned_path(x, {pf::kFillB}, rule);
+        const Path takes = pinned_path(x, {pf::kFillA}, rule);
         CHECK(passed_fill_a(passes));
         CHECK_FALSE(passed_fill_a(takes));
         CHECK(passes.chart_base_score() == takes.chart_base_score());
@@ -749,8 +750,8 @@ TEST_CASE("passed-over fill: passing over an accented fill note leaves the base 
 // Accent Notes.
 TEST_CASE("passed-over fill: under 1.1, passing over a ghosted fill note takes the ghost's share") {
     const Song w = pf::chart_w();
-    const Path passes = pinned_path(w, {pf::kFillB}, false);
-    const Path takes = pinned_path(w, {pf::kFillA}, false);
+    const Path passes = pinned_path(w, {pf::kFillB}, FillDeadlineRule::Ch11);
+    const Path takes = pinned_path(w, {pf::kFillA}, FillDeadlineRule::Ch11);
     REQUIRE(passed_fill_a(passes));
     CHECK(takes.score_ghosts - passes.score_ghosts == kNoteBasePoints);
     CHECK(takes.score_accents == passes.score_accents);

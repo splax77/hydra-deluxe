@@ -31,6 +31,7 @@
 #include <sqlite3.h>
 
 #include "display_fixtures.h"  // kOldBuildStamp
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "store/record_store.h"
 #include "store_fixtures.h"  // fixture, at_cap, at4
 #include "temp_util.h"
@@ -277,15 +278,21 @@ constexpr int kManyRecords = 20;
 // first.
 void fill_profiles(RecordStore& store, int many = kManyRecords) {
     for (int i = 0; i < many; ++i)
-        store.save(prepare_record("many" + std::to_string(i), at4("guitar"), fixture().record));
-    store.save(prepare_record("single", at4("drums"), fixture().record));
-    store.save(prepare_record("single", Profile{"guitar", CapQuery::at(6), Lens{}}, at_cap(6)));
+        store.save(prepare_record(ChartHash::from_digest_hex("many" + std::to_string(i)),
+                                  at4("guitar"), fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"), at4("drums"),
+                              fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"),
+                              ProfileTestDoor::make("guitar", CapQuery::at(6), Lens{}),
+                              at_cap(6)));
 }
 
 // One new chart and one replaced chart, the two shapes a batch's save takes.
 void save_two_charts(RecordStore& store) {
-    store.save(prepare_record("new_chart", at4("guitar"), fixture().record));
-    store.save(prepare_record("single", at4("drums"), fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("new_chart"), at4("guitar"),
+                              fixture().record));
+    store.save(prepare_record(ChartHash::from_digest_hex("single"), at4("drums"),
+                              fixture().record));
 }
 
 // The work every statement did while save_two_charts ran on `store`, alone or
@@ -293,9 +300,9 @@ void save_two_charts(RecordStore& store) {
 std::map<std::string, StatementWork> work_of_save(StatementRecorder& recorder, RecordStore& store,
                                                   bool grouped) {
     recorder.clear();
-    if (grouped) store.begin_save_group();
+    if (grouped) RecordStoreTestDoor::begin_save_group(store);
     save_two_charts(store);
-    if (grouped) store.commit_save_group();
+    if (grouped) RecordStoreTestDoor::commit_save_group(store);
     return recorder.work();
 }
 
@@ -304,7 +311,7 @@ std::map<std::string, StatementWork> work_of_save(StatementRecorder& recorder, R
 TEST_CASE("store query plans: a chart's save reads records and record_paths only by key") {
     FileStore file;
     StatementRecorder recorder;
-    RecordStore store(file.path);
+    RecordStore store = RecordStoreTestDoor::open(file.path);
     fill_profiles(store);
 
     SUBCASE("saved alone, in a transaction of its own") {
@@ -313,9 +320,9 @@ TEST_CASE("store query plans: a chart's save reads records and record_paths only
     }
     SUBCASE("saved inside a save group, as run_batch saves") {
         recorder.clear();
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         save_two_charts(store);
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
     }
 
     const std::vector<std::string> statements = recorder.statements();
@@ -330,8 +337,8 @@ TEST_CASE("store query plans: a chart's save does the same work however many rec
     FileStore smaller_file("store_work_smaller");
     FileStore larger_file("store_work_larger");
     StatementRecorder recorder;
-    RecordStore smaller(smaller_file.path);
-    RecordStore larger(larger_file.path);
+    RecordStore smaller = RecordStoreTestDoor::open(smaller_file.path);
+    RecordStore larger = RecordStoreTestDoor::open(larger_file.path);
     fill_profiles(smaller, kManyRecords);
     fill_profiles(larger, 10 * kManyRecords);
 
@@ -380,7 +387,7 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
     SUBCASE("in a store with no file") { path = ":memory:"; }
 
     StatementRecorder recorder;
-    RecordStore store(path);
+    RecordStore store = RecordStoreTestDoor::open(path);
     // Every profile save_two_charts files under is here already, so the batch
     // has no new profile to ask about while it saves.
     fill_profiles(store);
@@ -390,9 +397,9 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
     const auto purges_in_a_batch = [&] {
         const RecordStore::BatchWrites batch(store);
         recorder.clear();
-        store.begin_save_group();
+        RecordStoreTestDoor::begin_save_group(store);
         save_two_charts(store);
-        store.commit_save_group();
+        RecordStoreTestDoor::commit_save_group(store);
         const std::vector<std::string> statements = recorder.statements();
         // The saves were recorded, so an empty answer means no purge ran.
         REQUIRE_FALSE(statements.empty());
@@ -406,8 +413,9 @@ TEST_CASE("store query plans: a batch's save runs the unreadable purge only when
         FAIL_CHECK("this statement looks for records the store has none of: " << sql);
 
     // A chart the batch does not save holds another build's record.
-    store.save_under_build_for_test(prepare_record("old", at4("guitar"), fixture().record),
-                                    hydra::test::kOldBuildStamp);
+    store.save_under_build_for_test(
+        prepare_record(ChartHash::from_digest_hex("old"), at4("guitar"), fixture().record),
+        hydra::test::kOldBuildStamp);
     const std::vector<std::string> purges = purges_in_a_batch();
     for (const std::string& table : kLargeTables) {
         INFO("the purge of " << table);

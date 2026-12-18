@@ -82,10 +82,15 @@ struct DifficultyChartCodes {
 // std::logic_error naming the difficulty instead of reading Expert's notes.
 const DifficultyChartCodes& difficulty_chart_codes(Difficulty difficulty);
 
-// True for a .mid drum-track pitch the parser reads as a marker shared by
-// every difficulty rather than as a note. The one list is the marker table in
-// song.cpp (kMarkerPitches); the parser reads it, and this exports it.
-bool is_midi_marker_pitch(int pitch);
+// The .mid drum-track pitches the parser reads as markers shared by every
+// difficulty rather than as notes. The one list is the marker table in
+// song.cpp (kMarkerPitches), and only the parser reads it. Its one friend is
+// the test door in tests/doors/midi_marker_pitches_door.h.
+class MidiMarkerPitches {
+    // True when the marker table holds `pitch`.
+    static bool holds(int pitch);
+    friend struct MidiMarkerPitchesTestDoor;
+};
 
 // The difficulty whose name matches `name` in any case ("hard", "HARD" and
 // "Hard" all give Hard). nullopt for anything else. The settings INI and

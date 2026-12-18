@@ -18,10 +18,10 @@
         "inline const ImVec4& kDisabledInputTextColor = kDimTextColor;",
         "inline const ImVec4 kNewSongColor{145 / 255.0f, 145 / 255.0f, 145 / 255.0f, 1.0f};"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/theme.h",
-          "line_text": "inline const ImVec4 kDimTextColor{160 / 255.0f, 160 / 255.0f, 160 / 255.0f, 1.0f};",
+          "name": "kDimTextColor",
           "why": "kDimTextColor, the owner"
         }
       ],
@@ -48,10 +48,10 @@
         "inline const ImVec4 kButtonActiveColor{0 / 255.0f, 88 / 255.0f, 88 / 255.0f, 1.0f};",
         "IM_COL32(200, 100, 100, 255)"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/theme.h",
-          "line_text": "inline const ImVec4 kButtonHoveredColor{0 / 255.0f, 104 / 255.0f, 104 / 255.0f, 1.0f};",
+          "name": "kButtonHoveredColor",
           "why": "kButtonHoveredColor, the owner"
         }
       ],
@@ -75,10 +75,10 @@
         "ImGui::GetColorU32(kStarPowerColor));",
         "inline const ImVec4 kBestPathColor{250 / 255.0f, 210 / 255.0f, 0 / 255.0f, 1.0f};"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/theme.h",
-          "line_text": "inline const ImVec4 kStarPowerColor{255 / 255.0f, 204 / 255.0f, 51 / 255.0f, 1.0f};",
+          "name": "kStarPowerColor",
           "why": "kStarPowerColor, the owner"
         }
       ]
@@ -124,14 +124,14 @@
         "// Has the chart changed since it was analyzed (finding 126)? First the",
         "const bool changed = app::chart_changed_since(entry_.notespath, entry_.sig);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_tab.cpp",
-          "line_text": "\"This chart changed since it was analyzed. Click the song again to see its path.\");",
+          "name": "render_preview_panel",
           "why": "the owner (D94)"
         }
       ],
-      "note": "The Preview's line for a chart file that changed after it was analyzed. It is typed once, in preview_tab.cpp; the User Guide quotes it. The owner line pins D94's words."
+      "note": "The Preview's line for a chart file that changed after it was analyzed. It is typed once, in preview_tab.cpp; the User Guide quotes it. The owner name is the place that holds D94's words."
     },
     {
       "question": "Is the typed search narrowing the library?",
@@ -153,56 +153,14 @@
         "const bool searching = app.library.searching();",
         "if (!searching()) return sorted_;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/library_model.h",
-          "line_text": "bool searching() const { return !query_.empty(); }",
+          "name": "LibraryModel::searching",
           "why": "searching, the owner"
         }
       ],
       "note": "\"Is the typed search narrowing the library?\" asked of the query, from outside the model or inside it. LibraryModel::searching answers it, from the model's own query_."
-    },
-    {
-      "question": "How does a song-panel row keep its place while the panel holds?",
-      "owner": "detail::draw_held_row in src/ui/details_panel.cpp",
-      "owner_file": "src/ui/details_panel.cpp",
-      "owner_symbol": "detail::draw_held_row",
-      "date": "2026-10-09",
-      "decision": "the user's approval in chat 2026-10-09 (the headline and the Showing row hold their space during a re-analysis); derive-once review of headline-holds-space (55928d3c), finding 1",
-      "added_by": "headline-holds-space",
-      "pattern": "(\\.|->)keep\\(|\\.height\\s*=\\s*ImGui::GetItemRectSize\\(\\)|ImGui::Dummy\\(ImVec2\\(0(\\.0f?)?,\\s*\\*",
-      "must_match": [
-        "if (const std::optional<float> held = row.keep(app.view_holds_space()))",
-        "if (auto h = app.details_ui.headline.keep(hold)) ImGui::Dummy(ImVec2(0, *h));",
-        "ImGui::Dummy(ImVec2(0.0f, *held));",
-        "if (drew) row.height = ImGui::GetItemRectSize().y;",
-        "row.height = ImGui::GetItemRectSize().y;"
-      ],
-      "must_not_match": [
-        "const float h = ImGui::GetItemRectSize().y;",
-        "ImGui::Dummy(ImVec2(w, h));",
-        "draw_held_row(app, row);",
-        "if (keep(v)) {",
-        "w.view->set_keep(view_rules::dm_keep(w.choices[0].status));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/details_panel.cpp",
-          "line_text": "if (const std::optional<float> held = row.keep(app.view_holds_space()))",
-          "why": "draw_held_row, the owner"
-        },
-        {
-          "file": "src/ui/details_panel.cpp",
-          "line_text": "ImGui::Dummy(ImVec2(0.0f, *held));",
-          "why": "draw_held_row, the owner"
-        },
-        {
-          "file": "src/ui/details_panel.cpp",
-          "line_text": "if (drew) row.height = ImGui::GetItemRectSize().y;",
-          "why": "draw_held_row, the owner"
-        }
-      ],
-      "note": "A song-panel row's hold-and-measure step, any of its three parts: asking a HeldRow for its kept height, filling that height with an empty Dummy, or storing the drawn group's height. draw_held_row does all three for every held row."
     },
     {
       "question": "Which word names a record's status?",
@@ -221,25 +179,10 @@
         "return status_label(status);",
         "{StatusChip::All, \"chipall\"},"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/library_model.cpp",
-          "line_text": "case store::RecordStatus::Ready: return \"Analyzed\";",
-          "why": "status_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case store::RecordStatus::Stale: return \"Stale\";",
-          "why": "status_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case store::RecordStatus::CantAnalyze: return \"Can't analyze\";",
-          "why": "status_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "return \"Not analyzed\";",
+          "name": "status_label",
           "why": "status_label, the owner"
         }
       ],
@@ -263,30 +206,10 @@
         "const std::string label = chip_label(chip, n);",
         "if (chip == StatusChip::Stale) hint(app::stale_chip_text().c_str());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/library_model.cpp",
-          "line_text": "const char* id = \"chipall\";",
-          "why": "chip_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case StatusChip::NotAnalyzed: id = \"chipnew\"; break;",
-          "why": "chip_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case StatusChip::Stale: id = \"chipstale\"; break;",
-          "why": "chip_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case StatusChip::Analyzed: id = \"chipdone\"; break;",
-          "why": "chip_label, the owner"
-        },
-        {
-          "file": "src/ui/library_model.cpp",
-          "line_text": "case StatusChip::CantAnalyze: id = \"chipcant\"; break;",
+          "name": "chip_label",
           "why": "chip_label, the owner"
         }
       ],
@@ -332,10 +255,10 @@
         "return hydra::app::build_time_box(scene_, transport_.now_ms(), playback_end_ms());",
         "scrub_marks_cache_.length_ms = length;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_controller.cpp",
-          "line_text": "double PreviewController::playback_end_ms() const { return transport_.length_ms(); }",
+          "name": "PreviewController::playback_end_ms",
           "why": "PreviewController::playback_end_ms, the owner"
         }
       ],
@@ -359,10 +282,10 @@
         "ImGui::SliderInt(\"##volume\", &volume, 0, 100, \"%d%%\")",
         "progress_bar_percent(lp.fraction);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/widgets.h",
-          "line_text": "std::snprintf(overlay, sizeof(overlay), \"%.0f%%\", fraction * 100.0f);",
+          "name": "progress_bar_percent",
           "why": "progress_bar_percent, the owner"
         }
       ],
@@ -385,10 +308,10 @@
         "strip_progress_bar(app::progress_fraction(s.completed, s.total));",
         "ImGui::ProgressBar(app::progress_fraction(done, total), ImVec2(-1.0f, 0.0f), \"\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/widgets.h",
-          "line_text": "ImGui::ProgressBar(fraction, ImVec2(-1.0f, px(6.0f)), \"\");",
+          "name": "strip_progress_bar",
           "why": "strip_progress_bar, the owner"
         }
       ],
@@ -412,10 +335,10 @@
         "g_mono_font = add_font_file(join_folder(fonts_dir, \"CourierPrime-Regular.ttf\"), kFontSize);",
         "const float w = 118.0f;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/imgui_setup.cpp",
-          "line_text": "constexpr float kFontSize = 18.0f;",
+          "name": "kFontSize",
           "why": "kFontSize, the owner"
         }
       ],
@@ -482,10 +405,10 @@
       "must_not_match": [
         "if (!share_is_valid(share) || share == g_layout.library_share) return;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "bool share_is_valid(float share) { return share > 0.0f && share < 1.0f; }",
+          "name": "share_is_valid",
           "why": "share_is_valid, the owner"
         }
       ],
@@ -510,10 +433,10 @@
       "must_not_match": [
         "context->ClearRenderTargetView(rtv.Get(), hydra::ui::kClearColor);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/imgui_setup.h",
-          "line_text": "inline constexpr float kClearColor[4] = {0.10f, 0.11f, 0.13f, 1.00f};",
+          "name": "kClearColor",
           "why": "kClearColor, the owner"
         }
       ],
@@ -538,10 +461,10 @@
       "must_not_match": [
         "hydra::ui::remember_window_placement(hydra::ui::observed_placement("
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "p.maximized = ::IsZoomed(hwnd) != FALSE;",
+          "name": "observed_placement",
           "why": "observed_placement, the owner"
         }
       ],
@@ -566,16 +489,11 @@
       "must_not_match": [
         "const Overlap o = overlap_of(band, area);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "return {std::min(a.right, b.right) - std::max(a.left, b.left),",
-          "why": "overlap_of, the owner (across)"
-        },
-        {
-          "file": "src/ui/app_shell.cpp",
-          "line_text": "std::min(a.bottom, b.bottom) - std::max(a.top, b.top)};",
-          "why": "overlap_of, the owner (down)"
+          "name": "overlap_of",
+          "why": "overlap_of, the owner (across); overlap_of, the owner (down)"
         }
       ],
       "scope": [
@@ -598,10 +516,10 @@
       "must_not_match": [
         "mark_ini_dirty();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "if (ImGui::GetCurrentContext()) ImGui::MarkIniSettingsDirty();",
+          "name": "mark_ini_dirty",
           "why": "mark_ini_dirty, the owner"
         }
       ],
@@ -631,116 +549,6 @@
       "note": "Reading the yes/no back out of the summary's wording: a new wording would leave the reset button never greyed. The owner asks the list of changed settings directly."
     },
     {
-      "question": "Is a batch or an analysis running?",
-      "owner": "batch_running in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "batch_running",
-      "date": "2026-10-04",
-      "decision": "audit finding 254; phase 6 task J2-4 (D53); storage-T2 review finding 3 (the click's job)",
-      "added_by": "J2-4",
-      "pattern": "\\b(batch_job\\s*&&\\s*!\\s*((a|app)\\.)?batch_job->snapshot\\(\\)\\.finished|view_job\\s*&&\\s*!\\s*((a|app)\\.)?view_job->finished\\(\\))",
-      "anchor": "finished",
-      "must_match": [
-        "if (batch_job && !batch_job->snapshot().finished) return;",
-        "if (view_job && !view_job->finished()) view_job->cancel();",
-        "const bool batch_busy = app.batch_job && !app.batch_job->snapshot().finished;",
-        "if (a.view_job && !a.view_job->finished()) return true;"
-      ],
-      "must_not_match": [
-        "if (scan_job && !scan_job->snapshot().finished) return;",
-        "a.batch_job ? (a.batch_job->snapshot().finished ? \"finished\" : \"running\") : \"-\",",
-        "if (batch_job && !batch_finish_seen_ && batch_job->snapshot().finished) {",
-        "if (view_thread_alive()) view_job->cancel();"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "bool AppState::batch_running() const { return batch_job && !batch_job->snapshot().finished; }",
-          "why": "batch_running, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "bool AppState::view_thread_alive() const { return view_job && !view_job->finished(); }",
-          "why": "view_thread_alive, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "---- app state, jobs and the toolbar ---- A batch or analyze job tested for \"held and not finished\". The scan job's guard is a different job with no owner yet; the GUI harness's dump prints each job's state, a different question."
-    },
-    {
-      "question": "How many charts does the library hold?",
-      "owner": "LibraryModel::rows() in src/ui/library_model.h",
-      "owner_file": "src/ui/library_model.h",
-      "owner_symbol": "rows",
-      "date": "2026-10-04",
-      "decision": "audit finding 131; phase 6 task J2-4 (D53)",
-      "added_by": "J2-4",
-      "pattern": "\\blibrary_total\\b",
-      "anchor": "library_total",
-      "must_match": [
-        "const int64_t analyzable = searching ? static_cast<int64_t>(app.library_match_count()) : app.library_total;"
-      ],
-      "must_not_match": [
-        "const int64_t analyzable = searching ? static_cast<int64_t>(app.library_match_count()) : library_size;"
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "A cached copy of the library's chart count. The model's own rows are the count, so no line may name a copy."
-    },
-    {
-      "question": "How long does the UI trust a cached file-exists answer?",
-      "owner": "AppState::cached_file_check in src/ui/app_state.h",
-      "owner_file": "src/ui/app_state.h",
-      "owner_symbol": "cached_file_check",
-      "date": "2026-10-04",
-      "decision": "audit finding 207; D54 (one interval, one caching helper)",
-      "added_by": "J2-4",
-      "pattern": "\\bkReportCheckSeconds\\b|_checked_at\\s*(<|>=)",
-      "anchor": "heck",
-      "owner_files": [
-        "src/ui/app_state.h"
-      ],
-      "must_match": [
-        "now - details_ui.file_checked_at >= kFileCheckSeconds) {",
-        "now - library_ui.report_checked_at >= kReportCheckSeconds) {",
-        "if (library_ui.report_checked_at < 0.0 ||"
-      ],
-      "must_not_match": [
-        "details_ui.file_checked_at = -1.0;",
-        "library_ui.report_checked_at = -1.0;  // a new report: look at once"
-      ],
-      "note": "A \"checked at\" time tested against an interval, or a separate interval for the report check. kFileCheckSeconds is the one interval."
-    },
-    {
-      "question": "What does a failed job record?",
-      "owner": "ResultJobBase::fail in src/app/job_base.h",
-      "owner_file": "src/app/job_base.h",
-      "owner_symbol": "fail",
-      "date": "2026-10-04",
-      "decision": "audit finding 212; phase 6 task J2-4 (D53)",
-      "added_by": "J2-4",
-      "pattern": "finished_\\.store\\(true\\)",
-      "anchor": "finished_.store(true)",
-      "owner_files": [
-        "src/app/job_base.h"
-      ],
-      "must_match": [
-        "finished_.store(true);"
-      ],
-      "must_not_match": [
-        "bool finished() const { return finished_.load(); }"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "Publishing a job's finished flag by hand. Every job ends through run_guarded or fail in job_base.h."
-    },
-    {
       "question": "What does the batch button say while the search or a chip narrows the table?",
       "owner": "analyze_shown_label in src/ui/library_toolbar.cpp",
       "owner_file": "src/ui/library_toolbar.cpp",
@@ -766,7 +574,7 @@
         "src",
         "tests"
       ],
-      "note": "The batch button's narrowed label typed as text."
+      "note": "---- app state, jobs and the toolbar ---- The batch button's narrowed label typed as text."
     },
     {
       "question": "How does a library entry become a scan row?",
@@ -797,29 +605,6 @@
       "note": "A scan row built from a library entry's fields by position. A scan row is the library entry itself (the ScanItem alias), so the entry is used as it is. The forward direction (a scan row into the library) is the app.json row with the same owner."
     },
     {
-      "question": "What locks the analysis settings?",
-      "owner": "settings_lock in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "settings_lock",
-      "date": "2026-10-05",
-      "decision": "p6-uicrash (the crash this fix addresses)",
-      "added_by": "p6-uicrash",
-      "pattern": "\\b(app|a)\\.(batch_running|analyze_running)\\(\\)",
-      "anchor": "_running",
-      "calls_owner": "\\bsettings_lock\\b",
-      "must_match": [
-        "const bool batch_busy = app.batch_running();"
-      ],
-      "must_not_match": [
-        "const AppState::SettingsLock lock = app.settings_lock();",
-        "const bool locked = lock != AppState::SettingsLock::None;"
-      ],
-      "scope": [
-        "src/ui/settings_bar.cpp"
-      ],
-      "note": "The settings button's lock decision: read once per frame and handed to both the button and its panel, so a batch ending mid-frame cannot leave the button saying \"(locked)\" over enabled controls."
-    },
-    {
       "question": "What does the status line say when a running batch turns a request away?",
       "owner": "AppState::kBatchRunningStatus in src/ui/app_state.h",
       "owner_file": "src/ui/app_state.h",
@@ -838,10 +623,10 @@
         "ImGui::SetTooltip(\"Busy: a batch is running.\");",
         "set_status(kBatchRunningStatus);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_state.h",
-          "line_text": "static constexpr const char* kBatchRunningStatus = \"A batch is running.\";",
+          "name": "AppState::kBatchRunningStatus",
           "why": "AppState::kBatchRunningStatus, the owner"
         }
       ],
@@ -855,8 +640,7 @@
       "date": "2026-10-05",
       "decision": "audit finding 143 (phase 7 task LB2)",
       "added_by": "LB2",
-      "pattern": "\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*selected|\\bselected(\\w*(\\.|->))*notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\b",
-      "anchor": "selected",
+      "pattern": "\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*selected|\\bselected(\\w*(\\.|->))*notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*selected\\b|\\bnotespath\\s*(==|!=)\\s*(\\w+(\\.|->))*(open\\b|open_song_entry\\(\\))|\\b(open|open_song_entry\\(\\))(\\.|->)notespath\\s*(==|!=)|\\brow_key\\(\\s*\\*?(\\w+(\\.|->))*(open|open_song_entry\\(\\))\\s*\\)\\s*(==|!=)|(==|!=)\\s*row_key\\(\\s*\\*?(\\w+(\\.|->))*(open\\b|open_song_entry\\(\\))",
       "must_match": [
         "return selected && row.notespath == selected->notespath;",
         "if (view_row(i).notespath != selected->notespath) continue;",
@@ -866,25 +650,27 @@
         "if (selected->notespath == e.notespath) return true;",
         "if (selected->notespath != row.notespath) continue;",
         "if (selected->notespath == view_row(i).notespath) return i;",
-        "return selected && row_key(row) == row_key(*selected);",
-        "if (row_key(*selected) != row_key(r.entry)) continue;"
+        "return open && row_key(row) == row_key(*open);",
+        "if (row_key(*selected) != row_key(r.entry)) continue;",
+        "if (row_key(*app.open_song_entry()) != row_key(r.entry)) continue;"
       ],
       "must_not_match": [
         "const std::string selected_path = app.selected ? app.selected->notespath : std::string();",
         "const std::string selected_path = app.selected ? row_key(*app.selected) : std::string();",
-        "const bool selected = app.is_selected_row(row.entry);"
+        "const bool selected = app.is_selected_row(row.entry);",
+        "const std::optional<store::ChartLibraryEntry>& open = open_song_entry();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return selected && row_key(row) == row_key(*selected);",
+          "name": "AppState::is_selected_row",
           "why": "is_selected_row, the owner"
         }
       ],
       "scope": [
         "src"
       ],
-      "note": "---- app state, library screen and toolbar ---- A row's notespath or row_key compared with the selection's. Reading the selection's own key, as the library table does to remember which row it scrolled to, is no comparison and is left alone. Tests that check which song a click selected read the selection first and are left alone."
+      "note": "---- app state, library screen and toolbar ---- A row's notespath or row_key compared with the selection's, whether the selection is read as selected, as open_song_entry() or as the owner's local open. Reading the selection's own key, as the library table does to remember which row it scrolled to, is no comparison and is left alone. Tests that check which song a click selected read the selection first and are left alone."
     },
     {
       "question": "What tells one library row from another?",
@@ -913,39 +699,6 @@
       "note": "Two library rows (or a row and a store entry) told apart by their notespath read straight off, not through the owner's key: a click picking its copy, or a batch matching rows to store entries."
     },
     {
-      "question": "May a library scan start now?",
-      "owner": "AppState::can_scan in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "AppState::can_scan",
-      "date": "2026-10-05",
-      "decision": "audit finding R7.3; D51 call 24 (phase 7 task LB2)",
-      "added_by": "LB2",
-      "pattern": "chartfolders\\.empty\\(\\)[^;]*scan_job|scan_job[^;]*chartfolders\\.empty\\(\\)|if\\s*\\(\\s*scan_job\\s*&&\\s*!\\s*scan_job->snapshot\\(\\)\\.finished\\)\\s*return;",
-      "anchor": "scan_job",
-      "must_match": [
-        "const bool can_scan = !app.settings.chartfolders.empty() && !batch_busy && !app.scan_job;",
-        "if (!app.settings.chartfolders.empty() && !app.scan_job) {",
-        "if (scan_job && !scan_job->snapshot().finished) return;"
-      ],
-      "must_not_match": [
-        "const bool scan_off = !app.can_scan();",
-        "if (app.library_ui.folders_changed && !app.settings.chartfolders.empty()) {",
-        "const bool had_scan = app.scan_job != nullptr;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "return settings_error.empty() && (stage_tour_mode() || !settings.chartfolders.empty()) && !scan_job &&",
-          "why": "can_scan, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "Song folders and the scan job tested together, or a line that returns early because a scan is still running. start_scan asks can_scan for both."
-    },
-    {
       "question": "Is any background job still running?",
       "owner": "AppState::any_job_running in src/ui/app_state.cpp",
       "owner_file": "src/ui/app_state.cpp",
@@ -972,67 +725,6 @@
       "note": "A job list of its own: one job tested for \"held and not finished\" and the answer returned as busy. A wait on one Preview load (no \"held and\" test) is a different question."
     },
     {
-      "question": "Which background jobs can the app hold, and which of them hold the store or are parked?",
-      "owner": "AppState::background_jobs in src/ui/app_state.cpp",
-      "owner_file": "src/ui/app_state.cpp",
-      "owner_symbol": "AppState::background_jobs",
-      "date": "2026-12-16",
-      "decision": "speed-leads plan task R0, owner-map row O5.10 (`git show afd59d428:docs/superpowers/plans/2026-12-16-speed-leads.md`)",
-      "added_by": "SPEED-R0",
-      "pattern": "_job\\s*(!=\\s*nullptr\\s*)?&&\\s*![\\w.>()-]*finished(\\(\\))?\\)*\\s*\\|\\||\\|\\|\\s*\\(?[\\w.>-]*_job\\s*(!=\\s*nullptr\\s*)?&&\\s*!|_job\\s*&&\\s*![\\w.>()-]*finished(\\(\\))?\\s*,",
-      "anchor": "_job",
-      "must_match": [
-        "return (scan_job && !scan_job->snapshot().finished) || batch_running() || view_pending ||",
-        "(app.dm_report_job && !app.dm_report_job->finished()) || app.batch_running();",
-        "const bool busy = app.batch_running() || (app.report_job != nullptr && !app.report_job->finished());",
-        "{report_job && !report_job->finished(), true},"
-      ],
-      "must_not_match": [
-        "if (report_job && !report_job->finished()) {",
-        "bool AppState::view_thread_alive() const { return view_job && !view_job->finished(); }",
-        "if (!store_open_job || !store_open_job->finished()) return;",
-        "return store_open_job && !store_open_job->finished() &&",
-        "IM_CHECK_RETV(h.app->report_job != nullptr && !h.app->report_job->finished(), );"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{store_open_job && !store_open_job->finished(), Store::Unused, Place::Current},",
-          "why": "the startup open's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{report_job && !report_job->finished(), Store::Held, Place::Current},",
-          "why": "the path report's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{dm_fetch_job && !dm_fetch_job->finished(), Store::Unused, Place::Current},",
-          "why": "the leaderboard user list's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{dm_report_job && !dm_report_job->finished(), Store::Held, Place::Current},",
-          "why": "the comparison's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{update_check_job && !update_check_job->finished(), Store::Unused, Place::Current},",
-          "why": "the update check's entry in background_jobs, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "{update_download_job && !update_download_job->finished(), Store::Unused, Place::Current},",
-          "why": "the update download's entry in background_jobs, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "One job tested for \"held and not finished\" and joined to another by || or listed in braces. A line that asks about one job alone is a different question. The Path Builder's jobs end in _job_, so its own busy answer (pb_coach.cpp) is not matched."
-    },
-    {
       "question": "Where do the measure and the bars start on an activation row?",
       "owner": "kRowMeasureX and kRowMinBarsX in src/ui/activation_row_layout.h",
       "owner_file": "src/ui/activation_row_layout.h",
@@ -1040,43 +732,27 @@
       "date": "2026-10-05",
       "decision": "audit finding 276; phase 6 task J3-3 (D53, D54)",
       "added_by": "J3-3",
-      "pattern": "\\b(104|200)\\.0f\\b",
+      "pattern": "\\b\\w*(Measure|measure|Bars|bars)\\w*[xX]\\b[^;]*\\b(104|200)\\.0f\\b",
       "anchor": ".0f",
-      "exempt": [
-        {
-          "file": "tests/test_overlay_layout.cpp",
-          "why": "the Preview overlay's own test widths, not an activation row"
-        },
-        {
-          "file": "tests/test_column_widths.cpp",
-          "why": "the column-width rule's fake-font column widths, not an activation row"
-        },
-        {
-          "file": "tests/test_preview_timeline.cpp",
-          "why": "the Path Builder timeline's pinned x positions, not an activation row"
-        }
-      ],
       "must_match": [
         "CHECK(l.measure_x == doctest::Approx(104.0f));"
       ],
       "must_not_match": [
-        "CHECK(l.measure_x == doctest::Approx(kRowMeasureX));"
+        "CHECK(l.measure_x == doctest::Approx(kRowMeasureX));",
+        "ImGui::SetNextWindowSize(ImVec2(400.0f, 200.0f));",
+        "const float drag = 200.0f;",
+        "CHECK(l->fills[0].x == doctest::Approx(200.0f));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/activation_row_layout.h",
-          "line_text": "inline constexpr float kRowMeasureX = 104.0f;   // where the measure starts",
+          "name": "kRowMeasureX",
           "why": "kRowMeasureX, the owner"
         },
         {
           "file": "src/ui/activation_row_layout.h",
-          "line_text": "inline constexpr float kRowMinBarsX = 200.0f;   // the bars never start before this",
+          "name": "kRowMinBarsX",
           "why": "kRowMinBarsX, the owner"
-        },
-        {
-          "file": "tests/test_list_scroll.cpp",
-          "line_text": "ImGui::BeginChild(\"##rows\", ImVec2(0.0f, 200.0f));",
-          "why": "the height of the test's own scrolling list of Selectables, not an activation row"
         }
       ],
       "scope": [
@@ -1105,15 +781,15 @@
         "inline constexpr double kAudioTailMs = 5000.0;",
         "std::string path_limit;   // \"10 ms\" or \"off\""
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_panel.h",
-          "line_text": "inline constexpr int kJumpSeconds = 5;",
+          "name": "kJumpSeconds",
           "why": "kJumpSeconds, the owner"
         },
         {
           "file": "src/ui/preview_panel.h",
-          "line_text": "inline constexpr int kStepMs = 10;",
+          "name": "kStepMs",
           "why": "kStepMs, the owner"
         }
       ],
@@ -1142,20 +818,20 @@
         "float line_height(float size) { return size * kOverlayLineHeight; }",
         "s.big_size = s.size * kBigTypeScale;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_panel_layout.h",
-          "line_text": "inline constexpr float kOverlayLineHeight = 1.25f;",
+          "name": "kOverlayLineHeight",
           "why": "the line height line_height steps by, the owner's factor"
         },
         {
           "file": "src/ui/preview_panel_layout.h",
-          "line_text": "inline constexpr float kBigTypeScale = 1.8f;",
+          "name": "kBigTypeScale",
           "why": "the large type's size overlay_box_sizes sets, the owner's factor"
         },
         {
           "file": "src/ui/preview_panel_layout.h",
-          "line_text": "inline constexpr float kBigTypeLineHeight = 1.2f;",
+          "name": "kBigTypeLineHeight",
           "why": "the large type's line height overlay_box_sizes sets, the owner's factor"
         }
       ],
@@ -1165,103 +841,6 @@
         "src/ui/preview_tab.cpp"
       ],
       "note": "These factors belong to the Preview's overlay boxes, so only the Preview panel, its layout header and the tab are scanned. The row flags a factor typed in again and a second definition of one of the header's names. It has no anchor, because a definition need not hold the typed factor's text; the scope is three files, so the regex on every line costs nothing."
-    },
-    {
-      "question": "When a Preview scene lands or is dropped, what moves with it?",
-      "owner": "PreviewController::show_scene in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::show_scene",
-      "date": "2026-10-09",
-      "decision": "derive-once review of preview-keeps-place (finding 1)",
-      "added_by": "preview-keeps-place",
-      "pattern": "\\b(scene_|pending_track_|pending_track_opts_|scene_path_key_)\\s*=(?!=)",
-      "must_match": [
-        "scene_ = std::move(out.scene);",
-        "pending_track_ = std::move(result.track_state);",
-        "pending_track_opts_ = out.track_opts;",
-        "scene_path_key_ = job_path_key_;"
-      ],
-      "must_not_match": [
-        "if (pending_track_ && pending_track_opts_ == opts)",
-        "pending_track_.reset();",
-        "scene_path_key_.clear();",
-        "show_scene(std::move(out.scene), std::move(out.track_state), out.track_opts,"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "scene_ = std::move(scene);",
-          "why": "show_scene, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "pending_track_ = std::move(track);",
-          "why": "show_scene, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "pending_track_opts_ = track_opts;",
-          "why": "show_scene, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "scene_path_key_ = std::move(path_key);",
-          "why": "show_scene, the owner"
-        }
-      ],
-      "scope": [
-        "src/ui/preview_controller.cpp"
-      ],
-      "note": "The first load, a notes reload and an overlay build all swap their scene in through show_scene; close() and a failed notes reload drop it the same way."
-    },
-    {
-      "question": "What does the Preview controller remember when open() is asked for a path?",
-      "owner": "PreviewController::record_request in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::record_request",
-      "date": "2026-10-09",
-      "decision": "derive-once review of preview-keeps-place (finding 3)",
-      "added_by": "preview-keeps-place",
-      "pattern": "\\b(path_|requested_path_key_|path_key_)\\s*=(?!=)|\\bsp_cap_\\s*=\\s*sp_cap\\b",
-      "must_match": [
-        "path_ = path ? std::optional<Path>(*path) : std::nullopt;",
-        "requested_path_key_ = path_key;",
-        "path_key_ = overlay_key(path_key, sp_cap, ghost_key_);",
-        "sp_cap_ = sp_cap;"
-      ],
-      "must_not_match": [
-        "requested_path_key_.clear();",
-        "if (sp_cap == sp_cap_ && path_key == requested_path_key_) return;",
-        "job_path_key_ = path_key_;",
-        "sp_cap_ = kCloneHeroSpCap;",
-        "scene_path_key_ = std::move(path_key);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "path_ = path ? std::optional<Path>(*path) : std::nullopt;",
-          "why": "record_request, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "sp_cap_ = sp_cap;",
-          "why": "record_request, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "requested_path_key_ = path_key;",
-          "why": "record_request, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "path_key_ = overlay_key(path_key, sp_cap, ghost_key_);",
-          "why": "record_request, the owner"
-        }
-      ],
-      "scope": [
-        "src/ui/preview_controller.cpp"
-      ],
-      "note": "open()'s three branches and set_ghost_path all write these through record_request. close() only forgets them (clear, reset, the default cap), so it is not a copy."
     },
     {
       "question": "Which path does a Preview build the controller starts draw?",
@@ -1282,15 +861,10 @@
         "path_to_draw(), sp_cap_, rules_,",
         "path_ = path ? std::optional<Path>(*path) : std::nullopt;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_controller.cpp",
-          "line_text": "const Path* drawn = drawn_path(stored, chart_changed_);",
-          "why": "path_to_draw, the owner"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "return drawn ? std::optional<Path>(*drawn) : std::nullopt;",
+          "name": "PreviewController::path_to_draw",
           "why": "path_to_draw, the owner"
         }
       ],
@@ -1318,50 +892,14 @@
         "built->scene = app::build_preview_base(song, song_length_ms);",
         "PreviewScene build_preview_scene(const Song& song, const Path* path, int sp_cap,"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_load_job.cpp",
-          "line_text": "built.scene = app::apply_preview_overlay(app::build_preview_base(song, song_length_ms, flam_chords),",
+          "name": "build_scene_and_highway",
           "why": "build_scene_and_highway, the owner"
         }
       ],
       "note": "The first load and the notes reload both build their scene and its highway here. The path-free base has its own owner, build_scene_base, and calls app::build_preview_base instead."
-    },
-    {
-      "question": "Is the drawn overlay the selected path's?",
-      "owner": "PreviewController::shows_path in src/ui/preview_controller.cpp",
-      "owner_file": "src/ui/preview_controller.cpp",
-      "owner_symbol": "PreviewController::shows_path",
-      "date": "2026-10-05",
-      "decision": "audit finding 340; phase 6 task J3-5 (D53, D54)",
-      "added_by": "J3-5",
-      "pattern": "overlay_path_key\\(\\)\\.rfind\\(|rfind\\(\\w*overlay_key\\w*, 0\\)|\\boverlay_key_path_part\\(",
-      "anchor": "overlay_",
-      "must_match": [
-        "if (jump && pc->overlay_path_key().rfind(ui.overlay_key, 0) == 0) {",
-        "return h.app->preview->overlay_path_key().rfind(first_key, 0) == 0;"
-      ],
-      "must_not_match": [
-        "if (jump && pc->shows_path(ui.overlay_key)) {",
-        "IM_CHECK(h.app->preview->overlay_path_key() != first_overlay);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "std::string overlay_key_path_part(const std::string& key) {",
-          "why": "the one reader of an overlay key's path part, beside overlay_key"
-        },
-        {
-          "file": "src/ui/preview_controller.cpp",
-          "line_text": "return !scene_path_key_.empty() && overlay_key_path_part(scene_path_key_) == path_key;",
-          "why": "shows_path, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tests"
-      ],
-      "note": "A prefix test on a drawn overlay key, or a read of the key's path part (overlay_key_path_part) anywhere but shows_path. Tests may still compare two keys whole."
     },
     {
       "question": "Which highway options does the Preview draw with?",
@@ -1381,15 +919,15 @@
         "plain.pro = false;",
         "if (pending_track_ && pending_track_opts_ == opts)"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_load_job.h",
-          "line_text": "opts.pro = pro;",
+          "name": "track_options",
           "why": "track_options, the owner"
         },
         {
           "file": "src/render/track_state.h",
-          "line_text": "return a.pro == b.pro;",
+          "name": "TrackStateOptions::operator==",
           "why": "TrackStateOptions::operator==, the struct's own compare"
         }
       ],
@@ -1502,10 +1040,10 @@
         "IM_CHECK_RETV(std::fabs(panel->Size.x - hydra::ui::px(hydra::ui::kMinSongPanelW)) <= 1.0f,",
         "IM_CHECK_LE(lib->Size.x, hydra::ui::px(hydra::ui::kMinLibraryW) + 1.0f);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/library_view.cpp",
-          "line_text": "return {min_w, std::max(min_w, room - px(kMinSongPanelW))};",
+          "name": "library_split_bounds",
           "why": "library_split_bounds, the owner"
         }
       ],
@@ -1545,29 +1083,6 @@
       "note": "A column's position and its user ID (its LibrarySort value, which the sort spec hands back) are two lists; sort_of and column_of are the one place they meet, so no other file casts one to the other."
     },
     {
-      "question": "Is a job old enough, with a known rate, to show its time left, and in what words?",
-      "owner": "app::time_left_line in src/app/time_left.h",
-      "owner_file": "src/app/time_left.h",
-      "owner_symbol": "time_left_line",
-      "date": "2026-10-07",
-      "decision": "D48 Q20 (the words), DBUP answer 4; derive-once review of the DBUP join (F1)",
-      "added_by": "DBUP-B",
-      "pattern": "\\w+\\s*<\\s*kTimeLeftAfterSeconds\\b",
-      "anchor": "kTimeLeftAfterSeconds",
-      "must_match": [
-        "if (step != Step::Opening || elapsed_s < kTimeLeftAfterSeconds || !(time_left_s >= 0.0))",
-        "if (elapsed_s < kTimeLeftAfterSeconds || !(time_left_s >= 0.0)) return \"\";"
-      ],
-      "must_not_match": [
-        "return app::time_left_line(elapsed_s, kTimeLeftAfterSeconds, time_left_s);",
-        "if (step != Step::Opening) return \"\";"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The Preview loader shows a time-left line; it checks only its own step and hands its age and its gate to the owner, which never names the gate itself."
-    },
-    {
       "question": "How long does a job have left, from the rate of its work?",
       "owner": "app::TimeLeftClock in src/app/time_left.h",
       "owner_file": "src/app/time_left.h",
@@ -1587,10 +1102,10 @@
         "return static_cast<float>(std::clamp(done / total, 0.0, 1.0));",
         "if (!s.finished && !s.paused) s.eta_s = time_left_.read(s.elapsed_s, s.completed, s.total);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/time_left.h",
-          "line_text": "answer_ = rate > 0.0 ? std::optional<double>((std::max)(0.0, total - done) / rate)",
+          "name": "TimeLeftClock::read",
           "why": "TimeLeftClock::read, the owner: the batch strip (BatchJob::snapshot) and the Preview loader (ByteRateClock) read it"
         }
       ],
@@ -1599,39 +1114,6 @@
         "tools"
       ],
       "note": "Time left is the work still to go over the job's own rate: the charts done over the batch time so far for the batch strip (D352), the last second of bytes for the Preview (D271 item 4). The pattern looks for what is left (a total minus what is done) on the same line as a division. A left-over worked out on one line and divided on the next is not caught, because a line scan cannot join the two. A count of what is left with no division is not a time and passes."
-    },
-    {
-      "question": "Has a job run long enough for its progress to show?",
-      "owner": "AppState::progress_delay_passed in src/ui/app_state.h",
-      "owner_file": "src/ui/app_state.h",
-      "owner_symbol": "progress_delay_passed",
-      "date": "2026-10-07",
-      "decision": "D87 item 6 (the 0.15 s delay), DBUP answer 2 (the startup screen follows it); derive-once review of the DBUP join (F2)",
-      "added_by": "DBUP-B",
-      "pattern": "(>=|<)\\s*kViewProgressDelaySeconds\\b|\\bkViewProgressDelaySeconds\\s*(<=|>)",
-      "anchor": "kViewProgressDelaySeconds",
-      "must_match": [
-        ".count() >= kViewProgressDelaySeconds;",
-        "store_open_job->elapsed_s() >= kViewProgressDelaySeconds;",
-        "if (elapsed < kViewProgressDelaySeconds) return false;",
-        "return kViewProgressDelaySeconds <= waited;"
-      ],
-      "must_not_match": [
-        "progress_delay_passed(store_open_job->elapsed_s());",
-        "static constexpr double kViewProgressDelaySeconds = 0.15;",
-        "const double delay = hydra::ui::AppState::kViewProgressDelaySeconds;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/app_state.h",
-          "line_text": "return elapsed_s >= kViewProgressDelaySeconds;",
-          "why": "AppState::progress_delay_passed, the owner: view_progress_shown and store_open_shown call it"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The click's progress box and the startup screen both wait out the same delay; each works out its own elapsed time and asks the owner."
     },
     {
       "question": "Who keeps a table's columns in their set-up order (imgui#9519)?",
@@ -1653,16 +1135,11 @@
         "keep_table_column_order();  // imgui#9519, as in the Library table",
         "reset = table->Columns[n].DisplayOrder != n;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/widgets.h",
-          "line_text": "bool reset = table->IsSettingsRequestLoad;",
+          "name": "keep_table_column_order",
           "why": "keep_table_column_order, the owner: render_table and report_frame::table call it"
-        },
-        {
-          "file": "src/ui/widgets.h",
-          "line_text": "if (reset) table->IsResetDisplayOrderRequest = true;",
-          "why": "keep_table_column_order, the owner"
         }
       ],
       "scope": [
@@ -1692,21 +1169,16 @@
         "table_flags() | ImGuiTableFlags_SortMulti, ImVec2(0.0f, height),",
         "return ImGui::BeginTable(\"##settingsform\", 2, ImGuiTableFlags_SizingFixedFit);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/column_widths.cpp",
-          "line_text": "return ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit;",
+          "name": "scroll_fixed_flags",
           "why": "scroll_fixed_flags, the owner: table_flags and begin_small_table call it"
         },
         {
           "file": "src/ui/column_widths.cpp",
-          "line_text": "return scroll_fixed_flags() | ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable |",
+          "name": "table_flags",
           "why": "table_flags, the owner: the Library and the report tables call it"
-        },
-        {
-          "file": "src/ui/column_widths.cpp",
-          "line_text": "ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |",
-          "why": "table_flags, the owner"
         }
       ],
       "scope": [
@@ -1732,10 +1204,10 @@
         "if (!report_frame::table_settled()) return;",
         "if (table_settled() && app.library_ui.columns_for_panel != panel_open) {"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/column_widths.cpp",
-          "line_text": "return table && !table->IsInitializing;",
+          "name": "table_settled",
           "why": "table_settled, the owner: apply_column_widths, the Library table and the report tables call it"
         }
       ],
@@ -1762,10 +1234,10 @@
         "ImGui::SetCursorPosX(buttons_x);",
         "if (!report_frame::same_result(w.built_from, input.result)) rebuild(w, input.result);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/report_window.h",
-          "line_text": "return !w.owner_before(p) && !p.owner_before(w);",
+          "name": "same_result",
           "why": "report_frame::same_result, the owner: both report windows call it"
         }
       ],
@@ -1773,34 +1245,6 @@
         "src"
       ],
       "note": "Each report window rebuilds its view when AppState hands it a new result; both ask the one template whether the result changed."
-    },
-    {
-      "question": "Which slot fields feed a report window's input?",
-      "owner": "input_from_slot in src/ui/report_window.h",
-      "owner_file": "src/ui/report_window.h",
-      "owner_symbol": "input_from_slot",
-      "date": "2026-10-08",
-      "decision": "derive-once review of RW-T6 (finding 4)",
-      "added_by": "RW-J3",
-      "pattern": "= slot\\.batch_finished",
-      "anchor": "= slot.batch_finished",
-      "must_match": [
-        "in.batch_finished = slot.batch_finished;"
-      ],
-      "must_not_match": [
-        "slot.batch_finished = batch_finished;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/report_window.h",
-          "line_text": "in.batch_finished = slot.batch_finished;",
-          "why": "input_from_slot, the owner: path_report_input and dm_report_input call it"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "Both window inputs start from one copy of a report slot's fields. A window file that read a slot field itself would be a second copy. AppState writes the slot, which this pattern leaves alone."
     },
     {
       "question": "Where does a right-aligned item start?",
@@ -1823,10 +1267,10 @@
         "ImGui::SetCursorPosX(left_x + text_w + style.ItemSpacing.x);",
         "place_control_at_right_edge(ImGui::CalcTextSize(number.c_str()).x);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/widgets.h",
-          "line_text": "if (room > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room);",
+          "name": "place_control_at_right_edge",
           "why": "place_control_at_right_edge, the owner: report_frame's cell, row number and place_control_at_line_end call it"
         }
       ],
@@ -1852,10 +1296,10 @@
       "must_not_match": [
         "id, ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable, specs, a.backends.size(),"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/paths_tab.cpp",
-          "line_text": "std::snprintf(id, sizeof(id), \"##backends%d\", a.number);",
+          "name": "render_backend_table",
           "why": "render_backend_table, the owner: it hands the id to begin_small_table"
         }
       ],
@@ -1893,9 +1337,9 @@
     },
     {
       "question": "How tall is a small table that shows its header and every row?",
-      "owner": "table_outer_height in src/ui/column_widths.cpp",
+      "owner": "begin_small_table in src/ui/column_widths.cpp",
       "owner_file": "src/ui/column_widths.cpp",
-      "owner_symbol": "table_outer_height",
+      "owner_symbol": "begin_small_table",
       "date": "2026-10-10",
       "decision": "derive-once review of cw-t5 (the height was worked out once per tab file)",
       "added_by": "cw-t5-review",
@@ -1915,32 +1359,6 @@
         "src"
       ],
       "note": "The row height of a table is a line plus the cell padding above and below. A table that sizes itself to its rows asks the owner."
-    },
-    {
-      "question": "How does a small table that shows all its rows begin?",
-      "owner": "begin_small_table in src/ui/column_widths.cpp",
-      "owner_file": "src/ui/column_widths.cpp",
-      "owner_symbol": "begin_small_table",
-      "date": "2026-10-10",
-      "decision": "derive-once review of cw-w2 (the Paths, Dynamics and Stars tables each ran the frame)",
-      "added_by": "cw-w2-review",
-      "pattern": "\\btable_outer_height\\(",
-      "anchor": "table_outer_height(",
-      "owner_files": [
-        "src/ui/column_widths.cpp",
-        "src/ui/column_widths.h"
-      ],
-      "must_match": [
-        "ImVec2(0.0f, table_outer_height(rows.size(), layout, room)),",
-        "ImVec2(0.0f, table_outer_height(a.backends.size(), layout, room, heights)),"
-      ],
-      "must_not_match": [
-        "if (!begin_small_table(id, ImGuiTableFlags_RowBg, specs, rows.size(),"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A small table whose rows are all at hand runs the same frame every time: measure, read the room, place, open at its height, set the columns up, apply. Only begin_small_table asks for the height; a table that does it by hand is running that frame a second time. The Library and the report tables keep a cache and size themselves."
     },
     {
       "question": "How much room does ImGui add around each column?",
@@ -1966,47 +1384,6 @@
         "src"
       ],
       "note": "ImGui adds its cell padding on both sides of every column. The rule adds it for the whole table (table_room's spacing) and for a few columns (first_columns_min_width); a window that adds it itself is working out the same sum from the same style number."
-    },
-    {
-      "question": "What text does a backend table cell show?",
-      "owner": "backend_cell in src/ui/paths_tab.cpp",
-      "owner_file": "src/ui/paths_tab.cpp",
-      "owner_symbol": "backend_cell",
-      "date": "2026-10-10",
-      "decision": "derive-once review of cw-w2 (the cell text was read in two places)",
-      "added_by": "cw-w2-review",
-      "pattern": "\\brow\\.(timing|chord|points|rating)\\b",
-      "anchor": "row.",
-      "must_match": [
-        "ImGui::TextUnformatted(row.timing.c_str());",
-        "ImGui::TextUnformatted(row.rating.c_str());",
-        "ImGui::CalcTextSize(row.rating.c_str(), nullptr, false, layout.widths[kRatingColumn]).y);"
-      ],
-      "must_not_match": [
-        "ImGui::TextUnformatted(backend_cell(row, 0).c_str());",
-        "ImGui::TextUnformatted(backend_cell(row, kRatingColumn).c_str());"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/ui/paths_tab.cpp",
-          "line_text": "case 0: return row.timing;",
-          "why": "backend_cell, the owner: the cells and the width measure call it"
-        },
-        {
-          "file": "src/ui/paths_tab.cpp",
-          "line_text": "case 1: return row.chord;",
-          "why": "backend_cell, the owner"
-        },
-        {
-          "file": "src/ui/paths_tab.cpp",
-          "line_text": "case 2: return row.points;",
-          "why": "backend_cell, the owner"
-        }
-      ],
-      "scope": [
-        "src/ui/paths_tab.cpp"
-      ],
-      "note": "The backend table's cells and its column widths both read a row's text for a column, so a cell draws backend_cell and never the row's fields. Only the tab's file is scanned: path_view.cpp builds the rows and sets those fields."
     },
     {
       "question": "Who turns a library file the startup open set aside into the sentence the app shows?",
@@ -2049,15 +1426,10 @@
         "if (!plan_batches([&] { return library_matches(); })) {",
         "const app::BatchPlan plan = batch_plan;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "batch_plan = app::plan_batch(items, app::charts_with_result(store->reader(), run, false));",
-          "why": "AppState::plan_batches, the owner"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "app::plan_batch(items, app::charts_with_result(store->reader(), run, true));",
+          "name": "AppState::plan_batches",
           "why": "AppState::plan_batches, the owner"
         }
       ],
@@ -2085,10 +1457,10 @@
         "ImGui::TextUnformatted(app::batch_preparing_text(app::game_rules(app.game_mode())).c_str());",
         "frame.building_lines = {b.preparing ? app::batch_preparing_text(game)"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.h",
-          "line_text": "return std::string(\"Preparing the \") + game.song_word + \" list...\";",
+          "name": "batch_preparing_text",
           "why": "batch_preparing_text, the owner"
         }
       ],
@@ -2135,227 +1507,187 @@
       "must_not_match": [
         "const GameRules& rules = app::game_rules(app.game_mode());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;",
+          "name": "game_rules",
           "why": "game_rules, the owner"
         },
         {
           "file": "src/app/config.h",
-          "line_text": "constexpr bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }",
+          "name": "is_stage_tour",
           "why": "P3: the test that game_rules, the database and settings file pickers and the retired stage_tour_folder key ask"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "std::atomic<GameMode> g_game_mode{GameMode::CloneHero};",
+          "name": "g_game_mode",
           "why": "P1: the open mode, which set_game_mode switches"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "if (!is_stage_tour(mode)) return store::StoreResults();",
+          "name": "store_results",
           "why": "P3: store_results, which results a mode's database keeps"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "return is_stage_tour(mode) ? \"hydra_stagetour.db\" : \"hydra.db\";",
+          "name": "database_file_name",
           "why": "P3: database_file_name"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "return is_stage_tour(mode) ? \"hydra_stagetour_settings.ini\" : kSettingsFileName;",
+          "name": "settings_file_name",
           "why": "P3: settings_file_name"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "const std::string& over = is_stage_tour(mode) ? g_overrides.stagetour_db_path : g_overrides.db_path;",
+          "name": "db_path",
           "why": "P3: db_path"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "is_stage_tour(mode) ? g_overrides.stagetour_ini_path : g_overrides.ini_path;",
+          "name": "ini_path",
           "why": "P3: ini_path"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "return join_folder(parent_folder(db_path(GameMode::StageTour)), std::string(kStageTourChartFolderName));",
+          "name": "stage_tour_chart_folder",
           "why": "P3: stage_tour_chart_folder, the stored Stage Tour charts sit beside Stage Tour's database file whatever game is open, so the call names Stage Tour's database and asks no which-game-is-open question"
         },
         {
           "file": "src/app/game_flag.h",
-          "line_text": "if (word == kCloneHeroGameWord) return GameMode::CloneHero;",
-          "why": "P2: game_from_word reads the --game flag"
-        },
-        {
-          "file": "src/app/game_flag.h",
-          "line_text": "if (word == kStageTourGameWord) return GameMode::StageTour;",
+          "name": "game_from_word",
           "why": "P2: game_from_word reads the --game flag"
         },
         {
           "file": "src/app/launch.cpp",
-          "line_text": "if (song.game != GameMode::StageTour) return {song.chart};",
+          "name": "path_builder_args",
           "why": "P2: path_builder_args writes the --game and --song flags"
         },
         {
           "file": "src/app/launch.cpp",
-          "line_text": "out.song = PathBuilderSong{GameMode::CloneHero, args[0]};",
-          "why": "P2: read_path_builder_args reads a line without the --game flag"
+          "name": "read_path_builder_args",
+          "why": "P2: read_path_builder_args reads a line without the --game flag; P2: read_path_builder_args reads the --game flag; P2: read_path_builder_args reads the --song flag"
         },
         {
           "file": "src/app/launch.cpp",
-          "line_text": "if (*game == GameMode::CloneHero) {",
-          "why": "P2: read_path_builder_args reads the --game flag"
-        },
-        {
-          "file": "src/app/launch.cpp",
-          "line_text": "if (args.size() >= 3) out.song = PathBuilderSong{GameMode::CloneHero, args[2]};",
-          "why": "P2: read_path_builder_args reads the --game flag"
-        },
-        {
-          "file": "src/app/launch.cpp",
-          "line_text": "out.song = PathBuilderSong{GameMode::StageTour, args[3]};",
-          "why": "P2: read_path_builder_args reads the --song flag"
-        },
-        {
-          "file": "src/app/launch.cpp",
-          "line_text": "if (song.game != GameMode::StageTour) {",
+          "name": "launch_path_builder",
           "why": "P2: launch_path_builder passes a chart file or the --game and --song flags"
         },
         {
           "file": "src/app/launch.h",
-          "line_text": "GameMode game = GameMode::CloneHero;",
+          "name": "PathBuilderSong::game",
           "why": "P2: PathBuilderSong, a launch line without the --game flag is a Clone Hero chart file"
         },
         {
           "file": "src/cli/batch.cpp",
-          "line_text": "hydra::app::GameMode game = hydra::app::GameMode::CloneHero;",
+          "name": "batch_main",
           "why": "P2: the batch tool's game before it reads the --game flag"
         },
         {
           "file": "src/cli/batch_scope.h",
-          "line_text": "const bool stage_tour = game == app::GameMode::StageTour;",
-          "why": "P2: mixed_game_error refuses a run that mixes the two games' flags"
+          "name": "mixed_game_error",
+          "why": "P2: mixed_game_error refuses a run that mixes the two games' flags; P2 and P3: mixed_game_error names the other game's database file"
         },
         {
           "file": "src/cli/batch_scope.h",
-          "line_text": "const app::GameMode other = stage_tour ? app::GameMode::CloneHero : app::GameMode::StageTour;",
-          "why": "P2 and P3: mixed_game_error names the other game's database file"
-        },
-        {
-          "file": "src/cli/batch_scope.h",
-          "line_text": "if (game != app::GameMode::StageTour) return batch_scope_error(scope);",
+          "name": "batch_scope_error",
           "why": "P2: batch_scope_error, a Stage Tour run names songs by --song, not chart folders"
         },
         {
           "file": "src/pathbuilder/pb_state.cpp",
-          "line_text": "open_with(notespath, load_game_settings(app::GameMode::CloneHero));",
+          "name": "PbState::open",
           "why": "P4: the Path Builder reads a chart file with Clone Hero's settings file"
         },
         {
           "file": "src/pathbuilder/pb_state.cpp",
-          "line_text": "const app::Settings settings = load_game_settings(app::GameMode::StageTour);",
+          "name": "PbState::open_stage_tour",
           "why": "P4: the Path Builder reads a Stage Tour song from the install with Stage Tour's settings file"
         },
         {
           "file": "src/pathbuilder/pb_window.cpp",
-          "line_text": "if (args.song->game == app::GameMode::StageTour) {",
+          "name": "PbApp::open_command_line",
           "why": "P2: the Path Builder opens the song its --game and --song flags name"
         },
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "app::GameMode g_saved_mode = app::GameMode::CloneHero;",
+          "name": "g_saved_mode",
           "why": "P1: the saved mode Hydra opens in"
         },
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "g_saved_mode = app::GameMode::StageTour;",
+          "name": "placement_read_line",
           "why": "P1: reads the saved GameMode=StageTour line"
         },
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "if (g_saved_mode == app::GameMode::StageTour) {",
+          "name": "placement_write_all",
           "why": "P1: writes the saved GameMode=StageTour line"
         },
         {
           "file": "src/ui/app_shell.cpp",
-          "line_text": "g_saved_mode = app::GameMode::CloneHero;",
+          "name": "install_placement_handler",
           "why": "P1: the saved mode goes back to its start value"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (mode == app::GameMode::StageTour)",
+          "name": "load_startup_settings",
           "why": "P4: load_startup_settings searches for the install when Hydra opens in Stage Tour"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "const bool stage_tour = mode == app::GameMode::StageTour;",
+          "name": "AppState::start_store_open",
           "why": "P4: start_store_open, Stage Tour's store needs the install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (job->mode() == app::GameMode::StageTour) {",
-          "why": "P1: a Stage Tour store that failed to open goes back to Clone Hero; the choice reads the mode the job opened"
+          "name": "AppState::collect_store_open",
+          "why": "P1: a Stage Tour store that failed to open goes back to Clone Hero; the choice reads the mode the job opened; P1: a Stage Tour store that failed to open on a switch drops the switch and remembers Clone Hero again; P1: a Stage Tour store that failed to open at a start switches back to Clone Hero"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "remember_game_mode(app::GameMode::CloneHero);",
-          "why": "P1: a Stage Tour store that failed to open on a switch drops the switch and remembers Clone Hero again"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "begin_mode_switch(app::GameMode::CloneHero);",
-          "why": "P1: a Stage Tour store that failed to open at a start switches back to Clone Hero"
-        },
-        {
-          "file": "src/ui/app_state.cpp",
-          "line_text": "return game_mode() == app::GameMode::StageTour && !store && !stage_tour_install_.found();",
+          "name": "AppState::stage_tour_without_install",
           "why": "P4: stage_tour_without_install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (mode == app::GameMode::StageTour) start.install = search_stage_tour_install();",
+          "name": "AppState::start_mode_switch_open",
           "why": "P4: start_mode_switch_open searches for the Stage Tour install"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "if (mode == app::GameMode::StageTour) set_stage_tour_install(std::move(start.install));",
+          "name": "AppState::finish_mode_switch",
           "why": "P4: finish_mode_switch moves in the install start_mode_switch_open found"
         },
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "bool AppState::dm_comparison_shown() const { return game_mode() == app::GameMode::CloneHero; }",
+          "name": "AppState::dm_comparison_shown",
           "why": "P5: dm_comparison_shown, the dmleaderboards comparison is Clone Hero's"
         },
         {
           "file": "src/ui/app_state.h",
-          "line_text": "bool stage_tour_mode() const { return game_mode() == app::GameMode::StageTour; }",
+          "name": "AppState::stage_tour_mode",
           "why": "P4 and P5: asked only by AppState's install, song source and menu checks"
         },
         {
           "file": "src/ui/library_toolbar.cpp",
-          "line_text": "mode_segment(app, \"Clone Hero\", app::GameMode::CloneHero);",
-          "why": "P1: the mode buttons"
-        },
-        {
-          "file": "src/ui/library_toolbar.cpp",
-          "line_text": "mode_segment(app, \"Stage Tour\", app::GameMode::StageTour);",
+          "name": "render_actions_row",
           "why": "P1: the mode buttons"
         },
         {
           "file": "src/ui/preview_controller.cpp",
-          "line_text": "if (key.game != app::GameMode::StageTour) return nullptr;",
+          "name": "PreviewController::finder_for",
           "why": "P4: finder_for, a Stage Tour song is read from the install"
         },
         {
-          "file": "src/ui/preview_controller.h",
-          "line_text": "app::GameMode game = app::GameMode::CloneHero;    // only an empty key's",
+          "file": "src/ui/preview_song_key.h",
+          "name": "PreviewSongKey::game_",
           "why": "P4: the Preview song key's game, which finder_for reads"
         }
       ],
       "scope": [
         "src"
       ],
-      "note": "A screen, or an app builder that makes what a screen shows, reads the open game's rules table through game_rules and asks the field, so a difference has one owner. The pattern flags the line that makes a mode flag: a named mode, is_stage_tour, or a stage_tour or clone_hero bool. It cannot see later uses of a flag already made, such as AppState::stage_tour_mode(). The owner lines are the mode plumbing, each with its kind: P1 switching modes and where the open mode is saved, P2 the --game and --song flags, P3 which database and settings file a mode uses, P4 the install search and where a mode's songs come from, P5 menus that do not apply in a mode, P6 settings keys that belong to one game's file. A line of any other kind reads its field instead."
+      "note": "A screen, or an app builder that makes what a screen shows, reads the open game's rules table through game_rules and asks the field, so a difference has one owner. The pattern flags the line that makes a mode flag: a named mode, is_stage_tour, or a stage_tour or clone_hero bool. It cannot see later uses of a flag already made, such as AppState::stage_tour_mode(). The owner names are the mode plumbing, each with its kind: P1 switching modes and where the open mode is saved, P2 the --game and --song flags, P3 which database and settings file a mode uses, P4 the install search and where a mode's songs come from, P5 menus that do not apply in a mode, P6 settings keys that belong to one game's file. A line of any other kind reads its field instead."
     },
     {
       "question": "Which game's rules table is this, asked by comparing addresses?",

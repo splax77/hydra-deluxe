@@ -19,15 +19,15 @@
         "add_sp_points(c, e.frontend_sp_points);",
         "add_sp_points(c, sp_delta);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/engine.cpp",
-          "line_text": "p.sc[kSlotSp] += points;",
+          "name": "add_sp_points",
           "why": "add_sp_points, the owner: the SP category and the running score move together"
         }
       ],
       "scope": [
-        "src"
+        "src/search/engine.cpp"
       ],
       "note": "A hand add to a running path's SP category, which must move with its running score or emit_path's running-total check throws. advance's per-edge add of an edge's spscore is left out: it is one of the six categories that score_total sums (rules/search/concept-F7.json)."
     }

@@ -21,6 +21,7 @@
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_row
 #include "store_fixtures.h"    // fixture, fixture_chart, at4
 #include "temp_util.h"
@@ -29,11 +30,15 @@ using namespace hydra::store;
 
 namespace {
 
+// A chart id as library_row makes one: standing in for a chart file's hash,
+// so made as the scan makes one, a digest.
+ChartHash chart_id(const char* text) { return ChartHash::from_digest_hex(text); }
+
 // The same chart (same md5) found again in another folder.
 ChartLibraryEntry copy_in_other_folder(const ChartLibraryEntry& row) {
     ChartLibraryEntry e = row;
     e.title = row.title + " (copy)";
-    e.notespath = "D:\\more charts\\" + row.md5 + "\\notes.chart";
+    e.notespath = "D:\\more charts\\" + row.md5.text() + "\\notes.chart";
     e.rootfolder = "D:\\more charts";
     return e;
 }
@@ -45,44 +50,45 @@ TEST_CASE("chart index: a chart in two folders has two copies and the first row 
     const ChartLibraryEntry second = copy_in_other_folder(first);
     const ChartIndex index = ChartIndex::from_rows({first, library_row("bb", "Other"), second});
 
-    CHECK(index.lists("aa"));
-    CHECK(index.copies("aa") == 2);
-    CHECK(index.copies("bb") == 1);
-    const ChartLibraryEntry* naming = index.naming("aa");
+    CHECK(index.lists(chart_id("aa")));
+    CHECK(index.copies(chart_id("aa")) == 2);
+    CHECK(index.copies(chart_id("bb")) == 1);
+    const ChartLibraryEntry* naming = index.naming(chart_id("aa"));
     REQUIRE(naming != nullptr);
     CHECK(naming->title == "First Title");
     CHECK(naming->artist == "First Artist");
     CHECK(naming->charter == "First Charter");
     CHECK(naming->notespath == first.notespath);
     CHECK(naming->rootfolder == first.rootfolder);
-    CHECK(index.song_ids() == std::vector<std::string>{"aa", "bb"});
+    CHECK(index.song_ids() == std::vector<ChartHash>{chart_id("aa"), chart_id("bb")});
 }
 
 TEST_CASE("chart index: a chart the library does not list counts once and has no naming row") {
     const ChartIndex index = ChartIndex::from_rows({library_row("aa", "A")});
 
-    CHECK_FALSE(index.lists("zz"));
-    CHECK(index.copies("zz") == 1);
-    CHECK(index.naming("zz") == nullptr);
+    CHECK_FALSE(index.lists(chart_id("zz")));
+    CHECK(index.copies(chart_id("zz")) == 1);
+    CHECK(index.naming(chart_id("zz")) == nullptr);
 }
 
 TEST_CASE("chart index: count adds each id's copies once, however often it appears") {
     const ChartLibraryEntry a = library_row("aa", "A");
     const std::vector<ChartLibraryEntry> rows = {a, copy_in_other_folder(a), library_row("bb", "B")};
     const ChartIndex index = ChartIndex::from_rows(rows);
-    auto rows_with = [&](const std::string& md5) {
+    auto rows_with = [&](const ChartHash& md5) {
         return static_cast<int>(std::count_if(rows.begin(), rows.end(),
                                               [&](const ChartLibraryEntry& e) { return e.md5 == md5; }));
     };
-    const int aa_copies = rows_with("aa");
-    const int bb_copies = rows_with("bb");
+    const int aa_copies = rows_with(chart_id("aa"));
+    const int bb_copies = rows_with(chart_id("bb"));
     REQUIRE(aa_copies == 2);  // the copy above is a second row for aa
     // zz is in no row; an unlisted chart's count is the index's own answer.
-    REQUIRE_FALSE(index.lists("zz"));
-    const int zz_copies = index.copies("zz");
+    REQUIRE_FALSE(index.lists(chart_id("zz")));
+    const int zz_copies = index.copies(chart_id("zz"));
 
     // Each id once, however often the list repeats it.
-    CHECK(index.count({"aa", "bb", "aa", "zz", "bb"}) == aa_copies + bb_copies + zz_copies);
+    CHECK(index.count({chart_id("aa"), chart_id("bb"), chart_id("aa"), chart_id("zz"), chart_id("bb")}) ==
+          aa_copies + bb_copies + zz_copies);
     CHECK(index.count({}) == 0);
 }
 
@@ -113,14 +119,14 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
     auto [items, errors] = hydra::app::discover_charts({corpus::root(), copy_root});
     testtemp::remove_dir(copy_root);
     REQUIRE(errors.empty());
-    const std::string copied_md5 = hydra::app::hash_chart_file(chart);
+    const ChartHash copied_md5 = hydra::app::hash_chart_file(chart);
     REQUIRE_FALSE(copied_md5.empty());
 
     // What the scan found: each id once in first-seen order, its row count,
     // and its first row.
-    std::vector<std::string> first_seen;
-    std::map<std::string, int> rows_of;
-    std::map<std::string, const ChartLibraryEntry*> first_row;
+    std::vector<ChartHash> first_seen;
+    std::map<ChartHash, int> rows_of;
+    std::map<ChartHash, const ChartLibraryEntry*> first_row;
     for (const ChartLibraryEntry& e : items) {
         if (rows_of[e.md5]++ == 0) {
             first_seen.push_back(e.md5);
@@ -129,12 +135,12 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
     }
     REQUIRE(rows_of[copied_md5] >= 2);  // the original and the scratch copy
 
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
     const ChartIndex index = store.chart_index();
     CHECK(index.song_ids() == first_seen);
-    for (const std::string& id : first_seen) {
-        INFO("chart " << id);
+    for (const ChartHash& id : first_seen) {
+        INFO("chart " << id.text());
         CHECK(index.copies(id) == rows_of[id]);
         const ChartLibraryEntry* naming = index.naming(id);
         CHECK(naming != nullptr);
@@ -160,10 +166,10 @@ TEST_CASE("chart index: the store lists the library in scan order, not by name")
 }
 
 TEST_CASE("chart index: an empty library lists nothing") {
-    RecordStore store(":memory:");
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
     const ChartIndex index = store.chart_index();
     CHECK(index.song_ids().empty());
-    CHECK(index.count({"aa"}) == 1);
+    CHECK(index.count({chart_id("aa")}) == 1);
 }
 
 namespace {
@@ -172,8 +178,8 @@ namespace {
 // chart analyzed at 4 bars, saved and read back.
 RecordRow saved_record() {
     const ChartLibraryEntry entry = corpus::scanned_entry(hydra::test::fixture_chart());
-    RecordStore store(":memory:");
-    store.rebuild_chart_library({entry});
+    RecordStore store = RecordStoreTestDoor::open(":memory:");
+    RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     store.save(prepare_record(entry.md5, hydra::test::at4(), hydra::test::fixture().record));
     const RecordLookup found = store.lookup_one(entry.md5, hydra::test::at4());
     REQUIRE(found.status == RecordStatus::Ready);
@@ -187,6 +193,7 @@ void change(int64_t& v) { v += 1; }
 void change(double& v) { v += 1.0; }
 void change(bool& v) { v = !v; }
 void change(std::string& v) { v += "x"; }
+void change(ChartHash& v) { v = ChartHash::from_stored_text(v.text() + "x"); }
 template <typename T>
 void change(std::optional<T>& v) {
     if (v) {
@@ -266,7 +273,7 @@ TEST_CASE("record row: the summary reads rank 1 and the record's own columns") {
 
 TEST_CASE("record row: a record with no paths has an empty summary") {
     RecordRow r;
-    r.song_id = "aa";
+    r.song_id = chart_id("aa");
     CHECK_FALSE(r.has_scored_best_path());
     CHECK(r.summary() == PathSummary{});
     CHECK_FALSE(r.summary().has_scored_best_path());

@@ -63,41 +63,26 @@
         "ImU32 fill = pill_u32(kPillFill);",
         "shared_pill_width(badge_pill_text_w(), ImGui::CalcTextSize(w.tag.c_str()).x, px(1.0f));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/badge_pill.h",
-          "line_text": "inline constexpr float kPillRadius = 9.0f;      // the pill's corner radius",
+          "name": "kPillRadius",
           "why": "the pill's corner radius, defined once"
         },
         {
           "file": "src/ui/badge_pill.h",
-          "line_text": "inline PillRect pill_rect(float pill_x, float text_y, float pill_w, float line, float scale) {",
+          "name": "pill_rect",
           "why": "the pill rectangle, defined once"
         },
         {
           "file": "src/ui/badge_pill.h",
-          "line_text": "inline float centred_text_x(const PillRect& r, float text_w) {",
+          "name": "centred_text_x",
           "why": "where a badge's text sits in its pill, defined once"
         },
         {
           "file": "src/ui/badge_pill.h",
-          "line_text": "const PillRect r = pill_rect(pill_x, text_y, pill_w, ImGui::GetTextLineHeight(), scale);",
-          "why": "draw_badge's pill"
-        },
-        {
-          "file": "src/ui/badge_pill.h",
-          "line_text": "dl->AddRectFilled(lo, hi, pill.fill, kPillRadius * scale);",
-          "why": "draw_badge's fill, in the colours its caller gives (the shared pill's by default)"
-        },
-        {
-          "file": "src/ui/badge_pill.h",
-          "line_text": "dl->AddRect(lo, hi, pill.border, kPillRadius * scale);",
-          "why": "draw_badge's border, in the colours its caller gives (the shared pill's by default)"
-        },
-        {
-          "file": "src/ui/badge_pill.h",
-          "line_text": "ImGui::SetCursorScreenPos(ImVec2(centred_text_x(r, ImGui::CalcTextSize(text).x), text_y));",
-          "why": "draw_badge's centred text"
+          "name": "draw_badge",
+          "why": "draw_badge's pill; draw_badge's fill, in the colours its caller gives (the shared pill's by default); draw_badge's border, in the colours its caller gives (the shared pill's by default); draw_badge's centred text"
         }
       ],
       "scope": [

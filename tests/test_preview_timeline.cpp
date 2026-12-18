@@ -19,6 +19,7 @@
 #include "core/model.h"  // sp_ready_tick, Path::trailing_sp_ready_tick
 #include "core/rules.h"
 #include "core/timing.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "fixed_pitch.h"  // ten_per_char
 #include "preview_scene_fixtures.h"
 #include "scratch_settings.h"  // the GUI tests' settings, as the Path Builder's tests use
@@ -59,8 +60,8 @@ app::PreviewScene scene_with_fills() {
     app::PreviewActivation act;
     act.tick = 5000;
     act.ms = 5000.0;
-    act.has_sp_end = true;
-    act.sp_end_ms = 6500.0;
+    app::PreviewActivationTestDoor::has_sp_end(act) = true;
+    app::PreviewActivationTestDoor::sp_end_ms(act) = 6500.0;
     s.activations = {act};
     return s;
 }

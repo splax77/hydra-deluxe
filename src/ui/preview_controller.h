@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "app/config.h"  // GameMode
+#include "app/parked_jobs.h"
 #include "app/preview_view.h"
 #include "audio/song_audio.h"   // SkippedStem
 #include "audio/stream_mix.h"   // StemsStopped
@@ -34,6 +35,10 @@
 #include "render/preview_renderer.h"
 #include "store/record_store.h"  // ChartLibraryEntry
 #include "ui/preview_load_job.h"  // StageTourFinder
+#include "ui/preview_overlay_key.h"
+#include "ui/preview_request.h"
+#include "ui/preview_shown_scene.h"
+#include "ui/preview_song_key.h"
 #include "ui/preview_transport.h"
 
 struct ID3D11Device;
@@ -51,36 +56,6 @@ class PreviewNotesJob;
 class PreviewSceneJob;
 class PreviewBaseJob;
 struct PreviewSceneBase;
-
-// What the Preview calls the same song: one chart (its md5) of one game
-// under one ChartReading and one fill rule. A Stage Tour song's md5 is its
-// song id; the game keeps it apart from a Clone Hero chart's file hash.
-// Another reading, or another fill rule (the
-// kLegacyFillsName setting, which picks the game version's fill generator), is
-// another song and loads its own notes (D48, Q22; D104 item 1). On a chart
-// whose first load finished, only the notes reload: the audio and the
-// playhead stay, and a new song speed only plays the same audio at the new
-// speed from the same place (see PreviewController::open).
-struct PreviewSongKey {
-    // Every part is named: a key built without its fill rule or its game
-    // does not compile.
-    PreviewSongKey() = default;
-    PreviewSongKey(std::string md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
-                   app::GameMode game_in)
-        : md5(std::move(md5_in)), reading(reading_in), fills(fills_in), game(game_in) {}
-
-    std::string md5;
-    ChartReading reading;
-    FillDeadlineRule fills = FillDeadlineRule::Ch11;  // only an empty key's
-    app::GameMode game = app::GameMode::CloneHero;    // only an empty key's
-
-    // The same chart of the same game, in any mode.
-    bool same_chart(const PreviewSongKey& o) const { return md5 == o.md5 && game == o.game; }
-    bool operator==(const PreviewSongKey& o) const {
-        return same_chart(o) && reading == o.reading && fills == o.fills;
-    }
-    bool operator!=(const PreviewSongKey& o) const { return !(*this == o); }
-};
 
 class PreviewController {
 public:
@@ -142,19 +117,17 @@ public:
     void set_ghost_path(const Path* ghost);
 
     bool active() const { return active_; }
-    // The drawn overlay's identity: the path and the ghost path it was built
-    // from (app::path_overlay_key) plus the SP cap its meter was scaled to, in
-    // the one string open() compares. Empty until something has loaded. Treat
-    // the exact spelling as opaque: a test may compare two of these whole,
-    // but "is this my path" is shows_path's to answer.
-    const std::string& overlay_path_key() const { return scene_path_key_; }
+    // The drawn overlay's identity (PreviewOverlayKey): the path and the
+    // ghost path it was built from plus the SP cap its meter was scaled to.
+    // Empty until something has loaded. A test may compare two of these whole.
+    const PreviewOverlayKey& overlay_path_key() const { return shown_.key(); }
     // The drawn overlay was built from `path_key` (app::path_overlay_key),
     // whatever ghost path it carries and whatever SP cap its meter was scaled
-    // to. False until something has loaded.
-    bool shows_path(const std::string& path_key) const;
+    // to (PreviewOverlayKey::shows_path). False until something has loaded.
+    bool shows_path(const std::string& path_key) const { return shown_.key().shows_path(path_key); }
     // The scene drawn now: the last one a load or overlay build landed, or
     // the empty scene after close(). Tests read it.
-    const hydra::app::PreviewScene& scene() const { return scene_; }
+    const hydra::app::PreviewScene& scene() const { return shown_.scene(); }
 
     // Advance the async load; once finished, build the transport and open the
     // audio device (open_audio_device). On every call it also keeps the sound
@@ -184,9 +157,9 @@ public:
     // controller was made. Tests read it to tell a full load from a notes
     // reload.
     int full_load_count() const { return full_load_count_; }
-    // How many times show_scene has put a scene on screen since this
+    // How many times a scene has been put on screen since this
     // controller was made. Tests read it to count the swaps a change makes.
-    int scene_swap_count() const { return scene_swap_count_; }
+    int scene_swap_count() const { return shown_.swap_count(); }
     // Any Preview job is still running or waiting for poll() to take it in:
     // the first load, a notes reload, the base build (or one poll() is about
     // to start), the overlay build, or a replaced notes, base or overlay
@@ -299,8 +272,8 @@ public:
     // The playhead's place in the audio file and where chart time 0 sits in
     // the loaded audio (PreviewTransport::file_ms, audio_offset_ms). Tests
     // read them to check a reload at another speed kept the place.
-    double file_position_ms() const { return transport_.file_ms(); }
-    double audio_offset_ms() const { return transport_.audio_offset_ms(); }
+    audio::AudioFileMs file_position_ms() const { return transport_.file_ms(); }
+    audio::AudioOffsetMs audio_offset_ms() const { return transport_.audio_offset_ms(); }
     // Where the Preview ends: the song's length (PreviewTransport::length_ms;
     // D255, the user's answer 5), or 0 when the song has none and the clock
     // runs free. Play, the clock, jumps, the time box, the scrubber and its
@@ -403,26 +376,27 @@ public:
 private:
     // What the panel reads every frame but only changes with the scene:
     // the scrub marks (which also move with the song length), the
-    // next-activation boxes and the solo boxes. Every change to scene_ sets scene_dirty_, and
-    // render() is the one place that clears it, counting a new scene
-    // generation as it does. So a cache is good only if it was built while
-    // the flag was clear and in the current generation. One built while the
-    // flag is set is never trusted, which keeps it right even before the
-    // first render() (or in a test that never renders): it is rebuilt on
-    // every call until render() takes the scene in.
+    // next-activation boxes and the solo boxes. Every new scene marks shown_
+    // dirty, and render() is the one place that takes it in
+    // (PreviewShownScene::drawn), counting a new scene generation as it does.
+    // So a cache is good only if it was built while the scene was not dirty
+    // and in the current generation. One built while it is dirty is never
+    // trusted, which keeps it right even before the first render() (or in a
+    // test that never renders): it is rebuilt on every call until render()
+    // takes the scene in.
     struct SceneCache {
         bool trusted = false;
         uint64_t generation = 0;
         double length_ms = 0.0;  // scrub marks only
     };
     bool cache_fresh(const SceneCache& c) const {
-        return c.trusted && !scene_dirty_ && c.generation == scene_generation_;
+        return c.trusted && !shown_.dirty() && c.generation == scene_generation_;
     }
     void stamp(SceneCache& c) const {
-        c.trusted = !scene_dirty_;
+        c.trusted = !shown_.dirty();
         c.generation = scene_generation_;
     }
-    uint64_t scene_generation_ = 0;  // bumped by render() as it takes in a new scene_
+    uint64_t scene_generation_ = 0;  // bumped by render() as it takes in a new scene
     mutable SceneCache scrub_marks_cache_;
     mutable std::vector<double> scrub_marks_;
     mutable SceneCache next_act_boxes_cache_;
@@ -441,38 +415,25 @@ private:
 
     std::unique_ptr<PreviewLoadJob> job_;
     int full_load_count_ = 0;  // see full_load_count()
-    int scene_swap_count_ = 0;  // see scene_swap_count()
-    hydra::app::PreviewScene scene_;
-    bool scene_dirty_ = true;  // scene_ changed since the renderer last saw it
+    // The scene drawn now, the timeline a job built for it and the overlay
+    // key it was built for, swapped in together by PreviewShownScene::show.
+    // Each landing job and each drop of the scene calls it. With no timeline
+    // (the empty scene after close()), render() builds one itself.
+    PreviewShownScene shown_;
     bool pro_ = true;          // the pro-drums setting the drawn notes were read with
     // The highway options drawn with: track_options(pro_).
     render::TrackStateOptions track_opts() const;
-    // The highway timeline a job built from scene_ on its worker, waiting for
-    // render() to move it into the renderer, plus the options it was built
-    // with. Set by show_scene together with scene_; empty when there is none
-    // (then render() builds the timeline itself, as for the empty scene after
-    // close()). Dropped after the upload.
-    std::optional<render::TrackState> pending_track_;
-    render::TrackStateOptions pending_track_opts_;
-    // The one place scene_ changes: the scene, the timeline a job built from
-    // it (or none), that timeline's options and the overlay key the scene was
-    // built for are swapped in together, and render() is told. Each landing
-    // job and each drop of the scene calls it.
-    void show_scene(hydra::app::PreviewScene scene, std::optional<render::TrackState> track,
-                    render::TrackStateOptions track_opts, std::string path_key);
-    int sp_cap_ = kCloneHeroSpCap;  // the SP meter's ceiling the scene was built with
     // The rules the running score is priced under: the user's
     // hydra_rules.ini, as the panel passes it to every open().
     core::Rules rules_ = core::default_rules();
 
     // The path overlay, kept swappable without touching the audio: the parsed
-    // song the load produced, the overlay the panel last asked for, and the one
-    // scene_ was actually built with. Each key is the path's and the ghost
-    // path's overlay keys plus the SP cap (see overlay_key() in the .cpp), so
-    // a ghost or cap change rebuilds the scene the same way a path change
-    // does. The two keys differ only while a load is in flight and the Paths
-    // tab (or the ghost, or the cap) changed the selection under it; poll()
-    // closes the gap.
+    // song the load produced, the overlay the panel last asked for (request_)
+    // and the one the drawn scene was actually built with (shown_'s key).
+    // Each is a PreviewOverlayKey, so a ghost or cap change rebuilds the
+    // scene the same way a path change does. The two keys differ only while
+    // a load is in flight and the Paths tab (or the ghost, or the cap)
+    // changed the selection under it; poll() closes the gap.
     std::shared_ptr<const Song> song_;  // shared read-only with scene jobs
     // song_'s flam chords (PreviewLoadJob::Result::flam_chords), handed to
     // every base build so its notes carry the flam mark.
@@ -494,40 +455,38 @@ private:
     // Base builds for notes a notes reload replaced, still finishing. They
     // never land: poll() drops each once done, so the UI thread never joins
     // one.
-    std::vector<std::unique_ptr<PreviewBaseJob>> retired_base_jobs_;
+    ParkedJobs<PreviewBaseJob> retired_base_jobs_;
     bool base_started_ = false;  // base_job_ ran once for this chart
     // The next poll() starts base_job_: the song is here, nothing else is
     // building a base, and none was built or started yet.
     bool base_due() const;
-    std::optional<Path> path_;
-    std::string requested_path_key_;  // the path half of path_key_, as open() got it
-    std::string path_key_;        // key of path_ + ghost_ + sp_cap_
+    // The caller's path, cap and path key as every branch of open() last
+    // recorded them, and the overlay key they make with ghost_key_.
+    // set_ghost_path rekeys it. Forgotten by close().
+    PreviewRequest request_;
     // The ghost path set_ghost_path got and its app::path_overlay_key. A
     // changed chart draws no ghost, as it draws no path (path_to_draw).
     // Cleared by close().
     std::optional<Path> ghost_;
     std::string ghost_key_;
-    // Every branch of open() remembers the caller's path, cap and path key
-    // here, and builds path_key_ from them and ghost_key_. set_ghost_path
-    // hands back the request it already holds, so path_key_ is built only
-    // here.
-    void record_request(const Path* path, const std::string& path_key, int sp_cap);
     // A path, ghost or cap change: start the overlay build now, or leave it
     // to poll() while a load or notes job is building its own scene.
     void rebuild_overlay();
     // The path a new scene or notes build draws (drawn_path's answer for
-    // `stored`, path_ or ghost_), copied for the job to own.
+    // `stored`, the request's path or ghost_), copied for the job to own.
     std::optional<Path> path_to_draw(const std::optional<Path>& stored) const;
     // The overlay being built for a new selection, and replaced ones still
     // finishing (dropped by poll() once done, so replacing one never joins
-    // its thread on the UI thread).
+    // its thread on the UI thread). scene_job_key_ is the overlay key
+    // scene_job_ builds for, which its scene goes up with.
     std::unique_ptr<PreviewSceneJob> scene_job_;
-    std::vector<std::unique_ptr<PreviewSceneJob>> retired_scene_jobs_;
+    PreviewOverlayKey scene_job_key_;
+    ParkedJobs<PreviewSceneJob> retired_scene_jobs_;
     void start_scene_job();
     // The notes reload for a new mode (see open()), and replaced ones still
     // finishing, dropped by poll() once done like the overlay builds.
     std::unique_ptr<PreviewNotesJob> notes_job_;
-    std::vector<std::unique_ptr<PreviewNotesJob>> retired_notes_jobs_;
+    ParkedJobs<PreviewNotesJob> retired_notes_jobs_;
     void start_notes_job(const store::ChartLibraryEntry& entry, const PreviewSongKey& key);
     void take_notes_job();  // poll()'s half: swap the new notes in, or show the error
     // The first load landed and loaded the transport: a mode change can keep
@@ -537,8 +496,7 @@ private:
     // close().
     std::optional<LoadProgress> held_progress_;
     std::vector<LoadProgress> finished_load_progress_;
-    std::string job_path_key_;  // key the in-flight load or notes job was started with
-    std::string scene_path_key_;  // key scene_'s overlay was built from
+    PreviewOverlayKey job_path_key_;  // key the in-flight load or notes job was started with
 
     int volume_pct_;  // starts at app::Settings' preview_volume default
     bool chart_changed_ = false;  // see chart_changed()

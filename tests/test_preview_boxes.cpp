@@ -32,6 +32,8 @@
 #include "core/timing.h"  // sp_bars_to_measures
 #include "analyzed_chart.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -171,7 +173,7 @@ std::string score_detail(int multiplier, int combo) {
 // its ticks per measure from tick 0 over its ticks per beat, at 60000/bpm ms
 // a beat.
 double measure_ms_from_inputs(const Song& song, double bpm) {
-    const double beats_per_measure = static_cast<double>(song.tpm_changes.at(0)) /
+    const double beats_per_measure = static_cast<double>(SongTestDoor::tpm_changes(song).at(0)) /
                                      static_cast<double>(song.tick_resolution());
     return beats_per_measure * 60000.0 / bpm;
 }
@@ -674,8 +676,9 @@ TEST_CASE("score box: the multiplier is the replay's, doubled on chords Star Pow
     // the end on it shows that chord's plain disc.
     int ends_checked = 0;
     for (const PreviewActivation& act : scene.activations) {
-        if (!act.has_sp_end) continue;
-        const double before = act.sp_end_ms - 1.0;
+        if (!PreviewActivationTestDoor::has_sp_end(act)) continue;
+        const double end_ms = PreviewActivationTestDoor::sp_end_ms(act);
+        const double before = end_ms - 1.0;
         CHECK(before > act.ms);
         const ReplayChord* in = struck_chord(r, before);
         CHECK(in != nullptr);
@@ -684,10 +687,10 @@ TEST_CASE("score box: the multiplier is the replay's, doubled on chords Star Pow
         CHECK(in->multiplier_shown == in->multiplier_after * kStarPowerMultiplier);
         CHECK(score_box_at(scene, before).detail ==
               score_detail(in->multiplier_shown, in->combo_after));
-        const ReplayChord* at_end = struck_chord(r, act.sp_end_ms);
+        const ReplayChord* at_end = struck_chord(r, end_ms);
         CHECK(at_end != nullptr);
         if (at_end == nullptr) continue;
-        CHECK(score_box_at(scene, act.sp_end_ms).detail ==
+        CHECK(score_box_at(scene, end_ms).detail ==
               score_detail(at_end->multiplier_after, at_end->combo_after));
         ++ends_checked;
     }
@@ -775,7 +778,7 @@ TEST_CASE("score box: a path the replay can't reproduce says so") {
     // An activation with no deactivation node yields no window, so the replay
     // can't stand for the path. It reads the same words.
     Path old = best;
-    old.activations.front().sp_end_steps.clear();
+    old.activations.front().set_sp_end_steps({});
     const PreviewScene b = build_preview_scene(r.song, &old);
     CHECK(b.score.state == PreviewScore::State::Unavailable);
     const PreviewScoreBox old_box = score_box_at(b, mid_ms);
@@ -935,7 +938,7 @@ TEST_CASE("drain box: the rate switches exactly at a tempo change") {
     // The engine's rule (engine_sp_ms) is the drain the box stands for. From
     // tick 0 one bar ends before the change, so the engine's bar there is the
     // old tempo's, the bar the box reads.
-    REQUIRE(sp_bars_to_measures(1) * song.tpm_changes.at(0) <= change_tick);
+    REQUIRE(sp_bars_to_measures(1) * SongTestDoor::tpm_changes(song).at(0) <= change_tick);
     CHECK(engine_sp_ms(song, 0, 1) == doctest::Approx(bar_before));
     CHECK(drain_box_at(scene, 0.0).rate == "1 bar / " + drain_seconds(engine_sp_ms(song, 0, 1)) + " s");
 
@@ -1047,17 +1050,18 @@ TEST_CASE("drain box: empties in reads the stored end, not a recount") {
     // still runs, and counts down to the last step's end.
     const PitchDarkScene pd = pitch_dark_scene();
     const Activation& rec = pd.path->walk_activations()[0];
-    REQUIRE(rec.sp_end_steps.size() >= 2);
+    REQUIRE(rec.sp_end_step_count() >= 2);
     const PreviewActivation& a = pd.scene.activations[0];
     REQUIRE(a.sp_end_tick == rec.window_end_tick());
-    const int64_t first_end_tick = rec.sp_end_steps.front().end_tick;
+    const int64_t first_end_tick = rec.sp_end_step(0).end_tick;
     REQUIRE(first_end_tick < a.sp_end_tick);
 
     const double first_end_ms = pd.song->timing().ms_index().at(first_end_tick);
-    const double now = (first_end_ms + a.sp_end_ms) / 2.0;
+    const double end_ms = PreviewActivationTestDoor::sp_end_ms(a);
+    const double now = (first_end_ms + end_ms) / 2.0;
     const PreviewDrainBox box = drain_box_at(pd.scene, now);
     CHECK(box.active);
-    CHECK(box.detail == "empties in " + drain_seconds(a.sp_end_ms - now) + " s");
+    CHECK(box.detail == "empties in " + drain_seconds(end_ms - now) + " s");
 }
 
 TEST_CASE("drain box: an activation with no stored end stays idle") {
@@ -1068,16 +1072,18 @@ TEST_CASE("drain box: an activation with no stored end stays idle") {
     const Path& best = a.record.best_path();
     const PreviewScene with_end = build_preview_scene(a.song, &best);
     REQUIRE_FALSE(with_end.activations.empty());
-    REQUIRE(with_end.activations[0].has_sp_end);
+    REQUIRE(PreviewActivationTestDoor::has_sp_end(with_end.activations[0]));
     // A moment inside the first activation's window, where the full record
     // shows SP draining.
-    const double inside = (with_end.activations[0].ms + with_end.activations[0].sp_end_ms) / 2.0;
+    const double inside = (with_end.activations[0].ms +
+                           PreviewActivationTestDoor::sp_end_ms(with_end.activations[0])) /
+                          2.0;
     REQUIRE(drain_box_at(with_end, inside).active);
 
     Path no_end = best;
-    no_end.activations[0].sp_end_steps.clear();
+    no_end.activations[0].set_sp_end_steps({});
     const PreviewScene scene = build_preview_scene(a.song, &no_end);
-    REQUIRE_FALSE(scene.activations[0].has_sp_end);
+    REQUIRE_FALSE(PreviewActivationTestDoor::has_sp_end(scene.activations[0]));
 
     // At that moment the box is idle, and reads what it reads with no path
     // at all: the idle drain line.
@@ -1338,7 +1344,7 @@ TEST_CASE("scrub marks: each activation's onset over the scrubber's length") {
     // length; a shorter length clamps the marks past it to the bar's end.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     const std::vector<PreviewActivation>& acts = pd.scene.activations;
     REQUIRE(acts.size() >= 2);
@@ -1367,7 +1373,7 @@ TEST_CASE("song_fraction: has_song_length takes only a positive length") {
     // and a negative one are not.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     CHECK(has_song_length(*len));
     CHECK_FALSE(has_song_length(0.0));
@@ -1412,7 +1418,7 @@ TEST_CASE("scrub marks: a playhead past the last note parks the thumb at the rig
     // playhead; past the scrubber's end it stays parked at the end.
     const PitchDarkScene pd = pitch_dark_scene();
     const std::optional<double> len =
-        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms;
+        analysis_song_length(std::nullopt, pd.chart, *pd.song).ms();
     REQUIRE(len.has_value());
     const double last = last_note_ms(pd.bare);
     REQUIRE(*len > last);

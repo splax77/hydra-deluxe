@@ -40,14 +40,29 @@ struct RuleTables {
     std::vector<KnownClone> clones;
 };
 
+// One "owner_lines" entry of a row in the form rules took before rows named
+// their owner places: a line, by its text, in an owner file that may answer
+// the row. Rules at an older revision still hold them; the scan of the tree
+// never reads them.
+struct OldOwnerLine {
+    std::string question;
+    std::string file;       // repo-relative, forward slashes
+    std::string line_text;  // as the row wrote it
+    std::string why;
+};
+
 // One row of a rules file. `index` is 0-based and names the row only when it
 // has no question to name it by. Throws std::runtime_error naming the rules
-// file and the row on a missing, unknown or mistyped field.
-OwnerRule parse_rule(const nlohmann::json& row, const std::string& rules_file, size_t index);
+// file and the row on a missing, unknown or mistyped field. A row that still
+// holds "owner_lines" throws too, unless `old_lines` is given: then its
+// entries go there, for a reader of rules at an older revision.
+OwnerRule parse_rule(const nlohmann::json& row, const std::string& rules_file, size_t index,
+                     std::vector<OldOwnerLine>* old_lines = nullptr);
 
 // Every row of one rules file, given its text; `name` is the name the scan
-// reports it by (select_rule_files).
-std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text);
+// reports it by (select_rule_files). `old_lines` as for parse_rule.
+std::vector<OwnerRule> parse_rules_file(const std::string& name, const std::string& json_text,
+                                        std::vector<OldOwnerLine>* old_lines = nullptr);
 
 // The known copies and known clones of baseline.json, given its text. The
 // result's `rules` is empty.
@@ -127,27 +142,37 @@ bool walk_reads_for(const OwnerRule& r, const std::string& rel);
 
 // ---- Scanning a file ----
 
-// The lines a scan accepts by their exact text: every row's owner lines,
-// then every baseline copy.
-std::vector<ListedLine> listed_lines(const std::vector<OwnerRule>& rules,
-                                     const std::vector<KnownCopy>& copies);
+// The lines a scan accepts by their exact text: every baseline copy.
+std::vector<ListedLine> listed_lines(const std::vector<KnownCopy>& copies);
 
 // What the row scan carries from one file to the next.
 struct ScanState {
     const std::vector<CompiledRule>& compiled;
     const std::vector<ListedLine>& listed;
     std::vector<bool> used;            // which listed entries a line took
-    std::vector<int> functions_found;  // per compiled row
+    std::vector<int> functions_found;  // per compiled row: the functions its `function` line sits in
+    // Per compiled row, per owner name: how many places or declarations of
+    // that name the scanned files held in the name's file.
+    std::vector<std::vector<int>> names_found;
 };
 
 ScanState start_scan(const std::vector<CompiledRule>& compiled, const std::vector<ListedLine>& listed);
 
+// One failure per owner name of a compiled row that no file the scan read
+// held: a renamed or deleted place, or one whose file moved or is gone. Each
+// names the row's rules file. Read it after every file is scanned.
+std::vector<std::string> missing_names(const ScanState& s);
+
 // One flagged line: a line that answers a row's question without calling its
-// owner, and what the listed lines said about it.
+// owner, and what the row's owner names and the listed lines said about it.
 struct RowHit {
     size_t rule_index;  // into ScanState::compiled
     int line;           // 1-based
     std::string text;   // the line, trimmed
+    // The owner name, into the row's owner_names, whose place holds the line.
+    // Set means the line passes, and no listed line is used up for it.
+    std::optional<size_t> owner_name;
+    // What the listed lines said; unlisted when owner_name is set.
     Take take;
     // The listed entry it took, into ScanState::listed, when take is taken.
     std::optional<size_t> listed_index;
@@ -156,8 +181,9 @@ struct RowHit {
 using HitSink = std::function<void(const RowHit&)>;
 
 // The row scan of one file: `rel` is its repo-relative path, `py` says it is
-// Python, `in` reads its text. Every flagged line goes to `sink`, taken or
-// not.
+// Python, `in` reads its text. Every flagged line goes to `sink`, passing or
+// not. Where a line sits is precheck::named_places's answer on C++ text, and
+// what it declares precheck::declarations's; a Python file holds neither.
 void scan_file(ScanState& s, const std::string& rel, bool py, std::istream& in, const HitSink& sink);
 
 }  // namespace single_owner

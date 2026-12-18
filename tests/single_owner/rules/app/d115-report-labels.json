@@ -21,10 +21,10 @@
         "\"Average multiplier: the score without solo bonuses divided by the base score \"",
         "std::string format_avg_mult(double v);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/display_format.h",
-          "line_text": "inline constexpr char kAverageMultiplierLabel[] = \"Average Multiplier\";",
+          "name": "kAverageMultiplierLabel",
           "why": "the constant, the owner"
         }
       ],

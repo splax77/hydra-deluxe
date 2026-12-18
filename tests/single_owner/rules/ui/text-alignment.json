@@ -21,35 +21,30 @@
         "place_control_at_line_end(button_slot_width(\"Show in Preview >\"));",
         "ImGui::SetCursorScreenPos(ImVec2(kx + action_gap, top + (cap_h - text_h) * 0.5f));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/theme.cpp",
-          "line_text": "style.ButtonTextAlign = ImVec2(0.5f, 0.5f);",
-          "why": "apply_theme, the owner: a button's label stays centred (answer 6)"
-        },
-        {
-          "file": "src/ui/theme.cpp",
-          "line_text": "style.SelectableTextAlign = ImVec2(0.0f, 0.0f);",
-          "why": "apply_theme, the owner: a selectable's text starts at the left"
+          "name": "apply_theme",
+          "why": "apply_theme, the owner: a button's label stays centred (answer 6); apply_theme, the owner: a selectable's text starts at the left"
         },
         {
           "file": "src/ui/settings_bar.cpp",
-          "line_text": "ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));",
+          "name": "render_settings_button",
           "why": "the Analysis settings button's cut label starts at the left: the one exception answer 6 keeps"
         },
         {
           "file": "src/ui/paths_tab.cpp",
-          "line_text": "text_at(ImVec2(dot.x - ImGui::CalcTextSize(num.c_str()).x * 0.5f, text_y), text_color(),",
+          "name": "render_activation_row",
           "why": "the number in an activation's circle stays centred (answer 9)"
         },
         {
           "file": "src/ui/preview_panel.cpp",
-          "line_text": "const float half_text = ImGui::CalcTextSize(key).x * 0.5f;",
+          "name": "key_hints",
           "why": "the Preview's key-cap letters stay centred (answer 9)"
         },
         {
           "file": "src/ui/paths_tab.cpp",
-          "line_text": "place_control_at_line_end(ImGui::CalcTextSize(view.timeline_end.c_str()).x);",
+          "name": "render_timeline",
           "why": "the Paths tab timeline's end label sits under the strip's right end, opposite the start label (the user, session ce88d7a4: \"Yes, move it back\")"
         }
       ],

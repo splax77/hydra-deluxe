@@ -43,6 +43,8 @@
 #include "core/drum_keys.h"
 #include "core/error_kind.h"
 #include "core/model.h"
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/library_file.h"
 #include "store/stored_versions.h"  // ResultsGame, StoreResults
 #include "core/rules.h"
@@ -105,6 +107,16 @@ struct CapQuery {
     bool operator!=(const CapQuery& other) const { return !(*this == other); }
 };
 
+// The store's one encode of the fill version for the profiles table's
+// legacy_fills column, and its one decode. The decode reads any integer the
+// encode never writes as neither rule, so its caller decides what such a row
+// is.
+int fill_rule_column(FillDeadlineRule rule);
+std::optional<FillDeadlineRule> fill_rule_of_column(int value);
+
+// Lens and Profile name it as a friend (it is defined further down).
+class RecordStore;
+
 // The rest of the settings a run happened under: the ms limit, the score
 // range, the fill rule, the early-fill window, the song speed and Safe paths.
 // Two runs of
@@ -114,17 +126,25 @@ struct CapQuery {
 // Canonical form, so equal settings always compare equal: a disabled ms limit
 // stores value 0, because the engine ignores the number when the limit is off
 // -- "off at 10" and "off at 42" ran the identical search.
+//
+// The fields are private. Lens::from writes them, the store writes them when
+// it reads an old row back, and tests reach them through LensTestDoor;
+// everyone else reads them through the accessors below.
 struct Lens {
+private:
     // 1 = ms limit on, 0 = off. No lens carries -1, the store's "settings
     // unknown", so no lookup finds a row that holds it.
     int ms_enabled = 0;
     int ms_value = 0;
-    int depth_mode = 0;  // 0 = scores, 1 = points -- the INI's own ints
+    // The score range's mode as its integer (app/depth_mode_int.h).
+    int depth_mode = 0;
     int depth_value = 0;
-    // 1 = fills spawn by Clone Hero 1.0's deadline, 0 = by 1.1's, the normal
-    // rule (FillDeadlineRule, core/song.h). Part of the key, so a chart's 1.0
-    // and 1.1 results sit side by side; docs/adr/0010's notes say why.
-    int legacy_fills = 0;
+    // Which Clone Hero version's fill rule the search ran under
+    // (core/fill_rule.h). Part of the key, so a chart's 1.0 and 1.1 results
+    // sit side by side; docs/adr/0010's notes say why. The profiles table
+    // holds it as an integer: fill_rule_column and fill_rule_of_column, above,
+    // are its one encode and one decode.
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window the search ran under, in whole ms
     // (HydraRecord::early_fill_window_ms). Part of the key, so a chart's
     // results at two windows sit side by side. A row saved before the store
@@ -142,11 +162,12 @@ struct Lens {
     // (add_safe_paths_column).
     int safe_paths = 0;
 
+public:
     // `ms` is Settings::mslimit_value when the limit is on, nullopt when off.
     // `efill_window_ms` is the early-fill setting, `speed_percent` the song
     // speed setting and `safe_paths` the Safe paths setting.
     static Lens from(std::optional<int> ms, int depth_mode, int depth_value,
-                     bool legacy_fills = false,
+                     FillDeadlineRule fill_rule = FillDeadlineRule::Ch11,
                      int efill_window_ms = static_cast<int>(kDefaultEarlyFillWindowMs),
                      int speed_percent = kNormalSpeedPercent, bool safe_paths = false) {
         Lens lens;
@@ -154,31 +175,89 @@ struct Lens {
         lens.ms_value = ms ? *ms : 0;
         lens.depth_mode = depth_mode;
         lens.depth_value = depth_value;
-        lens.legacy_fills = legacy_fills ? 1 : 0;
+        lens.fill_rule = fill_rule;
         lens.efill_window_ms = efill_window_ms;
         lens.speed_percent = speed_percent;
         lens.safe_paths = safe_paths ? 1 : 0;
         return lens;
     }
 
+    // The fields, read-only.
+    int ms_limit_on() const { return ms_enabled; }
+    int ms_limit_value() const { return ms_value; }
+    int depth_unit() const { return depth_mode; }
+    int depth_amount() const { return depth_value; }
+    FillDeadlineRule fill_deadline_rule() const { return fill_rule; }
+    int early_fill_window_ms() const { return efill_window_ms; }
+    int song_speed_percent() const { return speed_percent; }
+    int safe_paths_on() const { return safe_paths; }
+
+    // The store's old-row reader (RecordStore::convert_results) writes the
+    // fields as the row holds them.
+    friend class RecordStore;
+    // Tests set one field through this door (tests/doors/store_profile_door.h).
+    friend struct LensTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
                depth_mode == other.depth_mode && depth_value == other.depth_value &&
-               legacy_fills == other.legacy_fills && efill_window_ms == other.efill_window_ms &&
+               fill_rule == other.fill_rule && efill_window_ms == other.efill_window_ms &&
                speed_percent == other.speed_percent && safe_paths == other.safe_paths;
     }
     bool operator!=(const Lens& other) const { return !(*this == other); }
 };
 
+struct Profile;
+
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct Settings;
+enum class GameMode;
+// Settings::profile's one helper, defined beside it in app/config.cpp. It is
+// declared here so Profile can name it as its friend.
+store::Profile join_profile(const Settings& settings, GameMode mode);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 // A profile: the settings a record is filed under, without the chart. That
 // is the chart mode, the SP cap (ADR-0003) and the lens. The store adds the
 // results stamp and the rules fingerprint itself when it files or looks up a
-// record. A lookup asks with this and the charts' ids.
+// record. A lookup asks with this and the charts' ids. app::join_profile is
+// the one function that puts the three parts together.
+//
+// The fields and the three-part constructor are private. The constructor is
+// written out, not defaulted: a defaulted one would leave Profile an
+// aggregate, and Profile{a, b, c} would still compile anywhere.
 struct Profile {
+private:
     std::string chartmode;
     CapQuery cap;
     Lens lens;
+
+    Profile(std::string mode_key, CapQuery cap_at, Lens lens_of)
+        : chartmode(std::move(mode_key)), cap(cap_at), lens(lens_of) {}
+
+public:
+    // An empty profile, for a member that is filled in later by copying a
+    // whole profile into it. Nothing outside the friends sets its parts.
+    Profile() = default;
+
+    // The three parts, read-only.
+    const std::string& chart_mode() const { return chartmode; }
+    const CapQuery& cap_query() const { return cap; }
+    const Lens& lens_part() const { return lens; }
+
+    friend Profile app::join_profile(const app::Settings& settings, app::GameMode mode);
+    // The store's old-row reader (RecordStore::convert_results) builds the
+    // profile a row was filed under.
+    friend class RecordStore;
+    // Tests build a profile from literal parts through this door
+    // (tests/doors/store_profile_door.h).
+    friend struct ProfileTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Profile& other) const {
         return chartmode == other.chartmode && cap == other.cap && lens == other.lens;
@@ -211,13 +290,45 @@ std::string unreadable_profiles_sql(const StoreResults& results = {});
 // chart's own content stops the analysis, failure_record).
 enum class RecordStatus { NotAnalyzed, Stale, Ready, CantAnalyze };
 
-// A song's length as app::analysis_song_length found it. `read` says whether
-// the length was worked out; a length the owner gave none for has `read` set
-// and no `ms`. Nothing stores it: the click shows it.
-struct SongLength {
-    bool read = false;
-    std::optional<double> ms;
-    static SongLength found(std::optional<double> ms) { return SongLength{true, ms}; }
+struct ChartTimingMeta;
+class SongLength;
+
+}  // namespace hydra::store
+
+namespace hydra {
+class Song;
+}  // namespace hydra
+
+namespace hydra::app {
+// The one maker of a SongLength with a value, defined in app/analysis.cpp. It
+// is declared here so SongLength can name it as its friend.
+store::SongLength analysis_song_length(const std::optional<store::ChartTimingMeta>& scanned,
+                                       const std::string& notespath, const Song& song);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
+// A song's length as app::analysis_song_length found it. read() says whether
+// the length was worked out; a length the owner gave none for has read() set
+// and no ms(). A default one is not read. Nothing stores it: the click shows
+// it.
+class SongLength {
+public:
+    SongLength() = default;
+
+    bool read() const { return read_; }
+    std::optional<double> ms() const { return ms_; }
+
+private:
+    friend SongLength app::analysis_song_length(const std::optional<ChartTimingMeta>& scanned,
+                                                const std::string& notespath, const Song& song);
+    // Parameter names differ from read() and ms(), so none hides a member.
+    SongLength(bool was_read, std::optional<double> length_ms)
+        : read_(was_read), ms_(length_ms) {}
+    static SongLength found(std::optional<double> length_ms) { return SongLength{true, length_ms}; }
+
+    bool read_ = false;
+    std::optional<double> ms_;
 };
 
 // ---- records (D115) --------------------------------------------------------
@@ -260,7 +371,7 @@ struct PathRow {
 // names its chart (ChartIndex::naming).
 struct MissingHardestRow {
     // The row's key: its chart, the profile row it is filed under, its rank.
-    std::string song_id;
+    store::ChartHash song_id;
     int64_t profile_id = 0;
     int rank = 1;
     // The row's own columns a replay is checked against.
@@ -270,7 +381,7 @@ struct MissingHardestRow {
     int sqout_count = 0;
     // The naming copy's chart file and the signature the scan saved for it.
     std::string notespath;
-    std::string sig;
+    store::ChartFingerprint sig;
 };
 
 // One figure RecordStore::set_hardest writes: the engine's figure for the
@@ -282,7 +393,7 @@ struct HardestFigure {
 
 // One record: a chart's saved result under one profile.
 struct RecordRow {
-    std::string song_id;  // lowercase hex (ADR 0028)
+    store::ChartHash song_id;  // lowercase hex (ADR 0028)
     int pathcount = 0;  // every kept path, roots and variants (HydraRecord::all_paths)
     std::optional<int> stars;  // rank 1's star count; unset when there are no paths
     int notecount = 0;
@@ -300,7 +411,9 @@ struct RecordRow {
     // columns. Every field is unset when there are no paths, so
     // PathSummary::has_scored_best_path keeps its meaning (D51 call 11).
     PathSummary summary() const;
-    bool has_scored_best_path() const { return !paths.empty(); }
+    // Does this record have a scored best path? Its summary's answer
+    // (PathSummary::has_scored_best_path), the one owner of the question.
+    bool has_scored_best_path() const { return summary().has_scored_best_path(); }
     // The record's best path as text: rank 1's, or empty when the record kept
     // no paths. Every screen and tool that shows a record's best path reads it
     // here.
@@ -335,21 +448,21 @@ struct PreparedRecord {
 // off when it was), if the lens names the other fill rule, or if the lens's
 // early-fill window isn't the one it was analyzed under: each mismatch would
 // file the analysis under settings it doesn't belong to.
-PreparedRecord prepare_record(std::string song_id, const Profile& profile,
+PreparedRecord prepare_record(store::ChartHash song_id, const Profile& profile,
                               const HydraRecord& analysis);
 
 // The record an analysis becomes, with no profile check: prepare_record's own
 // step, for a reader that has no profile (hydra_replay's result block) or
 // must not throw (the click's fallback when saving failed). A record that is
 // saved goes through prepare_record, so it is checked against its profile.
-RecordRow record_of(std::string song_id, const HydraRecord& analysis);
+RecordRow record_of(store::ChartHash song_id, const HydraRecord& analysis);
 
 // The one place a failed analysis becomes a record: a failure record for
 // `song_id` under `profile`, with no paths, no stars and note count 0, that
 // carries `kind` and `text` (the thrower's raw what()). Throws
 // std::invalid_argument when `kind` is not remembered (remembered_failure in
 // core/error_kind.h): only those are stored.
-PreparedRecord failure_record(std::string song_id, const Profile& profile, ErrorKind kind,
+PreparedRecord failure_record(store::ChartHash song_id, const Profile& profile, ErrorKind kind,
                               std::string text);
 
 // What a record lookup found. `record` is filled only when status is Ready:
@@ -390,13 +503,13 @@ struct ChartTimingMeta {
 // Preview's changed-chart check and the click read it too, through
 // app::chart_changed_since, to skip re-hashing the file.
 struct ChartLibraryEntry {
-    std::string md5;
+    store::ChartHash md5;
     std::string title;
     std::string artist;
     std::string charter;
     std::string notespath;
     std::string rootfolder;
-    std::string sig;
+    store::ChartFingerprint sig;
     // Empty for a chart that names no album, and for a row an older scan
     // wrote; a stale stamp drops those from the rescan cache (kChartMetaStamp).
     std::string album;
@@ -417,14 +530,6 @@ struct ChartLibraryEntry {
 // sees on disk. Only rows the current readers stamped are listed, so every
 // entry's timing is set (chart_library_cache).
 using ChartLibraryCache = std::unordered_map<std::string, ChartLibraryEntry>;
-
-// Whether a stored fingerprint could ever show a chart's files unchanged. An
-// empty one is what a gone file or a folder chart without its song.ini gives
-// (app::chart_files_sig), so matching it proves nothing. The one owner of that
-// answer: chart_library_cache leaves such rows out, the rescan's "unchanged"
-// test (sig_unchanged in app/analysis.cpp) asks it, and so does the click's
-// save (ui::ViewJob::run).
-inline bool sig_can_show_unchanged(const std::string& sig) { return !sig.empty(); }
 
 // The most charts one save group holds: the user's choice (D86 addendum). A
 // bigger group commits less often, so it writes less to the log; a full one
@@ -561,25 +666,35 @@ struct StoreConnection {
 class StoreReads {
 public:
     virtual ~StoreReads() = default;
-    virtual std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    virtual std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                              const Profile& want) = 0;
-    RecordLookup lookup_one(const std::string& song_id, const Profile& want) {
+    RecordLookup lookup_one(const store::ChartHash& song_id, const Profile& want) {
         return lookup({song_id}, want).front();
     }
-    virtual std::unordered_map<std::string, RecordStatus> settled_song_ids(
+    virtual std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(
         const Profile& want) = 0;
     virtual std::vector<ChartLibraryEntry> list_chart_library(
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) = 0;
-    virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) = 0;
-    virtual int64_t record_count() = 0;
+    virtual std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) = 0;
+    // Whether the store holds any record, the one thing code outside the
+    // store asks of record_count (app::holds_results).
+    bool holds_any_record() { return record_count() > 0; }
     virtual int64_t chart_library_count() = 0;
     virtual ChartIndex chart_index() = 0;
+
+    // Tests read the raw count through this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
 
 protected:
     StoreReads() = default;
     StoreReads(const StoreReads&) = default;
     StoreReads& operator=(const StoreReads&) = default;
+
+private:
+    // The raw count holds_any_record asks. Code outside the store asks only
+    // holds_any_record; tests read the count through RecordStoreTestDoor.
+    virtual int64_t record_count() = 0;
 };
 
 class RecordStore;
@@ -599,22 +714,23 @@ public:
     StoreReader(const StoreReader&) = delete;
     StoreReader& operator=(const StoreReader&) = delete;
 
-    std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                      const Profile& want) override;
-    std::unordered_map<std::string, RecordStatus> settled_song_ids(const Profile& want) override;
+    std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(const Profile& want) override;
     // The whole library unsorted is read on this one connection too, inside
     // the call's one read transaction, never on threads.
     std::vector<ChartLibraryEntry> list_chart_library(
         int offset, int limit, const RowsReadFn& on_row = {},
         LibraryOrder order = LibraryOrder::ByName) override;
-    std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) override;
-    int64_t record_count() override;
+    std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) override;
     int64_t chart_library_count() override;
     ChartIndex chart_index() override;
     // Closes the connection; a later read opens it again.
     void close();
 
 private:
+    // Private as StoreReads' is (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
     // Opens it at once, and gives its hold (OwnReader::Hold).
     friend class OwnReader;
     RecordStore& store_;
@@ -682,8 +798,37 @@ private:
     static void end_hold(StoreReader& reader);
 };
 
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct BatchPlan;
+struct BatchRun;
+enum class BatchItems;
+struct BatchCallbacks;
+// The one function that saves a scan as the library and the one that opens
+// and commits save groups, defined in app/analysis.cpp. They are declared
+// here so RecordStore can name them as its friends.
+std::optional<std::string> save_scan_as_library(store::RecordStore&,
+                                                const std::vector<store::ChartLibraryEntry>& items);
+void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& store,
+               int worker_count, BatchItems from, const BatchCallbacks& callbacks);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 class RecordStore : public StoreReads {
 public:
+    // The library's rebuild is save_scan_as_library's, and the save groups
+    // are run_batch's.
+    friend std::optional<std::string> app::save_scan_as_library(
+        RecordStore& store, const std::vector<ChartLibraryEntry>& items);
+    friend void app::run_batch(const app::BatchPlan& plan, const app::BatchRun& run,
+                               RecordStore& store, int worker_count, app::BatchItems from,
+                               const app::BatchCallbacks& callbacks);
+    // Tests reach the rebuild, the save groups and the tests' open through
+    // this door (tests/doors/record_store_door.h).
+    friend struct RecordStoreTestDoor;
+
     // dbpath may be ":memory:" for an ephemeral store (used by tests).
     // old_files: what to do with a file too old to convert (OldFilePolicy,
     // store/library_file.h). rules_fingerprint: core::RulesStamp::of() the
@@ -704,12 +849,6 @@ public:
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
                 StoreResults results = {});
-    // The tests' open, which never renames a file: Refuse. Shipped code names
-    // its policy with the constructor above.
-    explicit RecordStore(const std::string& dbpath,
-                         core::RulesStamp rules_fingerprint = core::default_stamp(),
-                         OpenProgressFn progress = {},
-                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -756,17 +895,8 @@ public:
     // a thread other than the one being checked.
     bool writer_lock_held_by_other_thread_for_test();
 
-    // A save group (D86 item 1, and its addendum for the size): one
-    // transaction around up to kSaveGroupSize save calls, which the batch's
-    // writer opens so it commits once per group instead of once per chart.
-    // begin_save_group takes the store lock and keeps it until
-    // commit_save_group, so whatever else needs the lock waits at most one
-    // group. Inside a group each save is its own SAVEPOINT, so a
-    // save that fails still undoes only its own chart.
-    // commit_save_group drops the lock whether or not it throws; when it
-    // throws, the whole group was rolled back and none of it was kept.
-    void begin_save_group();
-    void commit_save_group();
+    // Whether a save group is open. Opening and committing one is
+    // app::run_batch's alone (begin_save_group, private below).
     bool save_group_open() const { return group_open_; }
     // True once a save inside the open group failed in a way that made SQLite
     // roll back the whole transaction (which failures do: see transaction_open
@@ -850,12 +980,12 @@ public:
     // text. A failure whose kind this build cannot name (a later build wrote
     // it) reads Stale for another build. Ids are sent in chunks under
     // SQLite's bound-value limit.
-    std::vector<RecordLookup> lookup(const std::vector<std::string>& song_ids,
+    std::vector<RecordLookup> lookup(const std::vector<store::ChartHash>& song_ids,
                                      const Profile& want) override;
     // lookup_one (StoreReads): lookup of one chart.
     // Every chart lookup calls Ready or CantAnalyze under `want`, with that
     // status: the charts that have a current result, which a batch skips.
-    std::unordered_map<std::string, RecordStatus> settled_song_ids(const Profile& want) override;
+    std::unordered_map<store::ChartHash, RecordStatus> settled_song_ids(const Profile& want) override;
     // The reads a caller that only reads goes through. A store with a file
     // hands back its StoreReader, whose own connection and lock never wait for
     // the writer's lock. A store with none (":memory:") cannot be opened
@@ -873,9 +1003,6 @@ public:
     void set_between_lookup_reads_for_test(std::function<void()> fn) {
         between_lookup_reads_for_test_ = std::move(fn);
     }
-    // How many real records the file holds, under any profile. A failure
-    // record is not counted.
-    int64_t record_count() override;
 
     // ---- the saved hardest figure (PathRow::hardest_ms) -----------------
     //
@@ -895,7 +1022,7 @@ public:
     // `profile_id` (MissingHardestRow's key), in one transaction, so a stop
     // between calls leaves whole charts done. A row that already holds a
     // figure keeps it, and a rank the record lacks changes nothing.
-    void set_hardest(const std::string& song_id, int64_t profile_id,
+    void set_hardest(const store::ChartHash& song_id, int64_t profile_id,
                      const std::vector<HardestFigure>& figures);
     // Whether the fill has run for `profile`: every Ready profile row of it
     // carries the marker mark_hardest_figure_filled writes. True when it has
@@ -908,12 +1035,8 @@ public:
 
     // ---- chart library (scan results) ----------------------------------
 
-    // Replaces the whole library with `items`: a scan always fully
-    // supersedes the previous one. All or nothing: a failure keeps the
-    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
-    // same transaction it deletes the results of every chart the library no
-    // longer lists (D87 item 4; purge_charts_not_in_library).
-    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+    // Replacing the whole library with a scan's rows is
+    // app::save_scan_as_library's alone (rebuild_chart_library, private below).
 
     // One chart's files changed since the scan (D87 item 3): the library row
     // at `notespath` takes the hash and fingerprint the files now give, its
@@ -923,8 +1046,8 @@ public:
     // library doesn't list changes nothing. The hash can be the row's own,
     // for files only saved again (D96); ui::ViewJob::run decides when a
     // click calls this.
-    void reidentify_chart(const std::string& notespath, const std::string& new_md5,
-                          const std::string& new_sig);
+    void reidentify_chart(const std::string& notespath, const store::ChartHash& new_md5,
+                          const store::ChartFingerprint& new_sig);
 
     // The previous scan's rows as a rescan cache (empty on a fresh db, or one
     // whose kChartMetaStamp is missing or not current). Read this BEFORE
@@ -964,13 +1087,54 @@ public:
     // the way list_chart_library reads them, in LibraryOrder::ByName. A click
     // on a library row picks its copy from these (ui::AppState::select), and
     // so does a chart whose every copy is hidden (ui::AppState::select_chart).
-    std::vector<ChartLibraryEntry> list_chart_library_copies(const std::string& md5) override;
+    std::vector<ChartLibraryEntry> list_chart_library_copies(const store::ChartHash& md5) override;
 
     // The library's charts, their copies and naming copies (ChartIndex),
     // built from the library rows in the order the scan listed them.
     ChartIndex chart_index() override;
 
 private:
+    // ---- members each with one owner outside the store ------------------
+    //
+    // Each is reached only by its owner, a friend named at the top of the
+    // class, and by tests through RecordStoreTestDoor.
+
+    // The tests' open: the public constructor, with the OldFilePolicy this
+    // one's definition in record_store.cpp passes it. Only RecordStoreTestDoor
+    // reaches it, through its open and open_unique; shipped code opens a
+    // store with the public constructor and names its own policy.
+    // Owner: RecordStoreTestDoor (tests/doors/record_store_door.h).
+    explicit RecordStore(const std::string& dbpath,
+                         core::RulesStamp rules_fingerprint = core::default_stamp(),
+                         OpenProgressFn progress = {},
+                         StoreResults results = {});
+
+    // Replaces the whole library with `items`: a scan always fully
+    // supersedes the previous one. All or nothing: a failure keeps the
+    // previous scan's rows. Stamps the table with kChartMetaStamp. In the
+    // same transaction it deletes the results of every chart the library no
+    // longer lists (D87 item 4; purge_charts_not_in_library).
+    // Owner: app::save_scan_as_library.
+    void rebuild_chart_library(const std::vector<ChartLibraryEntry>& items);
+
+    // A save group (D86 item 1, and its addendum for the size): one
+    // transaction around up to kSaveGroupSize save calls, which the batch's
+    // writer opens so it commits once per group instead of once per chart.
+    // begin_save_group takes the store lock and keeps it until
+    // commit_save_group, so whatever else needs the lock waits at most one
+    // group. Inside a group each save is its own SAVEPOINT, so a
+    // save that fails still undoes only its own chart.
+    // commit_save_group drops the lock whether or not it throws; when it
+    // throws, the whole group was rolled back and none of it was kept.
+    // Owner: app::run_batch.
+    void begin_save_group();
+    void commit_save_group();
+
+    // How many real records the file holds, under any profile. A failure
+    // record is not counted. Private as StoreReads' is
+    // (StoreReads::holds_any_record asks it).
+    int64_t record_count() override;
+
     // Reads the rules fingerprint and the two reader seams.
     friend class StoreReader;
     // The connection every write and every RecordStore read goes through.

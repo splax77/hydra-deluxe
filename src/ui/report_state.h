@@ -6,6 +6,8 @@
 #define HYDRA_UI_REPORT_STATE_H
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace hydra::ui {
 
@@ -23,11 +25,24 @@ enum class ReportBuild { None, Building, Ready, Cancelled, Failed };
 // out-of-date strip reads it.
 enum class ReportOutOfDate { None, Library, Settings };
 
+struct AnalysisOffLine;
+// Draws the lines (ui/widgets.h, which defines it inline); declared here
+// because AnalysisOffLine names it as the one reader of its words. Not marked
+// inline here: a file that includes this header without widgets.h would
+// otherwise get warning C4506 (no definition for an inline function).
+void analysis_off_notice(const std::vector<AnalysisOffLine>& lines, bool with_errors);
+
 // One bad file's line while analysis is off: its sentence (app/user_messages.h)
 // and the loader's error. AppState::analysis_off_lines is the one place that
 // builds them; the toolbar, the song panel and the path report window draw
 // them through analysis_off_notice (ui/widgets.h).
 struct AnalysisOffLine {
+    AnalysisOffLine(std::string sentence_text, std::string error_text)
+        : sentence(std::move(sentence_text)), error(std::move(error_text)) {}
+
+private:
+    friend void analysis_off_notice(const std::vector<AnalysisOffLine>& lines, bool with_errors);
+    friend struct AnalysisOffLineTestDoor;
     std::string sentence;
     std::string error;
 };

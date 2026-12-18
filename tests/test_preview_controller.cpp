@@ -37,6 +37,10 @@
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
+#include "doors/preview_song_key_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/track_instant_door.h"  // TrackInstantTestDoor
 #include "parse/song.h"
 #include "render/track_state.h"
 #include "scoped_game_mode.h"
@@ -44,6 +48,8 @@
 #include "stagetour/song_file.h"  // Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
 #include "stagetour_install.h"      // stinstall::write_install
+#include "store/chart_fingerprint.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "temp_util.h"
@@ -55,12 +61,12 @@
 #include "warp_util.h"
 
 using hydra::Difficulty;
-using hydra::fill_rule_for;
 using hydra::kTestFillRule;
 using hydra::store::ChartLibraryEntry;
 using hydra::ui::ViewJob;
 using hydra::ui::PreviewController;
 using hydra::ui::PreviewLoadJob;
+using hydra::ui::PreviewOverlayKey;
 using testwait::wait_finished;
 using testwait::wait_until;
 using testwait::wait_until_or_gone;
@@ -111,7 +117,7 @@ PreviewController::AudioDeviceFactory no_device_factory() {
 // takes the chart as unchanged and draws the path it is given.
 ChartLibraryEntry entry_for(const std::string& notespath) {
     ChartLibraryEntry e = corpus::scanned_entry(notespath);
-    e.sig.clear();
+    e.sig = hydra::store::ChartFingerprint();
     return e;
 }
 
@@ -138,8 +144,8 @@ ChartLibraryEntry listed_entry(const std::string& notespath) {
     REQUIRE(errors.empty());
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
-    hydra::store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    hydra::store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     return listed[0];
@@ -209,7 +215,8 @@ void check_same_track(const hydra::render::TrackState& got,
         CHECK(g[i].fill_ghost == w[i].fill_ghost);
         CHECK(g[i].sp_active == w[i].sp_active);
         CHECK(g[i].fill_lane == w[i].fill_lane);
-        CHECK(g[i].fill_lane_pad == w[i].fill_lane_pad);
+        CHECK(hydra::render::TrackInstantTestDoor::lane_pad(g[i]) ==
+              hydra::render::TrackInstantTestDoor::lane_pad(w[i]));
         CHECK(g[i].beat == w[i].beat);
     }
 }
@@ -261,9 +268,10 @@ void check_same_activations(const std::vector<hydra::app::PreviewActivation>& go
         CHECK(g.ms == w.ms);
         CHECK(g.skipped_fill_ticks == w.skipped_fill_ticks);
         CHECK(g.taken_fill == w.taken_fill);
-        CHECK(g.has_sp_end == w.has_sp_end);
+        using hydra::app::PreviewActivationTestDoor;
+        CHECK(PreviewActivationTestDoor::has_sp_end(g) == PreviewActivationTestDoor::has_sp_end(w));
         CHECK(g.sp_end_tick == w.sp_end_tick);
-        CHECK(g.sp_end_ms == w.sp_end_ms);
+        CHECK(PreviewActivationTestDoor::sp_end_ms(g) == PreviewActivationTestDoor::sp_end_ms(w));
         CHECK(g.sp_end_changes == w.sp_end_changes);
         CHECK(g.bank_rise_ticks == w.bank_rise_ticks);
         CHECK(g.lane == w.lane);
@@ -361,7 +369,7 @@ void check_beats_end_at_song_length(const std::string& notes, int stated_ms) {
     CHECK(r.scene.song_length_ms == song_end_ms);
     REQUIRE(r.song_length_ms.has_value());
     CHECK(*r.song_length_ms == song_end_ms);
-    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms == song_end_ms);
+    CHECK(hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms() == song_end_ms);
     REQUIRE_FALSE(r.scene.beats.empty());
     for (const hydra::app::PreviewBeat& b : r.scene.beats) CHECK(b.ms <= r.scene.song_length_ms);
     CHECK(r.scene.beats.back().ms == doctest::Approx(song_end_ms));
@@ -453,7 +461,7 @@ TEST_CASE("the Preview base job builds the path-free scene and timeline") {
     REQUIRE(load.ok());
     PreviewLoadJob::Result r = load.take_result();
     REQUIRE(r.song_length_ms.has_value());
-    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms);
+    CHECK(*r.song_length_ms == hydra::app::analysis_song_length(std::nullopt, notes, r.song).ms());
     auto song = std::make_shared<const hydra::Song>(std::move(r.song));
     for (bool pro : {true, false}) {
         CAPTURE(pro);
@@ -562,8 +570,8 @@ TEST_CASE("a cancelled click job stops before counting") {
     const hydra::app::Settings settings;
     // Before the job, which writes to it on its thread and must not outlive it.
     const hydra::test::StoreFile file("preview_cancelled_click_job");
-    hydra::store::RecordStore store(file.path);
-    REQUIRE(store.record_count() == 0);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
+    REQUIRE(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
     ViewJob job(entry, settings.profile(), settings.to_analysis_settings(),
                 /*analysis_off=*/false, /*generation=*/0, store);
     job.cancel();
@@ -576,7 +584,7 @@ TEST_CASE("a cancelled click job stops before counting") {
     CHECK_FALSE(out.dynamics.has_value());
     CHECK_FALSE(out.wrote_hash);
     CHECK_FALSE(out.wrote_save);
-    CHECK(store.record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 0);
 }
 
 // The Preview's look is the renderer's 3d-config.json and nothing else
@@ -720,7 +728,7 @@ TEST_CASE("switching paths builds the new overlay off the UI thread") {
     PreviewController pc(nullptr, nullptr);
     pc.open(entry_for(chart), {Difficulty::Expert, true, true}, kTestFillRule, nullptr, "",4);
     wait_loaded(pc);
-    const std::string before = pc.overlay_path_key();
+    const PreviewOverlayKey before = pc.overlay_path_key();
 
     // open() returns at once: the old overlay is still up, and nothing reloads.
     pc.open(entry_for(chart), {Difficulty::Expert, true, true}, kTestFillRule, &best, best_key,4);
@@ -757,7 +765,7 @@ TEST_CASE("shows_path: the same path at another cap, and a different path") {
     CHECK(pc.shows_path(best_key));
     CHECK_FALSE(pc.shows_path(other_key));
     CHECK_FALSE(pc.shows_path(""));
-    const std::string at_cap4 = pc.overlay_path_key();
+    const PreviewOverlayKey at_cap4 = pc.overlay_path_key();
 
     // The same path at cap 1: the cap-4 overlay stays up until the rebuild
     // lands, and both are this path's.
@@ -793,7 +801,7 @@ TEST_CASE("set_ghost_path: the ghost's fills land on the scene, and clearing it 
     settle(pc);
     REQUIRE_FALSE(pc.has_error());
     CHECK(pc.scene().ghost_fills.empty());
-    const std::string no_ghost = pc.overlay_path_key();
+    const PreviewOverlayKey no_ghost = pc.overlay_path_key();
     // The fills the path's activations stand on, in activation order.
     std::vector<size_t> taken;
     for (const PreviewActivation& a : pc.scene().activations)
@@ -1091,7 +1099,7 @@ namespace {
 // jumps work, the scrubber's marks and whether a gauge is drawn, plus how
 // many scenes have gone up so far.
 struct DrawnPicture {
-    std::string overlay;
+    PreviewOverlayKey overlay;
     bool activations = false;
     std::vector<double> marks;
     bool gauge = false;
@@ -1196,7 +1204,7 @@ TEST_CASE("a held Preview swaps the new notes and the new path in once") {
             CHECK(pc.has_activations());
             // The notes reload clears the identity while the old scene stays
             // drawn (start_notes_job); nothing else may be drawn.
-            const std::string& now = pc.overlay_path_key();
+            const PreviewOverlayKey& now = pc.overlay_path_key();
             CHECK((now == before.overlay || now.empty() || pc.shows_path(new_key)));
             return !pc.busy();
         },
@@ -1221,12 +1229,12 @@ TEST_CASE("a held Preview swaps a new path and cap in once") {
     const DrawnPicture before = open_and_hold(pc, entry, analyzed.record.best_path());
 
     pc.open(entry, shown_reading(), kTestFillRule, &new_path, new_key, 1);
-    std::string new_overlay;
+    PreviewOverlayKey new_overlay;
     wait_until(
         [&] {
             pc.poll();
             CHECK(pc.has_activations());
-            const std::string& now = pc.overlay_path_key();
+            const PreviewOverlayKey& now = pc.overlay_path_key();
             if (now != before.overlay) {
                 CHECK(pc.shows_path(new_key));
                 if (new_overlay.empty()) new_overlay = now;
@@ -1336,23 +1344,25 @@ TEST_CASE("the Preview trusts the scan's fingerprint and does not re-hash an unc
     REQUIRE(items.size() == 1);
     const ChartLibraryEntry& scanned = items[0];
     CHECK_FALSE(app::chart_changed_since(scanned.notespath, scanned.sig).has_value());
-    CHECK(app::chart_changed_since(scanned.notespath, "").has_value());
+    CHECK(app::chart_changed_since(scanned.notespath, store::ChartFingerprint()).has_value());
 
     // The library list hands the Preview the same fingerprint the scan stored.
-    store::RecordStore db(":memory:");
-    db.rebuild_chart_library({scanned});
+    store::RecordStore db = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(db, {scanned});
     const std::vector<ChartLibraryEntry> listed = db.list_chart_library(0, -1);
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].sig == scanned.sig);
 
     // {fingerprint, expected chart_changed}: the scan's own fingerprint skips
     // the hash, so the wrong md5 goes unnoticed; a stale one or none hashes.
-    const std::pair<std::string, bool> cases[] = {
-        {scanned.sig, false}, {scanned.sig + ":stale", true}, {"", true}};
+    const std::pair<store::ChartFingerprint, bool> cases[] = {
+        {scanned.sig, false},
+        {store::ChartFingerprint::from_text(scanned.sig.stored_text() + ":stale"), true},
+        {store::ChartFingerprint(), true}};
     for (const auto& [sig, changed] : cases) {
-        CAPTURE(sig);
+        CAPTURE(sig.stored_text());
         ChartLibraryEntry entry = listed[0];
-        entry.md5 = "0123456789abcdef0123456789abcdef";
+        entry.md5 = store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
         entry.sig = sig;
         PreviewController pc(nullptr, nullptr);
         pc.set_audio_device_factory(no_device_factory());
@@ -1431,7 +1441,7 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     bass.bass2x = !reading.bass2x;
     ChartReading shuffled = reading;
     shuffled.noteshuffle = !reading.noteshuffle;
-    const FillDeadlineRule other_fills = fill_rule_for(true);
+    const FillDeadlineRule other_fills = FillDeadlineRule::Ch10;
     REQUIRE(other_fills != kTestFillRule);
     const Part parts[] = {
         {"difficulty", hard, kTestFillRule},   {"Pro Drums", plain, kTestFillRule},
@@ -1460,28 +1470,38 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     CHECK_FALSE(pc.has_error());
 }
 
-// The Preview tab builds its key's fill rule from the "1.0 rules" setting
-// (fill_rule_for), so ticking it reloads the notes under the other game
+// The Preview tab takes its key's fill rule from the "1.0 rules" setting
+// (Settings::fill_rule), so ticking it reloads the notes under the other game
 // version's fills, as another mode does.
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {
+    using hydra::FillDeadlineRule;
     using hydra::ui::PreviewSongKey;
+    using hydra::ui::PreviewSongKeyTestDoor;
+    const hydra::store::ChartHash md5 = hydra::store::ChartHash::from_digest_hex("prevctl");
     hydra::app::Settings s;
-    s.legacy_fills = false;
-    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
-    s.legacy_fills = true;
-    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
-    CHECK(off.reading == on.reading);
+    s.fill_rule = FillDeadlineRule::Ch11;
+    const PreviewSongKey off =
+        PreviewSongKeyTestDoor::make(md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero);
+    s.fill_rule = FillDeadlineRule::Ch10;
+    const PreviewSongKey on =
+        PreviewSongKeyTestDoor::make(md5, s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero);
+    CHECK(off.reading() == on.reading());
     CHECK(off != on);
-    CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
+    CHECK(off.fills() != on.fills());  // the keys differ in their fill rule alone
 }
 
 // A Stage Tour song's md5 is its song id, so the game keeps it apart from a
 // Clone Hero chart with the same text there.
 TEST_CASE("the Preview's song key: the game alone makes a different song") {
     using hydra::ui::PreviewSongKey;
+    using hydra::ui::PreviewSongKeyTestDoor;
     const hydra::ChartReading reading{Difficulty::Expert, true, false, false};
-    const PreviewSongKey ch{"song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero};
-    const PreviewSongKey st{"song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour};
+    const PreviewSongKey ch = PreviewSongKeyTestDoor::make(
+        hydra::store::ChartHash::from_digest_hex("song_a"), reading, kTestFillRule,
+        hydra::app::GameMode::CloneHero);
+    const PreviewSongKey st = PreviewSongKeyTestDoor::make(
+        hydra::store::ChartHash::from_stage_tour_id("song_a"), reading, kTestFillRule,
+        hydra::app::GameMode::StageTour);
     CHECK_FALSE(ch.same_chart(st));
     CHECK(ch != st);
 }
@@ -1562,8 +1582,8 @@ void check_audio_at_clock(PreviewController& pc, const DeviceSpy& spy, double be
     // half the wait. Audio moved to the clock's place runs out before that;
     // audio left where play() put it (chart time 0) still has all of them.
     const int64_t asked =
-        left_from_start - hydra::audio::frames_of_ms(before_ms, spy.sample_rate) +
-        hydra::audio::frames_of_ms(kReopenWaitMs / 2.0, spy.sample_rate);
+        left_from_start - hydra::audio::frames_of_ms(hydra::audio::PlayedMs{before_ms}, spy.sample_rate).count() +
+        hydra::audio::frames_of_ms(hydra::audio::PlayedMs{kReopenWaitMs / 2.0}, spy.sample_rate).count();
     CAPTURE(left_after_open);
     CAPTURE(left_from_start);
     CHECK(left_after_open < asked);
@@ -1863,7 +1883,7 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([place] { return place; });
     ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());

@@ -22,8 +22,15 @@
 
 #include "audio/decode.h"
 #include "audio/stem_reader.h"
+#include "core/audio_time.h"  // AudioOffsetMs
 
 namespace hydra::audio {
+
+// The song's one mixing step, defined in audio/song_audio.cpp. It is declared
+// here, with the two structs it names, so StreamMix can name it as its friend.
+struct OpenedStems;
+struct SongMix;
+SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms, double speed_ratio);
 
 // A seekable source of interleaved float frames at one rate and channel count.
 class MixSource {
@@ -81,17 +88,11 @@ inline bool stem_reader_playable(const StemReader* reader) {
 // read() never touches the heap: every scratch buffer is sized here, for a
 // 4096-frame block, and a bigger request is served in 4096-frame pieces.
 // seek() doesn't allocate either: it resets each stem's converter in place.
+//
+// Its constructor is private: mix_labelled_stems is its one maker, and tests
+// reach it through StreamMixTestDoor (tests/doors/stream_mix_door.h).
 class StreamMix : public MixSource {
 public:
-    // `front_pad_frames` of silence come before every stem (a negative chart
-    // offset). Each stem converts to out_rate / out_channels as it is read.
-    // A reader that fails stem_reader_playable is dropped from the mix, and
-    // its flag in stopped_early() is set at once, so a stem that never plays
-    // is never silent without a record.
-    // Throws a KindedError of kind AudioDecode if the output format is not
-    // playable or a converter cannot be set up.
-    StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rate,
-              int out_channels, int64_t front_pad_frames);
     ~StreamMix() override;
     StreamMix(const StreamMix&) = delete;
     StreamMix& operator=(const StreamMix&) = delete;
@@ -110,6 +111,20 @@ public:
     static constexpr int64_t kBlockFrames = 4096;
 
 private:
+    friend SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms,
+                                      double speed_ratio);
+    friend struct StreamMixTestDoor;
+
+    // `front_pad_frames` of silence come before every stem (a negative chart
+    // offset). Each stem converts to out_rate / out_channels as it is read.
+    // A reader that fails stem_reader_playable is dropped from the mix, and
+    // its flag in stopped_early() is set at once, so a stem that never plays
+    // is never silent without a record.
+    // Throws a KindedError of kind AudioDecode if the output format is not
+    // playable or a converter cannot be set up.
+    StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rate,
+              int out_channels, int64_t front_pad_frames);
+
     struct Stem;  // reader + its converter; defined in stream_mix.cpp
 
     int out_rate_;

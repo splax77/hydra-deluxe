@@ -42,7 +42,7 @@ bool section_name_of(std::string_view body, SectionReader reader, std::string* n
     return true;
 }
 
-// The body of the text event that marks where the song ends (Song::end_event_tick).
+// The body of the text event that marks where the song ends (Song::end_event_tick_).
 constexpr std::string_view kEndEventBody = "end";
 
 // Whether a text event's body, its brackets already taken off, is the end
@@ -712,10 +712,7 @@ void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick) {
     if (song.sequence.empty()) return;
     SongTimestamp& last = song.sequence.back();
     const int64_t t = last.timecode.ticks();
-    if (t >= start_tick && t < end_tick) {
-        last.flag_sp = true;
-        last.sp_phrase_start = start_tick;
-    }
+    if (t >= start_tick && t < end_tick) last.mark_sp_phrase_end(start_tick);
 }
 
 namespace {
@@ -1190,12 +1187,16 @@ constexpr int highest_pad_pitch() {
 static_assert(highest_pad_pitch() < kSoloMarkerPitch,
               "a pad pitch at or above the solo marker would change the note-off gate");
 
-}  // namespace
-
+// True for a .mid drum-track pitch the marker table holds: a marker shared by
+// every difficulty rather than a note.
 bool is_midi_marker_pitch(int pitch) {
     return std::find(std::begin(kMarkerPitches), std::end(kMarkerPitches), pitch) !=
            std::end(kMarkerPitches);
 }
+
+}  // namespace
+
+bool MidiMarkerPitches::holds(int pitch) { return is_midi_marker_pitch(pitch); }
 
 namespace {
 
@@ -1250,6 +1251,10 @@ DrumChartFlags midi_drum_chart_flags(const MidiTrack& track, const ChartDrumKeys
     return flags;
 }
 
+}  // namespace
+
+// Outside the unnamed namespace so Song can name it as a friend: it writes
+// Song's stored ticks and calls Song::check_activations.
 class MidiParser {
 public:
     // `speed_percent` is the chart reading's song speed (ChartReading).
@@ -1548,11 +1553,15 @@ void MidiParser::push_timestamp(int64_t tick) {
     msg_buffer_.clear();
 }
 
+namespace {
+
 // Whether the drum track's timestamp so far ends before `msg`: the one owner
 // of where one .mid timestamp gives way to the next.
 bool opens_timestamp(const Message& msg) {
     return msg.time != 0;
 }
+
+}  // namespace
 
 Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
                        Difficulty difficulty, const ChartDrumKeys& keys) {
@@ -1567,7 +1576,7 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
 
     // Pass 1: tempo/time-signature marks from the timing track.
     int64_t elapsed = 0;
-    for (const Message& msg : mid.tracks[MidiFile::kTimingTrack].messages) {
+    for (const Message& msg : mid.timing_track().messages) {
         elapsed += msg.time;
         MOp op = optype(msg, elapsed);
         if (op.phase == MPhase::Time && op.runs()) run(op);
@@ -1658,15 +1667,15 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
             const std::string& s = msg.str;
             if (s.size() < 2 || s.front() != '[' || s.back() != ']') continue;
             const std::string_view body = std::string_view(s).substr(1, s.size() - 2);
-            if (is_end_event(body) && !song.end_event_tick.has_value())
-                song.end_event_tick = elapsed;
+            if (is_end_event(body) && !song.end_event_tick_.has_value())
+                song.end_event_tick_ = elapsed;
             std::string name;
             if (section_name_of(body, SectionReader::Mid, &name))
                 song.practice_sections.push_back({elapsed, name});
         }
     }
     sort_practice_sections(song.practice_sections);
-    song.last_note_end_tick = mid.last_note_end_tick();
+    song.last_note_end_tick_ = mid.last_note_end_tick();
     song.solo_sections = find_solo_sections(song.sequence);
     // Unlit: the loader tail picks their pads (finish_loaded_song).
     song.drum_lanes = std::move(lanes_);
@@ -1674,8 +1683,6 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
     song.check_activations(rules_, fills_rule_);
     return song;
 }
-
-}  // namespace
 
 // ---- ChartParser --------------------------------------------------------
 
@@ -1902,6 +1909,10 @@ constexpr std::string_view kSongSection = "Song";
 constexpr std::string_view kSyncTrackSection = "SyncTrack";
 constexpr std::string_view kEventsSection = "Events";
 
+}  // namespace
+
+// Outside the unnamed namespace so Song can name it as a friend: it writes
+// Song's stored ticks and calls Song::check_activations.
 class ChartParser {
 public:
     // `speed_percent` is the chart reading's song speed (ChartReading).
@@ -1962,13 +1973,13 @@ private:
     // filled from.
     std::vector<ChartText> drum_texts_;
     std::optional<std::vector<SongSection>> event_sections_;
-    // The events section's first end event (Song::end_event_tick).
+    // The events section's first end event (Song::end_event_tick_).
     std::optional<int64_t> event_end_tick_;
     // The first coda event of any events section, which place_authored_fills
     // reads. Clone Hero keeps it on the chart, so a later [Events] section
     // never replaces it (0x2151830's null test at 0x21523A7).
     std::optional<int64_t> coda_tick_;
-    // The latest note end over every section (Song::last_note_end_tick).
+    // The latest note end over every section (Song::last_note_end_tick_).
     std::optional<int64_t> last_note_end_tick_;
     // The chart's two flags, from every drum section (load_sections).
     DrumChartFlags flags_;
@@ -1984,6 +1995,8 @@ private:
     std::vector<AuthoredFill> fills_;  // every authored fill, placed after the section
     std::vector<DrumLane> lanes_;      // every drum lane, handed on unlit
 };
+
+namespace {
 
 // A .chart pad: the lane the reader puts it on, and whether it is the fifth
 // pad, which TickPads holds apart from the other four.
@@ -2091,6 +2104,8 @@ size_t lines_to_section_close(std::string_view text, size_t pos) {
     return n;
 }
 
+}  // namespace
+
 void ChartParser::load_sections(const std::vector<uint8_t>& data,
                                 std::string_view drum_section) {
     // Walk the file in place, one line per '\n' (a trailing '\r' is removed by
@@ -2119,7 +2134,7 @@ void ChartParser::load_sections(const std::vector<uint8_t>& data,
     std::vector<SongSection> events;
     std::optional<int64_t> events_end;
     // Every section's latest note end (an N line's tick plus its sustain,
-    // Song::last_note_end_tick), by section name, so a later section of the
+    // Song::last_note_end_tick_), by section name, so a later section of the
     // same name replaces an earlier one here too.
     std::string_view section_name;
     std::optional<int64_t> section_note_end;
@@ -2378,6 +2393,8 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
     run_phase(CPhase::PostDelayed);
 }
 
+namespace {
+
 // The line after the last one that shares `p`'s timestamp, in tick-sorted
 // drum lines: the one owner of which lines make one .chart timestamp.
 const ChartLine* tick_group_end(const ChartLine* p, const ChartLine* end) {
@@ -2385,8 +2402,6 @@ const ChartLine* tick_group_end(const ChartLine* p, const ChartLine* end) {
     while (q != end && q->tick == p->tick) ++q;
     return q;
 }
-
-namespace {
 
 // The chart's Resolution, read from [Song] (null when the chart has none).
 // One number rule: std::stoll on the raw text, so leading digits are read and
@@ -2497,8 +2512,8 @@ Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
         song.practice_sections = std::move(*event_sections_);
         sort_practice_sections(song.practice_sections);
     }
-    song.end_event_tick = event_end_tick_;
-    song.last_note_end_tick = last_note_end_tick_;
+    song.end_event_tick_ = event_end_tick_;
+    song.last_note_end_tick_ = last_note_end_tick_;
     song.solo_sections = find_solo_sections(song.sequence);
     // Unlit: the loader tail picks their pads (finish_loaded_song).
     song.drum_lanes = std::move(lanes_);
@@ -2511,8 +2526,6 @@ Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
     song.check_activations(rules_, fills_rule_);
     return song;
 }
-
-}  // namespace
 
 // ---- public loaders -----------------------------------------------------
 

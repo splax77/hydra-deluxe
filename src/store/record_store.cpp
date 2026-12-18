@@ -21,7 +21,7 @@
 #include "core/little_endian.h"
 #include "core/stars.h"
 #include "core/winstr.h"
-#include "search/graph.h"  // fill_rule_for, fill_rule_name
+#include "search/graph.h"  // fill_rule_name, legacy_fills_for
 #include "store/chart_index.h"
 #include "store/stored_versions.h"
 #include "store/upgrade_files.h"
@@ -387,6 +387,18 @@ std::optional<PathRow> read_path_row(sqlite3_stmt* s, int idx, int rank) {
     return p;
 }
 
+// The column holds the on/off flag that names the rule (legacy_fills_for) as
+// 1 or 0, the integers it has always held.
+int fill_rule_column(FillDeadlineRule rule) {
+    return legacy_fills_for(rule) ? 1 : 0;
+}
+
+std::optional<FillDeadlineRule> fill_rule_of_column(int value) {
+    if (value == fill_rule_column(FillDeadlineRule::Ch10)) return FillDeadlineRule::Ch10;
+    if (value == fill_rule_column(FillDeadlineRule::Ch11)) return FillDeadlineRule::Ch11;
+    return std::nullopt;
+}
+
 namespace {
 
 // A record's own columns after song_id, in the order write_record binds them
@@ -418,7 +430,7 @@ bool read_record_columns(sqlite3_stmt* s, int idx, RecordRow& r) {
 RecordRow record_from_summary(std::string song_id, const std::string& bestpath,
                               const PathSummary& s) {
     RecordRow r;
-    r.song_id = std::move(song_id);
+    r.song_id = ChartHash::from_stored_text(std::move(song_id));
     if (!s.has_scored_best_path()) return r;
     r.pathcount = s.pathcount.value_or(0);
     r.stars = s.stars;
@@ -456,14 +468,14 @@ std::string lens_match(const char* a) {
     return "(" + each_column(kLensColumnList, a, "=?", " AND ") + ")";
 }
 int bind_lens(sqlite3_stmt* s, int idx, const Lens& lens) {
-    sqlite3_bind_int(s, idx, lens.ms_enabled);
-    sqlite3_bind_int(s, idx + 1, lens.ms_value);
-    sqlite3_bind_int(s, idx + 2, lens.depth_mode);
-    sqlite3_bind_int(s, idx + 3, lens.depth_value);
-    sqlite3_bind_int(s, idx + 4, lens.legacy_fills);
-    sqlite3_bind_int(s, idx + 5, lens.efill_window_ms);
-    sqlite3_bind_int(s, idx + 6, lens.speed_percent);
-    sqlite3_bind_int(s, idx + 7, lens.safe_paths);
+    sqlite3_bind_int(s, idx, lens.ms_limit_on());
+    sqlite3_bind_int(s, idx + 1, lens.ms_limit_value());
+    sqlite3_bind_int(s, idx + 2, lens.depth_unit());
+    sqlite3_bind_int(s, idx + 3, lens.depth_amount());
+    sqlite3_bind_int(s, idx + 4, fill_rule_column(lens.fill_deadline_rule()));
+    sqlite3_bind_int(s, idx + 5, lens.early_fill_window_ms());
+    sqlite3_bind_int(s, idx + 6, lens.song_speed_percent());
+    sqlite3_bind_int(s, idx + 7, lens.safe_paths_on());
     return idx + 8;
 }
 // "the row at alias `a` was stored at the lookup's SP cap". One bound
@@ -693,7 +705,7 @@ PathRow path_row_of(const Path& path, int rank, const GameRules& game) {
 // which is best first (rank 1 is best_path()), at most kPathsPerRecord of
 // them. Every path of one analysis carries the same note count, so the
 // record keeps rank 1's once.
-RecordRow record_of(std::string song_id, const HydraRecord& analysis) {
+RecordRow record_of(ChartHash song_id, const HydraRecord& analysis) {
     RecordRow r;
     r.song_id = std::move(song_id);
     const std::vector<const Path*> paths = analysis.all_paths();
@@ -721,61 +733,60 @@ namespace {
 void check_profile_fits(const Profile& profile, const HydraRecord& record, const char* who) {
     const std::string w = std::string(who) + ": ";
     if (!record.sp_cap) throw std::invalid_argument(w + "record carries no sp_cap");
-    if (profile.cap.exact != *record.sp_cap)
+    const Lens& lens = profile.lens_part();
+    if (profile.cap_query().exact != *record.sp_cap)
         throw std::invalid_argument(w + "key asks for sp_cap " +
-                                    std::to_string(profile.cap.exact) +
+                                    std::to_string(profile.cap_query().exact) +
                                     " but the record was analyzed at " +
                                     std::to_string(*record.sp_cap));
     // Both sides come from the same int (Settings::mslimit_value, widened to
     // the engine's double), so an exact comparison is the right one.
-    if (profile.lens.ms_enabled == 1 &&
-        (!record.ms_limit || *record.ms_limit != static_cast<double>(profile.lens.ms_value)))
+    if (lens.ms_limit_on() == 1 &&
+        (!record.ms_limit || *record.ms_limit != static_cast<double>(lens.ms_limit_value())))
         throw std::invalid_argument(
-            w + "key asks for an ms limit of " + std::to_string(profile.lens.ms_value) +
+            w + "key asks for an ms limit of " + std::to_string(lens.ms_limit_value()) +
             " but the record was analyzed " +
             (record.ms_limit ? "at " + std::to_string(*record.ms_limit) : "without one"));
     // And the other way: a record searched with a limit never files under a
     // lens that has the limit off (finding 130).
-    if (profile.lens.ms_enabled == 0 && record.ms_limit)
+    if (lens.ms_limit_on() == 0 && record.ms_limit)
         throw std::invalid_argument(w + "key asks for no ms limit but the record was analyzed at " +
                                     std::to_string(*record.ms_limit));
     // The record's own Safe paths setting as a lens stores it (Lens::from).
     // It is its own key part: neither side of it reads the ms limit above.
     const Lens record_safe =
-        Lens::from(std::nullopt, 0, 0, false, static_cast<int>(kDefaultEarlyFillWindowMs),
+        Lens::from(std::nullopt, 0, 0, FillDeadlineRule::Ch11,
+                   static_cast<int>(kDefaultEarlyFillWindowMs),
                    kNormalSpeedPercent, record.safe_paths);
-    if (profile.lens.safe_paths != record_safe.safe_paths)
+    if (lens.safe_paths_on() != record_safe.safe_paths_on())
         throw std::invalid_argument(w + "key asks for Safe paths " +
-                                    (profile.lens.safe_paths ? "on" : "off") +
+                                    (lens.safe_paths_on() ? "on" : "off") +
                                     " but the record was analyzed with it " +
                                     (record.safe_paths ? "on" : "off"));
-    // The record's own fill rule as a lens stores it (Lens::from).
-    const Lens record_fills = Lens::from(std::nullopt, 0, 0, record.legacy_fills);
-    if (profile.lens.legacy_fills != record_fills.legacy_fills)
+    if (lens.fill_deadline_rule() != record.fill_rule)
         throw std::invalid_argument(
-            w + "key asks for " +
-            fill_rule_name(fill_rule_for(profile.lens.legacy_fills != 0), FillRuleNameStyle::Long) +
+            w + "key asks for " + fill_rule_name(lens.fill_deadline_rule(), FillRuleNameStyle::Long) +
             " fills but the record was analyzed under the " +
-            fill_rule_name(fill_rule_for(record.legacy_fills), FillRuleNameStyle::Long) + " rule");
+            fill_rule_name(record.fill_rule, FillRuleNameStyle::Long) + " rule");
     // Both sides come from the same int (the early-fill setting, widened to
     // the engine's double), so an exact comparison is the right one.
-    if (static_cast<double>(profile.lens.efill_window_ms) != record.early_fill_window_ms)
+    if (static_cast<double>(lens.early_fill_window_ms()) != record.early_fill_window_ms)
         throw std::invalid_argument(w + "key asks for an early-fill window of " +
-                                    std::to_string(profile.lens.efill_window_ms) +
+                                    std::to_string(lens.early_fill_window_ms()) +
                                     " ms but the record was analyzed at " +
                                     std::to_string(record.early_fill_window_ms) + " ms");
     // Both sides are the same whole percent (the speed setting), so an exact
     // comparison is the right one.
-    if (profile.lens.speed_percent != record.speed_percent)
+    if (lens.song_speed_percent() != record.speed_percent)
         throw std::invalid_argument(w + "key asks for a song speed of " +
-                                    std::to_string(profile.lens.speed_percent) +
+                                    std::to_string(lens.song_speed_percent()) +
                                     "% but the record was analyzed at " +
                                     std::to_string(record.speed_percent) + "%");
 }
 
 }  // namespace
 
-PreparedRecord prepare_record(std::string song_id, const Profile& profile,
+PreparedRecord prepare_record(ChartHash song_id, const Profile& profile,
                               const HydraRecord& analysis) {
     check_profile_fits(profile, analysis, "prepare_record");
     PreparedRecord out;
@@ -785,7 +796,7 @@ PreparedRecord prepare_record(std::string song_id, const Profile& profile,
     return out;
 }
 
-PreparedRecord failure_record(std::string song_id, const Profile& profile, ErrorKind kind,
+PreparedRecord failure_record(ChartHash song_id, const Profile& profile, ErrorKind kind,
                               std::string text) {
     if (!remembered_failure(kind))
         throw std::invalid_argument("failure_record: this kind of failure is not remembered");
@@ -1201,9 +1212,9 @@ void RecordStore::add_early_fill_column() {
             rebuild_profiles(kProfilesBeforeEarlyFillTable, kLensColumnsBeforeEarlyFill,
                              std::string(kEarlyFillWindowColumn) + ", " + kSpeedColumn + ", " +
                                  kSafePathsColumn,
-                             std::to_string(Lens{}.efill_window_ms) + ", " +
-                                 std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.early_fill_window_ms()) + ", " +
+                                 std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1223,8 +1234,8 @@ void RecordStore::add_speed_column() {
             // those rows ran.
             rebuild_profiles(kProfilesBeforeSpeedTable, kLensColumnsBeforeSpeed,
                              std::string(kSpeedColumn) + ", " + kSafePathsColumn,
-                             std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1242,7 +1253,7 @@ void RecordStore::add_safe_paths_column() {
             // Every old row is filed under Safe paths off: no older file
             // recorded the option, and off is the search those rows ran.
             rebuild_profiles(kProfilesBeforeSafePathsTable, kLensColumnsBeforeSafePaths,
-                             kSafePathsColumn, std::to_string(Lens{}.safe_paths));
+                             kSafePathsColumn, std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1282,7 +1293,7 @@ void RecordStore::add_failure_columns() {
 }
 
 // The meta row where a Convertible file keeps one fill-rule label for the
-// whole file. Each record's profile carries its own rule (Lens::legacy_fills),
+// whole file. Each record's profile carries its own rule (Lens::fill_rule),
 // so one file holds both rules and the label is retired (D115): the
 // conversion deletes the row, and nothing reads it.
 constexpr const char* kRetiredFillLabelKey = "engine_mode";
@@ -1316,14 +1327,26 @@ void RecordStore::convert_results() {
                                     " FROM results WHERE " + kept + " ORDER BY result_id";
             Stmt s = prepare_read(writer_.db, sql.c_str());
             while (step_row(s)) {
-                Profile profile;
-                profile.chartmode = column_text(s, 1);
-                profile.cap = CapQuery::at(sqlite3_column_int(s, 2));
-                profile.lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
-                profile.lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
-                profile.lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
-                profile.lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
-                profile.lens.legacy_fills = sqlite3_column_int(s, kFirstLens + 4);
+                // The row's own lens, as it holds it: Lens::from would
+                // rewrite it into canonical form, and the row must keep
+                // the profile it was filed under.
+                Lens lens;
+                lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
+                lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
+                lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
+                lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
+                // Lens::from wrote this column as 0 or 1. A row holding any
+                // other integer matched no lookup's lens, so nothing could
+                // read it; it is not carried over.
+                const std::optional<FillDeadlineRule> fill_rule =
+                    fill_rule_of_column(sqlite3_column_int(s, kFirstLens + 4));
+                if (!fill_rule) {
+                    report(OpenStep::ConvertingRecords, ++rows_done, rows_total);
+                    continue;
+                }
+                lens.fill_rule = *fill_rule;
+                const Profile profile(column_text(s, 1), CapQuery::at(sqlite3_column_int(s, 2)),
+                                      lens);
                 const int64_t profile_id =
                     profile_id_for(profile, column_text(s, 3), column_blob(s, 4));
                 write_record(profile_id, record_from_summary(column_text(s, 0), column_text(s, 5),
@@ -1674,8 +1697,8 @@ int64_t RecordStore::profile_id_for(const Profile& profile, const std::string& h
     // Binds the profile's columns in the order both statements name them:
     // the mode, the cap, the lens, the stamp, the rules.
     auto bind_profile = [&](sqlite3_stmt* s) {
-        bind_text(s, 1, profile.chartmode);
-        int idx = bind_lens(s, bind_cap(s, 2, profile.cap), profile.lens);
+        bind_text(s, 1, profile.chart_mode());
+        int idx = bind_lens(s, bind_cap(s, 2, profile.cap_query()), profile.lens_part());
         bind_text(s, idx++, hyversion);
         bind_blob(s, idx, rules_fp);
     };
@@ -1711,7 +1734,7 @@ void RecordStore::write_record(int64_t profile_id, const RecordRow& record) {
     delete_records_where(
         "song_id=? AND profile_id=?",
         [&](sqlite3_stmt* s) {
-            bind_text(s, 1, record.song_id);
+            bind_text(s, 1, record.song_id.text());
             sqlite3_bind_int64(s, 2, profile_id);
         },
         "replacing a record");
@@ -1720,7 +1743,7 @@ void RecordStore::write_record(int64_t profile_id, const RecordRow& record) {
         CachedStmt s = use_write(writer_.db, writer_.stmt_cache,
             std::string("INSERT INTO records (song_id, profile_id, ") + kRecordColumnList +
                 ") VALUES (" + placeholders(2 + count_list_names(kRecordColumnList)) + ")");
-        bind_text(s, 1, record.song_id);
+        bind_text(s, 1, record.song_id.text());
         sqlite3_bind_int64(s, 2, profile_id);
         sqlite3_bind_int(s, 3, record.pathcount);
         if (record.stars) sqlite3_bind_int(s, 4, *record.stars);
@@ -1745,7 +1768,7 @@ void RecordStore::write_record(int64_t profile_id, const RecordRow& record) {
             std::string("INSERT INTO record_paths (song_id, profile_id, rank, ") +
                 kPathRowColumnList + ") VALUES (" +
                 placeholders(3 + count_list_names(kPathRowColumnList)) + ")");
-        bind_text(s, 1, record.song_id);
+        bind_text(s, 1, record.song_id.text());
         sqlite3_bind_int64(s, 2, profile_id);
         sqlite3_bind_int(s, 3, p.rank);
         bind_text(s, 4, p.path);
@@ -1797,7 +1820,7 @@ void RecordStore::file_record(const Profile& profile, const std::string& hyversi
         delete_records_where(
             "song_id=? AND profile_id IN (" + unreadable_profiles_sql(results_) + ")",
             [&](sqlite3_stmt* s) {
-                bind_text(s, 1, record.song_id);
+                bind_text(s, 1, record.song_id.text());
                 bind_readable_params(s, 2, results_);
             },
             "unreadable purge");
@@ -1821,8 +1844,8 @@ std::string not_in_library(const char* hash) {
 }
 }  // namespace
 
-void RecordStore::reidentify_chart(const std::string& notespath, const std::string& new_md5,
-                                   const std::string& new_sig) {
+void RecordStore::reidentify_chart(const std::string& notespath, const ChartHash& new_md5,
+                                   const ChartFingerprint& new_sig) {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     // The drum keys and song.ini path were read from the files as they were.
     // With the new fingerprint stored, a batch's fresh check would match and
@@ -1833,8 +1856,8 @@ void RecordStore::reidentify_chart(const std::string& notespath, const std::stri
     in_transaction([&] {
         {
             CachedStmt s = use_write(writer_.db, writer_.stmt_cache, sql);
-            bind_text(s, 1, new_md5);
-            bind_text(s, 2, new_sig);
+            bind_text(s, 1, new_md5.text());
+            bind_text(s, 2, new_sig.stored_text());
             bind_text(s, 3, notespath);
             step_done(s, "reidentify_chart");
         }
@@ -1857,7 +1880,7 @@ namespace {
 // (RecordStore::set_between_lookup_reads_for_test).
 std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStamp& rules,
                                     const StoreResults& results,
-                                    const std::vector<std::string>& song_ids,
+                                    const std::vector<ChartHash>& song_ids,
                                     const Profile& want,
                                     const std::function<void()>& between_reads) {
     std::vector<RecordLookup> out(song_ids.size());
@@ -1866,7 +1889,7 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
     // Each chart is asked about once, however many folders list it. A chart's
     // rows all come back in its own chunk, so one picker sees every
     // candidate a chart has.
-    std::vector<std::string> distinct(song_ids);
+    std::vector<ChartHash> distinct(song_ids);
     std::sort(distinct.begin(), distinct.end());
     distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
 
@@ -1880,10 +1903,10 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
     const std::vector<uint8_t> fixed_fp = ready_rules_fp(rules);
     WinnerPicker picker;
     std::vector<RecordRow> offered;
-    std::unordered_map<std::string, RecordLookup> by_id;
+    std::unordered_map<ChartHash, RecordLookup> by_id;
     // The profile each Ready record is filed under, by song id: whose path
     // rows the second read keeps.
-    std::unordered_map<std::string, int64_t> ready_profile;
+    std::unordered_map<ChartHash, int64_t> ready_profile;
     std::lock_guard<std::recursive_mutex> lock(conn.mutex);
     for (size_t first = 0; first < distinct.size(); first += kHashesPerQuery) {
         const size_t n = std::min(kHashesPerQuery, distinct.size() - first);
@@ -1895,14 +1918,14 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
         append_candidate_filter(sql, "p.");
         CachedStmt s = use_read(conn.db, conn.stmt_cache, sql);
         int idx = 1;
-        bind_text(s, idx++, want.chartmode);
-        for (size_t i = 0; i < n; ++i) bind_text(s, idx++, distinct[first + i]);
-        bind_candidate_filter(s, idx, want.cap, want.lens);
+        bind_text(s, idx++, want.chart_mode());
+        for (size_t i = 0; i < n; ++i) bind_text(s, idx++, distinct[first + i].text());
+        bind_candidate_filter(s, idx, want.cap_query(), want.lens_part());
         while (step_row(s)) {
             RecordRow record;
-            record.song_id = column_text(s, 0);
+            record.song_id = ChartHash::from_stored_text(column_text(s, 0));
             const bool kind_known = read_record_columns(s, kFirstRecord, record);
-            picker.offer(record.song_id, want.chartmode,
+            picker.offer(record.song_id.text(), want.chart_mode(),
                          rank_row(column_text(s, 1), column_blob(s, 3),
                                   sqlite3_column_int64(s, 2), fixed_fp, results, kind_known));
             offered.push_back(std::move(record));
@@ -1937,7 +1960,7 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
 
     // The Ready records' paths, in rank order: one more read over
     // record_paths for those charts, keeping each chart's winning profile's.
-    std::vector<std::string> ready_ids;
+    std::vector<ChartHash> ready_ids;
     ready_ids.reserve(ready_profile.size());
     for (const auto& kv : ready_profile) ready_ids.push_back(kv.first);
     for (size_t first = 0; first < ready_ids.size(); first += kHashesPerQuery) {
@@ -1947,9 +1970,9 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
                                 " FROM record_paths WHERE song_id IN (" + placeholders(n) +
                                 ") ORDER BY song_id, profile_id, rank";
         CachedStmt s = use_read(conn.db, conn.stmt_cache, sql);
-        for (size_t i = 0; i < n; ++i) bind_text(s, static_cast<int>(i + 1), ready_ids[first + i]);
+        for (size_t i = 0; i < n; ++i) bind_text(s, static_cast<int>(i + 1), ready_ids[first + i].text());
         while (step_row(s)) {
-            const std::string id = column_text(s, 0);
+            const ChartHash id = ChartHash::from_stored_text(column_text(s, 0));
             if (ready_profile.at(id) != sqlite3_column_int64(s, 1)) continue;
             if (std::optional<PathRow> p = read_path_row(s, 3, sqlite3_column_int(s, 2)))
                 by_id[id].record.paths.push_back(std::move(*p));
@@ -1966,23 +1989,23 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
 // Every chart with a record under `want`'s mode, cap and lens, any stamp or
 // rules, read on `conn`: what lookup is asked about to list the Ready ones.
 // The caller holds `conn`'s lock.
-std::vector<std::string> candidate_song_ids(StoreConnection& conn, const Profile& want) {
-    std::vector<std::string> out;
+std::vector<ChartHash> candidate_song_ids(StoreConnection& conn, const Profile& want) {
+    std::vector<ChartHash> out;
     std::string sql =
         "SELECT DISTINCT r.song_id FROM records r JOIN profiles p ON p.id = r.profile_id"
         " WHERE p.chartmode=?";
     append_candidate_filter(sql, "p.");
     Stmt s = prepare_read(conn.db, sql.c_str());
-    bind_text(s, 1, want.chartmode);
-    bind_candidate_filter(s, 2, want.cap, want.lens);
-    while (step_row(s)) out.push_back(column_text(s, 0));
+    bind_text(s, 1, want.chart_mode());
+    bind_candidate_filter(s, 2, want.cap_query(), want.lens_part());
+    while (step_row(s)) out.push_back(ChartHash::from_stored_text(column_text(s, 0)));
     return out;
 }
 
 // RecordStore::settled_song_ids, answered on `conn`. Every connection's
 // settled_song_ids is this one. `results` and `between_reads` go to its
 // lookup.
-std::unordered_map<std::string, RecordStatus> settled_on(
+std::unordered_map<ChartHash, RecordStatus> settled_on(
     StoreConnection& conn, const core::RulesStamp& rules, const StoreResults& results,
     const Profile& want, const std::function<void()>& between_reads) {
     // Every chart with a candidate record under these settings, then
@@ -1990,10 +2013,10 @@ std::unordered_map<std::string, RecordStatus> settled_on(
     // the library's chips count as Analyzed or Can't analyze. One lock over
     // both reads, so no write on this connection lands between them.
     std::lock_guard<std::recursive_mutex> lock(conn.mutex);
-    const std::vector<std::string> candidates = candidate_song_ids(conn, want);
+    const std::vector<ChartHash> candidates = candidate_song_ids(conn, want);
     const std::vector<RecordLookup> found =
         lookup_on(conn, rules, results, candidates, want, between_reads);
-    std::unordered_map<std::string, RecordStatus> out;
+    std::unordered_map<ChartHash, RecordStatus> out;
     for (size_t i = 0; i < candidates.size(); ++i)
         if (found[i].status == RecordStatus::Ready || found[i].status == RecordStatus::CantAnalyze)
             out.emplace(candidates[i], found[i].status);
@@ -2002,12 +2025,12 @@ std::unordered_map<std::string, RecordStatus> settled_on(
 
 }  // namespace
 
-std::vector<RecordLookup> RecordStore::lookup(const std::vector<std::string>& song_ids,
+std::vector<RecordLookup> RecordStore::lookup(const std::vector<ChartHash>& song_ids,
                                               const Profile& want) {
     return lookup_on(writer_, rules_fingerprint_, results_, song_ids, want, {});
 }
 
-std::unordered_map<std::string, RecordStatus> RecordStore::settled_song_ids(const Profile& want) {
+std::unordered_map<ChartHash, RecordStatus> RecordStore::settled_song_ids(const Profile& want) {
     return settled_on(writer_, rules_fingerprint_, results_, want, {});
 }
 
@@ -2056,8 +2079,8 @@ std::vector<int64_t> RecordStore::ready_profile_ids(const Profile& want) {
         " JOIN profiles p ON p.id = r.profile_id WHERE p.chartmode=?";
     append_candidate_filter(sql, "p.");
     Stmt s = prepare_read(writer_.db, sql.c_str());
-    bind_text(s, 1, want.chartmode);
-    bind_candidate_filter(s, 2, want.cap, want.lens);
+    bind_text(s, 1, want.chart_mode());
+    bind_candidate_filter(s, 2, want.cap_query(), want.lens_part());
     const std::vector<uint8_t> fixed_fp = ready_rules_fp(rules_fingerprint_);
     std::vector<int64_t> out;
     while (step_row(s)) {
@@ -2095,7 +2118,7 @@ std::vector<MissingHardestRow> RecordStore::rows_missing_hardest(const Profile& 
     for (size_t i = 0; i < ids.size(); ++i) sqlite3_bind_int64(s, static_cast<int>(i + 1), ids[i]);
     while (step_row(s)) {
         MissingHardestRow row;
-        row.song_id = column_text(s, 0);
+        row.song_id = ChartHash::from_stored_text(column_text(s, 0));
         const ChartLibraryEntry* copy = library.naming(row.song_id);
         if (!copy) continue;
         row.profile_id = sqlite3_column_int64(s, 1);
@@ -2111,7 +2134,7 @@ std::vector<MissingHardestRow> RecordStore::rows_missing_hardest(const Profile& 
     return out;
 }
 
-void RecordStore::set_hardest(const std::string& song_id, int64_t profile_id,
+void RecordStore::set_hardest(const ChartHash& song_id, int64_t profile_id,
                               const std::vector<HardestFigure>& figures) {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     in_transaction([&] {
@@ -2120,7 +2143,7 @@ void RecordStore::set_hardest(const std::string& song_id, int64_t profile_id,
                 "UPDATE record_paths SET hardest_ms=?"
                 " WHERE song_id=? AND profile_id=? AND rank=? AND hardest_ms IS NULL");
             sqlite3_bind_double(s, 1, f.hardest_ms);
-            bind_text(s, 2, song_id);
+            bind_text(s, 2, song_id.text());
             sqlite3_bind_int64(s, 3, profile_id);
             sqlite3_bind_int(s, 4, f.rank);
             step_done(s, "set_hardest");
@@ -2217,14 +2240,14 @@ std::vector<ChartLibraryEntry> read_library_entries(sqlite3_stmt* s, bool timing
     std::vector<ChartLibraryEntry> out;
     while (step_row(s)) {
         ChartLibraryEntry e;
-        e.md5 = column_text(s, 0);
+        e.md5 = ChartHash::from_stored_text(column_text(s, 0));
         e.title = column_text(s, 1);
         e.artist = column_text(s, 2);
         e.charter = column_text(s, 3);
         e.album = column_text(s, 4);
         e.notespath = column_text(s, 5);
         e.rootfolder = column_text(s, 6);
-        e.sig = column_text(s, 7);
+        e.sig = ChartFingerprint::from_text(column_text(s, 7));
         if (timing_read) {
             e.timing = ChartTimingMeta{column_opt_f64(s, 8), column_opt_f64(s, 9)};
             const std::optional<int64_t> five_lane = column_opt_i64(s, 10);
@@ -2254,14 +2277,14 @@ void RecordStore::rebuild_chart_library(const std::vector<ChartLibraryEntry>& it
                 .c_str());
         for (const ChartLibraryEntry& item : items) {
             sqlite3_reset(s);
-            bind_text(s, 1, item.md5);
+            bind_text(s, 1, item.md5.text());
             bind_text(s, 2, item.title);
             bind_text(s, 3, item.artist);
             bind_text(s, 4, item.charter);
             bind_text(s, 5, item.album);
             bind_text(s, 6, item.notespath);
             bind_text(s, 7, item.rootfolder);
-            bind_text(s, 8, item.sig);
+            bind_text(s, 8, item.sig.stored_text());
             const ChartTimingMeta timing = item.timing.value_or(ChartTimingMeta{});
             bind_opt_f64(s, 9, timing.length_ms);
             bind_opt_f64(s, 10, timing.delay_ms);
@@ -2427,10 +2450,10 @@ std::vector<ChartLibraryEntry> list_library_on(StoreConnection& conn, int offset
 
 // RecordStore::list_chart_library_copies, read on `conn`. Every connection's
 // copies read is this one. The caller holds conn's lock.
-std::vector<ChartLibraryEntry> library_copies_on(StoreConnection& conn, const std::string& md5) {
+std::vector<ChartLibraryEntry> library_copies_on(StoreConnection& conn, const ChartHash& md5) {
     const bool timing_read = chart_meta_current_on(conn.db);
     Stmt s = prepare_read(conn.db, (library_entry_select() + " WHERE md5 = ?" + kByName).c_str());
-    bind_text(s, 1, md5);
+    bind_text(s, 1, md5.text());
     return read_library_entries(s, timing_read);
 }
 
@@ -2483,7 +2506,7 @@ void StoreReader::end_hold() {
     if (conn_.db) end_read(conn_.db);
 }
 
-std::vector<RecordLookup> StoreReader::lookup(const std::vector<std::string>& song_ids,
+std::vector<RecordLookup> StoreReader::lookup(const std::vector<ChartHash>& song_ids,
                                               const Profile& want) {
     std::lock_guard<std::recursive_mutex> lock(conn_.mutex);
     open_if_closed();
@@ -2492,7 +2515,7 @@ std::vector<RecordLookup> StoreReader::lookup(const std::vector<std::string>& so
                      store_.between_lookup_reads_for_test_);
 }
 
-std::unordered_map<std::string, RecordStatus> StoreReader::settled_song_ids(const Profile& want) {
+std::unordered_map<ChartHash, RecordStatus> StoreReader::settled_song_ids(const Profile& want) {
     std::lock_guard<std::recursive_mutex> lock(conn_.mutex);
     open_if_closed();
     const ReadTransaction one_moment(conn_.db);
@@ -2509,7 +2532,7 @@ std::vector<ChartLibraryEntry> StoreReader::list_chart_library(int offset, int l
     return list_library_on(conn_, offset, limit, on_row, order, {});
 }
 
-std::vector<ChartLibraryEntry> StoreReader::list_chart_library_copies(const std::string& md5) {
+std::vector<ChartLibraryEntry> StoreReader::list_chart_library_copies(const ChartHash& md5) {
     std::lock_guard<std::recursive_mutex> lock(conn_.mutex);
     open_if_closed();
     const ReadTransaction one_moment(conn_.db);
@@ -2711,7 +2734,7 @@ std::vector<ChartLibraryEntry> RecordStore::list_chart_library(int offset, int l
     return list_library_on(writer_, offset, limit, on_row, order, threaded);
 }
 
-std::vector<ChartLibraryEntry> RecordStore::list_chart_library_copies(const std::string& md5) {
+std::vector<ChartLibraryEntry> RecordStore::list_chart_library_copies(const ChartHash& md5) {
     std::lock_guard<std::recursive_mutex> lock(writer_.mutex);
     return library_copies_on(writer_, md5);
 }

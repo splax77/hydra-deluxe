@@ -28,6 +28,7 @@
 #include "core/rules.h"
 #include "stagetour/install.h"  // InstallSearch
 #include "store/record_store.h"
+#include "ui/background_jobs.h"
 #include "ui/column_widths.h"
 #include "ui/dm_jobs.h"
 #include "ui/frame_pacing.h"
@@ -61,12 +62,21 @@ std::shared_ptr<DmWindow> new_dm_window();
 // exes).
 using Settings = app::Settings;
 
+class AppState;
+struct HeldRow;
+namespace detail {
+void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& draw);
+}
+
 // A song-panel row that keeps its place while the open song is re-analyzed
 // (AppState::view_holds_space): the height it had when it was last drawn with
 // content. The row draws that much empty space instead of nothing, so the
 // rows under it don't jump up and back. detail::draw_held_row
-// (ui/details_parts.h) draws every held row.
+// (ui/details_parts.h) draws every held row, and is the only code that
+// reaches the height.
 struct HeldRow {
+private:
+    friend void detail::draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& draw);
     std::optional<float> height;
     // For a frame the row has nothing to draw: the height to keep, or none.
     // When it isn't holding, the row forgets its height, so a stale one never
@@ -75,6 +85,37 @@ struct HeldRow {
         if (!hold) height.reset();
         return height;
     }
+};
+
+// The one cached "does this file exist" answer (D54): the song panel's chart
+// file, for its "Song file not found" line. A look can stall a frame on a
+// sleeping or network drive, so the answer is kept for kSeconds and looked
+// at again only then. The answer and the time it was taken are reached only
+// through check, next_due and forget.
+class FileCheckCache {
+public:
+    // How long the UI trusts a kept answer.
+    static constexpr double kSeconds = 2.0;
+    // Calls `look` and keeps its answer when nothing is kept or the kept one
+    // is kSeconds old; otherwise returns the kept answer.
+    template <class Look>
+    bool check(double now, Look look) {
+        if (checked_at_ < 0.0 || now - checked_at_ >= kSeconds) {
+            answer_ = look();
+            checked_at_ = now;
+        }
+        return answer_;
+    }
+    // When the kept answer goes stale, so a frame can be asked for then.
+    double next_due() const { return checked_at_ + kSeconds; }
+    // Drops the kept answer: the next check looks at once.
+    void forget() { checked_at_ = -1.0; }
+
+private:
+    friend struct FileCheckCacheTestDoor;
+    // -1 = nothing kept: look now.
+    double checked_at_ = -1.0;
+    bool answer_ = true;
 };
 
 // Per-frame UI state of the song panel. Owned here, not as statics in the draw
@@ -99,10 +140,8 @@ struct DetailsViewState {
     const Path* overlay_key_path = nullptr;
     int overlay_key_generation = -1;
     // The chart file's presence (the "Song file not found" line), as of the
-    // last look (AppState::cached_file_check), not every frame: on a sleeping
-    // or network drive one look can stall a frame. -1 = look now.
-    bool file_ok = true;
-    double file_checked_at = -1.0;
+    // last look (AppState::selected_file_ok).
+    FileCheckCache file_check;
     // The headline (render_headline) and the Preview's "Showing" row
     // (render_path_picker), held while the open song is re-analyzed.
     // close_details forgets both.
@@ -224,6 +263,32 @@ inline constexpr const char* kExportSavedPrefix = "Saved to ";
 inline constexpr const char* kExportDialogFailedText =
     "The file dialog didn't open, so no file was saved.";
 
+template <class Result>
+struct ReportSlot;
+
+// What a report window is drawn from, and the one function that copies a
+// slot's fields into it (both in ui/report_window.h). ReportSlot names the
+// function as a friend, so it is declared here exactly as defined there.
+template <class Result>
+struct ReportWindowInput;
+template <template <class> class Slot, class Result>
+ReportWindowInput<Result> input_from_slot(const Slot<Result>& slot, ReportBuild state);
+
+// How a report's latest finished build ended: None (never built), Ready,
+// Cancelled or Failed. Only ReportSlot's own transitions change it
+// (mark_ready, mark_failed, mark_cancelled), so a cancel always drops the
+// out-of-date event that landed during the stopped build.
+class ReportBuildOutcome {
+public:
+    ReportBuild get() const { return value_; }
+
+private:
+    template <class Result>
+    friend struct ReportSlot;
+    void set(ReportBuild build) { value_ = build; }
+    ReportBuild value_ = ReportBuild::None;
+};
+
 // One report as the app holds it (D103): the last good result, kept in memory
 // so a window opens at once, when it was built, whether it is out of date,
 // whether its window is open, and how the latest build ended. A failed or
@@ -235,14 +300,25 @@ struct ReportSlot {
     std::shared_ptr<const Result> result;
     std::chrono::system_clock::time_point built_at{};  // "Built HH:MM"
     ReportOutOfDate out_of_date = ReportOutOfDate::None;
+
+private:
     // When the batch behind the last library change finished, for the window's
     // "(a batch finished at HH:MM)" (D103 item 21). Unset when no batch made
-    // that change (AppState::mark_reports_out_of_date).
+    // that change. AppState::mark_reports_out_of_date is its one writer and
+    // input_from_slot (ui/report_window.h) its one reader.
+    friend class AppState;
+    template <template <class> class Slot, class R>
+    friend ReportWindowInput<R> input_from_slot(const Slot<R>& slot, ReportBuild state);
+    friend struct ReportSlotTestDoor;
     std::optional<std::chrono::system_clock::time_point> batch_finished;
+    // How the latest finished build ended (ReportBuildOutcome above). Only
+    // mark_ready, mark_failed and mark_cancelled below change it, and
+    // last_build is the one reader, so no code can copy a whole outcome in.
+    ReportBuildOutcome last;
+
+public:
     bool window_open = false;
-    // How the latest finished build ended: None (never built), Ready,
-    // Cancelled or Failed. Failed carries the plain sentence and raw text.
-    ReportBuild last = ReportBuild::None;
+    // Failed carries the plain sentence and raw text.
     std::string message;
     std::string error;
     // An out-of-date event that landed while a build was running. That build
@@ -263,9 +339,25 @@ struct ReportSlot {
     // The path report lands here through land_report when its job stops; the
     // comparison calls it at the press, because its job is parked at once.
     void mark_cancelled() {
-        last = ReportBuild::Cancelled;
+        last.set(ReportBuild::Cancelled);
         out_of_date_during_build = ReportOutOfDate::None;
     }
+    // A build that finished with new rows: the outcome reads Ready, and the
+    // last failure's sentence and raw text go.
+    void mark_ready() {
+        last.set(ReportBuild::Ready);
+        message.clear();
+        error.clear();
+    }
+    // A build that failed: the outcome reads Failed, with its plain sentence
+    // and raw text. The last good result stays.
+    void mark_failed(std::string failure_message, std::string failure_error) {
+        last.set(ReportBuild::Failed);
+        message = std::move(failure_message);
+        error = std::move(failure_error);
+    }
+    // How the latest finished build ended.
+    ReportBuild last_build() const { return last.get(); }
 };
 
 using PathReportSlot = ReportSlot<app::report::GeneratedReport>;
@@ -303,12 +395,42 @@ void remember_game_mode(app::GameMode mode);
 // wins over it. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
 
+// How long a job runs before its progress shows, so a fast chart shows its
+// paths with no box (D87 item 6). passed is the one test: the click's box
+// (AppState::view_progress_shown) and the startup screen
+// (AppState::store_open_shown) both ask it, through
+// AppState::progress_delay_passed.
+class ProgressDelay {
+public:
+    // Whether a job `elapsed_s` old has waited out the delay.
+    static bool passed(double elapsed_s) { return elapsed_s >= kViewProgressDelaySeconds; }
+
+private:
+    friend struct ProgressDelayTestDoor;
+    static constexpr double kViewProgressDelaySeconds = 0.15;
+};
+
+// The open song's library entry: the one the song panel shows, or none. It
+// is replaced whole, by AppState::select and AppState::follow_selected_row,
+// or cleared, never patched one field at a time, so no field goes stale
+// after the library is read again (D114 item 7).
+class OpenSongEntry {
+public:
+    const std::optional<store::ChartLibraryEntry>& get() const { return entry_; }
+    void replace(store::ChartLibraryEntry entry) { entry_ = std::move(entry); }
+    void clear() { entry_.reset(); }
+
+private:
+    friend struct OpenSongEntryTestDoor;
+    std::optional<store::ChartLibraryEntry> entry_;
+};
+
 class AppState {
 public:
     // Opens in the mode used last (saved_game_mode), Stage Tour included when
     // its install is not found (stage_tour_without_install). Reads that
     // mode's settings and the rules file, then starts opening its database on
-    // store_open_job: the window draws while it opens.
+    // a background job (StoreOpenJob): the window draws while it opens.
     AppState();
     // Injecting form, for tests and harnesses: same startup work as the
     // default constructor, but on a caller-supplied settings struct and store
@@ -322,11 +444,11 @@ public:
     // ready.
     std::unique_ptr<store::RecordStore> store;
 
-    // The startup open, or a mode switch's open of the new mode
-    // (StoreOpenJob). tick() collects it once it finishes: the store and the
-    // library move in, and the job goes. A switch's open runs while the old
-    // mode's store and library stay in place (set_game_mode).
-    std::unique_ptr<StoreOpenJob> store_open_job;
+    // The startup open, or a mode switch's open of the new mode, runs on a
+    // StoreOpenJob that jobs_ holds. tick() collects it once it finishes
+    // (collect_store_open): the store and the library move in, and the job
+    // goes. A switch's open runs while the old mode's store and library stay
+    // in place (set_game_mode).
     // Whether the store is open and the library read: the one gate run_frame
     // asks before drawing the main window.
     bool store_ready() const { return store != nullptr; }
@@ -363,8 +485,8 @@ public:
     // when no open is running.
     StoreOpenProgress store_open_progress() const;
     // Whether the startup screen shows its words yet: only once the open has
-    // run kViewProgressDelaySeconds, so a fast open shows an empty window
-    // and then the library.
+    // waited out the progress delay (ProgressDelay), so a fast open shows an
+    // empty window and then the library.
     bool store_open_shown() const;
     // Blocks until the startup open has finished, then collects it as tick()
     // does; when a failed Stage Tour open started Clone Hero's, it waits for
@@ -386,8 +508,6 @@ public:
     // never touched (D276 item 1). It clears only on a restart with a fixed
     // file.
     std::string settings_error;
-    // Whether either file is bad, which turns analysis off.
-    bool analysis_blocked() const { return !rules_error.empty() || !settings_error.empty(); }
     // What the screens show while analysis is off: for each bad file, its
     // sentence from app/user_messages.h and the loader's error, the settings
     // file first (D103 item 24, D114 item 11, D276 item 1). Empty when
@@ -413,7 +533,7 @@ public:
     // changes nothing else: the mode, store, settings and library stay the
     // old mode's. Once those jobs have stopped, a later tick() reads `mode`'s
     // settings, remembers `mode` (remember_game_mode) and opens its store
-    // and library on store_open_job, as at startup. The tick() after that
+    // and library on jobs_'s store open, as at startup. The tick() after that
     // open finishes swaps all of them in together. Stage Tour's store opens
     // only when its install is found (stage_tour_install). With no
     // install the switch still goes through and the mode holds no store
@@ -457,7 +577,7 @@ public:
     // Re-reads one chart's summary: after one song's analysis is stored. Its
     // row keeps its place until the next re-sort
     // (LibraryModel::sort_if_out_of_date). True when its row changed.
-    bool refresh_library_row(const std::string& md5);
+    bool refresh_library_row(const store::ChartHash& md5);
     // Once per frame, from the library pane: reloads after a scan finishes
     // and lets its job go (collect_scan), and while a batch runs puts the answers the batch left in its tray
     // (BatchJob::take_saved_rows) on their rows -- at most once per
@@ -480,8 +600,16 @@ public:
     // that read fails.
     std::vector<store::ChartLibraryEntry> library_matches() const;
 
+private:
+    // The open song's entry (OpenSongEntry above).
+    OpenSongEntry open_song_;
+    friend struct OpenSongEntryTestDoor;
+
+public:
     // Selection / song panel.
-    std::optional<store::ChartLibraryEntry> selected;
+    // The open song's library entry, read-only, or none when no song is
+    // selected. select and follow_selected_row replace it whole.
+    const std::optional<store::ChartLibraryEntry>& open_song_entry() const { return open_song_.get(); }
     bool show_details = false;
     // Why the selection last changed, as the last select() was told. A table
     // hands it to selection_scroll (ui/list_scroll.h) when it moves its view
@@ -524,37 +652,20 @@ public:
     // the settings already hold (D310 item 3). A chart with several copies
     // selects the first in the library's current order. A hash the library
     // doesn't list selects nothing.
-    void select_chart(const std::string& hyhash);
+    void select_chart(const store::ChartHash& hyhash);
 
     // Whether the selected chart's file exists, as of the last look
-    // (cached_file_check).
+    // (FileCheckCache, held in details_ui.file_check).
     bool selected_file_ok(double now);
-    // How long the UI trusts a cached "this file exists" answer (D54).
-    static constexpr double kFileCheckSeconds = 2.0;
-    // The one cached file check: calls `look` and keeps its answer when
-    // `checked_at` is -1 ("look now") or kFileCheckSeconds old; otherwise
-    // returns the kept answer. `checked_at` and `answer` are the caller's
-    // pair (the song panel's chart file).
-    template <class Look>
-    static bool cached_file_check(double& checked_at, bool& answer, double now, Look look) {
-        if (checked_at < 0.0 || now - checked_at >= kFileCheckSeconds) {
-            answer = look();
-            checked_at = now;
-        }
-        return answer;
-    }
+    // How long the UI trusts a cached "this file exists" answer (D54):
+    // FileCheckCache's own interval, named here for the tests.
+    static constexpr double kFileCheckSeconds = FileCheckCache::kSeconds;
     // How long a neutral status line stays (set_status); a problem never
     // fades.
     static constexpr double kStatusFadeSeconds = 6.0;
-    // A click's progress box shows only once its job has run this long, so
-    // a fast chart shows its paths with no box (D87 item 6).
-    static constexpr double kViewProgressDelaySeconds = 0.15;
-    // Whether a job `elapsed_s` old has waited out that delay: the one test
-    // the click's box (view_progress_shown) and the startup screen
-    // (store_open_shown) both ask.
-    static bool progress_delay_passed(double elapsed_s) {
-        return elapsed_s >= kViewProgressDelaySeconds;
-    }
+    // Whether a job `elapsed_s` old has waited out the progress delay
+    // (ProgressDelay::passed).
+    static bool progress_delay_passed(double elapsed_s) { return ProgressDelay::passed(elapsed_s); }
     // How long "Copied!" stays after the path is copied.
     static constexpr double kCopiedSeconds = 2.0;
     // Typing in the library search re-filters at most this often, so a burst
@@ -577,8 +688,8 @@ public:
     // Bumped whenever `viewed` changes; invalidates the UI's selection caches.
     Generation record_generation;
 
-    // Asks for the click's analysis of `selected` under the current settings
-    // (D87 item 1): a click, a setting change with a song open (D90 item 1)
+    // Asks for the click's analysis of the open song (open_song_entry) under
+    // the current settings (D87 item 1): a click, a setting change with a song open (D90 item 1)
     // and "Try again" all come here. It bumps view_generation, so an older
     // request's late result is dropped. At most one job runs at a time: when
     // one is still running, it is cancelled and this request waits in
@@ -590,19 +701,19 @@ public:
     void cancel_view();
     // The panel's Continue under an error: the panel goes back to empty.
     void dismiss_view_error();
-    // The click's one job, and the generation of the latest request. A
-    // finished job whose generation is not the latest is dropped, never
-    // compared by address. The job is held until it exits, even once
-    // cancelled: joining it on the UI thread would freeze the window until
-    // its next progress tick.
-    std::unique_ptr<ViewJob> view_job;
+    // The generation of the latest request. The click's one job (JobKind::View
+    // in jobs_) carries the generation it was started with; a finished job
+    // whose generation is not the latest is dropped, never compared by
+    // address. The job is held until it exits, even once cancelled: joining
+    // it on the UI thread would freeze the window until its next progress
+    // tick.
     Generation view_generation;
-    // A request that waits for the cancelled view_job to exit; tick() then
+    // A request that waits for the cancelled click job to exit; tick() then
     // starts it under the settings and song current at that moment.
     bool view_pending = false;
     // Whether the latest request is still working (its job runs, or it waits
     // in view_pending), and whether its progress box shows yet: only once it
-    // has waited kViewProgressDelaySeconds since start_view.
+    // has waited out the progress delay (ProgressDelay) since start_view.
     bool view_running() const;
     bool view_progress_shown() const;
     // What the click's progress box draws: whether it reads "Cancelling...",
@@ -622,7 +733,7 @@ public:
     bool view_holds_space() const;
     // True once the click's job has been collected and nothing waits: the
     // click has settled. The one spelling tests wait on.
-    bool view_settled() const { return !view_job && !view_pending; }
+    bool view_settled() const { return !jobs_.held(JobKind::View) && !view_pending; }
 
     // 3D Preview (Phase 5). The GUI's shared D3D11 device is injected once at
     // startup (set_render_device, mirroring load_icons); the controller is
@@ -632,21 +743,35 @@ public:
     PreviewController* preview_controller();
     std::unique_ptr<PreviewController> preview;
 
-    // Background jobs (at most one of each kind runs at a time).
-    // start_scan makes the scan's; tick_library lets it go once it has
+    // Background jobs (at most one of each kind runs at a time), held in
+    // jobs_. start_scan starts the scan; tick_library lets it go once it has
     // finished and its rows are read (collect_scan). No drawing code does.
-    std::unique_ptr<ScanJob> scan_job;
     // How the last collected scan ended: its final ScanProgress, for the
     // screen. Empty before any scan ends, from the start of the next one, and
     // after a mode switch.
     std::optional<ScanProgress> last_scan;
-    std::unique_ptr<BatchJob> batch_job;
-    std::unique_ptr<ReportJob> report_job;
 
-    // True while a batch is running. The analysis settings are locked then: a
-    // result is filed under the settings it ran with. A click's analysis
-    // does not lock it; a setting change restarts that one (D90 item 2).
-    bool batch_running() const;
+    // ---- the scan and the batch, for the screens ----
+    // A job finishes on its own thread, so two reads in one frame can
+    // disagree: a strip reads its snapshot once per frame.
+    // The held scan's snapshot; none when no scan is held.
+    std::optional<ScanProgress> scan_progress() const;
+    // Whether a scan job is held, running or finished and not yet collected.
+    bool scan_held() const;
+    // The scan strip's Cancel: the held scan stops at its next check.
+    void cancel_scan();
+    // The held batch's snapshot; none when no batch is held.
+    std::optional<BatchJob::Snapshot> batch_progress() const;
+    // Whether the held batch was stopped; false when none is held.
+    bool batch_cancelled() const;
+    // The batch strip's Pause, Resume and Stop.
+    void pause_batch();
+    void resume_batch();
+    void stop_batch();
+    // The finished strip's X: lets the batch go. update_background_jobs
+    // collects its report after this.
+    void dismiss_batch();
+
     // Why the settings are locked: a batch, or nothing. A job finishes on its
     // own thread, so two reads of batch_running() in one frame can disagree;
     // a caller that needs both "locked?" and "by what?" reads this once.
@@ -656,7 +781,7 @@ public:
     // line's, and the greyed Scan and Analyze buttons' tooltip (D51 call 24,
     // D114 item 12).
     static constexpr const char* kBatchRunningStatus = "A batch is running.";
-    // True while a library scan is running: scan_job exists and has not
+    // True while a library scan is running: a scan job is held and has not
     // finished.
     bool scan_running() const;
     // True from the moment a scan is asked for until its rows are read in: a
@@ -674,8 +799,8 @@ public:
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
     // blocked (analysis_blocked), no batch is running (batch_running), no scan
-    // job is left (scan_job: one that ended is let go once collect_scan has
-    // read its rows), no mode switch waits to finish
+    // job is left (jobs_ holds no scan: one that ended is let go once
+    // collect_scan has read its rows), no mode switch waits to finish
     // (mode_switch_pending) and the mode holds a store
     // (stage_tour_without_install). start_batch enforces it; the toolbar's
     // Analyze button, the confirm's Start and the path report window's
@@ -779,9 +904,9 @@ public:
     // The threshold request_path_report reads: kReportConfirmAbove, lowered
     // only by tests, whose corpus is smaller.
     int report_confirm_above = kReportConfirmAbove;
-    // The batch the path report waits on, whose snapshot its window shows;
-    // null when it waits on none.
-    const BatchJob* path_report_batch() const;
+    // Whether the path report waits on the held batch, whose snapshot its
+    // window shows (batch_progress).
+    bool path_report_waits_on_batch() const;
     // Whether the path report window asks whether to analyze: the batch
     // confirm is the report's own, answered by the window's Analyze
     // (start_path_report_batch) or Cancel (cancel_path_report), never by the main
@@ -801,10 +926,8 @@ public:
     // opened from the window that draws it.
     bool dm_picker_popup_pending = false;
     std::vector<net::DmUser> dm_users;
-    std::unique_ptr<DmFetchUsersJob> dm_fetch_job;
-    std::unique_ptr<DmReportJob> dm_report_job;
 
-    // Starts scan_job, or refuses and starts nothing: when can_scan says no,
+    // Starts a scan job, or refuses and starts nothing: when can_scan says no,
     // with kBatchRunningStatus or kScanRunningStatus on the status line when
     // one of those is why, or when scan_blocked_by_missing_folder does. The
     // scan runs on its own thread until tick_library collects it.
@@ -899,15 +1022,27 @@ public:
 
     // Leaderboard jobs cancelled while a request was in flight. WinHTTP only
     // checks the cancel flag between reads, so joining one on the spot could
-    // freeze the window for up to two minutes. They wait here instead, and
-    // update_background_jobs() drops each once it has finished. A path
-    // report replaced while it builds waits the same way, since it stops
-    // only once its read of the store is done.
-    std::vector<std::unique_ptr<DmFetchUsersJob>> parked_dm_fetches;
-    std::vector<std::unique_ptr<DmReportJob>> parked_dm_reports;
-    std::vector<std::unique_ptr<ReportJob>> parked_reports;
+    // freeze the window for up to two minutes. They wait in jobs_'s parked
+    // lists instead, and update_background_jobs() drops each once it has
+    // finished. A path report replaced while it builds waits the same way,
+    // since it stops only once its read of the store is done.
     void cancel_dm_fetch();
     void cancel_dm_report();
+
+    // ---- the leaderboard fetch, for the picker ----
+    // Whether the fetch of the user list is held and still working.
+    bool dm_fetch_working() const;
+    // Whether it is held and done, waiting for the picker to read it.
+    bool dm_fetch_finished() const;
+    // The finished fetch's answers; false and empty when none is held.
+    bool dm_fetch_ok() const;
+    std::string dm_fetch_message() const;
+    std::string dm_fetch_error() const;
+    // The failed fetch's Close: lets the job go.
+    void dismiss_dm_fetch();
+    // Takes the fetched list into dm_users once, then lets the job go. A list
+    // dm_users already holds stays, and an empty fetch replaces nothing.
+    void land_dm_fetch_users();
 
     // Set by the song panel's "Rescan library" remedy, the Song folders'
     // "Scan now" and the app's own scan at open (request_rescan_on_open): the
@@ -962,9 +1097,8 @@ public:
     // the first start after a version change lands in Updated, the leftover
     // download folder goes, and check_updates_on_start runs.
     UpdateState update;
-    // The check and the download; at most one of each, collected by tick().
-    std::unique_ptr<UpdateCheckJob> update_check_job;
-    std::unique_ptr<UpdateDownloadJob> update_download_job;
+    // The check and the download run on jobs_, at most one of each, and
+    // tick() collects them.
     // The key a download is checked against: the shipped one.
     std::array<uint8_t, 64> update_public_key;
     // The start-up check: starts one when this is the installed exe
@@ -1002,6 +1136,18 @@ public:
     std::string update_megabytes_text() const;
 
 private:
+    // The tests' one way to the jobs (tests/doors/background_jobs_door.h).
+    friend struct BackgroundJobsTestDoor;
+
+    // Whether either file is bad, which turns analysis off. Outside AppState,
+    // analysis_off_lines answers it.
+    bool analysis_blocked() const { return !rules_error.empty() || !settings_error.empty(); }
+    // True while a batch is running. The analysis settings are locked then: a
+    // result is filed under the settings it ran with. A click's analysis
+    // does not lock it; a setting change restarts that one (D90 item 2).
+    // Outside AppState, settings_lock answers it.
+    bool batch_running() const;
+
     explicit AppState(StartupSettings start);
     // The injecting form's work, with settings_error set before it starts:
     // start_updates saves, and save_settings must already know the file was
@@ -1018,8 +1164,8 @@ private:
     void collect_store_open();
     // Moves a finished, working open's store and library in, with its
     // problem line, its notice and its scan request.
-    void take_opened_store(StoreOpenJob& job);
-    // Starts store_open_job on `mode`'s database, under `open_settings` and
+    void take_opened_store(StoreOpenResult& opened);
+    // Starts the store's open job on `mode`'s database, under `open_settings` and
     // the rules (none when `open_rules_error` is set), for `install`'s build
     // id in Stage Tour; in Stage Tour with no install it starts none. The
     // startup open passes the open mode's own; a switch passes the new
@@ -1101,8 +1247,8 @@ private:
         // Whether the job holds a reference to `store`.
         enum class Store { Held, Unused };
         // Whether the app still waits for the job's result, or cancelled or
-        // replaced it and keeps it only until its thread ends (parked_reports
-        // and its neighbours).
+        // replaced it and keeps it only until its thread ends (jobs_'s parked
+        // lists, BackgroundJobs::parked_unfinished).
         enum class Place { Current, Parked };
         bool working;  // not finished; a finished one waiting to be collected is not working
         Store store;
@@ -1160,9 +1306,10 @@ private:
     // row, and the next row click looks its chart up by the row's hash), and
     // after a save the chart's row is read again and both open reports are
     // marked out of date (D115 question 4). Every place a finished click job
-    // is let go calls it, so no row says less than the store holds.
-    ViewOutcome take_view_outcome(ViewJob& job);
-    // Starts view_job for the latest request. view_job must be empty.
+    // is let go calls it, so no row says less than the store holds. It moves
+    // the outcome out of `result`.
+    ViewOutcome take_view_outcome(ViewResult& result);
+    // Starts the click's job for the latest request. None may be held.
     void launch_view_job();
     // When the latest request was made (start_view), for view_progress_shown.
     std::chrono::steady_clock::time_point view_requested_at_{};
@@ -1182,7 +1329,7 @@ private:
     // failed (read_store). The batch confirm and the path report's opening
     // both plan through here, so the plan a run takes is made one way (D79).
     bool plan_batches(const std::function<std::vector<app::ScanItem>()>& list_items);
-    // Re-reads `selected` from its library row after reload_library.
+    // Re-reads the open song's entry from its library row after reload_library.
     void follow_selected_row();
     // The library row for the chart `key` (row_key), or null.
     const LibraryChart* library_row_for(const std::string& key) const;
@@ -1190,7 +1337,7 @@ private:
     // lookup select and follow_selected_row share. Empty when none, or when
     // the read failed (read_store said so).
     std::optional<store::ChartLibraryEntry> read_entry(const std::string& key,
-                                                       const std::string& md5);
+                                                       const store::ChartHash& md5);
     bool batch_finish_seen_ = false;  // update_background_jobs saw this run end
 
     // Why a path report build started. Batch: the finished batch's own
@@ -1199,7 +1346,8 @@ private:
     // keeps the window's filters (ReportSlot::built_on_open). Request: the
     // window's Refresh or Try again.
     enum class PathReportCause { Request, Batch, Open };
-    // Starts report_job, parking one still running. The report lists the
+    // Starts the path report's job (BackgroundJobs::start_report), parking
+    // one still running. The report lists the
     // records filed under `run`.
     void launch_path_report(app::BatchRun run, PathReportCause cause);
     // request_path_report's work, for the cause given.
@@ -1219,7 +1367,8 @@ private:
     // The report window's question answered "no": its plans go, nothing
     // runs, and the report builds from what is stored (settle_report_wait).
     void decline_report_batch();
-    // Starts dm_report_job for the last player picked. None may be running.
+    // Starts the comparison's job (BackgroundJobs::start_dm_report) for the
+    // last player picked. None may be running.
     void launch_dm_report();
     std::string dm_player_id_;
     std::string dm_player_name_;
@@ -1294,6 +1443,11 @@ private:
     void offer_update(const app::UpdateRelease& release);
     // The started installer's "has it ended" check; empty when none runs.
     InstallerEnded installer_ended_;
+
+    // Every background job and parked list (ui/background_jobs.h). Declared
+    // last, after `store`, so the jobs, five of which read the store, are let
+    // go before it.
+    BackgroundJobs jobs_;
 };
 
 }  // namespace hydra::ui

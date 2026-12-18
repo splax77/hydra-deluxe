@@ -29,6 +29,8 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"  // format_measure
 #include "analyzed_chart.h"
+#include "doors/activation_door.h"
+#include "doors/backend_row_view_door.h"  // BackendRowViewTestDoor: a row's built texts
 #include "overlap_chart.h"  // overlap_song
 #include "record_fixtures.h"
 #include "search/engine.h"  // run_search
@@ -63,7 +65,7 @@ void check_word_agrees_with_badge(Activation act) {
     for (const SPSqueeze& sq : act.sqinouts)
         if (sq.kind == SqueezeKind::SqOut) sqout = &sq;
     REQUIRE(sqout != nullptr);
-    const std::string first_tier = timing_tiers().front().name;
+    const std::string first_tier = timing_tiers().first().name;
     int rows = 0;
     for (const BackendRating& br : rate_activation(act).backends) {
         if (!br.squeezed_out) continue;
@@ -280,7 +282,7 @@ Activation scale_base() {
 // A backend row `offset_ms` from the SP end (negative = inside SP).
 BackendSqueeze backend_at(double offset_ms) {
     BackendSqueeze row;
-    row.offset_ms = offset_ms;
+    row.set_offset(offset_ms);
     return row;
 }
 
@@ -313,16 +315,14 @@ TEST_CASE("build_activations: on every corpus activation the scale line names th
         if (early || late) ++scaled_lines;
 
         // A SqIn line needs a SqIn that read a scaled side. rate_activation
-        // pairs sqins_read with scales->sqins entry for entry.
-        CHECK(rate.sqins_read.size() == rate.scales->sqins.size());
-        if (rate.sqins_read.size() != rate.scales->sqins.size()) return;
+        // pairs sqins_read with the SqIn scales entry for entry.
+        CHECK(rate.sqins_read.size() == rate.scales->sqin_count());
+        if (rate.sqins_read.size() != rate.scales->sqin_count()) return;
         bool sqin_scaled = false;
-        auto read = rate.sqins_read.begin();
-        for (const TransferScale& s : rate.scales->sqins) {
-            sqin_scaled = sqin_scaled || (read->early && is_scaled(s.early)) ||
-                          (read->late && is_scaled(s.late));
-            ++read;
-        }
+        rate.scales->each_sqin_with(rate.sqins_read, [&](const TransferScale& s, const SidesRead& read) {
+            sqin_scaled = sqin_scaled || (read.early && is_scaled(s.early)) ||
+                          (read.late && is_scaled(s.late));
+        });
         if (!sqin_scaled) CHECK(av.sqin_scale_warning.empty());
 
         CHECK_FALSE(av.scale_unknown);
@@ -355,10 +355,16 @@ TEST_CASE("build_activations: Pitch Dark's first scale line names both sides and
     REQUIRE(rate.post_read.late);
     REQUIRE(is_scaled(rate.scales->post.early));
     REQUIRE(is_scaled(rate.scales->post.late));
-    REQUIRE(rate.scales->sqins.size() == 1);
+    REQUIRE(rate.scales->sqin_count() == 1);
     REQUIRE(rate.sqins_read.size() == 1);
     REQUIRE(rate.sqins_read[0].late);
-    REQUIRE(is_scaled(rate.scales->sqins[0].late));
+    const auto sqin_at =
+        std::find_if(acts[0].sqinouts.begin(), acts[0].sqinouts.end(), is_sqin_squeeze);
+    REQUIRE(sqin_at != acts[0].sqinouts.end());
+    const std::optional<TransferScale> sqin_scale =
+        rate.scales->sqin(acts[0], static_cast<size_t>(sqin_at - acts[0].sqinouts.begin()));
+    REQUIRE(sqin_scale.has_value());
+    REQUIRE(is_scaled(sqin_scale->late));
 
     const ActivationsView view = build_activations(*pd.path, *pd.rec, &timing, chord_times(*pd.song), GameMode::CloneHero);
     REQUIRE(view.acts.size() == acts.size());
@@ -393,7 +399,7 @@ TEST_CASE("build_activations: a row on the SP end reads only the early side") {
     const ActivationRowView av = scale_row_of(on_end);
     CHECK(av.scale_warning == "Frontend timing scales x8.59 (early) at the SP end.");
     REQUIRE(av.backends.size() == 1);
-    CHECK(av.backends[0].rating.find(" (eff. 0.0 ms)") != std::string::npos);
+    CHECK(BackendRowViewTestDoor::rating(av.backends[0]).find(" (eff. 0.0 ms)") != std::string::npos);
 
     // The scale moves a figure here, and its line is still an effective
     // figure: Effective ink with the switch on, never the warning colour, and
@@ -630,15 +636,15 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
     for (const auto& [ms, tick] : rows_at) {
         BackendSqueeze row;
         row.timecode = Timecode::raw(tick);
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
-    // sqout_tick names the +60 row (tick 300), so that row is the
+    // The squeezed-out tick names the +60 row (tick 300), so that row is the
     // squeezed-out one. It has to be the last row in chart order: nothing can
     // be a backend past the note squeezed out of SP, and display_backends
     // drops any row that claims to be.
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 60.0});
-    act.sqout_tick = 300;
+    ActivationTestDoor::set_sqout_tick(act, 300);
 
     Path p;
     p.activations.push_back(act);
@@ -661,12 +667,13 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
     ActivationRowView at50 = view_at(50.0);
     std::vector<BackendRowView> limited = at50.backends;
     REQUIRE(limited.size() == 2);
-    CHECK(limited[0].timing == "-30.0");
+    CHECK(BackendRowViewTestDoor::timing(limited[0]) == "-30.0");
     CHECK_FALSE(limited[0].warn);
-    CHECK(limited[1].timing == "60.0");
+    CHECK(BackendRowViewTestDoor::timing(limited[1]) == "60.0");
     // +60 ms is past the leeway: the engine never counted this chord, so the
     // row is tagged uncounted and not highlighted (D274, decision 19).
-    CHECK(limited[1].rating.find("(uncounted) <-- squeezed out") != std::string::npos);
+    CHECK(BackendRowViewTestDoor::rating(limited[1]).find("(uncounted) <-- squeezed out") !=
+          std::string::npos);
     CHECK_FALSE(limited[1].warn);
     CHECK(at50.backends_label == "3 notes near the SP end \xC2\xB7 1 hidden: 1 before, 0 after");
     CHECK(at50.backends_hidden_line ==
@@ -692,7 +699,7 @@ TEST_CASE("build_activations: the backend limit says how many rows it hides on e
         for (double ms : offsets) {
             BackendSqueeze row;
             row.timecode = Timecode::raw(tick);
-            row.offset_ms = ms;
+            row.set_offset(ms);
             act.backends.push_back(row);
             tick += 100;
         }
@@ -751,18 +758,18 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     far_row.timecode = Timecode::raw(3256);
     far_row.sp_points = 460;
     far_row.sqout_sp_points = 260;
-    far_row.offset_ms = 479.999;
+    far_row.set_offset(479.999);
     past_leeway.backends.push_back(far_row);
     past_leeway.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
-    past_leeway.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_leeway, 3256);
 
     Path p;
     p.activations.push_back(past_leeway);
     ActivationsView v = build_activations(p, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts.size() == 1);
     REQUIRE(v.acts[0].backends.size() == 1);
-    CHECK(v.acts[0].backends[0].points == "0");
-    CHECK(v.acts[0].backends[0].rating ==
+    CHECK(BackendRowViewTestDoor::points(v.acts[0].backends[0]) == "0");
+    CHECK(BackendRowViewTestDoor::rating(v.acts[0].backends[0]) ==
           "Beyond (uncounted) <-- squeezed out");
     CHECK_FALSE(v.acts[0].backends[0].warn);
     check_word_agrees_with_badge(past_leeway);
@@ -770,14 +777,14 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     // The same chord squeezed out 5 ms inside SP really costs 200, and
     // that row keeps its warning colour.
     Activation inside_sp = past_leeway;
-    inside_sp.backends[0].offset_ms = -5.0;
+    inside_sp.backends[0].set_offset(-5.0);
     inside_sp.sqinouts[0].offset_ms = -5.0;
     Path q;
     q.activations.push_back(inside_sp);
     v = build_activations(q, rec, nullptr, no_chords(), GameMode::CloneHero);
     REQUIRE(v.acts[0].backends.size() == 1);
-    CHECK(v.acts[0].backends[0].points == "260");
-    CHECK(v.acts[0].backends[0].rating ==
+    CHECK(BackendRowViewTestDoor::points(v.acts[0].backends[0]) == "260");
+    CHECK(BackendRowViewTestDoor::rating(v.acts[0].backends[0]) ==
           "Hard <-- squeezed out (-200)");
     CHECK(v.acts[0].backends[0].warn);
     check_word_agrees_with_badge(inside_sp);
@@ -806,7 +813,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         row.timecode = Timecode::raw(tick);
         row.sp_points = full_points;
         row.sqout_sp_points = sqout_points;
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
 
@@ -816,7 +823,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
     REQUIRE(v.acts.size() == 1);
     const std::vector<BackendRowView>& b = v.acts[0].backends;
     REQUIRE(b.size() == std::size(rows_at));
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     int counted = 0;
     int uncounted = 0;
     for (size_t i = 0; i < b.size(); ++i) {
@@ -825,14 +832,14 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         // The points are what the engine pays this row with no squeeze out.
         const int pays = core::backend_row_value(ms, full_points, sqout_points,
                                                  core::SqOutPosition::NoSqOut, leeway);
-        CHECK(b[i].points == std::to_string(pays));
+        CHECK(BackendRowViewTestDoor::points(b[i]) == std::to_string(pays));
         if (core::counted_without_squeeze(ms, leeway)) {
             // A counted plain row needs no timing, so it reads the first tier.
-            CHECK(b[i].rating == tiers.front().name);
+            CHECK(BackendRowViewTestDoor::rating(b[i]) == tiers.first().name);
             ++counted;
         } else {
             CHECK(pays == 0);
-            CHECK(b[i].rating == tier_for(ms, tiers).first + " (uncounted)");
+            CHECK(BackendRowViewTestDoor::rating(b[i]) == tier_for(ms, tiers).first + " (uncounted)");
             ++uncounted;
         }
         CHECK_FALSE(b[i].warn);
@@ -1383,10 +1390,10 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     row.chord.add_note(NoteColor::Yellow);
     row.sp_points = 460;
     row.sqout_sp_points = 260;
-    row.offset_ms = 479.999;
+    row.set_offset(479.999);
     past_end.backends.push_back(row);
     past_end.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
-    past_end.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_end, 3256);
     Path p;
     p.activations.push_back(past_end);
     HydraRecord rec;
@@ -1455,21 +1462,22 @@ TEST_CASE("backend table: a counted row inside SP shows its early-scale eff. fig
         if (av.backends.size() != rate.backends.size()) return;
         for (size_t r = 0; r < rate.backends.size(); ++r) {
             const BackendRowView& row = av.backends[r];
-            CAPTURE(row.rating);
+            const std::string& rating = BackendRowViewTestDoor::rating(row);
+            CAPTURE(rating);
             const std::optional<double>& eff = rate.backends[r].note.effective_ms;
             if (eff) {
-                CHECK(row.rating.find("(eff. " + format_ms(*eff) + ")") != std::string::npos);
+                CHECK(rating.find("(eff. " + format_ms(*eff) + ")") != std::string::npos);
                 CHECK(row.tooltip.find(format_ms(*eff)) != std::string::npos);
-                CHECK(text_at(row.rating, row.rating_eff) == eff_text(*eff));
+                CHECK(text_at(rating, row.rating_eff) == eff_text(*eff));
                 ++rows_with_eff;
             } else {
-                CHECK(row.rating.find("eff.") == std::string::npos);
+                CHECK(rating.find("eff.") == std::string::npos);
                 CHECK(row.tooltip.empty());
                 CHECK(row.rating_eff.empty());
             }
             // The Rating's runs are cut at its span, in the warning colour
             // around the figure exactly on a row that costs points.
-            check_runs(row.rating, row.rating_eff, row.warn ? Ink::Warning : Ink::Plain,
+            check_runs(rating, row.rating_eff, row.warn ? Ink::Warning : Ink::Plain,
                        rating_runs(row, /*effective_figures=*/false),
                        rating_runs(row, /*effective_figures=*/true));
             // The hover note is an effective figure: none with the switch
@@ -1494,21 +1502,22 @@ TEST_CASE("backend table: a costing squeezed-out row keeps its orange, its eff. 
     row.sqout_sp_points = 260;
     act.backends.push_back(row);
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, -5.0});
-    act.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(act, 3256);
     const ActivationRowView av = scale_row_of(act);
     REQUIRE(av.backends.size() == 1);
     const BackendRowView& out = av.backends[0];
-    CAPTURE(out.rating);
+    const std::string& out_rating = BackendRowViewTestDoor::rating(out);
+    CAPTURE(out_rating);
     REQUIRE(out.warn);
     REQUIRE_FALSE(out.rating_eff.empty());
-    const std::string figure = text_at(out.rating, out.rating_eff);
+    const std::string figure = text_at(out_rating, out.rating_eff);
 
     // On: the figure alone is Effective ink; the tier word before it and the
     // squeezed-out note after it keep the warning colour.
     const std::vector<InkRun> on = rating_runs(out, /*effective_figures=*/true);
-    CHECK(runs_text(on) == out.rating);
+    CHECK(runs_text(on) == out_rating);
     REQUIRE(on.size() == 3);
-    CHECK(on[0].text == out.rating.substr(0, out.rating_eff.start));
+    CHECK(on[0].text == out_rating.substr(0, out.rating_eff.start));
     CHECK(on[0].ink == Ink::Warning);
     CHECK(on[1].text == figure);
     CHECK(on[1].ink == Ink::Effective);
@@ -1555,7 +1564,7 @@ Path near_one_path(const TransferScale& post) {
     BackendSqueeze row = backend_at(-187.5);
     row.timecode = Timecode::raw(5000);
     act.backends.push_back(row);
-    act.sqout_tick = 5000;
+    ActivationTestDoor::set_sqout_tick(act, 5000);
     Path p;
     p.activations.push_back(act);
     return p;
@@ -1598,7 +1607,8 @@ TEST_CASE("build_activations: a near-1 multiplier prints its decimals and its ro
         REQUIRE(av.backends.size() == 1);
         const NoteRating& note = rate.backends[0].note;
         REQUIRE(note.effective_ms.has_value());
-        CHECK(av.backends[0].rating.find("(eff. " + format_ms(*note.effective_ms) + ")") != std::string::npos);
+        CHECK(BackendRowViewTestDoor::rating(av.backends[0]).find("(eff. " + format_ms(*note.effective_ms) + ")") !=
+              std::string::npos);
         const std::string& tip = av.backends[0].tooltip;
         CHECK(tip.find(format_ms(nominal_budget_ms())) != std::string::npos);
         CHECK(tip.find(format_ms(note.budget_ms)) != std::string::npos);
@@ -1641,7 +1651,8 @@ TEST_CASE("build_activations: a near-1 multiplier prints its decimals and its ro
         const ActivationRowView av = only_row(p);
         CHECK(av.scale_warning.empty());
         REQUIRE(av.backends.size() == 2);
-        for (const BackendRowView& row : av.backends) CHECK(row.rating.find("eff.") == std::string::npos);
+        for (const BackendRowView& row : av.backends)
+            CHECK(BackendRowViewTestDoor::rating(row).find("eff.") == std::string::npos);
     }
 }
 
@@ -1660,7 +1671,7 @@ TEST_CASE("build_activations: an unknown scale says so and shows no eff.") {
     CHECK(v.acts[0].scale_warning == "Transfer scale unknown.");
     CHECK(v.acts[0].scale_unknown);
     REQUIRE(v.acts[0].backends.size() == 1);
-    CHECK(v.acts[0].backends[0].rating.find("eff.") == std::string::npos);
+    CHECK(BackendRowViewTestDoor::rating(v.acts[0].backends[0]).find("eff.") == std::string::npos);
 
     // The guard is not an effective figure: it shows in the warning colour
     // (Q6) whatever the Effective figures switch says, and alone.

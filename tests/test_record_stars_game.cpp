@@ -20,7 +20,6 @@
 #include "core/stars.h"        // path_stars
 #include "load_util.h"         // load_songtext_chart
 #include "parse/stagetour_chart.h"
-#include "search/graph.h"      // fill_rule_for
 #include "search/pather.h"     // analyze_chart
 #include "stagetour_install.h" // snare_song_file
 #include "store/record_store.h"
@@ -37,7 +36,9 @@ using hydra::path_stars;
 // analysis becomes a saved record, under the profile of the settings it ran
 // under.
 std::optional<int> saved_stars(const hydra::app::Settings& settings, const HydraRecord& record) {
-    return hydra::store::prepare_record("song", settings.profile(), record).record.stars;
+    return hydra::store::prepare_record(hydra::store::ChartHash::from_digest_hex("song"),
+                                        settings.profile(), record)
+        .record.stars;
 }
 
 // A Clone Hero drum chart with the notes of stinstall::snare_song_file: a
@@ -60,7 +61,7 @@ TEST_CASE("a saved Stage Tour result stores the stars Stage Tour's table gives i
     const hydra::app::Settings settings{};
     const hydra::Song song =
         hydra::stagetour::read_stagetour_chart(stinstall::snare_song_file(), settings.reading(), settings.rules,
-                                               hydra::fill_rule_for(settings.legacy_fills))
+                                               settings.fill_rule)
             .song;
     REQUIRE(song.game_rules == &kStageTourRules);
     const HydraRecord record = hydra::analyze_chart(song, settings.to_analysis_settings());
@@ -73,7 +74,9 @@ TEST_CASE("a saved Stage Tour result stores the stars Stage Tour's table gives i
 
     CHECK(saved_stars(settings, record) == stage_tour);
     // The library's row reads the same count.
-    CHECK(hydra::store::record_of("song", record).summary().stars == stage_tour);
+    CHECK(hydra::store::record_of(hydra::store::ChartHash::from_digest_hex("song"), record)
+              .summary()
+              .stars == stage_tour);
 }
 
 TEST_CASE("a saved Clone Hero result stores the stars Clone Hero's table gives its best path") {
@@ -89,5 +92,7 @@ TEST_CASE("a saved Clone Hero result stores the stars Clone Hero's table gives i
     REQUIRE(clone_hero != path_stars(best, kStageTourRules));
 
     CHECK(saved_stars(settings, record) == clone_hero);
-    CHECK(hydra::store::record_of("song", record).summary().stars == clone_hero);
+    CHECK(hydra::store::record_of(hydra::store::ChartHash::from_digest_hex("song"), record)
+              .summary()
+              .stars == clone_hero);
 }

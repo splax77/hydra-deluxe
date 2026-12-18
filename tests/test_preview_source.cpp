@@ -25,6 +25,7 @@
 #include "app/preview_source.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "multidiff_chart.h"
 #include "parse/chart_files.h"
 #include "parse/song.h"
@@ -292,15 +293,15 @@ TEST_CASE("read_ini_delay_ms reads song.ini delay in milliseconds") {
 }
 
 TEST_CASE("preview_audio_offset_ms combines delay and Offset") {
-    CHECK(preview_audio_offset_ms(std::nullopt, std::nullopt) == doctest::Approx(0.0));
-    CHECK(preview_audio_offset_ms(1016.0, std::nullopt) == doctest::Approx(1016.0));
-    CHECK(preview_audio_offset_ms(std::nullopt, 0.25) == doctest::Approx(250.0));
+    CHECK(preview_audio_offset_ms(std::nullopt, std::nullopt).ms() == doctest::Approx(0.0));
+    CHECK(preview_audio_offset_ms(1016.0, std::nullopt).ms() == doctest::Approx(1016.0));
+    CHECK(preview_audio_offset_ms(std::nullopt, 0.25).ms() == doctest::Approx(250.0));
     // Lunaris: delay = 0 in song.ini, Offset = 0.25 in the chart. A delay of 0
     // counts as unset, so the Offset applies (measured +248 ms at the game).
-    CHECK(preview_audio_offset_ms(0.0, 0.25) == doctest::Approx(250.0));
+    CHECK(preview_audio_offset_ms(0.0, 0.25).ms() == doctest::Approx(250.0));
     // A delay-500 copy of Lunaris: both set, and the nonzero delay replaces
     // the Offset (measured +496 ms at the game; docs/clone-hero/03-timing.md).
-    CHECK(preview_audio_offset_ms(500.0, 0.25) == doctest::Approx(500.0));
+    CHECK(preview_audio_offset_ms(500.0, 0.25).ms() == doctest::Approx(500.0));
 }
 
 TEST_CASE("resolve_preview_source reads delay from a song.ini in any case") {
@@ -309,7 +310,7 @@ TEST_CASE("resolve_preview_source reads delay from a song.ini in any case") {
     write_bytes(dir + "\\Song.INI", bytes_of("[song]\ndelay = 500\n"));
     const PreviewSource src =
         resolve_preview_source(dir + "\\notes.chart", ChartReading{}, core::default_rules(), kTestFillRule);
-    CHECK(src.audio_offset_ms == doctest::Approx(500.0));
+    CHECK(src.audio_offset_ms.ms() == doctest::Approx(500.0));
 }
 
 TEST_CASE("sng_delay_ms reads the delay key in any case") {
@@ -332,26 +333,26 @@ TEST_CASE("resolve_preview_source: a .sng's metadata delay replaces the chart Of
     const std::string with_delay = fixture_dir() + "\\delay500.sng";
     write_bytes(with_delay,
                 testsng::make_sng({{"name", "X"}, {"delay", "500"}}, {{"notes.chart", notes}}));
-    CHECK(resolve_preview_source(with_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms ==
+    CHECK(resolve_preview_source(with_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms.ms() ==
           doctest::Approx(500.0));
 
     // A delay of 0 counts as unset (the Lunaris rule), whatever the key's case.
     const std::string zero_delay = fixture_dir() + "\\delay0.sng";
     write_bytes(zero_delay, testsng::make_sng({{"Delay", "0"}}, {{"notes.chart", notes}}));
-    CHECK(resolve_preview_source(zero_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms ==
+    CHECK(resolve_preview_source(zero_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms.ms() ==
           doctest::Approx(250.0));
 
     // No delay key at all: the chart's Offset applies.
     const std::string no_delay = fixture_dir() + "\\nodelay.sng";
     write_bytes(no_delay, testsng::make_sng({{"name", "X"}}, {{"notes.chart", notes}}));
-    CHECK(resolve_preview_source(no_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms ==
+    CHECK(resolve_preview_source(no_delay, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms.ms() ==
           doctest::Approx(250.0));
 }
 
 TEST_CASE("resolve_preview_source: a .srb uses its chart's Offset") {
     const std::string path = fixture_dir() + "\\offset.srb";
     write_bytes(path, make_srb(chart_with_offset("0.25"), {}, "notes.chart"));
-    CHECK(resolve_preview_source(path, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms ==
+    CHECK(resolve_preview_source(path, ChartReading{}, core::default_rules(), kTestFillRule).audio_offset_ms.ms() ==
           doctest::Approx(250.0));
 }
 
@@ -369,9 +370,9 @@ std::string song_text(const Song& s) {
     add("res %lld dyn %d\n", static_cast<long long>(s.tick_resolution()),
         s.dynamics_enabled ? 1 : 0);
     if (s.chart_offset_s) add("offset %.17g\n", *s.chart_offset_s);
-    for (const auto& [t, v] : s.tpm_changes) add("tpm %lld %lld\n", static_cast<long long>(t), static_cast<long long>(v));
+    for (const auto& [t, v] : SongTestDoor::tpm_changes(s)) add("tpm %lld %lld\n", static_cast<long long>(t), static_cast<long long>(v));
     for (const auto& [t, v] : s.bpm_changes) add("bpm %lld %.17g\n", static_cast<long long>(t), v);
-    for (const auto& [t, v] : s.timesig_changes)
+    for (const auto& [t, v] : SongTestDoor::timesig_changes(s))
         add("ts %lld %d/%d\n", static_cast<long long>(t), v.first, v.second);
     for (const std::string& f : s.features) out += "feature " + f + "\n";
     for (const SongSection& sec : s.practice_sections) {
@@ -381,7 +382,7 @@ std::string song_text(const Song& s) {
     for (const SongTimestamp& ts : s.sequence) {
         add("%lld %.17g ", static_cast<long long>(ts.timecode.ticks()), ts.timecode.ms());
         out += ts.chord.code();
-        add(" solo %d sp %d act %lld spstart %lld\n", ts.flag_solo ? 1 : 0, ts.flag_sp ? 1 : 0,
+        add(" solo %d sp %d act %lld spstart %lld\n", ts.flag_solo ? 1 : 0, ts.ends_sp_phrase() ? 1 : 0,
             static_cast<long long>(ts.activation_length.value_or(-1)),
             static_cast<long long>(ts.sp_phrase_start.value_or(-1)));
     }
@@ -520,7 +521,7 @@ TEST_CASE("container charts give the same Song, stems and offset as the chart in
                 CHECK(src.stems[i].bytes == c.stems[i]);
                 CHECK_FALSE(src.stems[i].from_file());
             }
-            CHECK(src.audio_offset_ms == doctest::Approx(c.offset_ms));
+            CHECK(src.audio_offset_ms.ms() == doctest::Approx(c.offset_ms));
         }
     }
 }

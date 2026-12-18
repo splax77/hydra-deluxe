@@ -143,7 +143,7 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     const ScopedGameMode stage_tour(app::GameMode::StageTour);
     const app::Settings settings = app::Settings::defaults(app::GameMode::StageTour);
     const hydra::Song song = st::read_stagetour_chart(song_bytes, settings.reading(), settings.rules,
-                                                      hydra::fill_rule_for(settings.legacy_fills))
+                                                      settings.fill_rule)
                                  .song;
     const hydra::HydraRecord rec = hydra::analyze_chart(song, settings.to_analysis_settings());
     REQUIRE_FALSE(rec.paths.empty());

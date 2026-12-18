@@ -137,21 +137,11 @@
         "src/core/timing.h",
         "src/core/timing.cpp"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/squeeze_rating.cpp",
-          "line_text": "const double past = timing.measures_at_tick_f(static_cast<double>(end_tick)) -",
-          "why": "end_at_lead_ms, a different question: where an SP end lands once the note that moves it is pressed off its time. It reads the measures from that note to the end, not the bars left at a moment, and meter_bars_at cannot answer it: that reads the step in force at a tick and floors at empty, while this pair is any note and its end"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "timing.measures_at_tick_f(static_cast<double>(anchor_tick));",
-          "why": "end_at_lead_ms, the second half of the line above: the measures from the note that moves the end to that end"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;",
-          "why": "end_at_lead_ms: the measure position of the moved press, which MeasureCount::ticks_at turns back into the end's tick; no meter level"
+          "name": "end_at_lead_ms",
+          "why": "end_at_lead_ms, a different question: where an SP end lands once the note that moves it is pressed off its time. It reads the measures from that note to the end, not the bars left at a moment, and meter_bars_at cannot answer it: that reads the step in force at a tick and floors at empty, while this pair is any note and its end; end_at_lead_ms, the second half of the line above: the measures from the note that moves the end to that end; end_at_lead_ms: the measure position of the moved press, which MeasureCount::ticks_at turns back into the end's tick; no meter level"
         }
       ],
       "must_match": [
@@ -200,7 +190,7 @@
       "added_by": "PS1",
       "pattern": "sp_end_ms\\s*-",
       "scope": [
-        "src/app/preview_view.cpp"
+        "src/app/preview_view.h"
       ],
       "must_match": [
         "(running->sp_end_ms - now) / 1000.0);"
@@ -265,25 +255,25 @@
         "} else if (status == store::RecordStatus::Stale) {",
         "\"hydra_rules.ini has a line Hydra can't read. Fix or delete that line, then restart \""
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "constexpr const char* kStaleBuildCause = \"another Hydra version\";",
+          "name": "kStaleBuildCause",
           "why": "stale_text, the owner: another Hydra version, written once for stale_text and stale_chip_text"
         },
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "constexpr const char* kStaleRulesCause = \"different rules in hydra_rules.ini\";",
+          "name": "kStaleRulesCause",
           "why": "stale_text, the owner: different rules, written once for stale_text and stale_chip_text"
         },
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "\". Click the song or run a batch to refresh it.\";",
+          "name": "stale_text",
           "why": "stale_text, the owner: the sentence's ending (D87 item 6)"
         },
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "\". Click a song or run a batch to refresh them.\";",
+          "name": "stale_chip_text",
           "why": "stale_chip_text, beside the owner: the Stale chip's ending (tooltip wording approved 2026-10-10)"
         }
       ],
@@ -391,10 +381,10 @@
         "const DASH = '\\u2014';",
         "x = 1;  // reads \"—\" when empty"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report.h",
-          "line_text": "inline constexpr const char* kDash = \"—\";",
+          "name": "kDash",
           "why": "kDash, the owner"
         }
       ],
@@ -420,10 +410,10 @@
         "double beyond_edge_ms() {",
         "const DATA_EDGE = DATA.beyond_edge_ms;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report.cpp",
-          "line_text": "std::string beyond_edge_text() { return whole_ms_text(beyond_edge_ms()); }",
+          "name": "beyond_edge_text",
           "why": "beyond_edge_text, the owner"
         }
       ],
@@ -449,48 +439,14 @@
         "constexpr double kTimingStepMs = 85.0;",
         "CHECK(*t85[2].cutoff == kTimingStepMs);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report.cpp",
-          "line_text": "std::string timing_step_text() { return whole_ms_text(kTimingStepMs); }",
+          "name": "timing_step_text",
           "why": "timing_step_text, the owner"
         }
       ],
       "note": "The timing step handed to a cast or a formatter for the words the reports print (the footer's and the Timing tooltip's \"steps of N ms\") is a second way of writing it. D278 item 4 words both from the one constant."
-    },
-    {
-      "question": "Which timing_tiers entries are the open ones?",
-      "owner": "beyond_tier and none_tier in src/core/squeeze_rating.cpp",
-      "owner_file": "src/core/squeeze_rating.cpp",
-      "owner_symbol": "beyond_tier",
-      "date": "2026-10-08",
-      "decision": "derive-once review of RW-T3, finding 3 (2026-10-08)",
-      "added_by": "RW-J1",
-      "pattern": "\\btiers\\[\\s*\\w+\\.size\\(\\)\\s*-\\s*[12]\\s*\\]|\\btiers\\.back\\(\\)",
-      "anchor": "tiers",
-      "must_match": [
-        "if (tier_name == tiers[tiers.size() - 2].name)",
-        "if (tier_name == tiers.back().name) return \"No squeezes\";",
-        "const TimingTier& none = tiers.back();"
-      ],
-      "must_not_match": [
-        "if (tier_name == beyond_tier(tiers).name)",
-        "if (tier_name == none_tier(tiers).name) return \"No squeezes\";",
-        "CHECK(choices[i + 1].tier == std::optional<std::string>(tiers[i].name));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "return tiers[tiers.size() - 2];",
-          "why": "beyond_tier, the owner"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "const TimingTier& none_tier(const std::vector<TimingTier>& tiers) { return tiers.back(); }",
-          "why": "none_tier, the owner"
-        }
-      ],
-      "note": "Picking an open band out of a timing_tiers table by its place in the table. beyond_tier and none_tier are the one answer."
     },
     {
       "question": "Which table says what a Dynamics row holds?",
@@ -512,10 +468,10 @@
         "ImVec4 dot = pad_color(r);",
         "const DynamicsRowInfo& info = dynamics_row_info(r);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/dynamics_breakdown.cpp",
-          "line_text": "if (r == DynamicsRow::Count) return std::string();",
+          "name": "dynamics_row_label",
           "why": "dynamics_row_label's guard: Count marks the end of the rows and names no row"
         }
       ],
@@ -573,40 +529,40 @@
         "{\"Under optimal\", group_thousands(stats.under_optimal)},",
         "group_thousands(stats.under_optimal) + \" under optimal, \" +"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusUnderOptimal = \"under optimal\";",
+          "name": "kStatusUnderOptimal",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusAtOptimal = \"at optimal\";",
+          "name": "kStatusAtOptimal",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusAboveOptimal = \"above optimal\";",
+          "name": "kStatusAboveOptimal",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusNoPaths = \"no paths\";",
+          "name": "kStatusNoPaths",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusNoCurrentResult = \"no current result\";",
+          "name": "kStatusNoCurrentResult",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusNotInLibrary = \"not in library\";",
+          "name": "kStatusNotInLibrary",
           "why": "the owner"
         },
         {
           "file": "src/app/dm_report.h",
-          "line_text": "inline constexpr const char* kStatusOtherSpeed = \"other speed\";",
+          "name": "kStatusOtherSpeed",
           "why": "the owner"
         }
       ],
@@ -629,10 +585,10 @@
       "must_not_match": [
         "marks.push_back(*song_fraction(a.ms, length_ms));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.cpp",
-          "line_text": "return std::clamp(ms / length_ms, 0.0, 1.0);",
+          "name": "song_fraction",
           "why": "song_fraction, the owner"
         }
       ],
@@ -657,10 +613,10 @@
         "scene.song_length_ms = song_length_ms.value_or(0.0);",
         "const int64_t last_tick = last->tick;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.cpp",
-          "line_text": "return scene.notes.empty() ? nullptr : &scene.notes.back();",
+          "name": "last_drawn_note",
           "why": "last_drawn_note, the owner"
         }
       ],
@@ -686,10 +642,10 @@
         "return struck_at(now, s.ms);",
         "if (now < a.sp_end_ms) return &a;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.h",
-          "line_text": "inline bool struck_at(double now_ms, double note_ms) { return note_ms <= now_ms; }",
+          "name": "struck_at",
           "why": "struck_at, the owner"
         }
       ],
@@ -795,10 +751,10 @@
         "transport_.set_gain(Settings::volume_gain(volume_pct_));",
         "const double bars = phrase_count / 4.0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return static_cast<float>(clamp(&Settings::preview_volume, percent)) / 100.0f;",
+          "name": "Settings::volume_gain",
           "why": "volume_gain, the owner"
         }
       ]
@@ -830,10 +786,10 @@
         "tests"
       ],
       "note": "A brace list of a scan row's fields, md5 first, pushed into the library's entries or built as a ChartLibraryEntry. A scan row is the library entry itself (the ScanItem alias), so no conversion is needed and a positional copy is always a stray. The ScanJob's list of ScanItems read back from the library (items_) is the other direction, a different question.",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/test_store_library.cpp",
-          "line_text": "const ChartLibraryEntry e{scanned.md5, scanned.title, scanned.artist, scanned.charter,",
+          "name": "a library entry filled by position keeps its first seven fields in place",
           "why": "the test of the positional fill itself: it fills an entry by position on purpose, to show the store treats it as the scan's own row, so a field added among the first seven fails here"
         }
       ]
@@ -857,43 +813,14 @@
         "const int cap = std::max(1, pc->sp_meter_cap());",
         "const size_t nworkers = std::min(count, static_cast<size_t>(worker_count));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "return std::max(1, workers);",
+          "name": "workers_for_threads",
           "why": "workers_for_threads, the owner: batch_worker_count calls it with this PC's thread count"
         }
       ],
       "note": "A floor of 1 on a worker count. batch_worker_count keeps the floor, through workers_for_threads; run_work_pool refuses a count below 1 rather than raising it."
-    },
-    {
-      "question": "How is a chart hash spelled for matching?",
-      "owner": "normalize_chart_hash in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "normalize_chart_hash",
-      "date": "2026-10-04",
-      "decision": "audit finding 192; phase 6 task J1-6 (D53)",
-      "added_by": "J1-6",
-      "pattern": "\\bto_lower_ascii\\(.*\\b(md5|hash|hyhash|identifier)\\b",
-      "anchor": "to_lower_ascii(",
-      "must_match": [
-        "by_hash.emplace(to_lower_ascii(r.hyhash), std::move(r));",
-        "in_library.insert(to_lower_ascii(e.md5));",
-        "s.identifier = to_lower_ascii(jstr(entry, \"identifier\"));"
-      ],
-      "must_not_match": [
-        "const std::string key = to_lower_ascii(raw_key);",
-        "std::string key = to_lower_ascii(line.substr(0, eq));",
-        "s.identifier = app::normalize_chart_hash(jstr(entry, \"identifier\"));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/analysis.cpp",
-          "line_text": "std::string normalize_chart_hash(std::string_view hash) { return to_lower_ascii(hash); }",
-          "why": "normalize_chart_hash, the owner"
-        }
-      ],
-      "note": "Lowering a hash, a leaderboard identifier or a stored md5 so two spellings match. Lowering an ini key or a search query is a different question. Who may call the owner at all is the next row, \"Where is a chart hash from outside Hydra lowercased into a song id?\"."
     },
     {
       "question": "Where is a chart hash from outside Hydra lowercased into a song id?",
@@ -921,19 +848,29 @@
         "if (row.song_id == song_id) {",
         "const std::string key = to_lower_ascii(raw_key);"
       ],
-      "owner_lines": [
+      "owner_names": [
+        {
+          "file": "src/app/analysis.cpp",
+          "name": "normalize_chart_hash",
+          "why": "normalize_chart_hash, the owner"
+        },
         {
           "file": "src/app/analysis.h",
-          "line_text": "std::string normalize_chart_hash(std::string_view hash);",
+          "name": "normalize_chart_hash",
           "why": "normalize_chart_hash's declaration"
         },
         {
-          "file": "src/app/analysis.cpp",
-          "line_text": "std::string normalize_chart_hash(std::string_view hash) { return to_lower_ascii(hash); }",
-          "why": "normalize_chart_hash, the owner"
+          "file": "src/store/chart_hash.h",
+          "name": "normalize_chart_hash",
+          "why": "normalize_chart_hash's declaration ahead of store::ChartHash, which names it the one maker that lowers a hash"
+        },
+        {
+          "file": "src/store/chart_hash.h",
+          "name": "ChartHash::app::normalize_chart_hash",
+          "why": "store::ChartHash's friend line, which lets normalize_chart_hash reach the private constructor"
         }
       ],
-      "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope. Kept as its own row because a row holds one pattern, and the row above must still read dmbot_client.cpp."
+      "note": "A call to normalize_chart_hash anywhere but the leaderboard boundary. Hydra's own song ids come lowercase from song_id_read (spec section 2, ADR 0028), so nothing inside Hydra lowercases one again: ids are compared as they are. The scan scopes rows by top folder, so this row reads src and tools; the owner's own tests in tests/ are out of scope."
     },
     {
       "question": "Which files make up a chart's fingerprint?",
@@ -945,6 +882,9 @@
       "added_by": "M7-2c",
       "pattern": "\\bsig_of\\(",
       "anchor": "sig_of(",
+      "scope": [
+        "src/app/analysis.cpp"
+      ],
       "must_match": [
         "pc.sig = sig_of(*notes, found_ini);",
         "return sig_unchanged(sig, sig_of(*notes, ini));"
@@ -953,20 +893,20 @@
         "return sig_of_chart(entries, notes);",
         "const std::optional<PendingChart> now = pending_chart_of(dir, e, entries);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "std::string sig_of(const DirEntry& notes, const DirEntry* ini) {",
+          "name": "sig_of",
           "why": "sig_of, the string format pending_chart_of uses"
         },
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "pc.sig = sig_of(chart, ini);",
+          "name": "pending_chart_of",
           "why": "pending_chart_of, the owner"
         },
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "return sig_of(*notes, &*ini);",
+          "name": "chart_files_sig_at",
           "why": "chart_files_sig_at chooses no files: it fingerprints the notes file and song.ini that pending_chart_of chose at scan time, read back from the library row (notespath, ini_path)"
         }
       ],
@@ -1014,10 +954,10 @@
         "hydra::counted(out.stats.total, \"score\", \"scores\") + \": \" +",
         "if (a.depth_mode) s.depth_mode = *a.depth_mode == \"points\" ? 1 : 0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return depth_mode == DepthMode::Points ? counted(depth_value, \"point\", \"points\")",
+          "name": "score_range_text",
           "why": "score_range_text, which describe_settings reads: the owner"
         }
       ],
@@ -1106,10 +1046,10 @@
         "int dyn = played.dynamic();",
         "bool has_dynamics() const { return dynamic() > 0; }"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/dynamics_breakdown.h",
-          "line_text": "int dynamic() const { return ghost + accent; }",
+          "name": "DynamicsCounts::dynamic",
           "why": "DynamicsCounts::dynamic, the owner"
         }
       ],
@@ -1139,10 +1079,10 @@
         "out.songs = out.library.count(ids_of(rows, every_row));",
         "if (!visited.insert(sub).second) continue;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/chart_index.cpp",
-          "line_text": "if (seen.insert(id).second) total += copies(id);",
+          "name": "count_charts",
           "why": "count_charts, the owner"
         }
       ],
@@ -1228,15 +1168,15 @@
         "CHECK(s.chartmode_key() == \"Expert Pro Drums, 2x Bass\");",
         "std::optional<Settings> mode = settings.with_chartmode(chartmode);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "out.view_difficulty = difficulty_name(r.difficulty);",
+          "name": "Settings::with_reading",
           "why": "Settings::with_reading, the one place a whole reading is written onto the settings"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "if (app::chartmode_key(r, clone_hero) == chartmode) return with_reading(r);",
+          "name": "Settings::with_chartmode",
           "why": "Settings::with_chartmode, the owner"
         }
       ],
@@ -1309,10 +1249,10 @@
         "view.timeline_end = measure_label(timing->timecode(end_tick));",
         "ImGui::TextDisabled(\"%s\", view.timeline_start.c_str());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/timing.cpp",
-          "line_text": "return \"m\" + std::to_string((long long)tc.measure_beats_ticks()[0] + 1);",
+          "name": "measure_label",
           "why": "measure_label, the owner"
         }
       ],
@@ -1380,10 +1320,10 @@
       "must_not_match": [
         "const double now = shown_ms(now_ms, length_ms);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.cpp",
-          "line_text": "return now_ms < 0.0 ? 0.0 : (now_ms > len ? len : now_ms);",
+          "name": "shown_ms",
           "why": "shown_ms, the owner"
         }
       ],
@@ -1411,7 +1351,7 @@
       "scope": [
         "src"
       ],
-      "note": "The owner asks for timing alone, so a chart with no SP phrase still shows its gauge, empty, and the drain box. The owner never tests the curve, so no line of it matches the pattern and the row has no owner line; the pattern flags any code that hides the gauge on an empty curve. Tests pin the fact that a scene has no curve; those are assertions, not a predicate."
+      "note": "The owner asks for timing alone, so a chart with no SP phrase still shows its gauge, empty, and the drain box. The owner never tests the curve, so no line of it matches the pattern and the row has no owner name; the pattern flags any code that hides the gauge on an empty curve. Tests pin the fact that a scene has no curve; those are assertions, not a predicate."
     },
     {
       "question": "Over which stretch is an activation's Star Power running?",
@@ -1428,11 +1368,11 @@
         "if (a.has_sp_end && a.sp_end_ms > a.ms)"
       ],
       "must_not_match": [
-        "if (w && struck_at(now, w->first) && now < w->second) return &a;",
+        "return struck_at(now, w.first) && now < w.second;",
         "if (const std::optional<std::pair<double, double>> w = a.sp_window())"
       ],
       "scope": [
-        "src"
+        "src/app/preview_view.h"
       ]
     },
     {
@@ -1455,121 +1395,6 @@
         "src"
       ],
       "note": "The owner is apply_preview_overlay's mark, which stores the fill on the activation (PreviewActivation::taken_fill); readers take it from there instead of searching the fills again."
-    },
-    {
-      "question": "How long is this song?",
-      "owner": "song_length_ms in src/app/song_length.cpp; the only mix is mix_song_stems in src/audio/song_audio.cpp, for the Preview's playback",
-      "owner_file": "src/app/song_length.cpp",
-      "owner_symbol": "song_length_ms",
-      "date": "2026-10-05",
-      "decision": "D75 (a song's length comes from its chart metadata); D255 (the end event, the last note over every instrument, the pad); phase 7 task AL1, task SL1",
-      "added_by": "AL1",
-      "pattern": "make_(unique|shared)<\\s*(\\w+::)*StreamMix\\s*>|\\b(\\w+::)*StreamMix\\s+\\w+\\s*[({]|\\baudio_end_chart_ms\\s*\\((?!\\s*const\\b)",
-      "owner_files": [
-        "src/audio/song_audio.cpp"
-      ],
-      "must_match": [
-        "auto mix = std::make_unique<audio::StreamMix>(std::move(readers), kOutRate, kOutChannels,",
-        "auto mix = std::make_unique<hydra::audio::StreamMix>(std::move(readers), kOutRate, kOutChannels,",
-        "const std::optional<double> audio_end_ms = audio_end_chart_ms(*mix, offset_ms);",
-        "audio::StreamMix mix(std::move(readers), 48000, 2, 0);"
-      ],
-      "must_not_match": [
-        "audio::SongMix song_mix = audio::mix_song_stems(std::move(readers), ps.audio_offset_ms);",
-        "std::optional<double> audio_end_chart_ms(const Audio& audio, double audio_offset_ms) {"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "---- a song's length comes from its metadata and its chart, never its audio (D75, D255) ---- The owner (app::song_length_ms) opens no audio: it reads the stated length, the chart's end event and the last note's end (the row below owns those two facts). A song's stems mixed, or the audio's end asked of a mix, anywhere but the Preview's own mix step is a length worked out from audio again. The Preview's playback ends at this length too (D255, the user's answer 5), so the transport asks its audio for no end."
-    },
-    {
-      "question": "Where does the chart's end event sit, and does it count?",
-      "owner": "end_event_counts and song_length_ms in src/app/song_length.cpp; the two parsers in src/parse/song.cpp store the end event and the last note's end it is measured from",
-      "owner_file": "src/app/song_length.cpp",
-      "owner_symbol": "end_event_counts",
-      "date": "2026-10-18",
-      "decision": "D255 (the user's answers 1 to 5, 2026-10-18); task SONGEND-T2a",
-      "added_by": "SONGEND-T2a",
-      "pattern": "\\.(end_event_tick|last_note_end_tick)\\b",
-      "owner_files": [
-        "src/app/song_length.cpp"
-      ],
-      "must_match": [
-        "if (!song.end_event_tick) return false;",
-        "const double end_ms = song.timecode(*song.end_event_tick).ms();",
-        "const int64_t last = song.last_note_end_tick.value_or(0);"
-      ],
-      "must_not_match": [
-        "std::optional<int64_t> end_event_tick;",
-        "std::optional<int64_t> MidiFile::last_note_end_tick() const {",
-        "if (note_end.has_value() && (!last_note_end_tick_.has_value() || *note_end > *last_note_end_tick_))"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "if (is_end_event(body) && !song.end_event_tick.has_value())",
-          "why": "the .mid reader keeps the first end event"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.end_event_tick = elapsed;",
-          "why": "the .mid reader stores the end event"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.last_note_end_tick = mid.last_note_end_tick();",
-          "why": "the .mid reader stores the last note's end"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.end_event_tick = event_end_tick_;",
-          "why": "the .chart reader stores the end event"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.last_note_end_tick = last_note_end_tick_;",
-          "why": "the .chart reader stores the last note's end"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "return song.last_note_end_tick.value_or(0) +",
-          "why": "ch10_last_line_tick reads the stored value as F10 of the 1.0 game's fill generator does (the end of the latest note plus one beat of the timing resolution, 0 with no note); it does not decide whether an end counts"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The end event and the last note's end are read by app::song_length_ms, through end_event_counts for the one-beat margin, and by core's ch10_last_line_tick, which takes the stored last note's end plus one beat as the end of 1.0's measure-line walk (F10) and decides nothing about whether an end counts, so no second place decides where a song ends. The parsers store both; nothing else in src reads them."
-    },
-    {
-      "question": "What does a failed length read leave in the store?",
-      "owner": "analysis_song_length in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "analysis_song_length",
-      "date": "2026-10-05",
-      "decision": "derive-once review of AL2, finding 1 (D69); D75, task SL1",
-      "added_by": "SL1",
-      "pattern": "\\bSongLength::found\\s*\\(",
-      "anchor": "SongLength::found",
-      "must_match": [
-        "return store::SongLength::found(",
-        "length_ = store::SongLength::found(app::song_length_ms(",
-        "wr.length = SongLength::found(len);"
-      ],
-      "must_not_match": [
-        "static SongLength found(std::optional<double> ms) { return SongLength{true, ms}; }",
-        "store::SongLength analysis_song_length(const std::optional<store::ChartTimingMeta>& scanned,",
-        "wr.length = analysis_song_length(item.timing, item.notespath, ar.song);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/analysis.cpp",
-          "line_text": "return store::SongLength::found(",
-          "why": "analysis_song_length, the owner"
-        }
-      ],
-      "note": "The owner's answer turned into a stored length anywhere but the one helper an analysis saves through, so no third try/catch decides what a failed read leaves."
     },
     {
       "question": "How many ticks per quarter note does the Preview scene have?",
@@ -1596,33 +1421,6 @@
       "note": "A field written beside PreviewScene::timing that holds its resolution a second time."
     },
     {
-      "question": "Which profile does a tool or test file a chart's result under?",
-      "owner": "Settings::profile in src/app/config.cpp (a BatchRun carries it whole, as run.profile)",
-      "owner_file": "src/app/config.cpp",
-      "owner_symbol": "Settings::profile",
-      "date": "2026-10-15",
-      "decision": "audit finding 240; H1 derive-once review finding 1 (2026-10-06); D115 plan part A2, task A2-3 (the row's new wording) and part A1, task A1-5.",
-      "added_by": "D115-A1-5j",
-      "pattern": "Profile(\\s+\\w+)?\\s*\\{[^}]*(\\brun\\.profile\\.|chartmode_key\\(\\)|cap_query\\(\\)|lens\\(\\))",
-      "anchor": "Profile",
-      "must_match": [
-        "store.save(store::prepare_record(it.md5, store::Profile{run.profile.chartmode, run.profile.cap, run.profile.lens}, *rec));",
-        "const hydra::store::Profile p{run.profile.chartmode, hydra::store::CapQuery::at(8), run.profile.lens};",
-        "const store::Profile profile{s.chartmode_key(), s.cap_query(), s.lens()};"
-      ],
-      "must_not_match": [
-        "store.save(store::prepare_record(it.md5, run.profile, *rec));",
-        "const store::PreparedRecord prepared = store::prepare_record(it.md5, st.profile(), *rec);",
-        "hydra::store::Profile searched = run.profile;",
-        "Profile at4(const std::string& mode = \"mode\") { return Profile{mode, CapQuery::at(4), Lens{}}; }"
-      ],
-      "scope": [
-        "tests",
-        "tools"
-      ],
-      "note": "A profile rebuilt from a BatchRun's or a Settings' parts in a tool or a test, instead of taking run.profile or Settings::profile whole. A profile made of literals, as the store's own tests use, is a different question. The owner is in src, so no line in scope is an owner line; src and tools are also read by the d115-profile row."
-    },
-    {
       "question": "Does this database have a chart library to report on?",
       "owner": "report::lacks_chart_library in src/app/report.cpp",
       "owner_file": "src/app/report.cpp",
@@ -1640,10 +1438,10 @@
         "} else if (lacks_chart_library(store)) {",
         "if (report::lacks_chart_library(store))"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report.cpp",
-          "line_text": "return any_results && store.chart_library_count() == 0;",
+          "name": "lacks_chart_library",
           "why": "lacks_chart_library, the owner"
         }
       ],
@@ -1694,10 +1492,10 @@
         "group_thousands(static_cast<int64_t>(n)) + \")##\" + c.id;",
         "const std::string item = hydra::app::path_item_id(hydra::app::preview_path_label(b), i);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/path_view.h",
-          "line_text": "return label + \"##\" + std::to_string(index);",
+          "name": "path_item_id",
           "why": "path_item_id, the owner"
         }
       ],
@@ -1729,10 +1527,10 @@
         "return button.notation + \"  (\" + std::string(kBestAllZeroLabel) + \")\";",
         "std::string label;  // \"Best path\", \"Path 2\", \"Best all-0 path\", a branch's name"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/path_view.h",
-          "line_text": "inline constexpr const char* kBestAllZeroLabel = \"Best all-0 path\";",
+          "name": "kBestAllZeroLabel",
           "why": "kBestAllZeroLabel, the owner"
         }
       ],
@@ -1741,34 +1539,6 @@
         "tools"
       ],
       "note": "The Paths tab's heading over the all-0 section and the Path Builder's left-list row each typed this name, and the Preview picker's all-0 item typed its own name in brackets; the pattern also catches the name typed inside a longer literal. A line whose literal comes after a // is a comment naming the row, not a copy. Tests are out of scope: a GUI test pins the text it reads on screen."
-    },
-    {
-      "question": "Which code lets go of the parked jobs whose threads have ended?",
-      "owner": "drop_finished_jobs in src/app/job_base.h",
-      "owner_file": "src/app/job_base.h",
-      "owner_symbol": "drop_finished_jobs",
-      "date": "2026-10-29",
-      "decision": "derive-once review of PB-2a (kind A: four sweeps of a parked list, one in each of the Preview, the Path Builder's open, its decision list and the report windows)",
-      "added_by": "PB-2a review",
-      "pattern": "finished\\(\\) \\? .*\\.erase\\(|\\{ return \\w+->finished\\(\\); \\}",
-      "anchor": "finished()",
-      "owner_files": [
-        "src/app/job_base.h"
-      ],
-      "must_match": [
-        "        it = (*it)->finished() ? retired_.erase(it) : it + 1;",
-        "                       [](const std::unique_ptr<ReportJob>& job) { return job->finished(); }),"
-      ],
-      "must_not_match": [
-        "    drop_finished_jobs(parked_reports);",
-        "    ui::drop_finished_jobs(retired_);",
-        "bool Coach::busy() const { return (job_ && !job_->finished()) || !retired_.empty(); }"
-      ],
-      "scope": [
-        "src",
-        "tools"
-      ],
-      "note": "A parked list is swept by erasing the entries whose finished() is true, whether by an iterator loop or by remove_if with a lambda; both spellings are matched. A job asked for its own finished() in a condition is a different question and does not erase."
     },
     {
       "question": "How does a command-line tool end on an error?",
@@ -1796,31 +1566,31 @@
       "must_not_match": [
         "return hydra::app::tool_error(e, 2);"
       ],
-      "owner_lines": [
-        {
-          "file": "src/app/user_messages.h",
-          "line_text": "std::string plain_error_block(const std::exception& e);",
-          "why": "the declaration"
-        },
+      "owner_names": [
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "std::string plain_error_block(const std::exception& e) {",
+          "name": "plain_error_block",
           "why": "the definition"
         },
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "std::fprintf(stderr, \"%s\\n\", plain_error_block(e).c_str());",
+          "name": "tool_error",
           "why": "tool_error"
         },
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "return plain_error_block(e);",
+          "name": "save_scan_as_library",
           "why": "save_scan_as_library hands the scan's problem list, which has no separate details line, the block for a failed library write (ERR-ONCE, 2026-10-15)"
         },
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "return plain_error_block(KindedError(kind, text));",
+          "name": "stored_failure_text",
           "why": "stored_failure_text: the library's Can't analyze tooltip shows a stored failure's block in the GUI, not a tool's exit (D249)"
+        },
+        {
+          "file": "src/app/user_messages.h",
+          "name": "plain_error_block",
+          "why": "the declaration"
         }
       ],
       "note": "A tool that prints an error's block itself is a second way for a tool to end on an error (D73 review finding 2)."
@@ -1887,10 +1657,10 @@
         "set_problem(app::plain_error(e));",
         "std::fprintf(stderr, \"%s\\n\", hydra::app::plain_error_block(e).c_str());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/user_messages.cpp",
-          "line_text": "return plain_error(e) + \"\\n\\n\" + plain_error_detail(e);",
+          "name": "plain_error_block",
           "why": "plain_error_block, the owner"
         }
       ],
@@ -1919,25 +1689,20 @@
         "for (int i = 0; i < shown; ++i) std::printf(\"  %s\\n\", failures[i].c_str());",
         "snap_.failed = p.failed;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "if (wr.failed) ++progress.failed;",
+          "name": "run_batch",
           "why": "run_batch, the owner"
         },
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "else ++progress.analyzed;",
-          "why": "run_batch, the owner"
-        },
-        {
-          "file": "src/app/analysis.cpp",
-          "line_text": "++done;",
+          "name": "discover_charts",
           "why": "discover_charts' scan progress, not a batch count"
         },
         {
           "file": "src/ui/library_dialogs.cpp",
-          "line_text": "for (size_t i = 0; i < s.failures.size(); ++i) {",
+          "name": "render_batch_done",
           "why": "walks the failure lines; the heading reads s.failed"
         }
       ],
@@ -1949,64 +1714,6 @@
         "src/ui/app_state.cpp"
       ],
       "note": "D79 B3: every batch number is BatchProgress's. A count of the failure lines, or a counter of its own, is a second count."
-    },
-    {
-      "question": "Does a line print the store's raw row count as a count of charts?",
-      "owner": "BatchProgress and the library table count charts (D76, D79); holds_results in src/app/report.cpp is the one reader of RecordStore::record_count()",
-      "owner_file": "src/app/report.cpp",
-      "owner_symbol": "library",
-      "date": "2026-10-05",
-      "decision": "D79 item 2 (task COUNT-B)",
-      "added_by": "COUNT-B",
-      "pattern": "\\b\\w*store\\w*(\\.|->)record_count\\(\\)",
-      "anchor": "record_count()",
-      "must_match": [
-        "const auto records = store.record_count();",
-        "const auto n = app.store->record_count();"
-      ],
-      "must_not_match": [
-        "CHECK(m.counts().all == 6);",
-        "const ChipCounts& counts = app.library.counts();"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/report.cpp",
-          "line_text": "bool holds_results(store::StoreReads& store) { return store.record_count() > 0; }",
-          "why": "holds_results, the owner: it asks only whether the store is empty"
-        }
-      ],
-      "note": "D79 B5: RecordStore::record_count() adds up every stored record under every profile, so a line that prints it next to the batch's counts reads as a second chart count. This row flags every call to a store's record_count() in src/ and tools/. The one call kept is holds_results in src/app/report.cpp, which asks only whether the store is empty."
-    },
-    {
-      "question": "How does a finished scan become the library?",
-      "owner": "save_scan_as_library in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "save_scan_as_library",
-      "date": "2026-10-05",
-      "decision": "D79 item 1 (task COUNT-B)",
-      "added_by": "COUNT-B",
-      "pattern": "\\brebuild_chart_library\\s*\\(",
-      "anchor": "rebuild_chart_library",
-      "owner_files": [
-        "src/store/record_store.h",
-        "src/store/record_store.cpp"
-      ],
-      "must_match": [
-        "store_.rebuild_chart_library(entries);",
-        "store->rebuild_chart_library(entries);"
-      ],
-      "must_not_match": [
-        "if (const std::optional<std::string> problem = app::save_scan_as_library(*store, items))",
-        "step_done(s, \"rebuild_chart_library\");"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/analysis.cpp",
-          "line_text": "store.rebuild_chart_library(items);",
-          "why": "save_scan_as_library, the owner"
-        }
-      ],
-      "note": "D79 B4: Scan library, hydra_batch and the bench tool each saved a scan their own way. One function saves it, so every one leaves the same library behind."
     },
     {
       "question": "How many charts does the confirm's batch cover, run and skip?",
@@ -2033,31 +1740,6 @@
       "note": "D79 B2: every number the confirm shows is read off its plans. A field that holds a plan's count, or a subtraction of one count from another, is a second answer to \"how many will run\"."
     },
     {
-      "question": "Which code saves charts in groups?",
-      "owner": "run_batch in src/app/analysis.cpp",
-      "owner_file": "src/app/analysis.cpp",
-      "owner_symbol": "run_batch",
-      "date": "2026-10-06",
-      "decision": "D86 items 1 and 2 (task W1)",
-      "added_by": "W1",
-      "pattern": "\\b(begin|commit)_save_group\\s*\\(",
-      "anchor": "_save_group",
-      "owner_files": [
-        "src/store/record_store.h",
-        "src/store/record_store.cpp",
-        "src/app/analysis.cpp"
-      ],
-      "must_match": [
-        "store.begin_save_group();",
-        "store_->commit_save_group();"
-      ],
-      "must_not_match": [
-        "if (!store.save_group_open()) {",
-        "bool save_group_open() const { return group_open_; }"
-      ],
-      "note": "D86 items 1 and 2: the batch's writer is the one caller that saves charts in groups, and the one that retries a lost group's charts alone. Another caller opening a group would hold the store lock without that retry."
-    },
-    {
       "question": "What buffer does a chart file's MD5 read through?",
       "owner": "stream_md5's one thread_local buffer in src/app/analysis.cpp",
       "owner_file": "src/app/analysis.cpp",
@@ -2076,10 +1758,10 @@
         "std::vector<uint8_t> head;",
         "constexpr size_t kSrbMaxMetadata = 1 << 20;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "thread_local std::vector<uint8_t> buf(1 << 20);",
+          "name": "stream_md5",
           "why": "stream_md5, the owner"
         }
       ],
@@ -2139,33 +1821,6 @@
       "note": "A table's header sort can hold more keys than a report sorts by, so the window cuts it to the report's limit, read from the owner."
     },
     {
-      "question": "What does the Score range's INI depth_mode int mean?",
-      "owner": "Settings::search_depth_mode in src/app/config.cpp",
-      "owner_file": "src/app/config.cpp",
-      "owner_symbol": "search_depth_mode",
-      "date": "2026-10-04",
-      "decision": "E3 (findings 180, 243, 245 and 56)",
-      "added_by": "E3",
-      "pattern": "\\bdepth_mode\\s*(==|!=|>=|<=|>|<)\\s*[01]\\b|case\\s+1\\s*:.*depth",
-      "anchor": "depth",
-      "must_match": [
-        "if (depth_mode != 0) return DepthMode::Points;",
-        "case 1: s.depth = DepthMode::Points; break;"
-      ],
-      "must_not_match": [
-        "s.depth_mode = search_depth_mode();",
-        "if (settings.depth_mode == DepthMode::Points) {"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/config.cpp",
-          "line_text": "return depth_mode == 1 ? DepthMode::Points : DepthMode::Scores;",
-          "why": "Settings::search_depth_mode, the owner"
-        }
-      ],
-      "note": "A drift asks for the owner line to be updated. The owner is the one line that compares the int, however the comparison is spelled."
-    },
-    {
       "question": "Is this the Hydra.exe the installer put in place?",
       "owner": "installed_by_setup in src/app/config.cpp",
       "owner_file": "src/app/config.cpp",
@@ -2182,15 +1837,15 @@
         "if (app::installed_by_setup()) start_update_check();",
         "const std::string dir = app::exe_dir();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "const wchar_t kInstallerAppId[] = L\"638FCDD7-88E0-438D-9C52-388C6C9CF4E3\";",
+          "name": "kInstallerAppId",
           "why": "installed_by_setup, the owner: Hydra's frozen installer AppId, which names the uninstall key it opens"
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "return read_registry_text(RegistryRoot::LocalMachine, path, L\"InstallLocation\",",
+          "name": "registered_install_location",
           "why": "installed_by_setup, the owner: its helper registered_install_location reads the value that holds the installed folder, through the shared registry reader"
         }
       ],

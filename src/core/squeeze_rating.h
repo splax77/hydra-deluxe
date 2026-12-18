@@ -27,9 +27,12 @@
 #define HYDRA_CORE_SQUEEZE_RATING_H
 
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,6 +49,27 @@ namespace hydra {
 // offset was measured from. Nothing is stepped back from D.
 struct ActTransferScales {
     TransferScale post;
+
+    // Squeeze `k` of `act`'s own scale, found at its SqIn rank (sqin_rank).
+    // `act` is the activation these scales were built from. Unset for a
+    // SqOut, or when `act` has no squeeze `k`.
+    std::optional<TransferScale> sqin(const Activation& act, size_t k) const;
+    // How many SqIn scales there are: one per SqIn of the activation.
+    size_t sqin_count() const { return sqins.size(); }
+    // Calls `f(scale, read)` for each SqIn's scale beside the entry of
+    // `reads` at the same SqIn rank, in list order, stopping at the shorter
+    // list. ActivationRating::sqins_read is the list it pairs with.
+    template <class Read, class F>
+    void each_sqin_with(const std::vector<Read>& reads, F f) const {
+        for (size_t i = 0; i < sqins.size() && i < reads.size(); ++i) f(sqins[i], reads[i]);
+    }
+
+private:
+    // The two writers, which build the list in SqIn order.
+    friend std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
+                                                                     const SongTiming& timing);
+    friend std::optional<ActTransferScales> stored_transfer_scales(const Activation& act);
+
     std::vector<TransferScale> sqins;
 };
 
@@ -56,7 +80,7 @@ std::optional<TransferScale> transfer_scale_between(int64_t anchor_tick,
                                                     int64_t end_tick,
                                                     const SongTiming& timing);
 
-// The step scale: the transfer scale of one step of act.sp_end_steps,
+// The step scale: the transfer scale of step `step_index` (Activation::sp_end_step),
 // transfer_scale_between from the note that moves that step's end
 // (Activation::end_anchor_tick) to that end. The one owner of a step's
 // ratio; frontend_transfer_scales reads every stored scale through it.
@@ -175,7 +199,7 @@ enum class Press { Early, Late };
 double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
                       const SongTiming& timing);
 
-// The same for step `step_index` of act.sp_end_steps, from the note that
+// The same for step `step_index` (Activation::sp_end_step), from the note that
 // moves that step's end (Activation::end_anchor_tick) to that end: the pair
 // step_transfer_scale reads. Unset for a step index past the list's end.
 std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
@@ -198,8 +222,9 @@ struct PricedScale {
 };
 
 // Squeeze `k`'s stored scale: Activation::transfer_post for a squeeze out,
-// the squeeze's own SPSqueeze::transfer for a squeeze in. Unset when that
-// scale is unset or `act` has no squeeze `k`.
+// the squeeze's own stored scale (SPSqueeze::set_transfer) for a squeeze in.
+// Unset when that scale is unset or `act` has no squeeze `k`. The one reader
+// of a squeeze's own scale.
 const std::optional<TransferScale>& stored_scale(const Activation& act, size_t k);
 
 // Squeeze `k`'s multiplier: its stored_scale, priced on the side of its
@@ -267,7 +292,7 @@ struct ActivationRating {
     // one is unknown: then no row or SqIn gets a figure (D4).
     std::optional<ActTransferScales> scales;
     // The sides the backend rows and the squeeze out read of scales->post,
-    // and one entry per scales->sqins entry, in the same order, for the side
+    // and one entry per SqIn scale of `scales`, in SqIn order, for the side
     // its SqIn read. Empty when scales is unset. A row with no offset, or
     // anything on an activation with unknown scales, reads nothing.
     SidesRead post_read;
@@ -305,21 +330,85 @@ ActivationRating rate_activation(
 // on the two-hit budget is Insane+. It is unset for the open "Beyond" band
 // and the "None" (no squeeze) entry.
 struct TimingTier { const char* name; const char* tok; std::optional<double> cutoff; };
-std::vector<TimingTier> timing_tiers();
 
-// The timing_tiers table's two open bands, the one answer to which entries
-// they are: Beyond, past the last cutoff, and None, a path with no squeeze.
-// tier_for labels with them, the report's tiles count the Beyond rows and the
-// path report view names both.
-const TimingTier& beyond_tier(const std::vector<TimingTier>& tiers);
-const TimingTier& none_tier(const std::vector<TimingTier>& tiers);
+// The ladder timing_tiers builds. A range for walks every tier in payload
+// order: the banded tiers from the lowest up, then Beyond, then None. It has
+// no index, so the two open bands are reached only through beyond_tier and
+// none_tier, and a tier's position only through place.
+class TimingLadder {
+public:
+    // A forward walk over the ladder; it offers no index.
+    class const_iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = TimingTier;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const TimingTier*;
+        using reference = const TimingTier&;
 
-// (label, token) for a timing in ms on a timing_tiers table, e.g.
+        const_iterator() = default;
+        reference operator*() const { return ladder_->at_place(place_); }
+        pointer operator->() const { return &ladder_->at_place(place_); }
+        const_iterator& operator++() {
+            ++place_;
+            return *this;
+        }
+        const_iterator operator++(int) {
+            const_iterator was = *this;
+            ++place_;
+            return was;
+        }
+        friend bool operator==(const const_iterator& a, const const_iterator& b) {
+            return a.ladder_ == b.ladder_ && a.place_ == b.place_;
+        }
+        friend bool operator!=(const const_iterator& a, const const_iterator& b) { return !(a == b); }
+
+    private:
+        friend class TimingLadder;
+        const_iterator(const TimingLadder* ladder, std::size_t at) : ladder_(ladder), place_(at) {}
+        const TimingLadder* ladder_ = nullptr;
+        std::size_t place_ = 0;
+    };
+
+    const_iterator begin() const { return const_iterator(this, 0); }
+    const_iterator end() const { return const_iterator(this, size()); }
+    // How many tiers the ladder holds, the two open bands included.
+    std::size_t size() const { return banded_.size() + 2; }
+    // The lowest band, the one whose edge is the difficult floor.
+    const TimingTier& first() const { return banded_.front(); }
+    // A tier's position in payload order, found by its name; nullopt when no
+    // tier has that name. The Timing column sorts on it.
+    std::optional<std::size_t> place(std::string_view name) const;
+
+private:
+    TimingLadder(std::vector<TimingTier> banded, TimingTier beyond, TimingTier none)
+        : banded_(std::move(banded)), beyond_(beyond), none_(none) {}
+    const TimingTier& at_place(std::size_t at) const;
+
+    std::vector<TimingTier> banded_;  // each with a cutoff, lowest first
+    TimingTier beyond_;
+    TimingTier none_;
+
+    friend TimingLadder timing_tiers();
+    friend const TimingTier& beyond_tier(const TimingLadder& tiers);
+    friend const TimingTier& none_tier(const TimingLadder& tiers);
+};
+
+TimingLadder timing_tiers();
+
+// The ladder's two open bands, the one answer to which entries they are:
+// Beyond, past the last cutoff, and None, a path with no squeeze. tier_for
+// labels with them, the report's tiles count the Beyond rows and the path
+// report view names both.
+const TimingTier& beyond_tier(const TimingLadder& tiers);
+const TimingTier& none_tier(const TimingLadder& tiers);
+
+// (label, token) for a timing in ms on a timing_tiers ladder, e.g.
 // (Extreme, t2); nullopt reads None. The one lookup on the ladder: the
 // report labels each path's hardest squeeze with it, and
 // BackendSqueeze::summarystr each Backend timings row.
 std::pair<std::string, std::string> tier_for(const std::optional<double>& ms,
-                                             const std::vector<TimingTier>& tiers);
+                                             const TimingLadder& tiers);
 
 // Where the report's "Beyond" tier starts: the last finite cutoff of
 // timing_tiers. The footer and the page script both print this number.

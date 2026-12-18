@@ -14,6 +14,7 @@
 #include <string_view>
 #include <variant>
 
+#include "app/depth_mode_int.h"
 #include "app/ini_errors.h"
 #include "app/path_view.h"     // power_short
 #include "app/report_files.h"  // write_file_replacing
@@ -161,16 +162,15 @@ Settings Settings::defaults(GameMode mode) {
 
 Settings Settings::load() { return load_file(ini_path(), game_mode()); }
 
-Settings Settings::load_for_command_line(bool legacy_fills_flag) {
+Settings Settings::load_for_command_line(FillDeadlineRule run_rule) {
     Settings s = load();
-    s.legacy_fills = legacy_fills_flag;
+    s.fill_rule = run_rule;
     return s;
 }
 
-int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag) {
+int load_tool_settings(Settings& out, std::optional<FillDeadlineRule> run_rule) {
     try {
-        out = legacy_fills_flag ? Settings::load_for_command_line(*legacy_fills_flag)
-                                : Settings::load();
+        out = run_rule ? Settings::load_for_command_line(*run_rule) : Settings::load();
     } catch (const SettingsFileError& e) {
         std::fprintf(stderr, "%s\n", ini_file_tool_text(settings_file_name(game_mode()), e).c_str());
         return 2;
@@ -202,9 +202,11 @@ namespace {
 struct Key {
     const char* name;
     std::variant<bool Settings::*, int Settings::*, std::string Settings::*,
-                 std::vector<std::string> Settings::*>
+                 std::vector<std::string> Settings::*, FillDeadlineRule Settings::*,
+                 DepthMode Settings::*>
         member;
-    // Number keys: the allowed range, both edges allowed. A value outside it
+    // Number keys and the score range's mode: the allowed range, both edges
+    // allowed. A value outside it
     // lands on the nearest edge (D51 Q14, D270 calls 1 and 2).
     int lo = 0;
     int hi = 0;
@@ -229,7 +231,15 @@ constexpr int kNoCeiling = std::numeric_limits<int>::max();
 constexpr int kWindowMs = static_cast<int>(kSqueezeWindowMs);
 
 Key on_off(const char* name, bool Settings::* m) { return Key{name, m}; }
+// The fill version's key: 0/1 text read and written by fill_rule_from_text and
+// fill_rule_text (core/fill_rule.h).
+Key fill_version(const char* name, FillDeadlineRule Settings::* m) { return Key{name, m}; }
 Key number(const char* name, int Settings::* m, int lo, int hi) { return Key{name, m, lo, hi}; }
+// The score range's mode's key: a whole number pulled onto its range, then
+// read and written through app/depth_mode_int.h.
+Key mode_number(const char* name, DepthMode Settings::* m, int lo, int hi) {
+    return Key{name, m, lo, hi};
+}
 Key game_number(const char* name, int Settings::* m, int GameRules::* lo, int GameRules::* hi) {
     Key k{name, m};
     k.game_lo = lo;
@@ -271,7 +281,7 @@ const std::vector<Key>& keys() {
         // Below 0 the search crashes (finding 311).
         number("depth_value", &Settings::depth_value, 0, kNoCeiling),
         // A switch: 0 is scores, 1 is points.
-        number("depth_mode", &Settings::depth_mode, 0, 1),
+        mode_number("depth_mode", &Settings::depth_mode, 0, 1),
         on_off("mslimit_enabled", &Settings::mslimit_enabled),
         number("mslimit_value", &Settings::mslimit_value, -kWindowMs, kWindowMs),
         on_off("safe_paths", &Settings::safe_paths),
@@ -281,7 +291,7 @@ const std::vector<Key>& keys() {
         // The smallest cap is 1 bar: it can never activate SP, but it stays
         // allowed as a what-if (D51 Q16).
         number("sp_cap", &Settings::sp_cap, 1, kNoCeiling),
-        only_with_early_fill(on_off(kLegacyFillsKey, &Settings::legacy_fills)),
+        only_with_early_fill(fill_version(kLegacyFillsKey, &Settings::fill_rule)),
         only_with_early_fill(number(kEarlyFillWindowKey, &Settings::early_fill_window_ms, 0,
                                     kMaxEarlyFillWindowMs)),
         // The game's own speed limits (TM-34).
@@ -330,10 +340,18 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
         const std::optional<bool> on = parse_bool(line.value);
         if (!on) refuse("0 or 1");
         s.**b = *on;
+    } else if (auto r = std::get_if<FillDeadlineRule Settings::*>(&k.member)) {
+        const std::optional<FillDeadlineRule> rule = fill_rule_from_text(line.value);
+        if (!rule) refuse("0 or 1");
+        s.**r = *rule;
     } else if (auto n = std::get_if<int Settings::*>(&k.member)) {
         const std::optional<int> whole = parse_whole_number(line.value);
         if (!whole) refuse(kWantWholeNumber);
         s.**n = pull_into_range(k, *whole, mode);
+    } else if (auto depth = std::get_if<DepthMode Settings::*>(&k.member)) {
+        const std::optional<int> whole = parse_whole_number(line.value);
+        if (!whole) refuse(kWantWholeNumber);
+        s.**depth = depth_mode_from_int(pull_into_range(k, *whole, mode));
     } else if (auto t = std::get_if<std::string Settings::*>(&k.member)) {
         if (k.difficulty) {
             // What the app carries is one of the real names, whatever the
@@ -393,8 +411,12 @@ bool Settings::save_file(const std::string& path, GameMode mode) const {
         if (!k.belongs_to(mode)) continue;
         if (auto b = std::get_if<bool Settings::*>(&k.member)) {
             f << k.name << "=" << (this->**b ? 1 : 0) << "\n";
+        } else if (auto r = std::get_if<FillDeadlineRule Settings::*>(&k.member)) {
+            f << k.name << "=" << fill_rule_text(this->**r) << "\n";
         } else if (auto n = std::get_if<int Settings::*>(&k.member)) {
             f << k.name << "=" << this->**n << "\n";
+        } else if (auto d = std::get_if<DepthMode Settings::*>(&k.member)) {
+            f << k.name << "=" << depth_mode_int(this->**d) << "\n";
         } else if (auto t = std::get_if<std::string Settings::*>(&k.member)) {
             // An empty text is left out, so it loads as its default.
             if (!(this->**t).empty()) f << k.name << "=" << this->**t << "\n";
@@ -416,9 +438,7 @@ int Settings::clamp(int Settings::* field, int value, GameMode mode) {
     return value;  // not a number setting: every int field is in the table
 }
 
-DepthMode Settings::search_depth_mode() const {
-    return depth_mode == 1 ? DepthMode::Points : DepthMode::Scores;
-}
+DepthMode Settings::search_depth_mode() const { return depth_mode; }
 
 float Settings::volume_gain(int percent) {
     return static_cast<float>(clamp(&Settings::preview_volume, percent)) / 100.0f;
@@ -541,7 +561,7 @@ AnalysisSettings Settings::to_analysis_settings(GameMode mode) const {
     s.ms_filter = mslimit_enabled ? std::optional<double>(mslimit_value) : std::nullopt;
     s.safe_paths = safe_paths;
     s.sp_cap = sp_cap;
-    s.legacy_fills = legacy_fills;
+    s.fill_rule = fill_rule;
     s.early_fill_window_ms = early_fill_window_ms;
     s.rules = rules;
     return s;
@@ -560,16 +580,18 @@ store::CapQuery Settings::cap_query() const {
 store::Lens Settings::lens() const {
     return store::Lens::from(
         mslimit_enabled ? std::optional<int>(mslimit_value) : std::nullopt,
-        // The unit the search runs with (search_depth_mode), not the raw int,
-        // so the lens stays canonical (concept audit M14).
-        search_depth_mode() == DepthMode::Points ? 1 : 0, depth_value, legacy_fills,
+        // The unit the search runs with (search_depth_mode), as the store's
+        // integer (concept audit M14).
+        depth_mode_int(search_depth_mode()), depth_value, fill_rule,
         early_fill_window_ms, speed_percent, safe_paths);
 }
 
 store::Profile Settings::profile() const { return profile(game_mode()); }
 
-store::Profile Settings::profile(GameMode mode) const {
-    return {chartmode_key(mode), cap_query(), lens()};
+store::Profile Settings::profile(GameMode mode) const { return join_profile(*this, mode); }
+
+store::Profile join_profile(const Settings& settings, GameMode mode) {
+    return {settings.chartmode_key(mode), settings.cap_query(), settings.lens()};
 }
 
 // The two variants change one setting on a copy and ask profile() again, so
@@ -586,7 +608,7 @@ store::Profile Settings::profile_at_clone_hero_cap() const {
 
 store::Profile Settings::profile_with_fills(FillDeadlineRule rule) const {
     Settings with_rule = *this;
-    with_rule.legacy_fills = legacy_fills_for(rule);
+    with_rule.fill_rule = rule;
     return with_rule.profile();
 }
 

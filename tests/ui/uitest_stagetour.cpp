@@ -22,6 +22,8 @@
 
 #include "uitest_harness.h"
 
+#include "../doors/background_jobs_door.h"
+#include "../doors/progress_delay_door.h"
 #include "../stagetour_install.h"  // after the harness: its Windows headers come first
 #include "../wait_util.h"          // testwait::kWaitCap
 #include "imgui_internal.h"        // ImGuiItemStatusFlags_Checked
@@ -45,6 +47,7 @@
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, Decrypt
+#include "store/chart_hash.h"       // ChartHash
 #include "store/record_store.h"     // record_of
 #include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
 #include "ui/theme.h"               // kBestPathColor, kDisabledButtonColor
@@ -68,6 +71,8 @@ namespace {
 
 namespace st = hydra::stagetour;
 using hydra::app::GameMode;
+using hydra::ui::BackgroundJobsTestDoor;  // the background jobs, asked through the tests' door
+using hydra::ui::JobKind;
 
 // The songs the made-up package holds and its manifest lists. The test opens
 // the first; the second makes the package's and the library's counts more
@@ -165,8 +170,9 @@ constexpr double kSwitchWaitSeconds = 30;
 // would fade on its own clock and move what is under it.
 void wait_open_scan(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->request_scan && h.app->scan_job == nullptr; },
-                        kSwitchWaitSeconds));
+    IM_CHECK(wait_until(ctx, [&] {
+        return !h.app->request_scan && !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan);
+    }, kSwitchWaitSeconds));
     if (!h.app->status_is_problem) h.app->dismiss_status();
     ctx->Yield(2);
 }
@@ -278,11 +284,12 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);  // lands on Paths
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->selected.has_value() && h.app->viewed.record.has_value() && h.app->viewed.reading.has_value());
+    IM_CHECK(h.app->open_song_entry().has_value() && h.app->viewed.record.has_value() &&
+             h.app->viewed.reading.has_value());
     if (ctx->IsError()) return;
     const hydra::HydraRecord& record = *h.app->viewed.record;
-    const std::string song_id = h.app->selected->md5;
-    IM_CHECK_STR_EQ_NO_RET(song_id.c_str(), song.id);
+    const hydra::store::ChartHash song_id = h.app->open_song_entry()->md5;
+    IM_CHECK_STR_EQ_NO_RET(song_id.text().c_str(), song.id);
     // The click's analysis is what Stage Tour's store now holds for the song.
     const hydra::store::RecordLookup stored = h.app->store->lookup_one(song_id, h.app->settings.profile());
     IM_CHECK_NO_RET(stored.status == hydra::store::RecordStatus::Ready);
@@ -343,7 +350,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
             const hydra::ui::StageTourPlace place = h.app->stage_tour_finder()();
             const std::shared_ptr<hydra::app::StageTourSongs> songs =
                 hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
-            reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id).error;
+            reason = hydra::app::resolve_stagetour_preview_stems(*songs, song_id.text()).error;
         }
         IM_CHECK_NO_RET(!reason.empty());
         IM_CHECK_STR_EQ_NO_RET(pc.song_audio_error().c_str(), reason.c_str());
@@ -406,7 +413,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
         ctx->Yield(2);
         IM_CHECK_EQ(launches.size(), size_t{1});
         if (ctx->IsError()) return;
-        const hydra::app::PathBuilderSong expected{GameMode::StageTour, song_id};
+        const hydra::app::PathBuilderSong expected{GameMode::StageTour, song_id.text()};
         IM_CHECK_STR_EQ_NO_RET(launches[0].first.c_str(), hydra::app::kPathBuilderExe);
         IM_CHECK_NO_RET(launches[0].second == hydra::app::path_builder_args(expected));
         // And the builder reads that line back as this Stage Tour song.
@@ -727,7 +734,7 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
     ctx->ItemClick("Scan library");
     ctx->Yield(3);
     IM_CHECK_RETV(h.app->scan_running(), );
-    const hydra::ui::ScanProgress p = h.app->scan_job->snapshot();
+    const hydra::ui::ScanProgress p = *BackgroundJobsTestDoor::jobs(*h.app).scan_snapshot();
     IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
     ImGuiWindow* strip = ctx->WindowInfo("//Hydra/##scanstrip").Window;
     IM_CHECK_RETV(strip != nullptr && strip->WasActive, );
@@ -998,7 +1005,7 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
     const auto nothing_got_through = [&](const char* what) {
         ctx->Yield(2);
         const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-        const bool through = h.app->selected.has_value() || h.app->details_open() ||
+        const bool through = h.app->open_song_entry().has_value() || h.app->details_open() ||
                              h.app->search != search_before || saved_bytes(h, h.app->settings) != settings_before ||
                              window_named(hydra::ui::detail::kFoldersModalId) != nullptr || popup;
         if (through) IM_ERRORF("the lock let a control through: %s", what);
@@ -1051,10 +1058,10 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
 
     gate.open();
     IM_CHECK_RETV(wait_until(ctx, [&] { return switched_to(h, GameMode::StageTour); }, 30), );
-    IM_CHECK_NO_RET(!h.app->selected.has_value());
+    IM_CHECK_NO_RET(!h.app->open_song_entry().has_value());
 }
 
-// A switch whose open runs past AppState::kViewProgressDelaySeconds shows the
+// A switch whose open runs past the progress delay (ProgressDelay) shows the
 // open's box, with the same label StoreOpenProgress::label gives, over the old
 // mode's library; no frame drawn before that delay shows it. A switch whose
 // open is let go at once shows it on no frame drawn before the delay. The
@@ -1069,7 +1076,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     const std::string old_title = shortest_title(*h.app);
     IM_CHECK_RETV(!old_title.empty(), );
     const StageTourInstalled install(h);
-    constexpr double kDelay = hydra::ui::AppState::kViewProgressDelaySeconds;
+    constexpr double kDelay = hydra::ui::ProgressDelayTestDoor::seconds();
     // Each frame-by-frame loop below gives up after the shared wait cap.
     const auto in_time = [](std::chrono::steady_clock::time_point from) {
         return std::chrono::steady_clock::now() - from < testwait::kWaitCap;
@@ -1079,7 +1086,8 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     // time is read after the frame, so it is at least what it was when the
     // frame was drawn.
     const auto drawn_before_delay = [&] {
-        return h.app->store_open_job != nullptr && h.app->store_open_job->elapsed_s() < kDelay;
+        hydra::ui::BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*h.app);
+        return jobs.held(JobKind::StoreOpen) && jobs.store_open_elapsed_s() < kDelay;
     };
 
     // ---- Held: no box before the delay, then the box over the old library ----
@@ -1424,7 +1432,7 @@ void test_mode_switch_toolbar_stays(ImGuiTestContext* ctx) {
     h.app->request_path_report();
     if (h.app->path_report_awaits_confirm()) h.app->cancel_path_report();
     h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
-    IM_CHECK_RETV(h.app->report_job != nullptr && !h.app->report_job->finished(), );
+    IM_CHECK_RETV(BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::Report), );
     expect_toolbar_stays(ctx, "Stage Tour", GameMode::StageTour,
                          {"Stage Tour", "Building path report...", "//Hydra/##library", "//Hydra/##songpanel"},
                          &report);
@@ -1546,12 +1554,12 @@ void test_mode_switch_keeps_drawing(ImGuiTestContext* ctx) {
     h.app->request_path_report();
     if (h.app->path_report_awaits_confirm()) h.app->cancel_path_report();
     h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
-    IM_CHECK(h.app->report_job != nullptr && !h.app->report_job->finished());
+    IM_CHECK(BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::Report));
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Stage Tour");
     IM_CHECK(h.app->mode_switch_pending());
-    IM_CHECK_EQ(h.app->parked_reports.size(), (size_t)1);
+    IM_CHECK_EQ(BackgroundJobsTestDoor::parked_reports(*h.app).size(), (size_t)1);
     IM_CHECK(!h.app->any_job_running());  // the case: only the parked build works
 
     // Each decision made while the switch waits, read as it is made.

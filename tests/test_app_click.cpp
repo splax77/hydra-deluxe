@@ -41,12 +41,19 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file, scalar_on_file, record_rows_in
 #include "display_fixtures.h"  // batch_profile, save_old_build_record
+#include "doors/analysis_off_line_door.h"
+#include "doors/background_jobs_door.h"
+#include "doors/library_row_door.h"
+#include "doors/progress_delay_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/report_slot_door.h"
+#include "doors/song_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "old_layout_fixture.h"  // v220_layout_sql
 #include "parse/song.h"
 #include "scoped_hook.h"
-#include "search/graph.h"  // fill_rule_for
 #include "scratch_paths.h"
+#include "store/chart_fingerprint.h"  // sig_can_show_unchanged
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // HeldSaveGroup
 #include "temp_util.h"
@@ -61,8 +68,13 @@ using hydra::store::ChartLibraryEntry;
 using hydra::store::Profile;
 using hydra::store::RecordStatus;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 using hydra::ui::ReportOutOfDate;
+using hydra::ui::AnalysisOffLineTestDoor;
+using hydra::ui::ReportSlotTestDoor;
 using hydra::ui::ViewedSong;
 
 namespace {
@@ -101,10 +113,10 @@ std::pair<int64_t, int64_t> records_and_paths_in(const ScratchPaths& paths) {
 // The added note makes the file longer, so the fingerprint sees the edit by
 // its size with no wait for the file time to move; the first REQUIRE asks
 // the click's own check that it does.
-std::string add_note_after_scan(const std::string& tag, const ChartLibraryEntry& scanned) {
+hydra::store::ChartHash add_note_after_scan(const std::string& tag, const ChartLibraryEntry& scanned) {
     write_corpus_chart(tag, /*extra_note=*/true);
     REQUIRE(hydra::app::chart_changed_since(scanned.notespath, scanned.sig).has_value());
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
     return new_md5;
 }
@@ -128,9 +140,10 @@ TEST_CASE("clicking a not-analyzed song shows its paths and turns its row Ready"
     // The row reads what the headline reads.
     const hydra::ui::LibraryRow& row = row_of(*app, song.md5);
     CHECK(row.status == RecordStatus::Ready);
-    REQUIRE(row.summary.has_scored_best_path());
-    CHECK(*row.summary.score == app->viewed.record->best_path().totalscore());
-    CHECK(app->viewed.summary == row.summary);
+    const hydra::store::PathSummary& row_summary = hydra::ui::LibraryRowTestDoor::summary(row);
+    REQUIRE(row_summary.has_scored_best_path());
+    CHECK(*row_summary.score == app->viewed.record->best_path().totalscore());
+    CHECK(app->viewed.summary == row_summary);
 }
 
 TEST_CASE("clicking a Ready song shows its paths and stores nothing new") {
@@ -171,8 +184,8 @@ TEST_CASE("the click's save marks both open reports out of date") {
     CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
     CHECK(app->dm_report.out_of_date == ReportOutOfDate::Library);
     // No batch finished, so neither strip names a time.
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
-    CHECK_FALSE(app->dm_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->dm_report).has_value());
 }
 
 // D115 question 1: a file from 2.2.0 to 2.7.0 keeps its old rows as Stale
@@ -189,8 +202,8 @@ TEST_CASE("a Stale converted record is replaced on click") {
         hydra::app::analyze_chart_file(song.notespath, settings.to_analysis_settings());
     REQUIRE(fresh.record.paths.size() > 1);  // so the converted record lacks some paths
     {
-        RecordStore old(paths.db);
-        old.rebuild_chart_library({song});
+        RecordStore old = RecordStoreTestDoor::open(paths.db);
+        RecordStoreTestDoor::rebuild_chart_library(old, {song});
         hydra::test::save_old_build_record(
             old, hydra::store::prepare_record(song.md5, settings.profile(), fresh.record));
     }
@@ -217,8 +230,8 @@ TEST_CASE("a Stale converted record is replaced on click") {
 TEST_CASE("clicking a Stale song turns its row Ready") {
     ScratchPaths paths("appstate_click_stale");
     const ChartLibraryEntry song = corpus_chart("click_stale");
-    auto store = std::make_unique<RecordStore>(paths.db);
-    store->rebuild_chart_library({song});
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
+    RecordStoreTestDoor::rebuild_chart_library(*store, {song});
     const Settings settings;
     const Profile profile = settings.profile();
     hydra::test::save_old_build_record(
@@ -253,18 +266,18 @@ TEST_CASE("clicking a chart edited since the scan re-identifies it and shows the
     // fingerprint to see it, as it does for a user's edit.
     Sleep(20);
     write_corpus_chart("click_edit", /*extra_note=*/true);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
 
     click(*app, scanned);
 
     REQUIRE(app->viewed.ready());
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == new_md5);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == new_md5);
     CHECK(row_of(*app, new_md5).status == RecordStatus::Ready);
     CHECK(app->store->lookup_one(scanned.md5, profile).status == RecordStatus::NotAnalyzed);
     CHECK(hydra::test::scalar_on_file(paths.db, "SELECT COUNT(*) FROM records WHERE song_id = '" +
-                                                    scanned.md5 + "'") == 0);
+                                                    scanned.md5.text() + "'") == 0);
     // The paths are the new file's.
     const hydra::app::AnalysisResult fresh = hydra::app::analyze_chart_file(
         scanned.notespath, app->settings.to_analysis_settings());
@@ -279,7 +292,7 @@ TEST_CASE("a click whose re-identify fails shows the error and saves nothing") {
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     Sleep(20);
     write_corpus_chart("click_reidfail", /*extra_note=*/true);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
     refuse_library_row_updates(paths);
 
@@ -289,7 +302,7 @@ TEST_CASE("a click whose re-identify fails shows the error and saves nothing") {
     CHECK_FALSE(app->viewed.message.empty());
     CHECK_FALSE(app->viewed.record.has_value());
     // The row keeps its old hash, and nothing was saved under either hash.
-    CHECK(app->selected->md5 == scanned.md5);
+    CHECK(app->open_song_entry()->md5 == scanned.md5);
     CHECK(hydra::test::record_rows_in(paths.db) == 0);
 }
 
@@ -316,9 +329,9 @@ TEST_CASE("clicking a chart touched since the scan saves its new fingerprint") {
     REQUIRE(stored.size() == 1);
     CHECK(stored[0].md5 == scanned.md5);
     CHECK_FALSE(hydra::app::chart_changed_since(scanned.notespath, stored[0].sig).has_value());
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == scanned.md5);
-    CHECK_FALSE(hydra::app::chart_changed_since(scanned.notespath, app->selected->sig).has_value());
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == scanned.md5);
+    CHECK_FALSE(hydra::app::chart_changed_since(scanned.notespath, app->open_song_entry()->sig).has_value());
     // The click's result is saved under the unchanged hash.
     CHECK(row_of(*app, scanned.md5).status == RecordStatus::Ready);
 }
@@ -339,7 +352,7 @@ TEST_CASE("a touched chart whose fingerprint save fails shows the error and save
     CHECK(app->viewed.state == hydra::ui::ViewedSong::State::Failed);
     CHECK_FALSE(app->viewed.message.empty());
     CHECK_FALSE(app->viewed.record.has_value());
-    CHECK(app->selected->sig == scanned.sig);
+    CHECK(app->open_song_entry()->sig == scanned.sig);
     CHECK(hydra::test::record_rows_in(paths.db) == 0);
 }
 
@@ -350,7 +363,7 @@ void remove_click_ini(const ChartLibraryEntry& chart) {
     const std::string ini =
         std::filesystem::path(chart.notespath).parent_path().string() + "\\song.ini";
     REQUIRE(std::remove(ini.c_str()) == 0);
-    REQUIRE(hydra::app::chart_files_sig(chart.notespath).empty());
+    REQUIRE_FALSE(hydra::store::sig_can_show_unchanged(hydra::app::chart_files_sig(chart.notespath)));
 }
 
 }  // namespace
@@ -373,8 +386,8 @@ TEST_CASE("clicking a touched chart that lost its song.ini leaves its library ro
     REQUIRE(stored.size() == 1);
     CHECK(stored[0].md5 == scanned.md5);
     CHECK(stored[0].sig == scanned.sig);
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->sig == scanned.sig);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->sig == scanned.sig);
     CHECK(row_of(*app, scanned.md5).status == RecordStatus::Ready);
 }
 
@@ -387,7 +400,7 @@ TEST_CASE("clicking an edited chart that lost its song.ini still re-identifies i
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     write_corpus_chart("click_editnoini", /*extra_note=*/true);
     remove_click_ini(scanned);
-    const std::string new_md5 = hydra::app::hash_chart_file(scanned.notespath);
+    const hydra::store::ChartHash new_md5 = hydra::app::hash_chart_file(scanned.notespath);
     REQUIRE(new_md5 != scanned.md5);
 
     click(*app, scanned);
@@ -396,8 +409,8 @@ TEST_CASE("clicking an edited chart that lost its song.ini still re-identifies i
     const std::vector<ChartLibraryEntry> stored = app->store->list_chart_library(0, -1);
     REQUIRE(stored.size() == 1);
     CHECK(stored[0].md5 == new_md5);
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == new_md5);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == new_md5);
     CHECK(row_of(*app, new_md5).status == RecordStatus::Ready);
 }
 
@@ -412,8 +425,8 @@ TEST_CASE("clicking A then B in one frame shows B, and A is never shown or saved
     app->select(b, hydra::ui::SelectionSource::Click);
     settle(*app);
 
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == b.md5);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == b.md5);
     REQUIRE(app->viewed.ready());
     const Profile profile = app->settings.profile();
     const hydra::store::RecordLookup b_found = app->store->lookup_one(b.md5, profile);
@@ -463,7 +476,7 @@ TEST_CASE("a song whose file is gone shows FileMissing and starts no job") {
     std::unique_ptr<AppState> app = app_on(paths);
     app->select(library_entry(3), hydra::ui::SelectionSource::Click);
     CHECK(app->viewed.state == ViewedSong::State::FileMissing);
-    CHECK(app->view_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     CHECK_FALSE(app->view_pending);
 }
 
@@ -527,10 +540,10 @@ struct SaveGate {
     void release() { open->store(true); }
     // Fails at once when `app` has no click's job running: only a frame
     // (tick) starts the next one, and no frame runs during this wait.
-    void wait_reached(const AppState& app) {
+    void wait_reached(AppState& app) {
         testwait::wait_until_or_gone(
             [this] { return reached->load() >= 1; },
-            [&app] { return !app.view_job || app.view_job->finished(); },
+            [&app] { return !BackgroundJobsTestDoor::jobs(app).working(JobKind::View); },
             "the click's job to reach its save",
             "the click's job finished, or none was started, before it reached its save");
     }
@@ -564,8 +577,8 @@ void act_during_save(AppState& app, const ChartLibraryEntry& song,
 
 // Waits, running no frame, until the click's job has finished, so the
 // window has not collected it yet.
-void wait_view_job_done_uncollected(const AppState& app) {
-    testwait::wait_until([&] { return app.view_job && app.view_job->finished(); },
+void wait_view_job_done_uncollected(AppState& app) {
+    testwait::wait_until([&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::View); },
                          "the click's job to finish");
 }
 
@@ -595,7 +608,7 @@ TEST_CASE("a click's save does not stop the window while a save group is open") 
     REQUIRE(app->viewed.ready());
     // The row reads what a second app on the same file reads for it.
     const std::unique_ptr<AppState> second = std::make_unique<AppState>(
-        Settings{}, std::make_unique<RecordStore>(paths.db));
+        Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
     CHECK(row_of(*app, song.md5).best_label() == row_of(*second, song.md5).best_label());
 }
@@ -607,7 +620,7 @@ TEST_CASE("a click's worker writes a changed chart's hash before it saves") {
     const ChartLibraryEntry scanned = corpus_chart("click_hashfirst");
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
     const Profile profile = app->settings.profile();
-    const std::string new_md5 = add_note_after_scan("click_hashfirst", scanned);
+    const hydra::store::ChartHash new_md5 = add_note_after_scan("click_hashfirst", scanned);
 
     {
         SaveGate gate;
@@ -623,8 +636,8 @@ TEST_CASE("a click's worker writes a changed chart's hash before it saves") {
 
     REQUIRE(app->viewed.ready());
     CHECK(app->store->lookup_one(new_md5, profile).status == RecordStatus::Ready);
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == new_md5);  // the panel's entry is the new row
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == new_md5);  // the panel's entry is the new row
     CHECK(row_of(*app, new_md5).status == RecordStatus::Ready);
 }
 
@@ -665,8 +678,8 @@ TEST_CASE("a click replaced before its save saves nothing") {
                     [&] { app->select(next, hydra::ui::SelectionSource::Click); });
 
     REQUIRE(app->viewed.ready());  // the panel shows the second song
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == next.md5);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == next.md5);
     CHECK(app->store->lookup_one(song.md5, profile).status == before);
     CHECK(row_of(*app, song.md5).status == before);
 }
@@ -702,7 +715,7 @@ namespace {
 
 // The click's save went through, and chart `md5`'s row says what the store,
 // read now, says for it.
-void check_row_shows_saved(const AppState& app, const std::string& md5) {
+void check_row_shows_saved(const AppState& app, const hydra::store::ChartHash& md5) {
     const hydra::store::RecordLookup found = app.store->lookup_one(md5, app.settings.profile());
     CHECK(found.status == RecordStatus::Ready);  // the job saved it
     CHECK(row_of(app, md5).shows_same_as(found));
@@ -747,8 +760,8 @@ TEST_CASE("a click replaced during its save gives the row the store's answer") {
                     [&] { app->select(next, hydra::ui::SelectionSource::Click); });
 
     REQUIRE(app->viewed.ready());  // the panel shows the second song
-    REQUIRE(app->selected.has_value());
-    CHECK(app->selected->md5 == next.md5);
+    REQUIRE(app->open_song_entry().has_value());
+    CHECK(app->open_song_entry()->md5 == next.md5);
     check_row_shows_saved(*app, song.md5);
 }
 
@@ -758,7 +771,7 @@ TEST_CASE("a dropped click that wrote a new hash still reloads the library") {
     ScratchPaths paths("appstate_click_rehash_insave");
     const ChartLibraryEntry scanned = corpus_chart("click_rehash_insave");
     std::unique_ptr<AppState> app = app_with(paths, {scanned});
-    const std::string new_md5 = add_note_after_scan("click_rehash_insave", scanned);
+    const hydra::store::ChartHash new_md5 = add_note_after_scan("click_rehash_insave", scanned);
 
     act_during_save(*app, scanned, [&] { app->close_details(); });
 
@@ -785,7 +798,7 @@ TEST_CASE("a dropped click's save marks the path report out of date") {
     app->report_confirm_above = 0;
     app->request_path_report();
     REQUIRE(app->path_report_awaits_confirm());
-    REQUIRE(app->batch_job == nullptr);
+    REQUIRE_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     app->cancel_path_report();  // the window's Cancel: list what is stored
     finish_path_report(*app);
     REQUIRE(app->path_report.result != nullptr);
@@ -889,7 +902,7 @@ TEST_CASE("the click's Dynamics count keeps the 2x kicks with 2x Bass off") {
         const hydra::app::AnalysisSettings as = app->settings.to_analysis_settings();
         CHECK(*app->viewed.dynamics ==
               hydra::app::count_dynamics(hydra::app::load_dynamics_song(
-                  song.notespath, as.reading(), hydra::fill_rule_for(as.legacy_fills))));
+                  song.notespath, as.reading(), as.fill_rule)));
     }
     // This chart has 2x kicks, so the row counts some, and 2x Bass off does
     // not drop them from the count.
@@ -907,8 +920,8 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     }
     const ChartLibraryEntry song = corpus_chart("click_badrules");
     {
-        RecordStore store(paths.db);
-        store.rebuild_chart_library({song});
+        RecordStore store = RecordStoreTestDoor::open(paths.db);
+        RecordStoreTestDoor::rebuild_chart_library(store, {song});
     }
 
     // The startup constructor: settings INI, rules file and database from
@@ -916,12 +929,12 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     AppState app;
     app.wait_store_open();
     CHECK(app.rules_error.find("max_tied_paths") != std::string::npos);
-    CHECK(app.analysis_blocked());
+    CHECK_FALSE(app.analysis_off_lines().empty());
     // The path report window is given the same lines the toolbar draws.
     const hydra::ui::PathReportInput window = hydra::ui::path_report_input(app);
     REQUIRE(window.analysis_off.size() == 1);
-    CHECK(std::string(window.analysis_off[0].sentence) == hydra::app::kAnalysisOffSentence);
-    CHECK(window.analysis_off[0].error == app.rules_error);
+    CHECK(std::string(AnalysisOffLineTestDoor::sentence(window.analysis_off[0])) == hydra::app::kAnalysisOffSentence);
+    CHECK(AnalysisOffLineTestDoor::error(window.analysis_off[0]) == app.rules_error);
 
     // A click analyzes nothing, but the Dynamics count needs only the parse,
     // so it still shows.
@@ -931,7 +944,7 @@ TEST_CASE("a bad hydra_rules.ini names the key and keeps analysis off") {
     CHECK(app.viewed.dynamics.has_value());
     CHECK(hydra::test::record_rows_in(paths.db) == 0);
     app.start_batch(false);
-    CHECK(app.batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
 }
 
 // D276 item 1: a refused settings file opens Hydra on its defaults with
@@ -951,30 +964,30 @@ TEST_CASE("a bad hydra_settings.ini keeps analysis off and saves nothing") {
         CHECK(app.settings_error.find(paths.ini) != std::string::npos);
         CHECK(app.settings_error.find("sp_cap = \"abc\"") != std::string::npos);
         CHECK(app.rules_error.empty());
-        CHECK(app.analysis_blocked());
+        CHECK_FALSE(app.analysis_off_lines().empty());
         CHECK_FALSE(app.can_analyze());
         // The screens' lines: the settings file's sentence over its error.
         const std::vector<hydra::ui::AnalysisOffLine> off = app.analysis_off_lines();
         REQUIRE(off.size() == 1);
-        CHECK(std::string(off[0].sentence) == hydra::app::settings_off_sentence());
-        CHECK(off[0].error == app.settings_error);
+        CHECK(std::string(AnalysisOffLineTestDoor::sentence(off[0])) == hydra::app::settings_off_sentence());
+        CHECK(AnalysisOffLineTestDoor::error(off[0]) == app.settings_error);
         // With only the settings file bad, the path report window still gets
         // a reason, the same line.
         const hydra::ui::PathReportInput window = hydra::ui::path_report_input(app);
         REQUIRE(window.analysis_off.size() == 1);
-        CHECK(std::string(window.analysis_off[0].sentence) == hydra::app::settings_off_sentence());
-        CHECK(window.analysis_off[0].error == app.settings_error);
+        CHECK(std::string(AnalysisOffLineTestDoor::sentence(window.analysis_off[0])) == hydra::app::settings_off_sentence());
+        CHECK(AnalysisOffLineTestDoor::error(window.analysis_off[0]) == app.settings_error);
         // The defaults, not the file's lines before the bad one.
         CHECK(app.settings.chartfolders.empty());
 
         app.start_batch(false);
-        CHECK(app.batch_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
         // A folder added for the session still starts no scan: a scan
         // rewrites the saved library.
         app.settings.chartfolders = {std::filesystem::u8path(paths.db).parent_path().u8string()};
         CHECK_FALSE(app.can_scan());
         app.start_scan();
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
 
         // A settings edit, committed, then another flushed, leaves the file
         // as it was.
@@ -996,13 +1009,13 @@ TEST_CASE("no hydra_rules.ini leaves analysis on") {
     AppState app;
     app.wait_store_open();
     CHECK(app.rules_error.empty());
-    CHECK_FALSE(app.analysis_blocked());
+    CHECK(app.analysis_off_lines().empty());
 }
 
 TEST_CASE("under a bad hydra_rules.ini no stored record reads Ready") {
     ScratchPaths paths("appstate_badrules_stale");
     seeded_store(paths.db).reset();
-    const std::string seeded = library_entry(0).md5;
+    const hydra::store::ChartHash seeded = library_entry(0).md5;
     const Profile profile = hydra::test::batch_profile(kSeededCap);
 
     // Good (absent) rules file: the seeded record, written under the
@@ -1022,7 +1035,7 @@ TEST_CASE("under a bad hydra_rules.ini no stored record reads Ready") {
     }
     AppState bad;
     bad.wait_store_open();
-    REQUIRE(bad.analysis_blocked());
+    REQUIRE_FALSE(bad.analysis_off_lines().empty());
     CHECK(bad.store->lookup_one(seeded, profile).status == RecordStatus::Stale);
 }
 
@@ -1067,8 +1080,9 @@ TEST_CASE("a chart with no stated length and no audio reads its last note") {
 
     // The last note's time, read from the chart as the parser reads it.
     const hydra::Song& parsed = corpus::song(notes, hydra::ChartReading{});
-    REQUIRE(parsed.last_note_end_tick.has_value());
-    const double last_note_ms = parsed.timecode(*parsed.last_note_end_tick).ms();
+    const std::optional<int64_t>& last_note_end = hydra::SongTestDoor::last_note_end_tick(parsed);
+    REQUIRE(last_note_end.has_value());
+    const double last_note_ms = parsed.timecode(*last_note_end).ms();
 
     REQUIRE(app->viewed.ready());
     REQUIRE(app->viewed.song_length_ms.has_value());
@@ -1085,7 +1099,7 @@ TEST_CASE("the chart-file check runs on open and then every two seconds") {
     std::unique_ptr<AppState> app = app_on(paths);
     const std::string chart = temp_path("fileok_chart", ".chart");
     { std::ofstream f(chart); f << "[Song]\n"; }
-    app->selected->notespath = chart;
+    hydra::ui::OpenSongEntryTestDoor::entry(*app)->notespath = chart;
 
     CHECK(app->selected_file_ok(10.0));        // first look
     std::remove(chart.c_str());
@@ -1108,7 +1122,7 @@ TEST_CASE("UI timings: Copied!, search re-filter, batch refresh and the progress
     CHECK(AppState::kBatchRefreshSeconds == 1.0);
     CHECK(AppState::kFileCheckSeconds == 2.0);    // D48 Q33, the one file-check interval
     CHECK(AppState::kStatusFadeSeconds == 6.0);   // D273 item 1, the status fade
-    CHECK(AppState::kViewProgressDelaySeconds == 0.15);  // D87 item 6
+    CHECK(hydra::ui::ProgressDelayTestDoor::seconds() == 0.15);  // D87 item 6
 }
 
 // Finding 290: the batch button's narrowed label is built once; the button,

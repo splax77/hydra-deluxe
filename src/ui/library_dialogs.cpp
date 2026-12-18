@@ -6,7 +6,7 @@
 #include "core/model.h"
 #include "core/strutil.h"
 #include "imgui.h"
-#include "search/graph.h"  // fill_rule_name
+#include "search/graph.h"  // fill_rule_name, legacy_fills_for
 #include "store/record_store.h"
 #include "ui/fonts.h"
 #include "ui/text_role.h"
@@ -114,7 +114,7 @@ BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     out.sp_cap = app::cap_value_text(s.sp_cap, app::game_mode());
     out.fill_lines = open_game_has_early_fill();
     if (out.fill_lines) {
-        out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
+        out.fills = fill_rule_name(s.fill_rule, FillRuleNameStyle::Long);
         out.early_fill = values.early_fill;
     }
     out.speed = values.speed;
@@ -141,7 +141,8 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
     case AnalysisSetting::Bass2x: return switch_phrase(kBass2xName, s.effective_bass2x());
     case AnalysisSetting::NoteShuffle: return switch_phrase(kNoteShuffleName, s.view_noteshuffle);
     case AnalysisSetting::SpCap: return app::cap_name(app::game_mode()) + " " + values.cap;
-    case AnalysisSetting::Fills: return switch_phrase(kLegacyFillsName, s.legacy_fills);
+    case AnalysisSetting::Fills:
+        return switch_phrase(kLegacyFillsName, legacy_fills_for(s.fill_rule));
     case AnalysisSetting::EarlyFillWindow: return std::string(kEarlyFillWindowName) + " " + values.early_fill;
     case AnalysisSetting::SongSpeed: return std::string(kSongSpeedName) + " " + values.speed;
     case AnalysisSetting::ScoreRange: return "Score range " + values.depth;
@@ -364,9 +365,10 @@ void render_folder_manager(AppState& app) {
 // The running scan, in a strip under the toolbar: what it's doing, how far,
 // how long, and Cancel. Every scan shows the same strip, whatever started it.
 void render_scan_strip(AppState& app) {
-    if (!app.scan_job) return;
-    const ScanProgress p = app.scan_job->snapshot();
-    if (p.finished) return;
+    // Read once: the scan finishes on its own thread.
+    const std::optional<ScanProgress> held = app.scan_progress();
+    if (!held || held->finished) return;
+    const ScanProgress& p = *held;
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kStripBg);
     ImGui::BeginChild("##scanstrip", ImVec2(0.0f, 0.0f),
@@ -395,7 +397,7 @@ void render_scan_strip(AppState& app) {
 
     ImGui::SameLine();
     ImGui::SetCursorPosX(button_x);
-    if (button_in_slot("Cancel", cancel_w)) app.scan_job->cancel();
+    if (button_in_slot("Cancel", cancel_w)) app.cancel_scan();
     ImGui::EndChild();
 }
 
@@ -552,10 +554,11 @@ void render_batch_confirm(AppState& app) {
 // how long, and Pause / Stop. The buttons sit at fixed x so live numbers
 // never walk them around.
 void render_batch_strip(AppState& app) {
-    if (!app.batch_job) return;
-    const BatchJob::Snapshot s = app.batch_job->snapshot();
-    if (s.finished) return;
-    const bool stopping = app.batch_job->is_cancelled();
+    // Read once: the batch finishes on its own thread.
+    const std::optional<BatchJob::Snapshot> held = app.batch_progress();
+    if (!held || held->finished) return;
+    const BatchJob::Snapshot& s = *held;
+    const bool stopping = app.batch_cancelled();
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kStripBg);
     ImGui::BeginChild("##batchstrip", ImVec2(0.0f, 0.0f),
@@ -600,13 +603,13 @@ void render_batch_strip(AppState& app) {
     const bool pause_off = stopping || s.preparing;
     begin_disabled_button(pause_off);
     if (button_in_slot(s.paused ? "Resume" : "Pause", pause_w)) {
-        if (s.paused) app.batch_job->resume();
-        else app.batch_job->pause();
+        if (s.paused) app.resume_batch();
+        else app.pause_batch();
     }
     end_disabled_button(pause_off);
     ImGui::SameLine();
     begin_disabled_button(stopping);
-    if (button_in_slot("Stop", stop_w)) app.batch_job->stop();
+    if (button_in_slot("Stop", stop_w)) app.stop_batch();
     end_disabled_button(stopping);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
         const GameRules& game = app::game_rules(app.game_mode());
@@ -619,10 +622,11 @@ void render_batch_strip(AppState& app) {
 // The finished batch: the counts, how long it took, how its path report
 // went, and a way to open it. It stays until its X is clicked.
 void render_batch_done(AppState& app) {
-    if (!app.batch_job) return;
-    const BatchJob::Snapshot s = app.batch_job->snapshot();
-    if (!s.finished) return;
-    const bool stopped = app.batch_job->is_cancelled();
+    // Read once: the batch finishes on its own thread.
+    const std::optional<BatchJob::Snapshot> held = app.batch_progress();
+    if (!held || !held->finished) return;
+    const BatchJob::Snapshot& s = *held;
+    const bool stopped = app.batch_cancelled();
     // The report's outcome shows once this run has started its report
     // (AppState::update_background_jobs); before that the slot holds an
     // older one.
@@ -653,7 +657,7 @@ void render_batch_done(AppState& app) {
         ImGui::SameLine();
     }
     if (ImGui::Button("X##dismissdone", ImVec2(close_w, close_w))) {
-        app.batch_job.reset();  // update_background_jobs reaps the report after this
+        app.dismiss_batch();  // update_background_jobs reaps the report after this
         ImGui::EndChild();
         return;
     }
@@ -724,7 +728,7 @@ void render_dm_picker_modal(AppState& app) {
     const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
     // Stage 0: still loading the user list.
-    if (app.dm_fetch_job && !app.dm_fetch_job->finished()) {
+    if (app.dm_fetch_working()) {
         ImGui::TextUnformatted("Loading the dmleaderboards user list...");
         ImGui::TextDisabled("%s", app::kLeaderboardWaking);
         if (ImGui::Button("Cancel") || escape) {
@@ -735,26 +739,25 @@ void render_dm_picker_modal(AppState& app) {
         ImGui::EndPopup();
         return;
     }
-    if (app.dm_fetch_job && app.dm_fetch_job->finished()) {
-        if (!app.dm_fetch_job->ok()) {
+    if (app.dm_fetch_finished()) {
+        if (!app.dm_fetch_ok()) {
             ImGui::TextColored(kWarningColor, "Could not load the user list:");
-            ImGui::TextWrapped("%s", app.dm_fetch_job->message().c_str());
-            error_detail_line(app.dm_fetch_job->error());
+            ImGui::TextWrapped("%s", app.dm_fetch_message().c_str());
+            error_detail_line(app.dm_fetch_error());
             ImGui::Spacing();
             if (ImGui::Button("Retry")) app.start_dm_fetch();
             ImGui::SameLine();
             if (ImGui::Button("Close") || escape) {
-                app.dm_fetch_job.reset();
+                app.dismiss_dm_fetch();
                 app.dm_picker_open = false;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
             return;
         }
-        // Take ownership of the fetched list once, then let the job go.
-        if (app.dm_users.empty() && !app.dm_fetch_job->users().empty())
-            app.dm_users = std::move(app.dm_fetch_job->users());
-        app.dm_fetch_job.reset();
+        // The fetched list lands in dm_users, and the job goes
+        // (AppState::land_dm_fetch_users).
+        app.land_dm_fetch_users();
     }
 
     // Stage 1: choose a player.

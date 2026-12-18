@@ -26,15 +26,15 @@
       "must_not_match": [
         "CHECK(st.plusmeasure(act.timecode, 16).ticks() == 21840);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/test_sp_end.cpp",
-          "line_text": "return song.timing().plusmeasure(song.timecode(from_tick), sp_bars_to_measures(bars)).ticks();",
+          "name": "end_after_bars",
           "why": "the expected side of the SP-end tests: the end a hand-built song's own measure count gives, compared with the history the engine stored; add_act_edge and add_deact_edge are private to ScoreGraph, so a test cannot call them"
         },
         {
           "file": "tests/test_preview_boxes.cpp",
-          "line_text": "return song.timing().plusmeasure(from, sp_bars_to_measures(bars)).ms() - from.ms();",
+          "name": "engine_sp_ms",
           "why": "engine_sp_ms, the expected side of the drain-box tests: the SP length the graph's rule gives from a tick, compared with the box's text; add_act_edge and add_deact_edge are private to ScoreGraph, so a test cannot call them"
         }
       ],
@@ -69,92 +69,6 @@
       ]
     },
     {
-      "question": "Does a test run its own targeted search?",
-      "owner": "search_target in src/search/pather.cpp",
-      "owner_file": "src/search/pather.cpp",
-      "owner_symbol": "search_target",
-      "date": "2026-10-04",
-      "decision": "step-1 derive-once review of fb1189b, finding 1 (2026-10-04)",
-      "added_by": "step-1 derive-once fixes round 2",
-      "pattern": "\\.target_act_ticks\\s*=",
-      "anchor": ".target_act_ticks",
-      "must_match": [
-        "o.target_act_ticks = want;",
-        "options.target_act_ticks = ticks;"
-      ],
-      "must_not_match": [
-        "const std::vector<Path> kept = search_target(song, cfg, activation_pins(want)).paths;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/search/pather.cpp",
-          "line_text": "options.target_act_ticks = ticks;",
-          "why": "pin_windows, which search_target and best_finish both pin through"
-        },
-        {
-          "file": "tests/test_engine_sweeps.cpp",
-          "line_text": "pinned.target_act_ticks = ticks;",
-          "why": "tests EngineOptions' plumbing, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_end.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{act_tick, second_fill};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_end.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{5760, 17280};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "line_text": "target.target_act_ticks = std::vector<int64_t>{last_fill};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "line_text": "a_then_late.target_act_ticks = std::vector<int64_t>{first_fill, last_fill};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{act_tick};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_fills_and_skips.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{kEfFillC};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_preview_scene.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{fill_chords[2]};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_sp_meter_curve.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{5760, 17280};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_replay.cpp",
-          "line_text": "opts.target_act_ticks = std::vector<int64_t>{28800};",
-          "why": "drives the engine's target mode directly on a hand-built song, not search_target's filter"
-        },
-        {
-          "file": "tests/test_search_target.cpp",
-          "line_text": "options.target_act_ticks = ticks;",
-          "why": "unfiltered_target: the engine's answer before search_target filters it, the oracle search_target's filter is checked against; search_target does not return it"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A test that sets EngineOptions' target ticks runs the engine's targeted search itself. The lines listed test the engine's target mode on hand-built songs (each pins its own answer); a test that wants search_target's answer calls search_target."
-    },
-    {
       "question": "How does a list of activation ticks become pins?",
       "owner": "activation_pins in src/search/pather.cpp",
       "owner_file": "src/search/pather.cpp",
@@ -171,10 +85,10 @@
       "must_not_match": [
         "search_target(song, cfg, {PinnedWindow{3168}, PinnedWindow{12864}});"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/pather.cpp",
-          "line_text": "for (const int64_t t : ticks) out.push_back(PinnedWindow{t});",
+          "name": "activation_pins",
           "why": "activation_pins, the owner"
         }
       ],
@@ -202,15 +116,15 @@
       "must_not_match": [
         "sort_and_check_windows(windows);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/pather.cpp",
-          "line_text": "[](const PinnedWindow& a, const PinnedWindow& b) { return a.act_tick < b.act_tick; });",
+          "name": "sort_and_check_windows",
           "why": "sort_and_check_windows, the owner"
         },
         {
           "file": "src/core/replay.cpp",
-          "line_text": "if (a.act_tick != b.act_tick) return a.act_tick < b.act_tick;",
+          "name": "replay_path",
           "why": "orders replay_path's own Window records, not a PinnedWindow list"
         }
       ],
@@ -246,51 +160,14 @@
         "ImGui::Checkbox(\"1.0 rules\", &s.legacy_fills);",
         "out.fills = hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/graph.h",
-          "line_text": "if (rule == FillDeadlineRule::Ch10) return is_short ? \"CH 1.0\" : \"Clone Hero 1.0\";",
-          "why": "fill_rule_name, the owner: Clone Hero 1.0's two names"
-        },
-        {
-          "file": "src/search/graph.h",
-          "line_text": "return is_short ? \"CH 1.1\" : \"Clone Hero 1.1\";",
-          "why": "fill_rule_name, the owner: Clone Hero 1.1's two names"
+          "name": "fill_rule_name",
+          "why": "fill_rule_name, the owner: Clone Hero 1.0's two names; fill_rule_name, the owner: Clone Hero 1.1's two names"
         }
       ],
       "note": "---- one name per fill rule ---- A quoted string (C++ or the reports' JavaScript and HTML) whose first word is a game version's name is a label for a fill rule. A sentence that only mentions the version later on is prose, and a trailing // comment is not a label, so neither is flagged. The \"1.0 rules\" checkbox keeps its own words (docs/adr/0010)."
-    },
-    {
-      "question": "Which fill rule does a legacy_fills flag mean?",
-      "owner": "fill_rule_for in src/search/graph.h",
-      "owner_file": "src/search/graph.h",
-      "owner_symbol": "fill_rule_for",
-      "date": "2026-10-04",
-      "decision": "M_D review finding 3 and round 2 finding 5 (phase 3 tasks FX-R and FX2-R); widened to tests by audit finding 177 / phase 6 task J4-1 (D53, D54)",
-      "added_by": "FX2-R",
-      "pattern": "legacy\\w*\\s*\\?\\s*(hydra::)?FillDeadlineRule::Ch1[01]",
-      "anchor": "FillDeadlineRule::Ch1",
-      "calls_owner": "\\bfill_rule_for\\(",
-      "must_match": [
-        "options.lens.legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;",
-        "return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;"
-      ],
-      "must_not_match": [
-        "fill_rule_for(settings.legacy_fills), settings.rules);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/search/graph.h",
-          "line_text": "return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;",
-          "why": "fill_rule_for, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A legacy_fills flag (a setting, a Lens or a switch) turned into a rule by a ternary of its own."
     },
     {
       "question": "Which legacy_fills flag names a fill rule?",
@@ -344,10 +221,10 @@
         "if (can_outscore(idx)) beating_.push_back(cur_[(size_t)idx].score);",
         "return !filtered_[(size_t)idx] ||"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/engine.cpp",
-          "line_text": "if (!can_outscore(idx)) continue;",
+          "name": "Engine::best_eligible_score",
           "why": "best_eligible_score, the owner"
         }
       ],
@@ -374,10 +251,10 @@
         "bank = std::min(bank + 1.0, cap);",
         "return std::max(max_sp_bars(sp_cap, sp_phrase_count), 1);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/graph.cpp",
-          "line_text": "return std::min(*sp_meter_cap, sp_phrase_count);",
+          "name": "max_sp_bars",
           "why": "max_sp_bars, the owner"
         }
       ],
@@ -446,45 +323,14 @@
         "int depth_value = kDefaultDepthValue;",
         "cfg.depth_value = 4;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/pather.h",
-          "line_text": "constexpr int kDefaultDepthValue = 4;",
+          "name": "kDefaultDepthValue",
           "why": "kDefaultDepthValue, the owner"
         }
       ],
       "note": "A struct default, not a test input: the leading int keeps lines that set a depth on a built options struct out."
-    },
-    {
-      "question": "Which options make the all-0 search?",
-      "owner": "allzero_options in src/search/pather.cpp",
-      "owner_file": "src/search/pather.cpp",
-      "owner_symbol": "allzero_options",
-      "date": "2026-10-05",
-      "decision": "audit finding 284; phase 6 task J4-1 (D53, D54); D85",
-      "added_by": "J4-1",
-      "pattern": "\\bhard_ms_filter\\s*=\\s*true",
-      "anchor": "hard_ms_filter",
-      "must_match": [
-        "options.hard_ms_filter = true;",
-        "allzero.hard_ms_filter = true;"
-      ],
-      "must_not_match": [
-        "const std::vector<Path> z = run_search(graph, allzero_options());",
-        "hard_ms_filter_(options.hard_ms_filter),"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/search/pather.cpp",
-          "line_text": "options.hard_ms_filter = true;",
-          "why": "allzero_options, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ]
     },
     {
       "question": "Does this path need any timing, and what is the all-0 list's 0 ms limit?",
@@ -506,14 +352,14 @@
         "options.ms_filter = 0.5;",
         "options.ms_filter = 10;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/pather.cpp",
-          "line_text": "options.ms_filter = 0.0;",
+          "name": "allzero_options",
           "why": "allzero_options, the owner of the 0 ms limit (D85)"
         }
       ],
-      "note": "The owner line pins the whole line, so a drift asks for it to be updated. The shortcut that skips the all-0 pass reads the limit from allzero_options."
+      "note": "The shortcut that skips the all-0 pass reads the limit from allzero_options."
     }
   ]
 }

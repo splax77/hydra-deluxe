@@ -18,15 +18,15 @@
         "IM_COL32(0, 0, 0, 160), px(1.0f));",
         "draw_text_box(dl, font, sz.time, ImVec2(origin.x, origin.y + tops.time), sz.inset, corner,"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_panel.cpp",
-          "line_text": "dl->AddRectFilled(min, max, IM_COL32(0, 0, 0, 128), corner, flags);",
+          "name": "draw_text_box",
           "why": "draw_text_box, the owner: every text box's panel"
         },
         {
           "file": "src/ui/preview_panel.cpp",
-          "line_text": "dl->AddRectFilled(gauge_min, gauge_max, IM_COL32(0, 0, 0, 128), px(4.0f));",
+          "name": "draw_preview_panel",
           "why": "the SP gauge, which is not a text box and keeps its own drawing"
         }
       ],

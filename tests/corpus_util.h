@@ -19,7 +19,9 @@
 
 #include "app/analysis.h"
 #include "app/config.h"  // chartmode_key
+#include "core/fill_rule.h"  // fill_rule_text
 #include "core/rules.h"
+#include "core/squeeze_rating.h"  // stored_scale
 #include "core/strutil.h"
 #include "core/winstr.h"  // os_path
 #include "json.hpp"
@@ -36,7 +38,8 @@ using json = nlohmann::json;
 
 // The library row a scan would write for the chart file at `notespath`: its
 // md5 and fingerprint come from the scan's own owners (hash_chart_file and
-// chart_files_sig). The sig is empty for a chart whose folder has no song.ini.
+// chart_files_sig). A chart whose folder has no song.ini gets no fingerprint
+// (the default one, which store::sig_can_show_unchanged turns down).
 inline hydra::store::ChartLibraryEntry scanned_entry(
     const std::string& notespath, const std::string& title = "Preview controller test") {
     hydra::store::ChartLibraryEntry e;
@@ -229,7 +232,7 @@ inline std::string settings_key(const hydra::SearchSettings& s) {
     if (s.ms_filter) k << *s.ms_filter;
     else k << "none";
     k << '|';
-    k << s.legacy_fills << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
+    k << hydra::fill_rule_text(s.fill_rule) << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';
     k << s.safe_paths << '|';
     return k.str();
 }
@@ -286,8 +289,9 @@ inline std::string unknown_scale_reason(const hydra::Activation& a) {
         if (a.sqinouts[k].kind != hydra::SqueezeKind::SqIn) continue;
         if (!a.squeeze_end_tick(k) || !a.squeeze_anchor_tick(k))
             return "SqIn without its SqIn step";
-        if (!a.sqinouts[k].transfer) return "SqIn transfer unknown";
-        if (!good(*a.sqinouts[k].transfer)) return "SqIn transfer not a positive finite number";
+        const std::optional<hydra::TransferScale>& own = hydra::stored_scale(a, k);
+        if (!own) return "SqIn transfer unknown";
+        if (!good(*own)) return "SqIn transfer not a positive finite number";
     }
     return {};
 }

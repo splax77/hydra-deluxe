@@ -4,11 +4,12 @@
 // engine's loader (engine.h) is their one reader, and tables() below reads
 // them once. Each row names a question, the one place that answers it, and
 // a pattern for the text that answers it. A matching line anywhere else
-// fails here, unless it calls the owner on that same line, or the baseline
-// lists it with the fix that will remove it. A baseline entry that no longer
-// matches also fails, so the list only shrinks. Each listed line (baseline
-// or owner) covers exactly one line of source, so a word-for-word copy of it
-// fails too.
+// fails here, unless it calls the owner on that same line, sits inside one of
+// the owner's named places the row lists, or the baseline lists it with the
+// fix that will remove it. A named place that no longer exists fails, and so
+// does a baseline entry that no longer matches, so the list only shrinks.
+// Each baseline entry covers exactly one line of source, so a word-for-word
+// copy of it fails too.
 //
 // This is the one scan of src/, tools/ and tests/. A row covers src/ and
 // tools/ unless it names its own scope; the rows about tests (a test that
@@ -106,15 +107,13 @@ std::vector<CompiledRule> compile_rules() {
     return out;
 }
 
-// The anchor guard: one message per must_match line or owner line that lacks
-// the row's anchor. flags_line skips such a line before the regex runs, so an
-// anchor that misses one of the row's own examples could hide a real match.
+// The anchor guard: one message per must_match line that lacks the row's
+// anchor. flags_line skips such a line before the regex runs, so an anchor
+// that misses one of the row's own examples could hide a real match.
 std::vector<std::string> anchor_misses(const OwnerRule& r) {
     std::vector<std::string> out;
     if (r.anchor.empty()) return out;
-    std::vector<std::string> lines = r.must_match;
-    for (const OwnerLine& o : r.owner_lines) lines.push_back(o.line_text);
-    for (const std::string& line : lines)
+    for (const std::string& line : r.must_match)
         if (line.find(r.anchor) == std::string::npos)
             out.push_back(r.rules_file + ": \"" + r.question + "\": anchor \"" + r.anchor +
                           "\" is not in its own example: " + line);
@@ -176,11 +175,11 @@ RowScan start_row_scan(const std::vector<CompiledRule>& compiled, const std::vec
     return {start_scan(compiled, listed), {}};
 }
 
-// The row scan of one file, with each flagged line no listed line took
-// turned into a failure.
+// The row scan of one file, with each flagged line that no owner name holds
+// and no listed line took turned into a failure.
 void scan_rows(RowScan& s, const std::string& rel, bool py, std::istream& in) {
     scan_file(s, rel, py, in, [&](const RowHit& h) {
-        if (h.take == Take::taken) return;
+        if (h.owner_name || h.take == Take::taken) return;
         const OwnerRule& rule = *s.compiled[h.rule_index].rule;
         const std::string where = rel + ":" + std::to_string(h.line);
         if (h.take == Take::used_up)
@@ -193,13 +192,17 @@ void scan_rows(RowScan& s, const std::string& rel, bool py, std::istream& in) {
 }  // namespace
 
 TEST_CASE("single-owner listed lines each cover one line of source") {
-    // The real rows' listed lines. Some rows list one line twice, because the
-    // owner holds it twice; the first entry is listed once more, as a row that
-    // names its owner line twice would list it, so a repeat is always there.
-    std::vector<ListedLine> listed = listed_lines(rules(), known_copies());
-    REQUIRE_FALSE(listed.empty());
-    const ListedLine repeated = listed.front();
-    listed.push_back(repeated);
+    // Baseline copies of the real rows' examples: each row's first must_match
+    // line parked in its owner file, as a session that copied it would park
+    // it. The first copy is parked twice, as a file that holds the line twice
+    // would need, so a repeat is always there.
+    std::vector<KnownCopy> copies = known_copies();
+    for (const OwnerRule& r : rules())
+        if (!r.must_match.empty())
+            copies.push_back({r.question, r.owner_file, hydra::trim(r.must_match.front()), r.decision, {}});
+    REQUIRE(copies.size() >= 2);
+    copies.push_back(copies.front());
+    std::vector<ListedLine> listed = listed_lines(copies);
     std::vector<bool> used(listed.size(), false);
     // N identical entries cover N identical lines, and no more.
     for (size_t i = 0; i < listed.size(); ++i) {
@@ -247,11 +250,6 @@ TEST_CASE("single-owner rules match their own examples") {
             INFO(c.rule->question << " should not flag: " << line);
             CHECK_FALSE(flags_line(c, line));
         }
-        for (const OwnerLine& o : c.rule->owner_lines) {
-            INFO(c.rule->question << " owner line the rule does not flag: " << o.line_text);
-            CHECK(flags_line(c, o.line_text));
-            CHECK_FALSE(o.why.empty());
-        }
     }
     // Every baseline entry names a real rule, and every question is unique.
     std::set<std::string> questions;
@@ -268,7 +266,7 @@ TEST_CASE("single-owner rules match their own examples") {
 TEST_CASE("single-owner rules hold across src/, tools/ and tests/") {
     const fs::path root = sourcetree::root();
     const std::vector<CompiledRule> compiled = compile_rules();
-    const std::vector<ListedLine> listed = listed_lines(rules(), known_copies());
+    const std::vector<ListedLine> listed = listed_lines(known_copies());
     RowScan scan = start_row_scan(compiled, listed);
     std::vector<std::string> scanned;
     sourcetree::for_each_source_file([&](const fs::path& path, const std::string& rel) {
@@ -278,6 +276,9 @@ TEST_CASE("single-owner rules hold across src/, tools/ and tests/") {
             std::ifstream in(path);
             scan_rows(scan, rel, *lang == codelex::Lang::Python, in);
     });
+    // Every owner name is a place its file still holds; a renamed, deleted or
+    // moved place would otherwise let a copy outside it pass unseen.
+    for (const std::string& m : missing_names(scan)) scan.problems.push_back(m);
     // A function-scoped rule found its function exactly once; a renamed or
     // moved function would otherwise leave the rule checking nothing.
     for (size_t ci = 0; ci < compiled.size(); ++ci) {
@@ -319,35 +320,33 @@ TEST_CASE("single-owner rules hold across src/, tools/ and tests/") {
 namespace {
 
 // A real row's owner file, as it is, with the edit a coder might make: a
-// word-for-word copy of the row's first owner line, then one of the row's own
-// must_match lines, both added at the end.
+// word-for-word copy of a flagged line from inside one of the row's named
+// places, then one of the row's own must_match lines, both added at the end,
+// outside every place.
 struct OwnerFileEdit {
     const OwnerRule* rule;
-    std::string file;         // the first owner line's file, repo-relative
+    std::string file;         // the first owner name's file, repo-relative
     bool py;                  // the walk reads it as Python
-    std::string owner_line;   // that owner line, trimmed
     std::string answer_line;  // the must_match line, as the row gives it
     std::string text;         // the file as it is, ending in a newline
     int lines;                // the lines `text` holds
 };
 
-// The edit for every real row it fits: a row with owner lines and no
-// function, whose first owner line sits in a file the walk reads for the
-// row and in its scope, and which has a must_match line the scan reads (not a
+// The edit for every real row it fits: a row with owner names and no
+// function, whose first owner name sits in a file the walk reads for the row
+// and in its scope, and which has a must_match line the scan reads (not a
 // skipped comment) that no entry lists for that file.
 std::vector<OwnerFileEdit> owner_file_edits(const std::vector<ListedLine>& listed) {
     std::vector<OwnerFileEdit> out;
     for (const OwnerRule& r : rules()) {
-        if (r.owner_lines.empty() || !r.function.empty()) continue;
-        const std::string& file = r.owner_lines.front().file;
+        if (r.owner_names.empty() || !r.function.empty()) continue;
+        const std::string& file = r.owner_names.front().file;
         bool reads_freely = false;
         for (const std::string& o : r.owner_files) reads_freely = reads_freely || o == file;
         for (const Exempt& x : r.exempt) reads_freely = reads_freely || x.file == file;
         if (reads_freely || !walk_reads_for(r, file) || !in_scope(r, file.substr(0, file.find('/')), file))
             continue;
         const codelex::Lang lang = lexer_language(fs::u8path(file));
-        const std::string& owner_line = r.owner_lines.front().line_text;
-        if (skipped_comment_line(owner_line, lang) && !r.scan_comments) continue;
         std::string answer_line;
         for (const std::string& m : r.must_match) {
             const std::string t = hydra::trim(m);
@@ -361,100 +360,308 @@ std::vector<OwnerFileEdit> owner_file_edits(const std::vector<ListedLine>& liste
         if (!text.empty() && text.back() != '\n') text += '\n';
         int lines = 0;
         for (const char ch : text) lines += ch == '\n' ? 1 : 0;
-        out.push_back({&r, file, lang == codelex::Lang::Python, owner_line, answer_line, text, lines});
+        out.push_back({&r, file, lang == codelex::Lang::Python, answer_line, text, lines});
     }
     return out;
 }
 
 }  // namespace
 
-// The hit sink and the row scan's messages, on real owner files: every line
-// of the file as it is takes an entry; the copy finds every entry that lists
-// it used up; the must_match line is unlisted. With the owner line deleted
-// instead, an entry that lists it is left unused, which the scan's end
-// (check_scan) reports as stale.
+// The hit sink and the row scan's messages, on real owner files: the file as
+// it is gives no failure, and at least one flagged line sits in a named place
+// the row lists. A word-for-word copy of that line and a must_match line,
+// both added at the end outside every place, each fail.
 TEST_CASE("single-owner: the row scan flags a copied owner line and a new answer in a real owner file") {
-    const std::vector<ListedLine> listed = listed_lines(rules(), known_copies());
+    const std::vector<ListedLine> listed = listed_lines(known_copies());
     const std::vector<OwnerFileEdit> edits = owner_file_edits(listed);
     CHECK_FALSE(edits.empty());
     for (const OwnerFileEdit& e : edits) {
         const OwnerRule& rule = *e.rule;
         INFO(rule.question << " in " << e.file << rule_suffix(rule.rules_file));
         const std::vector<CompiledRule> compiled = {compile_rule(rule)};
-        const std::string edited = e.text + e.owner_line + "\n" + e.answer_line + "\n";
-        const std::string answer = hydra::trim(e.answer_line);
 
         ScanState state = start_scan(compiled, listed);
-        std::istringstream in(edited);
+        std::istringstream in(e.text);
         std::vector<RowHit> hits;
         scan_file(state, e.file, e.py, in, [&](const RowHit& h) { hits.push_back(h); });
-        CHECK(hits.size() >= 3);  // the owner line itself, the copy, the answer
-        if (hits.size() < 3) continue;
-        for (size_t i = 0; i + 2 < hits.size(); ++i) {
-            const RowHit& h = hits[i];
+        const RowHit* inside = nullptr;
+        for (const RowHit& h : hits) {
             INFO("line " << h.line << ": " << h.text);
-            CHECK(h.rule_index == 0);
             CHECK(h.line <= e.lines);
-            CHECK(h.take == Take::taken);
-            CHECK(h.listed_index.has_value());
-            if (!h.listed_index.has_value()) continue;
-            const ListedLine& l = listed[*h.listed_index];
-            CHECK(l.question == rule.question);
-            CHECK(l.file == e.file);
-            CHECK(l.line_text == h.text);
+            CHECK((h.owner_name.has_value() || h.take == Take::taken));
+            if (h.owner_name && !inside) inside = &h;
         }
-        const RowHit& copy = hits[hits.size() - 2];
-        CHECK(copy.line == e.lines + 1);
-        CHECK(copy.text == e.owner_line);
-        CHECK(copy.take == Take::used_up);
-        CHECK_FALSE(copy.listed_index.has_value());
-        const RowHit& added = hits.back();
-        CHECK(added.line == e.lines + 2);
-        CHECK(added.text == answer);
-        CHECK(added.take == Take::unlisted);
-        CHECK_FALSE(added.listed_index.has_value());
+        CHECK(inside != nullptr);
+        if (!inside) continue;
+        CHECK(rule.owner_names[*inside->owner_name].file == e.file);
+        CHECK(inside->take == Take::unlisted);
+        CHECK_FALSE(inside->listed_index.has_value());
 
-        // The same edit through the scan's own sink gives exactly two
-        // failures, each naming the file and line, the row's question, the
-        // line's text and the rules file.
+        // The same file through the scan's own sink with the copy and the
+        // answer added gives exactly two failures, each naming the file and
+        // line, the row's question, the line's text and the rules file.
+        const std::string copied = inside->text;
+        const std::string answer = hydra::trim(e.answer_line);
         RowScan scan = start_row_scan(compiled, listed);
-        std::istringstream again(edited);
-        scan_rows(scan, e.file, e.py, again);
+        std::istringstream edited(e.text + copied + "\n" + e.answer_line + "\n");
+        scan_rows(scan, e.file, e.py, edited);
         const std::string copy_at = e.file + ":" + std::to_string(e.lines + 1);
         const std::string answer_at = e.file + ":" + std::to_string(e.lines + 2);
-        CHECK(scan.problems == std::vector<std::string>{used_up_message(rule, copy_at, e.owner_line),
+        CHECK(scan.problems == std::vector<std::string>{answers_message(rule, copy_at, copied),
                                                         answers_message(rule, answer_at, answer)});
         if (scan.problems.size() == 2) {
-            CHECK(names_all(scan.problems[0], {copy_at + ":", rule.question, e.owner_line, rule.rules_file}));
+            CHECK(names_all(scan.problems[0], {copy_at + ":", rule.question, copied, rule.rules_file}));
             CHECK(names_all(scan.problems[1], {answer_at + ":", rule.question, answer, rule.rules_file}));
         }
-
-        std::istringstream lines_in(e.text);
-        std::string without, line;
-        bool dropped = false;
-        while (std::getline(lines_in, line)) {
-            if (!dropped && hydra::trim(line) == e.owner_line) {
-                dropped = true;
-                continue;
-            }
-            without += line + "\n";
-        }
-        CHECK(dropped);
-        if (!dropped) continue;
-        ScanState after = start_scan(compiled, listed);
-        std::istringstream without_in(without);
-        scan_file(after, e.file, e.py, without_in, [](const RowHit&) {});
-        int unused = 0;
-        for (size_t i = 0; i < listed.size(); ++i) {
-            const ListedLine& l = listed[i];
-            if (l.question == rule.question && l.file == e.file && l.line_text == e.owner_line && !after.used[i])
-            {
-                ++unused;
-                CHECK(names_all(stale_message(l), {l.stale, e.file, e.owner_line, rule.rules_file}));
-            }
-        }
-        CHECK(unused == 1);
     }
+}
+
+namespace {
+
+// A made-up row for the owner-name cases: it flags made_up_answer( and names
+// the place `place` in `file` as its owner's.
+OwnerRule named_row(const std::string& file, const std::string& place) {
+    json row = {{"question", "Which made-up answer is computed?"},
+                {"owner", file},
+                {"owner_file", file},
+                {"owner_symbol", "made_up_answer"},
+                {"date", "2026-12-17"},
+                {"decision", "N2"},
+                {"added_by", "N2"},
+                {"pattern", "made_up_answer\\("},
+                {"must_match", json::array({"int a = made_up_answer(1);"})},
+                {"must_not_match", json::array({"int a = other(1);"})},
+                {"scope", json::array({"src"})},
+                {"owner_names", json::array({{{"file", file}, {"name", place}, {"why", "the made-up owner"}}})}};
+    return parse_rule(row, "rules/made_up.json", 0);
+}
+
+// The row scan of made-up files, each a path and its text, in order: the
+// failures scan_rows gives, then missing_names's.
+std::vector<std::string> scan_made_up(const OwnerRule& rule,
+                                      const std::vector<std::pair<std::string, std::string>>& files) {
+    const std::vector<CompiledRule> compiled = {compile_rule(rule)};
+    const std::vector<ListedLine> listed;
+    RowScan scan = start_row_scan(compiled, listed);
+    for (const auto& [rel, text] : files) {
+        std::istringstream in(text);
+        scan_rows(scan, rel, false, in);
+    }
+    for (const std::string& m : missing_names(scan)) scan.problems.push_back(m);
+    return scan.problems;
+}
+
+const char* const kOwnerFile = "src/made_up.cpp";
+const char* const kOtherFile = "src/elsewhere.cpp";
+
+}  // namespace
+
+// Promise M1: the owner's place is found by name, so how its lines are
+// written does not matter.
+TEST_CASE("single-owner: a flagged line inside a named place passes however it is written") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::vector<std::string> bodies = {
+        "int compute(int x) {\n    int a = made_up_answer(x);\n    return a;\n}\n",
+        // spacing changed
+        "int compute(int x)\n{\n  int a=made_up_answer( x );\n  return a;\n}\n",
+        // split over two lines
+        "int compute(int x) {\n    int a = made_up_answer(\n        x);\n    return a;\n}\n",
+        // a variable renamed
+        "int compute(int y) {\n    int total = made_up_answer(y);\n    return total;\n}\n",
+    };
+    for (const std::string& body : bodies) {
+        INFO(body);
+        CHECK(scan_made_up(rule, {{kOwnerFile, "int before = 0;\n" + body}}).empty());
+    }
+}
+
+// Promise M2: a name covers its place only, never its whole file.
+TEST_CASE("single-owner: a flagged line outside every named place fails, in the owner's file or another") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string owner_text =
+        "int compute(int x) {\n    return made_up_answer(x);\n}\n"
+        "int stray = made_up_answer(2);\n";
+    const std::vector<std::string> in_owner = scan_made_up(rule, {{kOwnerFile, owner_text}});
+    REQUIRE(in_owner.size() == 1);
+    CHECK(names_all(in_owner[0], {std::string(kOwnerFile) + ":4:", rule.question, rule.rules_file}));
+
+    const std::vector<std::string> in_other = scan_made_up(
+        rule, {{kOwnerFile, owner_text.substr(0, owner_text.find("int stray"))},
+               {kOtherFile, "int compute(int x) {\n    return made_up_answer(x);\n}\n"}});
+    REQUIRE(in_other.size() == 1);
+    CHECK(names_all(in_other[0], {std::string(kOtherFile) + ":2:", rule.question, rule.rules_file}));
+}
+
+// Promise M3: a name its file no longer holds fails, naming the rule's file,
+// so a renamed, deleted or moved owner cannot leave the row passing copies
+// it no longer sees.
+TEST_CASE("single-owner: a named place its file no longer holds fails") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string kept = "int other() { return 1; }\n";
+    const std::string place = "int compute(int x) {\n    return made_up_answer(x);\n}\n";
+    const std::string renamed = "int compute_all(int x) {\n    return made_up_answer(x);\n}\n";
+    // Present: no failure.
+    CHECK(scan_made_up(rule, {{kOwnerFile, kept + place}}).empty());
+    const std::vector<std::vector<std::pair<std::string, std::string>>> cases = {
+        {{kOwnerFile, kept + renamed}},                  // renamed
+        {{kOwnerFile, kept}},                            // deleted
+        {{kOwnerFile, kept}, {kOtherFile, place}},       // moved to another file
+    };
+    for (const auto& files : cases) {
+        const std::vector<std::string> problems = scan_made_up(rule, files);
+        std::string all;
+        for (const std::string& p : problems) all += p + "\n";
+        INFO(all);
+        bool named = false;
+        for (const std::string& p : problems)
+            named = named || names_all(p, {rule.rules_file, rule.question, "\"compute\"", kOwnerFile});
+        CHECK(named);
+    }
+}
+
+// A one-line definition pasted again outside the original is a copy, not a
+// second place of the owner's name; a real overload (another signature) is
+// still the owner's.
+TEST_CASE("single-owner: a pasted copy of a one-line owner definition fails, a real overload passes") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string one_line = "int compute(int x) { return made_up_answer(x); }\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line}}).empty());
+
+    const std::vector<std::string> copied = scan_made_up(rule, {{kOwnerFile, one_line + one_line}});
+    REQUIRE(copied.size() == 1);
+    CHECK(names_all(copied[0], {std::string(kOwnerFile) + ":2:", rule.question, rule.rules_file}));
+
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line + "int compute(long x) { return made_up_answer(x); }\n"}})
+              .empty());
+}
+
+// A constant given the owner function's name is a new answer, not the owner:
+// one name in one scope is a function or a constant, never both.
+TEST_CASE("single-owner: a constant named like the owner function fails") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string owner = "int compute(int x) {\n    return made_up_answer(x);\n}\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, owner}}).empty());
+    const std::vector<std::string> problems =
+        scan_made_up(rule, {{kOwnerFile, owner + "const int compute = made_up_answer(2);\n"}});
+    REQUIRE(problems.size() == 1);
+    CHECK(names_all(problems[0], {std::string(kOwnerFile) + ":4:", rule.question, rule.rules_file}));
+}
+
+// A line that opens with a braced group, pasted after the file's namespace
+// closes, leaves the namespace's places where they are: the owner's line
+// still passes and the pasted line fails on its own.
+TEST_CASE("single-owner: a braced line pasted after the namespace fails alone") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string owner = "namespace made_up {\nint compute(int x) {\n    return made_up_answer(x);\n}\n}\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, owner}}).empty());
+    const std::vector<std::string> problems =
+        scan_made_up(rule, {{kOwnerFile, owner + "{made_up_answer(1), true},\n"}});
+    std::string all;
+    for (const std::string& p : problems) all += p + "\n";
+    INFO(all);
+    REQUIRE(problems.size() == 1);
+    CHECK(names_all(problems[0], {std::string(kOwnerFile) + ":6:", rule.question, rule.rules_file}));
+}
+
+// An owner name covers the line that declares it (precheck::declarations): a
+// variable, a member function or a #define. A second declaration of the name
+// in the file is a copy and fails, and a line inside a function that only
+// uses the name is no declaration of it.
+TEST_CASE("single-owner: an owner name covers the line that declares it, and only its first declaration") {
+    const OwnerRule variable = named_row(kOwnerFile, "g_answer");
+    const std::string declared = "int g_answer = made_up_answer(1);\n";
+    CHECK(scan_made_up(variable, {{kOwnerFile, declared}}).empty());
+
+    const OwnerRule member = named_row(kOwnerFile, "Box::answer");
+    CHECK(scan_made_up(member, {{kOwnerFile, "struct Box {\n    int answer(int x = made_up_answer(1));\n};\n"}})
+              .empty());
+
+    const OwnerRule macro = named_row(kOwnerFile, "MADE_UP");
+    CHECK(scan_made_up(macro, {{kOwnerFile, "#define MADE_UP made_up_answer(1)\n"}}).empty());
+
+    const std::vector<std::string> copied =
+        scan_made_up(variable, {{kOwnerFile, declared + "int g_answer = made_up_answer(2);\n"}});
+    REQUIRE(copied.size() == 1);
+    CHECK(names_all(copied[0], {std::string(kOwnerFile) + ":2:", variable.question, variable.rules_file}));
+
+    const std::vector<std::string> used = scan_made_up(
+        variable, {{kOwnerFile, "int g_answer = 0;\nvoid f() {\n    g_answer = made_up_answer(1);\n}\n"}});
+    REQUIRE(used.size() == 1);
+    CHECK(names_all(used[0], {std::string(kOwnerFile) + ":3:", variable.question, variable.rules_file}));
+}
+
+// Promise M4: the old field is refused, not read.
+TEST_CASE("single-owner: parse_rule refuses a row that still lists owner lines") {
+    json row = {{"question", "Which made-up answer is computed?"}, {"owner", kOwnerFile},
+                {"owner_file", kOwnerFile},  {"owner_symbol", "made_up_answer"},
+                {"date", "2026-12-17"},      {"decision", "N2"},
+                {"added_by", "N2"},          {"pattern", "made_up_answer\\("}};
+    CHECK(thrown_message([&] { parse_rule(row, "rules/made_up.json", 4); }).empty());
+    row["owner_lines"] = json::array(
+        {{{"file", kOwnerFile}, {"line_text", "return made_up_answer(x);"}, {"why", "the made-up owner"}}});
+    const std::string error = thrown_message([&] { parse_rule(row, "rules/made_up.json", 4); });
+    INFO(error);
+    CHECK(names_all(error, {"rules/made_up.json", "Which made-up answer is computed?", "\"owner_lines\""}));
+}
+
+// hydra_precheck reads rules at older revisions, whose rows still list owner
+// lines: given somewhere to put them, parse_rule reads the row instead of
+// refusing it, and still refuses an entry missing a field.
+TEST_CASE("single-owner: parse_rule hands an old row's owner lines to a reader of older rules") {
+    json row = {{"question", "Which made-up answer is computed?"}, {"owner", kOwnerFile},
+                {"owner_file", kOwnerFile},  {"owner_symbol", "made_up_answer"},
+                {"date", "2026-12-17"},      {"decision", "N2"},
+                {"added_by", "N2"},          {"pattern", "made_up_answer\\("}};
+    row["owner_lines"] = json::array(
+        {{{"file", kOwnerFile}, {"line_text", "return made_up_answer(x);"}, {"why", "the made-up owner"}}});
+    std::vector<OldOwnerLine> old;
+    OwnerRule rule;
+    const std::string error = thrown_message([&] { rule = parse_rule(row, "rules/made_up.json", 4, &old); });
+    INFO(error);
+    CHECK(error.empty());
+    CHECK(rule.question == "Which made-up answer is computed?");
+    CHECK(rule.owner_names.empty());
+    REQUIRE(old.size() == 1);
+    CHECK(old[0].question == rule.question);
+    CHECK(old[0].file == kOwnerFile);
+    CHECK(old[0].line_text == "return made_up_answer(x);");
+
+    row["owner_lines"][0].erase("why");
+    std::vector<OldOwnerLine> partial;
+    const std::string missing = thrown_message([&] { parse_rule(row, "rules/made_up.json", 4, &partial); });
+    CHECK(names_all(missing, {"rules/made_up.json", "owner_lines", "\"why\""}));
+}
+
+// Promise M5: a function-limited row covers the function the finder finds,
+// to its real end, past a lone closing brace inside it.
+TEST_CASE("single-owner: a function-limited row covers its function past a lone closing brace") {
+    json row = {{"question", "Which made-up answer is computed?"},
+                {"owner", kOwnerFile},
+                {"owner_file", kOwnerFile},
+                {"owner_symbol", "made_up_answer"},
+                {"date", "2026-12-17"},
+                {"decision", "N2"},
+                {"added_by", "N2"},
+                {"pattern", "made_up_answer\\("},
+                {"function_file", kOwnerFile},
+                {"function", "int compute("}};
+    const OwnerRule rule = parse_rule(row, "rules/made_up.json", 0);
+    const std::string text =
+        "int compute(int x) {\n"      // 1
+        "    if (x) {\n"              // 2
+        "        x = 2;\n"            // 3
+        "}\n"                         // 4: a lone brace inside the function
+        "    return made_up_answer(x);\n"  // 5
+        "}\n"                         // 6
+        "int after = made_up_answer(1);\n";  // 7: outside the function
+    const std::vector<CompiledRule> compiled = {compile_rule(rule)};
+    const std::vector<ListedLine> listed;
+    RowScan scan = start_row_scan(compiled, listed);
+    std::istringstream in(text);
+    scan_rows(scan, kOwnerFile, false, in);
+    CHECK(scan.functions_found[0] == 1);
+    REQUIRE(scan.problems.size() == 1);
+    CHECK(names_all(scan.problems[0], {std::string(kOwnerFile) + ":5:", rule.question}));
 }
 
 namespace {
@@ -914,18 +1121,19 @@ TEST_CASE("single-owner: no baseline entry is past its remove_by date") {
     CHECK(due.str().empty());
 }
 
-TEST_CASE("single-owner: the baseline dates fail on a real owner line parked past its date") {
+TEST_CASE("single-owner: the baseline dates fail on a real row's example parked past its date") {
     CHECK(iso_plus_days("2026-10-05", 14) == "2026-10-19");
     CHECK(iso_plus_days("2026-12-25", 14) == "2027-01-08");
     CHECK(iso_plus_days("2026-02-30", 0) == "2026-03-02");  // not a real date
     CHECK(iso_plus_days("2026-1-05", 0).empty());
 
-    // A baseline entry that parks a real row's first owner line, as a session
-    // that copied the line would add it: the row's own date and author, the
-    // row's decision as the fix, and the latest remove_by the cap allows.
+    // A baseline entry that parks a real row's first must_match line in its
+    // owner file, as a session that copied the line would add it: the row's
+    // own date and author, the row's decision as the fix, and the latest
+    // remove_by the cap allows.
     const OwnerRule* row = nullptr;
     for (const OwnerRule& r : rules())
-        if (!r.owner_lines.empty()) {
+        if (!r.must_match.empty()) {
             row = &r;
             break;
         }
@@ -935,8 +1143,8 @@ TEST_CASE("single-owner: the baseline dates fail on a real owner line parked pas
     REQUIRE_FALSE(cap.empty());
     json entry = json::object();
     entry["question"] = row->question;
-    entry["file"] = row->owner_lines.front().file;
-    entry["line_text"] = row->owner_lines.front().line_text;
+    entry["file"] = row->owner_file;
+    entry["line_text"] = hydra::trim(row->must_match.front());
     entry["removed_by"] = row->decision;
     entry["date"] = row->date;
     entry["added_by"] = row->added_by;
@@ -990,10 +1198,9 @@ TEST_CASE("single-owner: the baseline dates fail on a real owner line parked pas
 
 TEST_CASE("single-owner: the anchor guard fails when a real row's example loses its anchor") {
     // Each real row with an anchor, as it is and then with one more must_match
-    // line and one more owner line: its first of each with the anchor taken
-    // out. The scan skips such a line before the regex runs (flags_line), so
-    // the guard must name each added line, with the row's rules file,
-    // question and anchor.
+    // line: its first with the anchor taken out. The scan skips such a line
+    // before the regex runs (flags_line), so the guard must name the added
+    // line, with the row's rules file, question and anchor.
     int rows_checked = 0;
     for (const OwnerRule& real : rules()) {
         if (real.anchor.empty() || real.must_match.empty()) continue;
@@ -1005,14 +1212,6 @@ TEST_CASE("single-owner: the anchor guard fails when a real row's example loses 
         if (example.find(real.anchor) != std::string::npos) continue;
         r.must_match.push_back(example);
         added.push_back(example);
-        if (!real.owner_lines.empty()) {
-            OwnerLine o = real.owner_lines.front();
-            o.line_text = hydra::replace_all(o.line_text, real.anchor, "");
-            if (o.line_text.find(real.anchor) == std::string::npos) {
-                r.owner_lines.push_back(o);
-                added.push_back(o.line_text);
-            }
-        }
         const CompiledRule compiled = compile_rule(r);
         const std::vector<std::string> misses = anchor_misses(r);
         CHECK(misses.size() == added.size());

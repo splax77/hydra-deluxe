@@ -117,17 +117,22 @@ std::vector<std::unique_ptr<StemReader>> open_song_stems(
     return open_labelled_stems(std::move(unnamed), progress).readers;
 }
 
-SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ratio) {
+SongMix mix_labelled_stems(OpenedStems opened, AudioOffsetMs offset_ms, double speed_ratio) {
     SongMix out;
     out.audio_offset_ms = offset_ms;
     int64_t front_pad = 0;
-    if (offset_ms < 0.0) {
-        // Silence in front, rounded to whole frames (see SongMix).
-        front_pad = frames_of_ms(-offset_ms, kOutRate);
-        out.audio_offset_ms = 0.0;
+    // The sign check reads the offset out (AudioOffsetMs::ms).
+    if (offset_ms.ms() < 0.0) {
+        // Silence in front, rounded to whole frames (see SongMix), as long
+        // as the offset: frames_of_ms's rounding is the same either side of
+        // zero, so the negated count is the negated offset's count.
+        front_pad = -frames_of_ms(offset_ms, kOutRate).count();
+        out.audio_offset_ms = AudioOffsetMs{};
     }
-    auto stream =
-        std::make_unique<StreamMix>(std::move(opened.readers), kOutRate, kOutChannels, front_pad);
+    // StreamMix's constructor is private to this function, and make_unique
+    // cannot reach a private constructor, so the mix is built with new here.
+    auto stream = std::unique_ptr<StreamMix>(
+        new StreamMix(std::move(opened.readers), kOutRate, kOutChannels, front_pad));
     out.stopped = stream->stopped_early();
     out.labels = std::move(opened.labels);
     out.labels.resize(out.stopped->size());  // one label per flag, as SongMix says
@@ -135,7 +140,7 @@ SongMix mix_labelled_stems(OpenedStems opened, double offset_ms, double speed_ra
     return out;
 }
 
-SongMix mix_song_stems(std::vector<std::unique_ptr<StemReader>> readers, double offset_ms,
+SongMix mix_song_stems(std::vector<std::unique_ptr<StemReader>> readers, AudioOffsetMs offset_ms,
                        double speed_ratio) {
     OpenedStems unnamed;
     unnamed.readers = std::move(readers);

@@ -22,10 +22,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/backend_value.h"
 #include "core/error_kind.h"
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "core/game_rules.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -147,7 +149,7 @@ inline constexpr int kMaxSpeedPercent = 5000;
 constexpr double kSqueezeWindowMs = 500.0;
 
 // How far a note sits from a Star Power end, in ms: negative before it,
-// positive after. Every backend row's offset_ms is this number.
+// positive after. Every backend row's offset (BackendSqueeze::offset) is this number.
 inline double offset_from_sp_end(double note_ms, double sp_end_ms) {
     return note_ms - sp_end_ms;
 }
@@ -176,13 +178,12 @@ inline bool within_squeeze_window(double offset_from_sp_end_ms) {
 // ---- note value ----------------------------------------------------------
 // What one note is worth before any multiplier. ChordNote::basescore and
 // category_scores both read these, so the price has one home.
-// The cymbal's +15, the solo's 100 per note, and the multiplier steps
-// (kX2StartCombo, kX3StartCombo and kX4StartCombo in timing.h) are Clone
-// Hero's values, recorded as they are by D51 call 13 (audit finding 335).
+// The cymbal's +15, the solo bonus (its one home is solo_bonus in
+// core/scoring.cpp), and the multiplier steps (kX2StartCombo, kX3StartCombo
+// and kX4StartCombo in timing.h) are Clone Hero's values, recorded as they
+// are by D51 call 13 (audit finding 335).
 inline constexpr int kNoteBasePoints = 50;
 inline constexpr int kCymbalBonusPoints = 15;
-// Solo bonus: this many points per note hit inside a solo section.
-inline constexpr int kSoloBonusPerNote = 100;
 
 // A path's total score: the one sum of the six stored score categories, in
 // the order Path stores them. Path::totalscore calls it; a free function so
@@ -552,11 +553,18 @@ struct TransferScale {
     bool operator!=(const TransferScale& o) const { return !(*this == o); }
 };
 
+struct Activation;
+
 // A SqIn (+) or SqOut (-): which way the note is squeezed across the SP end,
 // and by how many ms.
 struct SPSqueeze {
     SqueezeKind kind;
     double offset_ms = 0.0;
+
+    // The private transfer scale below stops brace initialisation, so these
+    // two keep every SPSqueeze{kind, offset_ms} and plain SPSqueeze working.
+    SPSqueeze() = default;
+    SPSqueeze(SqueezeKind k, double off) : kind(k), offset_ms(off) {}
 
     double offset() const { return offset_ms; }
     double timing() const { return -offset_ms + 0.0; }
@@ -579,6 +587,17 @@ struct SPSqueeze {
         return kind == SqueezeKind::SqIn ? "SqIn" : "SqOut";
     }
 
+    // Store this squeeze's transfer scale, or clear it with std::nullopt. The
+    // search's copy-out stamps it; read it through stored_scale
+    // (core/squeeze_rating.h).
+    void set_transfer(std::optional<TransferScale> scale) { transfer = scale; }
+
+private:
+    // The one reader: it answers "which stored scale belongs to squeeze k".
+    friend const std::optional<TransferScale>& stored_scale(const Activation& act, size_t k);
+    // The one other place that reads it: tests/doors/sp_squeeze_door.h.
+    friend struct SPSqueezeTestDoor;
+
     // A SqIn's frontend transfer scale: at squeeze_end_tick, measured from
     // squeeze_anchor_tick. Stamped by the search at copy-out through
     // frontend_transfer_scales and stored, so the details view never needs a
@@ -592,12 +611,29 @@ struct SPSqueeze {
 // The kind whose type_name is `name`; empty for any other word.
 std::optional<SqueezeKind> squeeze_kind_from_name(std::string_view name);
 
+// A backend row's offset from the SP end it is measured against
+// (offset_from_sp_end), or none. It answers only whether it holds one and,
+// through the throwing read, what it is: nothing hands the stored optional out.
+class SqueezeOffset {
+public:
+    bool has() const { return ms_.has_value(); }
+    void set(double ms) { ms_ = ms; }
+    void clear() { ms_.reset(); }
+    // The offset. Throws std::logic_error naming `tick` (the row's own) when
+    // there is none (audit finding 346).
+    double read(int64_t tick) const;
+
+    bool operator==(const SqueezeOffset& o) const { return ms_ == o.ms_; }
+
+private:
+    std::optional<double> ms_;
+};
+
 struct BackendSqueeze {
     Timecode timecode;
     Chord chord;
     int sp_points = 0;
     int sqout_sp_points = 0;
-    std::optional<double> offset_ms;
     // The SP points this row's activation pays it because the same-pad order
     // forces its notes before a squeeze-in's press: its row of
     // forced_sp_points (core/scoring.h), or 0. Set where the engine builds
@@ -605,10 +641,17 @@ struct BackendSqueeze {
     // side all read it through core::counted_without_squeeze.
     int forced_sp_points = 0;
 
-    // The one reader of offset_ms. The engine always stores one; a row
+    // The one reader of the row's offset. The engine always stores one; a row
     // without it (hand-built or corrupt) throws std::logic_error naming its
     // tick instead of showing a confident 0 ms (audit finding 346).
-    double offset() const;
+    double offset() const { return offset_.read(timecode.ticks()); }
+    // Whether the row holds an offset: offset() throws exactly when it does not.
+    bool has_offset() const { return offset_.has(); }
+    // The row's offset from the SP end it is measured against
+    // (offset_from_sp_end).
+    void set_offset(double ms) { offset_.set(ms); }
+    // Drops the row's offset, so offset() throws on it.
+    void clear_offset() { offset_.clear(); }
 
     bool operator==(const BackendSqueeze& o) const;
     // The Rating word: backend_row_timing banded on the report's timing
@@ -622,6 +665,9 @@ struct BackendSqueeze {
     // leeway_ms: the backend leeway edge (Rules::backend_leeway_ms).
     std::string summarystr(bool squeezed_out, std::optional<double> effective_ms,
                            double leeway_ms = core::default_rules().backend_leeway_ms) const;
+
+private:
+    SqueezeOffset offset_;
 };
 
 // Multiplier squeeze. Construction validates the chord+combo and throws
@@ -669,30 +715,70 @@ enum class SpEndKind : uint8_t { Activation = 0, Collected = 1, Clamped = 2, SqI
 constexpr SpEndKind kLastSpEndKind = SpEndKind::SqIn;
 
 // Is this step a squeeze-in? The one statement of that rule: the engine's
-// running window (Engine::squeezed_in), the stored list
-// (sqin_phrase_ticks) and nth_sqin_step all ask it.
+// running window (Engine::squeezed_in) and SpEndStep::is_sqin ask it.
 inline bool is_sqin_kind(SpEndKind kind) { return kind == SpEndKind::SqIn; }
 
 // Is this step a clamp (the cap pinned the end on its phrase)? The one
-// statement of that rule: the stored list's last_clamp_tick (model.cpp)
-// asks it, for Activation::clamp_tick and end_anchor_tick.
+// statement of that rule: SpEndStep::is_clamp asks it.
 inline bool is_clamp_kind(SpEndKind kind) { return kind == SpEndKind::Clamped; }
+
+// Is this step the activation's own (the end its banked bars give)? The one
+// statement of that rule: SpEndStep::is_activation and the engine's running
+// window (Engine::is_sqin_step) ask it.
+inline bool is_activation_kind(SpEndKind kind) { return kind == SpEndKind::Activation; }
 
 // Did this step squeeze in the phrase on `tick`?
 inline bool is_sqin_step_on(int64_t step_tick, SpEndKind kind, int64_t tick) {
     return step_tick == tick && is_sqin_kind(kind);
 }
 
+// Why an SP end step moved. It answers only through its predicates: nothing
+// hands the stored kind out, so no reader compares it to a kind itself. The
+// test doors (tests/doors/sp_end_step_door.h) are the one reader of the kind.
+class SpEndStepKind {
+public:
+    explicit SpEndStepKind(SpEndKind kind) : kind_(kind) {}
+
+    bool is_activation() const { return is_activation_kind(kind_); }
+    bool is_collected() const { return kind_ == SpEndKind::Collected; }
+    bool is_clamp() const { return is_clamp_kind(kind_); }
+    bool is_sqin() const { return is_sqin_kind(kind_); }
+    void relabel_sqin() { kind_ = SpEndKind::SqIn; }
+
+    bool operator==(const SpEndStepKind& o) const { return kind_ == o.kind_; }
+
+private:
+    friend struct SpEndStepKindTestDoor;
+    SpEndKind kind_;
+};
+
 // One place an activation's SP end moved: `tick` is the note that moved it,
-// `end_tick` the SP end in force after it.
+// `end_tick` the SP end in force after it. Why it moved is asked through the
+// predicates below.
 struct SpEndStep {
+    SpEndStep() = default;
+    SpEndStep(int64_t step_tick, int64_t step_end_tick, SpEndKind step_kind = SpEndKind::Activation)
+        : tick(step_tick), end_tick(step_end_tick), kind_(step_kind) {}
+
     int64_t tick = 0;
     int64_t end_tick = 0;
-    SpEndKind kind = SpEndKind::Activation;
+
+    bool is_activation() const { return kind_.is_activation(); }
+    bool is_collected() const { return kind_.is_collected(); }
+    bool is_clamp() const { return kind_.is_clamp(); }
+    bool is_sqin() const { return kind_.is_sqin(); }
+    // Relabels the step SqIn: the engine's folded-variant copy-out
+    // (Engine::close_folded_act) gives a variant's step its leader's label.
+    void relabel_sqin() { kind_.relabel_sqin(); }
+
     bool operator==(const SpEndStep& o) const {
-        return tick == o.tick && end_tick == o.end_tick && kind == o.kind;
+        return tick == o.tick && end_tick == o.end_tick && kind_ == o.kind_;
     }
     bool operator!=(const SpEndStep& o) const { return !(*this == o); }
+
+private:
+    friend struct SpEndStepTestDoor;
+    SpEndStepKind kind_{SpEndKind::Activation};
 };
 
 // The n-th SqIn step (counting from 0) in a run of SP-end steps: the n-th
@@ -702,7 +788,7 @@ struct SpEndStep {
 template <class It>
 It nth_sqin_step(It first, It last, size_t n) {
     for (; first != last; ++first)
-        if (is_sqin_kind(first->kind) && n-- == 0) return first;
+        if (first->is_sqin() && n-- == 0) return first;
     return last;
 }
 
@@ -722,6 +808,50 @@ size_t sqin_rank(It first, It at, IsSqIn is_sqin) {
 
 // Is this squeeze a squeeze-in? For sqin_rank over an activation's sqinouts.
 inline bool is_sqin_squeeze(const SPSqueeze& q) { return q.kind == SqueezeKind::SqIn; }
+
+// A read-only walk over an activation's SP end steps, first to last
+// (Activation::sp_end_walk). It steps forward only and has no back(), so no
+// reader takes the last step's end for itself: Activation::deact_tick
+// answers that. It holds pointers into the Activation, so it is valid only
+// while that Activation is alive and unchanged.
+class SpEndStepWalk {
+public:
+    class iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = SpEndStep;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const SpEndStep*;
+        using reference = const SpEndStep&;
+
+        iterator() = default;
+        explicit iterator(const SpEndStep* at) : at_(at) {}
+        reference operator*() const { return *at_; }
+        pointer operator->() const { return at_; }
+        iterator& operator++() {
+            ++at_;
+            return *this;
+        }
+        iterator operator++(int) {
+            iterator was = *this;
+            ++at_;
+            return was;
+        }
+        bool operator==(const iterator& o) const { return at_ == o.at_; }
+        bool operator!=(const iterator& o) const { return at_ != o.at_; }
+
+    private:
+        const SpEndStep* at_ = nullptr;
+    };
+
+    SpEndStepWalk(const SpEndStep* first, const SpEndStep* last) : first_(first), last_(last) {}
+    iterator begin() const { return iterator(first_); }
+    iterator end() const { return iterator(last_); }
+
+private:
+    const SpEndStep* first_;
+    const SpEndStep* last_;
+};
 
 // Which part of an activation is its hardest timing (Activation::hardest).
 enum class TimingPart { SqueezeIn, SqueezeOut, EarlyFill };
@@ -783,25 +913,28 @@ struct Activation {
     // window, the end sat a fixed distance from that phrase's note, not from
     // the activation. That note is a Clamped step (clamp_tick()).
 
-    // The chart tick of the SP phrase chord this activation squeezed out:
-    // the phrase its deact edge offered it when the path took the SqOut
-    // branch (core::offered_phrase).
-    // Stamped by the search at copy-out (ADR 0014).
-    // Unset when the activation did not squeeze out.
-    // Nothing re-derives it.
-    std::optional<int64_t> sqout_tick;
+    // The squeezed-out chord's tick (the private sqout_tick, at the end of
+    // this struct), read-only.
+    std::optional<int64_t> squeezed_out_tick() const { return sqout_tick; }
 
     // Each phrase chord collected while active is a step of sp_end_steps,
     // a late-SqIn phrase and a cap-clamped phrase included. A squeezed-out
     // phrase has no step (collected_phrase_ticks()).
 
-    // Every place this window's SP end moved, in order, as the search did it.
-    // The first step is the activation. A squeezed-out phrase has no step. A
-    // tail activation's last end is the end the search tracked. Stamped at
-    // copy-out; empty only on a hand-built activation. Every SP-end fact the
-    // record holds is read from this list (the accessors below). Nothing
-    // re-derives it.
-    std::vector<SpEndStep> sp_end_steps;
+    // The SP end steps (the private sp_end_steps, at the end of this struct),
+    // read by count, by index and by walk, and written whole.
+
+    // How many SP end steps are stored.
+    size_t sp_end_step_count() const { return sp_end_steps.size(); }
+    // Step `i`, counting the activation's own as 0. Throws std::out_of_range
+    // past the last.
+    const SpEndStep& sp_end_step(size_t i) const { return sp_end_steps.at(i); }
+    // Every step, first to last, read-only.
+    SpEndStepWalk sp_end_walk() const {
+        return SpEndStepWalk(sp_end_steps.data(), sp_end_steps.data() + sp_end_steps.size());
+    }
+    // Replace the whole history. The search's copy-out stamps it here.
+    void set_sp_end_steps(std::vector<SpEndStep> steps) { sp_end_steps = std::move(steps); }
 
     // Where each bar this activation spends arrived, since the previous window
     // closed (or the chart began), in order. A phrase hit at the cap gains
@@ -945,7 +1078,7 @@ struct Activation {
 
     // The squeezed-out chord's row, or nullptr when the activation did not
     // squeeze out. The one way to ask "which row, and how far from the SP
-    // end": its offset_ms is the SqOut's offset.
+    // end": its offset() is the SqOut's offset.
     const BackendSqueeze* sqout_row() const;
 
     // Mark this activation as squeezing out the phrase chord at `tick`. The
@@ -960,6 +1093,29 @@ struct Activation {
     // shows exactly these, and the path codec stores only these, so a stored
     // record shows the same rows as a fresh one.
     std::vector<BackendSqueeze> display_backends() const;
+
+private:
+    // The one other place that writes sqout_tick: tests/doors/activation_door.h.
+    friend struct ActivationTestDoor;
+
+    // The chart tick of the SP phrase chord this activation squeezed out:
+    // the phrase its deact edge offered it when the path took the SqOut
+    // branch (core::offered_phrase).
+    // Stamped by the search at copy-out (ADR 0014).
+    // Unset when the activation did not squeeze out.
+    // Nothing re-derives it. Read it through squeezed_out_tick(); set_sqout
+    // is its one writer outside the test door.
+    std::optional<int64_t> sqout_tick;
+
+    // Every place this window's SP end moved, in order, as the search did it.
+    // The first step is the activation. A squeezed-out phrase has no step. A
+    // tail activation's last end is the end the search tracked. Stamped at
+    // copy-out; empty only on a hand-built activation. Every SP-end fact the
+    // record holds is read from this list (the accessors above). Nothing
+    // re-derives it. Outside Activation it is read through
+    // sp_end_step_count, sp_end_step and sp_end_walk, and written by
+    // set_sp_end_steps.
+    std::vector<SpEndStep> sp_end_steps;
 };
 
 // sp_end_steps and the scales above are stored data only. Everything that
@@ -1075,9 +1231,7 @@ struct Path {
     int64_t base_unpaid = 0;
 
     std::vector<Path> variants;
-    int tied_count = 1;
     std::optional<int> var_point;
-    std::vector<Activation> variant_tail;
 
     // _activations then _variant_tail, as all_activations() yields.
     std::vector<Activation> all_activations() const;
@@ -1092,9 +1246,12 @@ struct Path {
     // HydraRecord::multsqueezes), the verbose activations, the score.
     std::string pathstring_verbose(const std::vector<MultSqueeze>& multsqueezes) const;
 
-    int tied_pathcount() const { return tied_count; }
     int recount_tied_paths();
     void prepare_variants();
+    // Turns a tied variant into a path of its own: its whole walk becomes its
+    // own activations, and its link to the parent's walk (the shared tail and
+    // var_point) is cleared.
+    void make_standalone();
 
     // The hardest Activation::difficulty() on the path. Empty when no
     // activation needs timing, and for a path with no activations.
@@ -1124,6 +1281,18 @@ struct Path {
     // instead of dividing by zero. A caller that knows the song's game passes
     // it; Clone Hero's table is the default, as for path_stars.
     double avg_mult(const GameRules& game = kCloneHeroRules) const;
+
+private:
+    // The one other place that reads these two: tests/doors/path_door.h.
+    friend struct PathTestDoor;
+
+    // This path and every tied variant under it, as recount_tied_paths last
+    // counted them.
+    int tied_count = 1;
+    // The parent's activations from var_point on, which a tied variant shares:
+    // prepare_variants fills it, make_standalone clears it, walk_activations
+    // reads it.
+    std::vector<Activation> variant_tail;
 };
 
 // The score `game`'s average multiplier divides by the base score: the whole
@@ -1174,11 +1343,10 @@ struct HydraRecord {
     // fingerprint, computed once (core::default_stamp); analyze_chart stamps
     // the real one.
     uint64_t rules_fingerprint = core::default_stamp().fixed;
-    // True when fills spawned by Clone Hero 1.0's deadline, not 1.1's.
-    // analyze_chart sets it. A saved record's profile carries the rule
-    // (store::Lens::legacy_fills), and prepare_record refuses a profile that
-    // names the other rule.
-    bool legacy_fills = false;
+    // The fill version the search ran under. analyze_chart sets it. A saved
+    // record's profile carries the rule (store::Lens::fill_rule), and
+    // prepare_record refuses a profile that names the other rule.
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     // The early-fill window, in ms, the search ran under
     // (SearchSettings::early_fill_window_ms). analyze_chart sets it. A saved
     // record's profile carries it (store::Lens::efill_window_ms), and

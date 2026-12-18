@@ -30,6 +30,11 @@
 #include "corpus_util.h"  // first_chart_with_paths, charts_with_paths
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/background_jobs_door.h"
+#include "doors/library_row_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/report_slot_door.h"
+#include "held_scan.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -46,10 +51,14 @@ using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::RecordStatus;
 using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::test::returns_while_held;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
 using hydra::ui::GenerationWatcher;
+using hydra::ui::JobKind;
 using hydra::ui::ReportOutOfDate;
+using hydra::ui::ReportSlotTestDoor;
 using hydra::ui::ViewedSong;
 using testwait::wait_until;
 
@@ -62,11 +71,13 @@ namespace {
 // window's frame would read it.
 std::unique_ptr<AppState> app_on_scanned_corpus(const ScratchPaths& paths) {
     auto app =
-        std::make_unique<AppState>(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+        std::make_unique<AppState>(scratch_settings(), RecordStoreTestDoor::open_unique(paths.db));
     app->start_scan();
-    REQUIRE(app->scan_job != nullptr);
-    wait_until([&] { return app->scan_job->snapshot().finished; }, "the scan to finish");
-    const hydra::ui::ScanProgress done = app->scan_job->snapshot();
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
+    wait_until([&] { return BackgroundJobsTestDoor::jobs(*app).finished(JobKind::Scan); },
+               "the scan to finish");
+    const hydra::ui::ScanProgress done =
+        BackgroundJobsTestDoor::jobs(*app).scan_snapshot().value();
     REQUIRE_FALSE(done.cancelled);
     REQUIRE(done.charts_found > 0);
     app->tick_library(0.0);
@@ -100,25 +111,12 @@ size_t seed_scanned_corpus(const ScratchPaths& paths) {
     return app->library_shown_count();
 }
 
-// Holds every scan started while it lives at its start, before it reads
-// anything, until release(). Declare it after the AppState, as ViewLatch is:
-// its destructor lets a held scan go, and the app's destructor joins it.
-struct HeldScan {
-    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
-    const ScopedHook seam{hydra::ui::set_scan_hold_for_test, [open = open] {
-                              wait_until([&open] { return open->load(); },
-                                         "the test to let the scan go on");
-                          }};
-    ~HeldScan() { release(); }
-    void release() { open->store(true); }
-};
-
 // Starts the scan the open asked for, as the main window's next frame does.
 void run_requested_scan(AppState& app) {
     REQUIRE(app.request_scan);
     app.request_scan = false;
     app.start_scan();
-    REQUIRE(app.scan_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
 }
 
 void wait_scan_finished(const AppState& app) {
@@ -181,7 +179,7 @@ TEST_CASE("set_search narrows the library and the match count") {
     CHECK(app->library.searching());
     const size_t found = app->library_shown_count();
     CHECK(found < all);
-    CHECK(app->library.counts().all == found);
+    CHECK(app->library.counts().of(hydra::ui::StatusChip::All) == found);
     CHECK(app->library_matches().size() == found);
     CHECK(place_of(shown_notespaths(*app), wanted.entry.notespath) < found);
     app->set_search("");
@@ -231,13 +229,13 @@ TEST_CASE("a batch result for the open chart refreshes its row, not the panel") 
                                     const std::function<void(float)>&,
                                     const std::optional<hydra::ChartDrumKeys>&) { return result; });
     wait_batch_finished(*app);
-    REQUIRE(app->batch_job->snapshot().failed == 0);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().failed == 0);
 
     app->tick_library(0.0);  // the batch's last refresh
     app->tick(0.0);
     CHECK(row_of(*app, open.md5).status == RecordStatus::Ready);
-    CHECK(row_of(*app, open.md5).summary.has_scored_best_path());
-    CHECK(app->view_job == nullptr);
+    CHECK(hydra::ui::LibraryRowTestDoor::summary(row_of(*app, open.md5)).has_scored_best_path());
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     CHECK(app->viewed.state == ViewedSong::State::FileMissing);
     CHECK_FALSE(records.changed(app->record_generation));
 }
@@ -267,17 +265,17 @@ TEST_CASE("a batch result for an open Ready chart changes its row and keeps the 
                                     const std::function<void(float)>&,
                                     const std::optional<hydra::ChartDrumKeys>&) { return edited; });
     wait_batch_finished(*app);
-    REQUIRE(app->batch_job->snapshot().failed == 0);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().failed == 0);
 
     app->tick_library(0.0);  // the batch's last refresh
     app->tick(0.0);
     CHECK(row_of(*app, song.md5).status == RecordStatus::Ready);
     CHECK(row_of(*app, song.md5).best_label() != label_before);
     // The row reads what the store now holds, as a second app's read of it.
-    AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
+    AppState second(Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     second.refresh_library_row(song.md5);
     CHECK(row_of(*app, song.md5).best_label() == row_of(second, song.md5).best_label());
-    CHECK(app->view_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     REQUIRE(app->viewed.ready());
     CHECK(app->viewed.record->paths.size() == shown_paths);
     CHECK_FALSE(records.changed(app->record_generation));
@@ -293,7 +291,7 @@ TEST_CASE("refresh_library_row picks up one chart's new result") {
         corpus::charts_with_paths(app->settings.to_analysis_settings(), 3);
     REQUIRE_FALSE(charts.empty());
     const corpus::ChartWithPaths& asked = charts.front();
-    const std::string refreshed = hydra::app::hash_chart_file(asked.chart);
+    const hydra::store::ChartHash refreshed = hydra::app::hash_chart_file(asked.chart);
     const corpus::ChartWithPaths* other = nullptr;
     for (const corpus::ChartWithPaths& c : charts)
         if (hydra::app::hash_chart_file(c.chart) != refreshed) {
@@ -352,10 +350,11 @@ void let_through(AppState& app, ChartGate& gate, int charts) {
     gate.allowed.store(charts);
     testwait::wait_until_or_gone(
         [&] {
-            return app.batch_job->snapshot().completed == charts &&
-                   app.batch_job->answered_count() == charts;
+            return BackgroundJobsTestDoor::jobs(app).batch_snapshot().value().completed == charts &&
+                   BackgroundJobsTestDoor::batch_job(app)->answered_count() == charts;
         },
-        [&] { return app.batch_job->snapshot().finished; }, "the batch to store its charts",
+        [&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::Batch); },
+        "the batch to store its charts",
         "the batch finished before it stored and answered that many charts");
 }
 
@@ -391,11 +390,11 @@ const HeldCharts& held_charts() {
         const std::vector<corpus::ChartWithPaths> found = corpus::charts_with_paths(
             Settings{}.to_analysis_settings(), static_cast<size_t>(2 * kHeldCharts));
         std::vector<const corpus::ChartWithPaths*> picked;
-        std::vector<std::string> ids;
+        std::vector<hydra::store::ChartHash> ids;
         std::vector<int64_t> scores;
         for (const corpus::ChartWithPaths& c : found) {
             if (picked.size() == static_cast<size_t>(kHeldCharts)) break;
-            const std::string id = hydra::app::hash_chart_file(c.chart);
+            const hydra::store::ChartHash id = hydra::app::hash_chart_file(c.chart);
             const std::optional<int64_t> score =
                 hydra::store::record_of(id, c.result.record).summary().score;
             if (!score) continue;
@@ -452,19 +451,20 @@ std::vector<int> shown_held(const AppState& app) {
 std::vector<int> scored_held(const AppState& app) {
     std::vector<int> out;
     for (int chart = 0; chart < kHeldCharts; ++chart)
-        if (row_of(app, held_entry(chart).md5).summary.has_scored_best_path())
+        if (hydra::ui::LibraryRowTestDoor::summary(row_of(app, held_entry(chart).md5))
+                .has_scored_best_path())
             out.push_back(chart);
     return out;
 }
 
 // The score held chart `chart`'s row shows, if any.
 std::optional<int64_t> held_row_score(const AppState& app, int chart) {
-    return row_of(app, held_entry(chart).md5).summary.score;
+    return hydra::ui::LibraryRowTestDoor::summary(row_of(app, held_entry(chart).md5)).score;
 }
 
 // The score the store's own read gives chart `md5` under the app's settings;
 // none when the store holds no Ready, scored result for it.
-std::optional<int64_t> stored_score(AppState& app, const std::string& md5) {
+std::optional<int64_t> stored_score(AppState& app, const hydra::store::ChartHash& md5) {
     const hydra::store::RecordLookup stored = app.store->lookup_one(md5, app.settings.profile());
     if (stored.status != RecordStatus::Ready) return std::nullopt;
     return stored.record.summary().score;
@@ -551,7 +551,7 @@ TEST_CASE("a batch whose last result was already read still sorts when it ends")
     HeldBatchAfterTwo batch(paths);
     AppState& app = *batch.app;
     stop_batch(app);
-    REQUIRE(app.batch_job->snapshot().completed == 2);
+    REQUIRE(BackgroundJobsTestDoor::jobs(app).batch_snapshot().value().completed == 2);
     app.tick_library(refresh_frame(1));
     CHECK(shown_held(app) == best_path_order(scored_held(app)));
 }
@@ -587,7 +587,7 @@ TEST_CASE("a batch dismissed before a tick saw it finish still sorts") {
     HeldBatchAfterTwo batch(paths);
     AppState& app = *batch.app;
     stop_batch(app);
-    app.batch_job.reset();
+    BackgroundJobsTestDoor::jobs(app).drop(JobKind::Batch);
     app.tick_library(refresh_frame(1));
     CHECK(shown_held(app) == best_path_order(scored_held(app)));
 }
@@ -637,8 +637,8 @@ TEST_CASE("a batch's end re-reads no row the batch did not save") {
     app->set_search("");
     gate->allowed.store(1);
     wait_batch_finished(*app);
-    REQUIRE(app->batch_job->snapshot().run_error.empty());
-    REQUIRE_FALSE(app->batch_job->is_cancelled());
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().run_error.empty());
+    REQUIRE_FALSE(BackgroundJobsTestDoor::jobs(*app).batch_cancelled());
     save_held_result(*app, kTopHeld);  // behind the batch's back, before the end's tick
     REQUIRE(stored_score(*app, held_entry(kTopHeld).md5).has_value());
     app->tick_library(0.0);
@@ -658,9 +658,9 @@ TEST_CASE("a batch that fails as a whole still re-reads every row when it ends")
                               gated_engine(std::make_shared<ChartGate>()), /*workers=*/0);
         app->start_batch(true);
     }
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     wait_batch_finished(*app);
-    REQUIRE_FALSE(app->batch_job->snapshot().run_error.empty());
+    REQUIRE_FALSE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().run_error.empty());
     save_held_result(*app, kTopHeld);  // behind the batch's back
     app->tick_library(0.0);
     CHECK(row_shows_stored_score(*app, kTopHeld));
@@ -679,7 +679,7 @@ TEST_CASE("a lookup the batch could not make shows the store's problem") {
     // reads the seam only once a chart is through, and letting the chart
     // through (the gate's atomic, then run_batch's own hand-off) orders this
     // write before that read.
-    app->batch_job->set_lookup_hold_for_test([&lookups, db = paths.db] {
+    BackgroundJobsTestDoor::batch_job(*app)->set_lookup_hold_for_test([&lookups, db = paths.db] {
         if (lookups++ == 0)
             hydra::test::exec_on_file(db, "ALTER TABLE records RENAME TO records_aside");
     });
@@ -741,8 +741,9 @@ TEST_CASE("a chart in two folders gets both rows from one batch result") {
     gate->allowed.store(1);
     start_redo_batch(*app, gated_engine(gate));
     wait_batch_finished(*app);
-    REQUIRE(app->batch_job->snapshot().failed == 0);
-    REQUIRE(app->batch_job->answered_count() == 1);  // one chart, one answer
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().failed == 0);
+    // One chart, one answer.
+    REQUIRE(BackgroundJobsTestDoor::batch_job(*app)->answered_count() == 1);
     app->set_search("");
     app->tick_library(0.0);
 
@@ -754,7 +755,7 @@ TEST_CASE("a chart in two folders gets both rows from one batch result") {
         if (row.entry.md5 != first.md5) continue;
         ++rows;
         CHECK(row.status == RecordStatus::Ready);
-        CHECK(row.summary.score == stored);
+        CHECK(hydra::ui::LibraryRowTestDoor::summary(row).score == stored);
     }
     CHECK(rows == 2);
     CHECK(row_of(*app, other.md5).status == RecordStatus::NotAnalyzed);
@@ -775,17 +776,17 @@ TEST_CASE("a failed chart whose failure the batch stored shows on its row, and o
     REQUIRE(no_notes.md5 != gone.md5);
     std::filesystem::remove(std::filesystem::u8path(gone.notespath));
     std::unique_ptr<AppState> app = app_with(paths, {no_notes, gone});
-    const std::string kept = no_notes.md5;
-    const std::string not_kept = gone.md5;
+    const hydra::store::ChartHash kept = no_notes.md5;
+    const hydra::store::ChartHash not_kept = gone.md5;
     const RecordStatus not_kept_before = row_of(*app, not_kept).status;
     auto gate = std::make_shared<ChartGate>();
     gate->allowed.store(2);
     start_redo_batch(*app, gated_engine(gate));
     wait_batch_finished(*app);
-    REQUIRE(app->batch_job->snapshot().failed == 2);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().failed == 2);
     app->tick_library(0.0);
 
-    AppState second(Settings{}, std::make_unique<RecordStore>(paths.db));
+    AppState second(Settings{}, RecordStoreTestDoor::open_unique(paths.db));
     second.refresh_library_row(kept);
     second.refresh_library_row(not_kept);
     CHECK(row_of(second, kept).status != RecordStatus::NotAnalyzed);  // the store kept it
@@ -801,8 +802,8 @@ TEST_CASE("a paused batch's stored results reach their rows") {
     auto gate = std::make_shared<ChartGate>();
     start_redo_batch(*app, gated_engine(gate));
     let_through(*app, *gate, 1);
-    app->batch_job->pause();
-    REQUIRE(app->batch_job->snapshot().paused);
+    BackgroundJobsTestDoor::jobs(*app).pause_batch();
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value().paused);
     app->tick_library(0.0);
     CHECK(row_shows_stored_score(*app, 0));
     CHECK(app->library.counts().analyzed == 1);
@@ -851,7 +852,7 @@ TEST_CASE("one song's stored result keeps its row in place, with no batch runnin
     REQUIRE(app->refresh_library_row(hydra::app::hash_chart_file(lower.chart)));
     CHECK(shown_notespaths(*app) == before);
     CHECK(app->library_row_at(at).status == RecordStatus::Ready);
-    CHECK(app->library_row_at(at).summary.has_scored_best_path());
+    CHECK(hydra::ui::LibraryRowTestDoor::summary(app->library_row_at(at)).has_scored_best_path());
     app->tick_library(0.0);  // no batch, so no end to sort at
     CHECK(shown_notespaths(*app) == before);
 }
@@ -898,7 +899,7 @@ void start_batch_until_stopped(AppState& app) {
                               -> hydra::app::AnalysisResult {
         testwait::tick_until_thrown([&] { on_progress(0.0f); }, "the test to press Stop");
     });
-    REQUIRE(app.batch_running());
+    REQUIRE(app.settings_lock() == AppState::SettingsLock::Batch);
 }
 
 }  // namespace
@@ -913,10 +914,10 @@ TEST_CASE("is_selected_row: the selected row is the one with its notespath, not 
     REQUIRE(first.md5 == twin.md5);
     REQUIRE(first.notespath != twin.notespath);
     std::unique_ptr<AppState> app = app_with(paths, {first, twin});
-    app->selected = first;
+    hydra::ui::OpenSongEntryTestDoor::replace(*app, first);
     CHECK(app->is_selected_row(first));
     CHECK_FALSE(app->is_selected_row(twin));
-    app->selected.reset();
+    hydra::ui::OpenSongEntryTestDoor::clear(*app);
     CHECK_FALSE(app->is_selected_row(first));
 }
 
@@ -932,7 +933,7 @@ TEST_CASE("a scan cannot start during a batch, and the status line says so") {
     GenerationWatcher status;
     status.changed(app->status_generation);
     app->start_scan();
-    CHECK(app->scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
     CHECK(app->status_message == AppState::kBatchRunningStatus);
     // News, which fades: set_status's form, not set_problem's. The view
     // times the fade off the status generation changing.
@@ -972,9 +973,10 @@ RowsOlderThanScan rows_older_than_scan(const ScratchPaths& paths, const std::str
     s.app = app_with(paths, {s.before_edit, s.removed});
     s.app->settings.chartfolders = {s.kept.rootfolder};
     s.app->start_scan();
-    REQUIRE(s.app->scan_job != nullptr);
-    wait_until([&] { return s.app->scan_job->snapshot().finished; }, "the scan to finish");
-    const auto progress = s.app->scan_job->snapshot();
+    REQUIRE(BackgroundJobsTestDoor::jobs(*s.app).held(JobKind::Scan));
+    wait_until([&] { return BackgroundJobsTestDoor::jobs(*s.app).finished(JobKind::Scan); },
+               "the scan to finish");
+    const auto progress = BackgroundJobsTestDoor::jobs(*s.app).scan_snapshot().value();
     REQUIRE(progress.charts_found == 1);
     REQUIRE(s.app->library_shown_count() == 2);  // no frame has read the new table
     return s;
@@ -988,10 +990,10 @@ TEST_CASE("a click right after a scan, before any frame, opens the chart the sca
     ScratchPaths paths("appstate_scanclick");
     RowsOlderThanScan s = rows_older_than_scan(paths, "scan_click");
     s.app->select(row_of(*s.app, s.before_edit.md5).entry, hydra::ui::SelectionSource::Click);
-    REQUIRE(s.app->selected.has_value());
+    REQUIRE(s.app->open_song_entry().has_value());
     CHECK(s.app->details_open());
-    CHECK(s.app->selected->notespath == s.kept.notespath);
-    CHECK(s.app->selected->md5 == s.kept.md5);
+    CHECK(s.app->open_song_entry()->notespath == s.kept.notespath);
+    CHECK(s.app->open_song_entry()->md5 == s.kept.md5);
     settle(*s.app);
 }
 
@@ -1000,7 +1002,7 @@ TEST_CASE("a click right after a scan on a row the scan removed does nothing") {
     ScratchPaths paths("appstate_scanclickgone");
     RowsOlderThanScan s = rows_older_than_scan(paths, "scan_click_gone");
     s.app->select(row_of(*s.app, s.removed.md5).entry, hydra::ui::SelectionSource::Click);
-    CHECK_FALSE(s.app->selected.has_value());
+    CHECK_FALSE(s.app->open_song_entry().has_value());
     CHECK_FALSE(s.app->details_open());
     CHECK(s.app->status_message.empty());
 }
@@ -1031,13 +1033,13 @@ TEST_CASE("any_job_running counts a running batch, and a click's job until tick 
     // collects it. The latch holds it inside its analysis, so it is still
     // running when the check reads it.
     const ChartLibraryEntry song = corpus_chart("click_anyjob");
-    app->store->rebuild_chart_library({song});
+    RecordStoreTestDoor::rebuild_chart_library(*app->store, {song});
     ViewLatch latch;  // after the app: see ViewLatch
     app->select(song, hydra::ui::SelectionSource::Click);
-    REQUIRE(app->view_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::View));
     latch.wait_entered(*app, 1);
     app->cancel_view();
-    REQUIRE_FALSE(app->view_job->finished());
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).working(JobKind::View));
     CHECK(app->any_job_running());
     latch.release();
     settle(*app);
@@ -1049,7 +1051,7 @@ TEST_CASE("any_job_running counts a running batch, and a click's job until tick 
 // library's cached rows.
 TEST_CASE("the confirm counts every library row, and rows with a result from the store") {
     ScratchPaths paths("appstate_confirm");
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     // One corpus chart in two song folders, and the same chart with one more
     // note, so a chart of its own.
     const ChartLibraryEntry first = corpus_chart("confirm_first");
@@ -1057,7 +1059,7 @@ TEST_CASE("the confirm counts every library row, and rows with a result from the
     const ChartLibraryEntry other = corpus_chart("confirm_other", /*extra_note=*/true);
     REQUIRE(copy.md5 == first.md5);
     REQUIRE(other.md5 != first.md5);
-    store->rebuild_chart_library({first, copy, other});
+    RecordStoreTestDoor::rebuild_chart_library(*store, {first, copy, other});
     AppState app(Settings{}, std::move(store));
     REQUIRE(app.library_shown_count() == 3);
 
@@ -1083,7 +1085,7 @@ namespace {
 // rows on screen and nothing else: the same charts, none of them with a
 // result, and none of the charts in `with_result`.
 void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_result) {
-    std::vector<std::string> on_screen;
+    std::vector<hydra::store::ChartHash> on_screen;
     for (size_t i = 0; i < app.library_shown_count(); ++i) {
         const hydra::ui::LibraryRow& row = app.library_row_at(i);
         CHECK(row.status == RecordStatus::NotAnalyzed);
@@ -1091,17 +1093,18 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
     }
     app.open_batch_confirm();
     REQUIRE(app.batch_confirm_pending);
-    std::vector<std::string> planned;
+    std::vector<hydra::store::ChartHash> planned;
     for (const ChartLibraryEntry& item : app.batch_plan_for(true).todo)
         planned.push_back(item.md5);
     std::sort(on_screen.begin(), on_screen.end());
     std::sort(planned.begin(), planned.end());
     CHECK(planned == on_screen);
     CHECK(app.batch_scope_charts() == static_cast<int64_t>(app.library_shown_count()));
-    CHECK(app.batch_scope_charts() < static_cast<int64_t>(app.library.counts().all));
+    CHECK(app.batch_scope_charts() <
+          static_cast<int64_t>(app.library.counts().of(hydra::ui::StatusChip::All)));
     CHECK(app.batch_scope_with_result() == 0);
     for (const int chart : with_result) {
-        const std::string md5 = library_entry(chart).md5;
+        const hydra::store::ChartHash md5 = library_entry(chart).md5;
         CHECK(std::find(planned.begin(), planned.end(), md5) == planned.end());
     }
     app.close_batch_confirm();
@@ -1113,10 +1116,10 @@ void check_confirm_runs_shown_rows(AppState& app, const std::vector<int>& with_r
 // both applied, not every row the search matches.
 TEST_CASE("the batch confirm counts the rows on screen when a search and a chip narrow them") {
     ScratchPaths paths("appstate_confirmchip");
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     std::vector<ChartLibraryEntry> charts;
     for (int i = 0; i < 20; ++i) charts.push_back(library_entry(i));
-    store->rebuild_chart_library(charts);
+    RecordStoreTestDoor::rebuild_chart_library(*store, charts);
     // Charts the search below matches, each with a result, so the Not
     // analyzed chip hides them.
     const std::vector<int> with_result = {0, 3, 5, 8};
@@ -1152,10 +1155,11 @@ TEST_CASE("the batch runs the plan the confirm showed, with no second store read
     // second read would now skip this chart.
     save_held_result(*app, 1);
     app->start_batch(false);  // the app's own analyzer
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     wait_batch_finished(*app);
 
-    const hydra::ui::BatchJob::Snapshot s = app->batch_job->snapshot();
+    const hydra::ui::BatchJob::Snapshot s =
+        BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value();
     CHECK(s.run_error.empty());
     CHECK(s.total == 2);
     CHECK(s.skipped == 0);
@@ -1172,7 +1176,7 @@ TEST_CASE("an AppState whose database can't open fails its startup open with Dat
     app.wait_store_open();
     CHECK_FALSE(app.store_ready());
     REQUIRE(app.store_open_failed());
-    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
     try {
         std::rethrow_exception(app.store_open_error());
     } catch (const hydra::KindedError& e) {
@@ -1206,12 +1210,12 @@ TEST_CASE("the startup open runs on its own thread and tick collects the store a
     CHECK_FALSE(app.store_ready());
 
     open = true;
-    wait_until([&] { return !app.store_open_job || app.store_open_job->finished(); },
+    wait_until([&] { return !BackgroundJobsTestDoor::jobs(app).working(JobKind::StoreOpen); },
                "the startup open to finish");
     app.tick(0.0);
 
     REQUIRE(app.store_ready());
-    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
     CHECK_FALSE(app.any_job_running());
     CHECK(app.library_shown_count() == static_cast<size_t>(kChartCount));
     CHECK(app.status_message.empty());
@@ -1334,7 +1338,7 @@ TEST_CASE("the scan after the set-aside box says the library needs a scan when a
         app.startup_notice_closed();
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
         CHECK(app.status_is_problem);
         CHECK(app.status_message ==
               hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::Open));
@@ -1376,7 +1380,7 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         REQUIRE(app.settings.chartfolders.empty());
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
         CHECK(app.status_message.empty());
     }
     SUBCASE("a settings file that cannot be read") {
@@ -1388,7 +1392,7 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         REQUIRE_FALSE(app.settings_error.empty());
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     }
     // The library needs no scan, so the line says nothing was scanned, the
     // sentence a scan the user starts gets.
@@ -1405,7 +1409,7 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
-        CHECK(app.scan_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
         CHECK(app.status_is_problem);
         CHECK(app.status_message ==
               hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
@@ -1449,7 +1453,7 @@ TEST_CASE("an AppState on a library scanned by an older Hydra asks for a scan, m
 TEST_CASE("an AppState on an empty library asks for a scan, not as an older version's") {
     ScratchPaths paths("appstate_rescanempty");
     REQUIRE(scratch_settings().save());
-    std::make_unique<RecordStore>(paths.db).reset();
+    RecordStoreTestDoor::open_unique(paths.db).reset();
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
@@ -1473,20 +1477,21 @@ TEST_CASE("a cancelled scan on open leaves the library out of date; a finished o
     {
         HeldScan held;
         run_requested_scan(app);
-        app.scan_job->cancel();
+        BackgroundJobsTestDoor::jobs(app).cancel(JobKind::Scan);
         held.release();
         wait_scan_finished(app);
     }
-    CHECK(app.scan_job->snapshot().cancelled);
+    CHECK(BackgroundJobsTestDoor::jobs(app).scan_snapshot().value().cancelled);
     CHECK(app.store->chart_library_out_of_date());
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
 
     app.start_scan();
-    REQUIRE(app.scan_job != nullptr);
-    wait_until([&] { return app.scan_job->snapshot().finished; }, "the scan to finish");
-    const hydra::ui::ScanProgress done = app.scan_job->snapshot();
+    REQUIRE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
+    wait_until([&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::Scan); },
+               "the scan to finish");
+    const hydra::ui::ScanProgress done = BackgroundJobsTestDoor::jobs(app).scan_snapshot().value();
     CHECK_FALSE(done.cancelled);
     CHECK_FALSE(app.store->chart_library_out_of_date());
     app.tick_library(0.0);
@@ -1505,7 +1510,7 @@ TEST_CASE("a refused start_scan drops the open's mark so a later scan the user s
     REQUIRE(app.scan_started_by_open);
     app.settings.chartfolders.clear();  // can_scan says no
     app.start_scan();
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK_FALSE(app.scan_started_by_open);
     CHECK_FALSE(app.scan_for_older_version);
 }
@@ -1519,8 +1524,8 @@ TEST_CASE("an out-of-date library with a chart folder that cannot be read starts
     const size_t seeded = seed_out_of_date_library(paths, {missing});
     int64_t records_before = 0;
     {
-        RecordStore before(paths.db);
-        records_before = before.record_count();
+        RecordStore before = RecordStoreTestDoor::open(paths.db);
+        records_before = RecordStoreTestDoor::record_count(before);
     }
     REQUIRE(records_before > 0);
 
@@ -1530,12 +1535,12 @@ TEST_CASE("an out-of-date library with a chart folder that cannot be read starts
     REQUIRE(app.store_ready());
     CHECK_FALSE(app.request_scan);
     CHECK_FALSE(app.scan_started_by_open);
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK(app.status_is_problem);
     CHECK(app.status_message ==
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::Open));
     CHECK(app.library_shown_count() == seeded);
-    CHECK(app.store->record_count() == records_before);
+    CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
 }
 
 // D266 (user ruling "Refuse, like on open"): the scan the user starts stops at
@@ -1552,8 +1557,8 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     REQUIRE(s.save());
     int64_t records_before = 0;
     {
-        RecordStore before(paths.db);
-        records_before = before.record_count();
+        RecordStore before = RecordStoreTestDoor::open(paths.db);
+        records_before = RecordStoreTestDoor::record_count(before);
     }
     REQUIRE(records_before > 0);
 
@@ -1564,14 +1569,14 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     REQUIRE(app.can_scan());          // and the toolbar's button stays on
     app.dismiss_status();             // the open's line, so the one below is the click's
     app.start_scan();
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK_FALSE(app.scan_started_by_open);
     CHECK(app.status_is_problem);
     CHECK(app.status_message ==
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
-    CHECK(app.store->record_count() == records_before);
+    CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
 }
 
 // ---- a scan in the background ------------------------------------------------
@@ -1605,13 +1610,13 @@ TEST_CASE("a running scan turns away the library analysis and a second scan") {
 
     CHECK_FALSE(app->can_analyze());
     app->start_batch(false);
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     CHECK_FALSE(app->batch_confirm_pending);
 
-    const hydra::ui::ScanJob* running = app->scan_job.get();
+    const hydra::ui::ScanJob* running = BackgroundJobsTestDoor::scan_job(*app).get();
     CHECK_FALSE(app->can_scan());
     app->start_scan();
-    CHECK(app->scan_job.get() == running);
+    CHECK(BackgroundJobsTestDoor::scan_job(*app).get() == running);
     CHECK(app->status_message == AppState::kScanRunningStatus);
     CHECK_FALSE(app->status_is_problem);  // news, which fades
     CHECK(app->scan_started_by_open == by_open);  // the running scan keeps its mark
@@ -1619,7 +1624,7 @@ TEST_CASE("a running scan turns away the library analysis and a second scan") {
     held.release();
     wait_scan_finished(*app);
     app->tick_library(0.0);
-    CHECK(app->scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
     CHECK_FALSE(app->scan_started_by_open);
     CHECK(app->can_analyze());
     CHECK(app->can_scan());
@@ -1634,7 +1639,7 @@ void collect_ended_scan(AppState& app) {
     wait_scan_finished(app);
     app.tick_library(0.0);
     app.tick_library(0.0);
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK(app.can_scan());
     REQUIRE(app.last_scan.has_value());
 }
@@ -1650,7 +1655,7 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
 
     SUBCASE("a scan that found its chart") {
         app->start_scan();
-        REQUIRE(app->scan_job != nullptr);
+        REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
         collect_ended_scan(*app);
         CHECK(app->last_scan->finished);
         CHECK_FALSE(app->last_scan->cancelled);
@@ -1666,7 +1671,7 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
         const std::runtime_error broke("scan broke");
         const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&broke] { throw broke; });
         app->start_scan();
-        REQUIRE(app->scan_job != nullptr);
+        REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
         collect_ended_scan(*app);
         REQUIRE(app->last_scan->errors.size() == 1);
         CHECK(app->last_scan->errors[0] == hydra::app::plain_error_line(broke));
@@ -1675,8 +1680,8 @@ TEST_CASE("tick_library collects a finished scan and keeps how it ended") {
     SUBCASE("a cancelled scan") {
         HeldScan held;
         app->start_scan();
-        REQUIRE(app->scan_job != nullptr);
-        app->scan_job->cancel();
+        REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
+        BackgroundJobsTestDoor::jobs(*app).cancel(JobKind::Scan);
         held.release();
         collect_ended_scan(*app);
         CHECK(app->last_scan->cancelled);
@@ -1728,7 +1733,7 @@ namespace {
 // Runs one scan from its start until it is collected.
 void scan_to_end(AppState& app) {
     app.start_scan();
-    REQUIRE(app.scan_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     collect_ended_scan(app);
     REQUIRE(app.last_scan->errors.empty());
 }
@@ -1790,8 +1795,8 @@ TEST_CASE("a scan marks the reports out of date only when it changes what they s
     CHECK(app->path_report.out_of_date == expected);
     CHECK(app->dm_report.out_of_date == expected);
     // No batch finished, so neither window names a time.
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
-    CHECK_FALSE(app->dm_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->dm_report).has_value());
 }
 
 TEST_CASE("a scan with no report in memory marks nothing") {
@@ -1836,7 +1841,7 @@ TEST_CASE("a scan's change after a batch's names no batch") {
     std::unique_ptr<AppState> app = app_with_report(paths, {song});
     run_redo_batch_over(*app, app->library_row_at(0).title);
     app->update_background_jobs();
-    REQUIRE(app->path_report.batch_finished.has_value());
+    REQUIRE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
     finish_path_report(*app);  // the batch's own report
     REQUIRE(app->path_report.out_of_date == ReportOutOfDate::None);
 
@@ -1844,7 +1849,7 @@ TEST_CASE("a scan's change after a batch's names no batch") {
         corpus_chart("scan_after_batch_added", /*extra_note=*/true).rootfolder);
     scan_to_end(*app);
     CHECK(app->path_report.out_of_date == ReportOutOfDate::Library);
-    CHECK_FALSE(app->path_report.batch_finished.has_value());
+    CHECK_FALSE(ReportSlotTestDoor::batch_finished(app->path_report).has_value());
 }
 
 // A song can be opened while a scan runs. The result its click stores is
@@ -1900,7 +1905,7 @@ TEST_CASE("a path report question asked during a scan is planned again when the 
     REQUIRE(plans(app->batch_plan, gone));  // the rows before the scan
     // Its Analyze runs nothing while the scan runs, and the window still asks.
     app->start_path_report_batch();
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     REQUIRE(app->path_report_awaits_confirm());
 
     held.release();
@@ -1912,9 +1917,10 @@ TEST_CASE("a path report question asked during a scan is planned again when the 
     CHECK_FALSE(plans(app->batch_redo_plan, gone));
 
     app->start_path_report_batch();
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
     wait_batch_finished(*app);
-    const hydra::ui::BatchJob::Snapshot run = app->batch_job->snapshot();
+    const hydra::ui::BatchJob::Snapshot run =
+        BackgroundJobsTestDoor::jobs(*app).batch_snapshot().value();
     CHECK(run.total == 1);
     CHECK(run.analyzed == 1);
     CHECK(run.failed == 0);  // the gone chart's file would fail
@@ -1980,7 +1986,7 @@ TEST_CASE("Analyze library on a database that fails shows the sentence and opens
     CHECK_FALSE(app->batch_confirm_pending);
 
     app->start_batch(false);
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Batch));
 }
 
 // D73 item 3: a read that fails while Hydra runs shows the read sentence in
@@ -1990,7 +1996,7 @@ TEST_CASE("a library reload whose reads fail keeps the library and says so") {
     ScratchPaths paths("appstate_reloadfail");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
     const corpus::ChartWithPaths& analyzed = scratch_chart_with_paths();
-    const std::string analyzed_md5 = hydra::app::hash_chart_file(analyzed.chart);
+    const hydra::store::ChartHash analyzed_md5 = hydra::app::hash_chart_file(analyzed.chart);
     save_engine_result(*app, analyzed);
     REQUIRE(app->refresh_library_row(analyzed_md5));
     REQUIRE(row_of(*app, analyzed_md5).status == RecordStatus::Ready);
@@ -2012,14 +2018,15 @@ namespace {
 // (seed_scanned_corpus).
 std::unique_ptr<AppState> app_on_seeded_corpus(const ScratchPaths& paths) {
     REQUIRE(seed_scanned_corpus(paths) > 0);
-    return std::make_unique<AppState>(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+    return std::make_unique<AppState>(scratch_settings(),
+                                      RecordStoreTestDoor::open_unique(paths.db));
 }
 
 // The first row on screen, other than chart `skip`'s, whose chart the library
 // lists once, so the store's copies of it are that row alone.
-size_t first_single_copy_row(const AppState& app, const std::string& skip) {
+size_t first_single_copy_row(const AppState& app, const hydra::store::ChartHash& skip) {
     for (size_t i = 0; i < app.library_shown_count(); ++i) {
-        const std::string& md5 = app.library_row_at(i).entry.md5;
+        const hydra::store::ChartHash& md5 = app.library_row_at(i).entry.md5;
         if (md5 == skip) continue;
         size_t copies = 0;
         for (size_t j = 0; j < app.library_shown_count(); ++j)
@@ -2044,18 +2051,19 @@ size_t first_single_copy_row(const AppState& app, const std::string& skip) {
 TEST_CASE("opening a song does not wait for a save") {
     ScratchPaths paths("appstate_readeropen");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
-    const auto chart = app->library_row_at(first_single_copy_row(*app, "")).entry;
+    const auto chart =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash())).entry;
     CHECK(returns_while_held(*app->store, [&] {
         app->select(chart, hydra::ui::SelectionSource::Click);
     }));
-    REQUIRE(app->selected.has_value());
+    REQUIRE(app->open_song_entry().has_value());
     const std::vector<ChartLibraryEntry> copies =
         app->store->list_chart_library_copies(chart.md5);
     REQUIRE(copies.size() == 1);
-    CHECK(app->selected->md5 == copies.front().md5);
-    CHECK(app->selected->notespath == copies.front().notespath);
-    CHECK(app->selected->title == copies.front().title);
-    CHECK(app->selected->sig == copies.front().sig);
+    CHECK(app->open_song_entry()->md5 == copies.front().md5);
+    CHECK(app->open_song_entry()->notespath == copies.front().notespath);
+    CHECK(app->open_song_entry()->title == copies.front().title);
+    CHECK(app->open_song_entry()->sig == copies.front().sig);
 }
 
 // A report row's click on a chart the search hides: the store lists its
@@ -2063,8 +2071,9 @@ TEST_CASE("opening a song does not wait for a save") {
 TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     ScratchPaths paths("appstate_readerselectchart");
     std::unique_ptr<AppState> app = app_on_scanned_corpus(paths);
-    const hydra::ui::LibraryRow& hidden_row = app->library_row_at(first_single_copy_row(*app, ""));
-    const std::string hidden = hidden_row.entry.md5;
+    const hydra::ui::LibraryRow& hidden_row =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash()));
+    const hydra::store::ChartHash hidden = hidden_row.entry.md5;
     const std::string hidden_title = hidden_row.title;
     // A search for another chart's title, in quotes, hides it.
     std::string other_title;
@@ -2080,12 +2089,12 @@ TEST_CASE("select_chart on a hidden chart does not wait for a save") {
     for (size_t i = 0; i < app->library_shown_count(); ++i)
         CHECK(app->library_row_at(i).entry.md5 != hidden);
     CHECK(returns_while_held(*app->store, [&] { app->select_chart(hidden); }));
-    REQUIRE(app->selected.has_value());
+    REQUIRE(app->open_song_entry().has_value());
     const std::vector<ChartLibraryEntry> copies =
         app->store->list_chart_library_copies(hidden);
     REQUIRE(copies.size() == 1);
-    CHECK(app->selected->md5 == copies.front().md5);
-    CHECK(app->selected->notespath == copies.front().notespath);
+    CHECK(app->open_song_entry()->md5 == copies.front().md5);
+    CHECK(app->open_song_entry()->notespath == copies.front().notespath);
 }
 
 // The running app cannot open the confirm during a batch (the Analyze button
@@ -2097,7 +2106,7 @@ TEST_CASE("opening the batch confirm does not wait for a save") {
     REQUIRE(app->batch_confirm_pending);
 
     // The same questions from a second app on the same file, nothing held.
-    AppState second(scratch_settings(), std::make_unique<RecordStore>(paths.db));
+    AppState second(scratch_settings(), RecordStoreTestDoor::open_unique(paths.db));
     second.open_batch_confirm();
     REQUIRE(second.batch_confirm_pending);
     CHECK(app->batch_question(false) == second.batch_question(false));
@@ -2109,18 +2118,18 @@ TEST_CASE("opening the batch confirm does not wait for a save") {
 TEST_CASE("a settings change re-reads the rows without waiting for a save") {
     ScratchPaths paths("appstate_readersettings");
     std::unique_ptr<AppState> app = app_on_seeded_corpus(paths);
-    const std::string seeded = hydra::app::hash_chart_file(scratch_chart_with_paths().chart);
+    const hydra::store::ChartHash seeded = hydra::app::hash_chart_file(scratch_chart_with_paths().chart);
     const RecordStatus seeded_before = row_of(*app, seeded).status;
     REQUIRE(seeded_before == RecordStatus::Ready);
     app->settings.sp_cap = app->settings.sp_cap + 1;
     CHECK(returns_while_held(*app->store, [&] { app->refresh_library_summaries(); }));
 
     // A second app opened under the changed settings reads every row itself.
-    AppState second(app->settings, std::make_unique<RecordStore>(paths.db));
+    AppState second(app->settings, RecordStoreTestDoor::open_unique(paths.db));
     REQUIRE(row_of(second, seeded).status != seeded_before);  // the change reaches a row
     REQUIRE(app->library_shown_count() == second.library_shown_count());
     for (size_t i = 0; i < app->library_shown_count(); ++i) {
-        const std::string md5 = app->library_row_at(i).entry.md5;
+        const hydra::store::ChartHash md5 = app->library_row_at(i).entry.md5;
         CHECK(row_of(*app, md5).status == row_of(second, md5).status);
         CHECK(row_of(*app, md5).best_label() == row_of(second, md5).best_label());
     }
@@ -2130,16 +2139,17 @@ TEST_CASE("a settings change re-reads the rows without waiting for a save") {
 TEST_CASE("a failed reader read shows the store's problem") {
     ScratchPaths paths("appstate_readerfails");
     std::unique_ptr<AppState> app = app_on_seeded_corpus(paths);
-    REQUIRE_FALSE(app->selected.has_value());
+    REQUIRE_FALSE(app->open_song_entry().has_value());
     // The app's first read opened the reader. Closed here, so the next read
     // opens it again, and the store's seam makes that open fail.
     dynamic_cast<hydra::store::StoreReader&>(app->store->reader()).close();
     app->store->fail_next_reader_open_for_test();
-    const auto chart = app->library_row_at(first_single_copy_row(*app, "")).entry;
+    const auto chart =
+        app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash())).entry;
     app->select(chart, hydra::ui::SelectionSource::Click);
     CHECK(app->status_is_problem);
     const std::string from_select = app->status_message;
-    CHECK_FALSE(app->selected.has_value());  // the click selected nothing
+    CHECK_FALSE(app->open_song_entry().has_value());  // the click selected nothing
 
     // The same failure, read straight from the reader.
     app->store->fail_next_reader_open_for_test();

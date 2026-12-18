@@ -305,7 +305,7 @@ The game's rule (page 1, CR-51): the .srb reader compares the song-info stream's
 One end: a bundle with version 20210228. The game and Hydra both read it. None of the 30 shipped bundles is known to have another version.
 Other end: a bundle with any other version. The game stops reading it; Hydra reads it as usual.
 
-What Hydra does: `srb_parse_metadata` in src/parse/srb.cpp line 136 reads up to the checksum and never tests the version.
+What Hydra does: `srb_parse_metadata` in src/parse/srb.cpp line 140 reads up to the checksum and never tests the version.
 
 Ruling: the user chose "Record it only" (2026-11-08, session 77057df2; docs/audit/2026-11-08-clone-hero-unknowns/user-answers.md line 18). Page row CR-51.
 

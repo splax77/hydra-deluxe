@@ -92,7 +92,7 @@ TEST_CASE("preview stagetour: a Stage Tour song ends at the manifest's length pl
     c.end_us = 40 * kQuarter;
     const app::PreviewSong ps = read_song(c);
     // The last note the Preview draws (app::last_note_ms); the Stage Tour
-    // reader leaves Song::last_note_end_tick unset.
+    // reader leaves Song::last_note_end_tick_ unset.
     const app::PreviewScene scene = app::build_preview_base(ps.song);
     REQUIRE(app::last_drawn_note(scene) != nullptr);
     const double last_note_ms = app::last_note_ms(scene);
@@ -173,7 +173,7 @@ TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its insta
         [folder] { return hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough}; });
     // The library scan's entry: the song id as its md5, and no chart file.
     hydra::store::ChartLibraryEntry entry;
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
 
     pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to load");
@@ -208,7 +208,7 @@ TEST_CASE("preview stagetour: a Stage Tour song whose install cannot be found fa
     hydra::ui::PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([]() -> hydra::ui::StageTourPlace { throw std::runtime_error("no install here"); });
     hydra::store::ChartLibraryEntry entry;
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
     pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to fail");
     REQUIRE(pc.has_error());
@@ -219,7 +219,7 @@ TEST_CASE("preview stagetour: a controller with no finder set fails a Stage Tour
     const ScopedGameMode mode(app::GameMode::StageTour);
     hydra::ui::PreviewController pc(nullptr, nullptr);
     hydra::store::ChartLibraryEntry entry;
-    entry.md5 = "song_a";
+    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
     pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to fail");
     REQUIRE(pc.has_error());

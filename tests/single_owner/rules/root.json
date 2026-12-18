@@ -25,7 +25,7 @@
         "src",
         "installer/hydra.iss"
       ],
-      "note": "The two strings typed anywhere but CMakeLists.txt, which the walk does not read (so no owner line is listed). The installer script is checked by the case below this table's scan."
+      "note": "The two strings typed anywhere but CMakeLists.txt, which the walk does not read (so no owner name is listed). The installer script is checked by the case below this table's scan."
     },
     {
       "question": "Which ctest entries does a hosted CI runner skip?",

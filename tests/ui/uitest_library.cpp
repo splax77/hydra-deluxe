@@ -18,6 +18,10 @@
 #include "uitest_harness.h"
 
 #include "../db_file_sql.h"          // tests/ is not on the runner's include path
+#include "../doors/analysis_off_line_door.h"
+#include "../doors/background_jobs_door.h"
+#include "../doors/file_check_cache_door.h"
+#include "../doors/record_store_door.h"  // RecordStoreTestDoor
 #include "../old_layout_fixture.h"
 #include "../scratch_settings.h"
 #include "../testdata_dirs.h"  // root
@@ -64,6 +68,9 @@
 #include <thread>
 
 namespace uitest {
+
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 // Defined in uitest_batch_reports.cpp.
 bool batch_search(ImGuiTestContext* ctx, const std::string& search);
@@ -114,7 +121,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     if (h.app->library_shown_count() != 3) return;
 
     // The chart two rows share, and its copies in the order a click picks from.
-    std::string twin_md5;
+    hydra::store::ChartHash twin_md5;
     for (size_t i = 0; i < 3; ++i)
         for (size_t j = i + 1; j < 3; ++j)
             if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)
@@ -132,7 +139,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(second_row.has_value());
     if (!second_row) return;
     h.app->select(h.app->library_row_at(*second_row).entry, hydra::ui::SelectionSource::Click);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->notespath == copies[1].notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->notespath == copies[1].notespath);
     h.app->close_details();
 
     // Table order, not the store's (which lists by name): titles descending.
@@ -162,7 +169,7 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     for (const hydra::store::ChartLibraryEntry& e : listed)
         if (e.notespath != copies[0].notespath) kept.push_back(e);
     IM_CHECK_EQ_NO_RET(kept.size(), size_t{2});
-    h.app->store->rebuild_chart_library(kept);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*h.app->store, kept);
     IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), size_t{3});
     matched = paths_of(h.app->library_matches());
     IM_CHECK_NO_RET(matched == table_paths(copies[0].notespath));
@@ -592,7 +599,7 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+    IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
     if (ctx->IsError()) return;
     ImGuiWindow* panel = open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -613,14 +620,16 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     ctx->ItemCheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10; }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return on_screen(h, "Analysis settings: 1.0 rules");
     }, 5));
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##legacyfills");
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11; }, 5));
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
@@ -665,7 +674,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == hydra::kNormalSpeedPercent);
-    IM_CHECK_NO_RET(h.app->store->record_count() == 1);
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == 1);
 
     const int speed = 150;
     hydra::app::Settings faster = h.app->settings;
@@ -673,7 +682,7 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(hydra::ui::detail::settings_button_label(faster, false).c_str(),
                     "Analysis settings: Song speed 150%");
     // Nothing is filed at the new key yet, so the open song has to ask for it.
-    const std::string md5 = h.app->library_row_at(0).entry.md5;
+    const hydra::store::ChartHash md5 = h.app->library_row_at(0).entry.md5;
     IM_CHECK_NO_RET(h.app->store->lookup_one(md5, faster.profile()).status ==
              hydra::store::RecordStatus::NotAnalyzed);
 
@@ -697,7 +706,8 @@ void test_settings_song_speed(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->viewed.record->speed_percent == speed);
     IM_CHECK_NO_RET(h.app->store->lookup_one(md5, h.app->settings.profile()).status ==
              hydra::store::RecordStatus::Ready);
-    IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the 100% result is still there
+    // The 100% result is still there.
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == 2);
     h.app->flush_settings();
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).speed_percent == speed);
 }
@@ -710,14 +720,16 @@ void test_rules_error(ImGuiTestContext* ctx) {
     // The one bad line the scratch hydra_rules.ini holds, and the key it sets.
     const std::string key = "max_tied_paths";
     reset_app(h, key + " = 0\n");
-    IM_CHECK_NO_RET(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(!h.app->analysis_off_lines().empty());
     IM_CHECK_NO_RET(h.app->rules_error.find(key) != std::string::npos);
     // One line on screen: the rules file's sentence and the loader's error.
     const std::vector<hydra::ui::AnalysisOffLine> lines = h.app->analysis_off_lines();
     IM_CHECK_EQ_NO_RET(lines.size(), size_t{1});
     if (lines.size() != 1) return;
-    IM_CHECK_STR_EQ_NO_RET(lines[0].sentence.c_str(), hydra::app::kAnalysisOffSentence);
-    IM_CHECK_NO_RET(lines[0].error == h.app->rules_error);
+    using hydra::ui::AnalysisOffLineTestDoor;
+    IM_CHECK_STR_EQ_NO_RET(AnalysisOffLineTestDoor::sentence(lines[0]).c_str(),
+                           hydra::app::kAnalysisOffSentence);
+    IM_CHECK_NO_RET(AnalysisOffLineTestDoor::error(lines[0]) == h.app->rules_error);
     if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -739,7 +751,7 @@ void test_rules_error(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::NotAnalyzed);
     // The state refuses as well: a batch starts nothing.
     h.app->start_batch(false);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
 }
 
 // A bad hydra_settings.ini: the app opens on its defaults, its sentence and
@@ -753,7 +765,7 @@ void test_settings_error(ImGuiTestContext* ctx) {
     const std::string word = "yes";
     const std::string bad = key + "=" + word + "\n";
     reset_app(h, "", true, bad);
-    IM_CHECK_NO_RET(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(!h.app->analysis_off_lines().empty());
     // The loader's error names the key and the word it refused.
     IM_CHECK_NO_RET(h.app->settings_error.find(key) != std::string::npos);
     IM_CHECK_NO_RET(h.app->settings_error.find(word) != std::string::npos);
@@ -846,7 +858,7 @@ void test_view_settings(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 
     // Removing a song folder goes through a confirm. Cancel keeps it;
@@ -1317,16 +1329,17 @@ void test_library_cant_analyze(ImGuiTestContext* ctx) {
     start_library_batch(ctx);
     // A batch that never started can't finish, so the wait ends at once.
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return !h.app->batch_job || h.app->batch_job->snapshot().finished;
+        const hydra::ui::BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*h.app);
+        return !jobs.held(JobKind::Batch) || jobs.finished(JobKind::Batch);
     }, 300));
-    IM_CHECK_NO_RET(h.app->batch_job && h.app->batch_job->snapshot().finished);
+    IM_CHECK_NO_RET(BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
     if (ctx->IsError()) return;
     const size_t failed = h.app->library.counts().cant_analyze;
     IM_CHECK_NO_RET(failed > 0);
     IM_CHECK_NO_RET(failed < total);
-    IM_CHECK_EQ_NO_RET(h.app->library.counts().all, total);
+    IM_CHECK_EQ_NO_RET(h.app->library.counts().of(StatusChip::All), total);
     if (failed == 0) return;
     const std::string chip = "**/" + hydra::ui::chip_label(StatusChip::CantAnalyze, failed);
     if (ctx->IsError()) return;
@@ -1440,7 +1453,7 @@ void test_library_layout(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;
@@ -1559,7 +1572,7 @@ void test_library_column_widths(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     const std::string title = h.app->library_row_at(0).title;
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;  // the split sets its width next frame
@@ -1615,7 +1628,7 @@ void test_library_widths_hold(ImGuiTestContext* ctx) {
     // A batch over the corpus fills the Best path cells.
     start_library_batch(ctx);
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return h.app->batch_job && h.app->batch_job->snapshot().finished;
+        return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch);
     }, 300), );
     dismiss_done(ctx);
     const size_t analyzed = h.app->library.counts().analyzed;
@@ -1764,7 +1777,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     // The panel hides Album, which puts it under the artist: two-line rows.
     if (ctx->IsError()) return;
@@ -1776,7 +1789,7 @@ void test_library_click_keeps_row_in_place(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/X##closepanel");
     IM_CHECK_RETV(wait_until(ctx, [&] { return table->RowMinHeight == row_h_before; }, 5), );
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == title);  // still selected
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == title);  // still selected
     if (ctx->IsError()) return;
     check_in_place("panel closed", false);
 }
@@ -1799,7 +1812,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     const std::string title = h.app->library_row_at(*start).title;
     ctx->SetRef("//Hydra");
     ctx->ItemClick(("**/" + escape_ref(title)).c_str());
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->selected && h.app->selected->title == title; },
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->open_song_entry() && h.app->open_song_entry()->title == title; },
                         5));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1814,7 +1827,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
         const bool was_shown = fully_shown(list, row_rect(ctx, k));
         ctx->ItemClick("**/>##nextsong");
         IM_CHECK_RETV(wait_until(ctx, [&] {
-            return h.app->selected && h.app->selected->notespath == h.app->view_row(k).notespath;
+            return h.app->open_song_entry() && h.app->open_song_entry()->notespath == h.app->view_row(k).notespath;
         }, 5), );
         ctx->Yield(3);
         if (list->Scroll.y != scroll) {
@@ -1842,7 +1855,7 @@ void test_library_next_scrolls_just_enough(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/<##prevsong");
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return h.app->selected && h.app->selected->notespath == h.app->view_row(*moved_at - 1).notespath;
+        return h.app->open_song_entry() && h.app->open_song_entry()->notespath == h.app->view_row(*moved_at - 1).notespath;
     }, 5));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1989,7 +2002,8 @@ bool wait_scan_held(ImGuiTestContext* ctx, Harness& h, const ScanHold& hold) {
 // declares it.
 bool wait_scan_collected(ImGuiTestContext* ctx, Harness& h) {
     IM_CHECK_RETV(wait_until(ctx, [&] {
-        return !h.app->request_scan && h.app->scan_job == nullptr && h.app->last_scan.has_value();
+        return !h.app->request_scan && !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan) &&
+               h.app->last_scan.has_value();
     }, 60), false);
     ctx->Yield(2);
     ctx->SetRef("//Hydra");
@@ -2037,13 +2051,13 @@ std::string write_v220_library(Harness& h, const std::string& songs) {
     if (charts.size() != std::size(kStartupTitles) || charts[0].md5 == charts[1].md5) return "";
     // No fingerprint: the open's scan reads both files instead of taking
     // these rows' word for them.
-    for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig.clear();
+    for (hydra::store::ChartLibraryEntry& chart : charts) chart.sig = hydra::store::ChartFingerprint{};
     {
-        hydra::store::RecordStore seed(path);
-        seed.rebuild_chart_library(charts);
+        hydra::store::RecordStore seed = hydra::store::RecordStoreTestDoor::open(path);
+        hydra::store::RecordStoreTestDoor::rebuild_chart_library(seed, charts);
     }
-    const std::string first = "'" + charts[0].md5 + "'";
-    const std::string second = "'" + charts[1].md5 + "'";
+    const std::string first = "'" + charts[0].md5.text() + "'";
+    const std::string second = "'" + charts[1].md5.text() + "'";
     // The record tables go and the results table comes in as 2.2.0 made it,
     // with literal rows.
     const std::string sql =
@@ -2241,7 +2255,7 @@ void test_old_library_set_aside(ImGuiTestContext* ctx) {
     // Frames draw while the box is up, and no scan starts behind it.
     if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan));
     IM_CHECK_NO_RET(!h.app->startup_notice().empty());
 
     h.app->startup_notice_closed();
@@ -2331,7 +2345,7 @@ void test_rescan_on_open(ImGuiTestContext* ctx) {
     const size_t rows = restart_on_out_of_date_library(ctx, h, [&] { hold.emplace(); });
     if (rows == 0 || !wait_scan_held(ctx, h, *hold)) return;
     IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_folders_found_text(
-                                      h.app->scan_job->snapshot().folders_seen)));
+                                      BackgroundJobsTestDoor::jobs(*h.app).scan_snapshot().value().folders_seen)));
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
     IM_CHECK_NO_RET(!h.app->scan_started_by_open);
@@ -2364,7 +2378,7 @@ void test_scan_strip(ImGuiTestContext* ctx) {
         if (!wait_scan_held(ctx, h, *hold)) return;
         IM_CHECK_NO_RET(h.app->scan_started_by_open == by_open);
         IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
-        const hydra::ui::ScanProgress p = h.app->scan_job->snapshot();
+        const hydra::ui::ScanProgress p = BackgroundJobsTestDoor::jobs(*h.app).scan_snapshot().value();
         IM_CHECK_NO_RET(p.phase == hydra::ui::ScanProgress::Phase::Enumerating);
         IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::scan_folders_found_text(p.folders_seen)));
         IM_CHECK_NO_RET(!on_screen(h, kReadingLead));
@@ -2430,7 +2444,9 @@ void test_scan_entries(ImGuiTestContext* ctx) {
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     fs::remove(chart / "notes.mid", ec);
-    IM_CHECK_RETV(wait_until(ctx, [&] { return !h.app->details_ui.file_ok; },
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+                      return !hydra::ui::FileCheckCacheTestDoor::answer(h.app->details_ui.file_check);
+                  },
                              hydra::ui::AppState::kFileCheckSeconds * 3), );
     ctx->Yield(2);
     {
@@ -2611,7 +2627,8 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     std::optional<ScanHold> hold;
     if (restart_on_out_of_date_library(ctx, h, [&] { hold.emplace(); }) == 0) return;
     if (!wait_scan_held(ctx, h, *hold)) return;
-    print_shown("open, older version", hydra::ui::detail::scan_strip_line(h.app->scan_job->snapshot(), game));
+    print_shown("open, older version",
+                hydra::ui::detail::scan_strip_line(BackgroundJobsTestDoor::jobs(*h.app).scan_snapshot().value(), game));
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
 
@@ -2620,7 +2637,8 @@ void test_scan_screens_printed(ImGuiTestContext* ctx) {
     if (!wait_scan_held(ctx, h, *hold)) return;
     const std::string charts = hydra::group_thousands(static_cast<int64_t>(h.app->library.rows().size()));
     print("rows listed before the scan", charts);
-    print_shown("open, folders", hydra::ui::detail::scan_strip_line(h.app->scan_job->snapshot(), game));
+    print_shown("open, folders",
+                hydra::ui::detail::scan_strip_line(BackgroundJobsTestDoor::jobs(*h.app).scan_snapshot().value(), game));
     for (const char* ref : kScanGreys) print_greyed(ref);
     ctx->MouseMove("Scan library", ImGuiTestOpFlags_NoCheckHoveredId);
     IM_CHECK_NO_RET(wait_until(
@@ -2761,7 +2779,7 @@ void test_job_answers(ImGuiTestContext* ctx) {
         IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() == 1; }, 30), );
         if (!answers_true_while_working(
                 ctx, "scan",
-                [&] { return h.app->scan_job && !h.app->scan_job->snapshot().finished; },
+                [&] { return BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::Scan); },
                 [&] { hold.release(); }))
             return;
     }
@@ -2781,17 +2799,17 @@ void test_job_answers(ImGuiTestContext* ctx) {
         IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
         if (!answers_true_while_working(
                 ctx, "batch",
-                [&] { return h.app->batch_job && !h.app->batch_job->snapshot().finished; },
+                [&] { return BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::Batch); },
                 [&] { gate.allow(INT_MAX); }))
             return;
-        IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job != nullptr; }, 30), );
+        IM_CHECK_RETV(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report); }, 30), );
         if (!answers_true_while_working(
                 ctx, "path report",
-                [&] { return h.app->report_job && !h.app->report_job->finished(); },
+                [&] { return BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::Report); },
                 [&] { report_hold.release(); }))
             return;
     }
-    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->report_job == nullptr; }, 30), );
+    IM_CHECK_RETV(wait_until(ctx, [&] { return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Report); }, 30), );
     dismiss_done(ctx);  // lets the batch go
     if (ctx->IsError()) return;
     if (!answers_false_when_idle(ctx, "After the batch and its report are collected,")) return;
@@ -2808,7 +2826,7 @@ void test_job_answers(ImGuiTestContext* ctx) {
         IM_CHECK_RETV(wait_until(ctx, [&] { return gate.started() >= 1; }, 30), );
         if (!answers_true_while_working(
                 ctx, "song click",
-                [&] { return h.app->view_job && !h.app->view_job->finished(); },
+                [&] { return BackgroundJobsTestDoor::jobs(*h.app).working(JobKind::View); },
                 [&] { gate.open(); }))
             return;
     }
@@ -2827,8 +2845,8 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     open_details(ctx, 0);  // its analysis saves one result
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store->record_count() > 0; }, 60));
-    const int64_t records = h.app->store->record_count();
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->store->holds_any_record(); }, 60));
+    const int64_t records = hydra::store::RecordStoreTestDoor::record_count(*h.app->store);
     const size_t rows = h.app->library_shown_count();
 
     const std::string missing = h.temp_dir + "\\scan_missing_folder";
@@ -2843,14 +2861,14 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("Scan library");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr);
+    IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan));
     IM_CHECK_NO_RET(h.app->status_is_problem);
     const std::string notice =
         hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User);
     IM_CHECK_NO_RET(h.app->status_message == notice);
     IM_CHECK_NO_RET(text_drawn(h, notice));
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
-    IM_CHECK_NO_RET(h.app->store->record_count() == records);
+    IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == records);
 }
 
 // ---- the version bar ----------------------------------------------------------

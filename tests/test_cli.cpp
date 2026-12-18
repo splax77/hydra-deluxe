@@ -44,6 +44,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // write_junk_db
 #include "display_fixtures.h"  // kTagOnlyTitle, name_chart, save_batch_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/chart_files.h"
 #include "parse/song.h"
 #include "replay_json.h"  // windows_from_json
@@ -92,11 +93,9 @@ std::string store_open_refusal(const std::string& db) {
 
 // hydra_batch's header line for the fill rule a run with or without
 // --legacy-fills runs under, in the app's long name for the rule.
-std::string fills_header_line(bool legacy_fills) {
+std::string fills_header_line(hydra::FillDeadlineRule rule) {
     return std::string("Fills      : ") +
-           hydra::fill_rule_name(hydra::fill_rule_for(legacy_fills),
-                                 hydra::FillRuleNameStyle::Long) +
-           "\r\n";
+           hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long) + "\r\n";
 }
 
 // What hydra_batch and hydra_fillcompare print for the bad hydra_rules.ini or
@@ -254,7 +253,7 @@ TEST_CASE("hydra_batch prints the app's setting words and counts, and fills a ne
         CHECK(contains(r.output, "Score range: " + described.depth + "\r\n"));
         CHECK(contains(r.output, "SP cap     : " + described.cap + "\r\n"));
         CHECK(contains(r.output, "Path limit : " + described.timing + "\r\n"));
-        CHECK(contains(r.output, fills_header_line(false)));
+        CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch11)));
         CHECK(contains(r.output, "Early fill : " + described.early_fill + "\r\n"));
         CHECK(contains(r.output, "Song speed : " + described.speed + "\r\n"));
     }
@@ -266,8 +265,8 @@ TEST_CASE("hydra_batch prints the app's setting words and counts, and fills a ne
     CHECK(contains(r.output, "\n" + hydra::app::batch_counts_text(1, 0, 0) + " in "));
     CHECK_FALSE(contains(r.output, "Store now holds"));
     {
-        hydra::store::RecordStore store(normal);
-        CHECK(store.record_count() == 1);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(normal);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 1);
         // A run over folder arguments leaves the library alone (D79).
         CHECK(store.list_chart_library(0, -1).empty());
     }
@@ -276,10 +275,10 @@ TEST_CASE("hydra_batch prints the app's setting words and counts, and fills a ne
     r = run_exe(box.batch, {"--legacy-fills", "--db", legacy, box.folder()});
     INFO(r.output);
     REQUIRE(r.exit_code == 0);
-    CHECK(contains(r.output, fills_header_line(true)));
+    CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch10)));
     CHECK(!contains(r.output, "(legacy)"));
-    hydra::store::RecordStore store(legacy);
-    CHECK(store.record_count() == 1);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(legacy);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 1);
 }
 
 // D72 item 5: a database that won't open is a run that can't start, so each
@@ -316,13 +315,13 @@ TEST_CASE("hydra_batch --legacy-fills writes the tool's own hydra.db under the 1
     REQUIRE(r.exit_code == 0);
     const std::string own_db = (box.dir / "hydra.db").u8string();
     CHECK(contains(r.output, "Database   : " + own_db));
-    CHECK(contains(r.output, fills_header_line(true)));
+    CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch10)));
 
-    const std::string md5 =
+    const hydra::store::ChartHash md5 =
         hydra::app::hash_chart_file((box.songs / "fixture" / "notes.chart").u8string());
     const hydra::app::Settings settings{};  // the defaults the sandboxed exe reads
-    hydra::store::RecordStore store(own_db);
-    CHECK(store.record_count() == 1);
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(own_db);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 1);
     CHECK(store.lookup_one(md5, settings.profile_with_fills(hydra::FillDeadlineRule::Ch10))
               .status == hydra::store::RecordStatus::Ready);
     CHECK(store.lookup_one(md5, settings.profile_with_fills(hydra::FillDeadlineRule::Ch11))
@@ -500,15 +499,15 @@ TEST_CASE("hydra_batch --whole-library refuses a chart folder that cannot be rea
     int64_t records_before = 0;
     size_t library_before = 0;
     {
-        hydra::store::RecordStore store(db);
-        records_before = store.record_count();
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
+        records_before = hydra::store::RecordStoreTestDoor::record_count(store);
         library_before = store.chart_library_cache().size();
     }
     REQUIRE(records_before == 1);
     REQUIRE(library_before == 1);
     const std::string saved_title = "CLI Fixture";  // CliSandbox's song.ini name
     const auto library_titles = [&db] {
-        hydra::store::RecordStore store(db);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
         std::vector<std::string> titles;
         for (const hydra::store::ChartLibraryEntry& e : store.list_chart_library(0, -1))
             titles.push_back(e.title);
@@ -533,8 +532,8 @@ TEST_CASE("hydra_batch --whole-library refuses a chart folder that cannot be rea
     CHECK(contains(r.output, hydra::app::library_scan_blocked_notice(
                                  missing, hydra::app::ScanAsker::User)));
     {
-        hydra::store::RecordStore store(db);
-        CHECK(store.record_count() == records_before);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == records_before);
         CHECK(store.chart_library_cache().size() == library_before);
     }
     CHECK(library_titles() == std::vector<std::string>{saved_title});
@@ -651,12 +650,12 @@ TEST_CASE("hydra_batch writes a 1.0 run and a 1.1 run into one database") {
     // the closing counts, in the app's strip words, say 1 analyzed.
     CHECK(contains(r.output, "\n" + hydra::app::batch_counts_text(1, 0, 0) + " in "));
 
-    const std::string md5 =
+    const hydra::store::ChartHash md5 =
         hydra::app::hash_chart_file((box.songs / "fixture" / "notes.chart").u8string());
     {
         const hydra::app::Settings settings{};  // the defaults the sandboxed exe reads
-        hydra::store::RecordStore store(db);
-        CHECK(store.record_count() == 2);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store) == 2);
         for (hydra::FillDeadlineRule rule :
              {hydra::FillDeadlineRule::Ch10, hydra::FillDeadlineRule::Ch11}) {
             INFO(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long));
@@ -687,7 +686,7 @@ TEST_CASE("hydra_batch reuses the GUI's scan cache") {
         // save_scan_as_library).
         auto [items, errors] = hydra::app::discover_charts({box.folder()});
         REQUIRE(items.size() == 1);
-        hydra::store::RecordStore store(db);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
         REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
     }
     // song.ini then gets a new name of the same length, and its time is put
@@ -772,9 +771,10 @@ TEST_CASE("hydra_fillcompare reads the tool's own hydra.db without --db") {
     // library charts only (D92), and a batch with folder arguments leaves the
     // library alone.
     {
-        const std::string md5 =
+        const hydra::store::ChartHash md5 =
             hydra::app::hash_chart_file((box.songs / "fixture" / "notes.chart").u8string());
-        hydra::store::RecordStore store((box.dir / "hydra.db").u8string());
+        hydra::store::RecordStore store =
+            hydra::store::RecordStoreTestDoor::open((box.dir / "hydra.db").u8string());
         hydra::test::name_chart(store, md5, "CLI Fixture", "Tester", "Nobody");
     }
 
@@ -805,7 +805,7 @@ TEST_CASE("hydra_fillcompare reads the tool's own hydra.db without --db") {
             defaults.profile_with_fills(hydra::FillDeadlineRule::Ch11);
         CHECK(contains(empty.output,
                        hydra::app::report::nothing_under_settings(
-                           profile.chartmode, profile.cap.exact, std::string(),
+                           profile.chart_mode(), profile.cap_query().exact, std::string(),
                            hydra::app::GameMode::CloneHero)));
     }
 }
@@ -831,17 +831,18 @@ TEST_CASE("hydra_fillcompare compares both rules out of one database") {
     const std::string db = box.db("both.db");
     {
         const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
-        const std::string md5 = hydra::app::hash_chart_file(chart);
-        hydra::store::RecordStore store(db);
+        const hydra::store::ChartHash md5 = hydra::app::hash_chart_file(chart);
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
         hydra::test::name_chart(store, md5, "CLI Fixture", "Tester", "Nobody");
-        for (bool legacy : {false, true}) {
+        for (const hydra::FillDeadlineRule rule :
+             {hydra::FillDeadlineRule::Ch11, hydra::FillDeadlineRule::Ch10}) {
             hydra::app::Settings settings{};  // the defaults the sandboxed exe reads
-            settings.legacy_fills = legacy;
+            settings.fill_rule = rule;
             hydra::app::AnalysisResult ar =
                 hydra::app::analyze_chart_file(chart, settings.to_analysis_settings());
             store.save(hydra::store::prepare_record(md5, settings.profile(), ar.record));
         }
-        REQUIRE(store.record_count() == 2);
+        REQUIRE(hydra::store::RecordStoreTestDoor::record_count(store) == 2);
     }
 
     RunResult r = run_exe(box.fillcompare,
@@ -859,14 +860,15 @@ TEST_CASE("hydra_fillcompare compares both rules out of one database") {
     // rules but a score under 1.1 only is counted as "in both, not both scored".
     {
         const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
-        const std::string one_sided = "dd44ee55ff6677889900aa11bb22cc33";
-        hydra::store::RecordStore store(db);
+        const hydra::store::ChartHash one_sided =
+            hydra::store::ChartHash::from_digest_hex("dd44ee55ff6677889900aa11bb22cc33");
+        hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
         hydra::app::Settings settings{};
         hydra::app::AnalysisResult ar =
             hydra::app::analyze_chart_file(chart, settings.to_analysis_settings());
         hydra::test::name_chart(store, one_sided, "One Sided", "Tester", "Nobody");
         store.save(hydra::store::prepare_record(one_sided, settings.profile(), ar.record));
-        settings.legacy_fills = true;
+        settings.fill_rule = hydra::FillDeadlineRule::Ch10;
         // A Ready record under 1.0: no paths, so no score.
         hydra::test::save_batch_record(store, one_sided, settings.profile());
     }
@@ -1202,7 +1204,7 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
 
         // The owners, at the settings the score run built.
         const hydra::Song song =
-            hydra::load_songpath(chart, s.reading(), s.rules, hydra::fill_rule_for(s.legacy_fills));
+            hydra::load_songpath(chart, s.reading(), s.rules, s.fill_rule);
         const hydra::ReplayResult r =
             hydra::replay_path(song, hydra::windows_from_json(dumped_paths[0]), s.rules);
         const hydra::app::DynamicsCounts played =

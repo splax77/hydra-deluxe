@@ -41,6 +41,7 @@
 #include "stagetour/song_file.h"    // install_files, Decrypt
 #include "store/record_store.h"     // RecordStore
 #include "store/stored_versions.h"  // StoreResults
+#include "../doors/record_store_door.h"  // RecordStoreTestDoor
 
 namespace pbtest {
 
@@ -94,7 +95,7 @@ void save_stage_tour_library(const app::Settings& settings) {
     const st::InstallSearch found = app::require_stage_tour_install();
     const app::StageTourScan scan =
         app::open_stage_tour_songs(found.folder, st::Decrypt::PassThrough, found.build_id)->scan();
-    hydra::store::RecordStore store(
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(
         app::db_path(app::GameMode::StageTour), hydra::core::RulesStamp::of(settings.rules), {},
         hydra::store::StoreResults::stage_tour());
     if (const std::optional<std::string> problem = app::save_scan_as_library(store, scan.entries))

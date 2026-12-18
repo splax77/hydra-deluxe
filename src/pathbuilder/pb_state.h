@@ -16,6 +16,7 @@
 #include "app/analysis.h"  // AnalysisSettings
 #include "app/config.h"
 #include "app/job_base.h"
+#include "app/parked_jobs.h"
 #include "core/model.h"
 #include "pathbuilder/pb_coach.h"
 #include "search/graph.h"
@@ -219,7 +220,7 @@ private:
     std::unique_ptr<OpenJob> job_;
     // Opens a newer open replaced, cancelled and still stopping. poll() drops
     // each once it has finished, so the window never waits on one.
-    std::vector<std::unique_ptr<OpenJob>> retired_;
+    ui::ParkedJobs<OpenJob> retired_;
     std::shared_ptr<const OpenChart> chart_;
     std::string error_;
     std::string error_detail_;

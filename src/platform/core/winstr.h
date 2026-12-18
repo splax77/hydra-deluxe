@@ -149,9 +149,20 @@ std::vector<uint8_t> read_file_bytes(const std::string& utf8_path);
 // That is the one end-of-source rule: a file can shrink after `size` was
 // read, so a caller stops on a short read, never by comparing what it read
 // with `size`.
+//
+// from_reader is the one way to give a source its reads. A default-built
+// source has none: reading it throws std::bad_function_call.
 struct ByteSource {
+    using Reader = std::function<std::vector<uint8_t>(uint64_t offset, size_t length)>;
+
+    static ByteSource from_reader(uint64_t byte_count, Reader reader);
+
+    std::vector<uint8_t> read(uint64_t offset, size_t length) const { return reader_(offset, length); }
+
     uint64_t size = 0;
-    std::function<std::vector<uint8_t>(uint64_t offset, size_t length)> read;
+
+private:
+    Reader reader_;
 };
 
 // Every byte of the source, from its start to where a read stops.

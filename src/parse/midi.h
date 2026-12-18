@@ -7,7 +7,8 @@
 // preserved.
 //
 // What it produces:
-//     MidiFile     ticks_per_beat, tracks
+//     MidiFile     ticks_per_beat, and its tracks by role (timing_track,
+//                  drums_track, events_track)
 //     MidiTrack    name, messages
 //     Message      channel note_on/note_off, and the metas meta_message builds
 //
@@ -84,38 +85,16 @@ struct Message {
     bool is_note_on() const { return type == Type::NoteOn && velocity > 0; }
 };
 
-// The track names the song parser finds its tracks by. is_drums_track_name
-// and is_events_track_name are the only tests of them: MidiFile::drums_track
-// and MidiFile::events_track ask them, and so does the reader when it picks a
-// track's name (TrackNamePick in midi.cpp, D78), so the lookups and that
-// choice always agree.
-//
-// The names are spelled as Clone Hero 1.1 spells them.
-inline constexpr std::string_view kDrumsTrackNames[] = {"part drums", "part drum"};
-inline constexpr std::string_view kEventsTrackName = "events";
-
-// Whether `name` is a drum track name (kDrumsTrackNames) in any ASCII case.
-// Case is ignored because Clone Hero 1.1 lowercases each track name
-// (ToLowerInvariant at 0x2155FDF) before it compares it (0x2156134 and
-// 0x21564A8), with no trim, so the game plays "PART DRUM" and "Part Drums"
-// alike (D252). ASCII lowering gives the same answer for these names: track
-// names are UTF-8 (decode_chart_text), and no non-ASCII character lowercases
-// to one of their letters.
-bool is_drums_track_name(std::string_view name);
-
-// Whether `name` is the events track name (kEventsTrackName) in any ASCII
-// case. Case is ignored because Clone Hero 1.1 compares each track name with
-// it using OrdinalIgnoreCase (String.Equals with comparison type 5 at
-// 0x2155F30 and 0x2155F36), so the game reads "EVENTS" and "Events" alike
-// (D253). ASCII case folding gives the same answer for this name: track names
-// are UTF-8 (decode_chart_text), and no non-ASCII character changes case to
-// one of its letters.
-bool is_events_track_name(std::string_view name);
+// The drum and events track names, and the two tests of them
+// (is_drums_track_name and is_events_track_name), live in midi.cpp only.
+// Code outside it finds those tracks through MidiFile::drums_track and
+// MidiFile::events_track.
 
 // The instrument track names Clone Hero 1.1 holds besides the drum names
-// (kDrumsTrackNames): its string literals list them beside "part drum" and
-// "part drums". Only MidiFile::last_note_end_tick reads them, through
-// is_other_instrument_track_name. BEAT, VENUE and EVENTS are not instruments.
+// (kDrumsTrackNames in midi.cpp): its string literals list them beside "part
+// drum" and "part drums". Only MidiFile::last_note_end_tick reads them,
+// through is_other_instrument_track_name. BEAT, VENUE and EVENTS are not
+// instruments.
 inline constexpr std::string_view kVocalsTrackName = "part vocals";
 inline constexpr std::string_view kOtherInstrumentTrackNames[] = {
     "part bass",   "part bass ghl",   "part guitar", "part guitar coop", "part guitar coop ghl",
@@ -124,7 +103,7 @@ inline constexpr std::string_view kOtherInstrumentTrackNames[] = {
 };
 
 // Whether `name` is one of kOtherInstrumentTrackNames, in any ASCII case (as
-// is_drums_track_name).
+// is_drums_track_name in midi.cpp).
 bool is_other_instrument_track_name(std::string_view name);
 
 // Whether `name` is an instrument track name, a drum name or one of
@@ -186,8 +165,13 @@ public:
     // the file throws exactly where the full read throws.
     static MidiFile lean(const uint8_t* data, size_t size, const MidiLeanFilter& filter);
 
-    // The track the song parser reads tempo and meter from.
+    // The index of the track the song parser reads tempo and meter from.
     static constexpr size_t kTimingTrack = 0;
+
+    // The track the song parser reads tempo and meter from: track
+    // kTimingTrack. Every file has it, because both reads throw on a file
+    // with no track. MidiParser::parse and MidiFile::lean both ask here.
+    const MidiTrack& timing_track() const;
 
     // The first track Clone Hero 1.1 reads as an instrument. Its instrument
     // loop starts here (mov r15d, 1 at 0x2155F8D), so the game never plays
@@ -211,7 +195,7 @@ public:
     const MidiTrack* events_track() const;
 
     // The latest tick any note ends on over the instrument tracks (the song
-    // parser's Song::last_note_end_tick), or nullopt when they hold no note.
+    // parser's Song::last_note_end_tick_), or nullopt when they hold no note.
     // A note ends at its note-off, so the latest note message on a track is
     // its latest end (a note left open counts at its note-on). A track counts
     // from kFirstInstrumentTrack when is_other_instrument_track_name accepts
@@ -222,9 +206,14 @@ public:
 
     int ticks_per_beat = 0;
     int format = 0;
-    std::vector<MidiTrack> tracks;
 
 private:
+    // Every track in file order. Code outside midi.cpp reaches a track by its
+    // role (timing_track, drums_track, events_track); only tests read the
+    // whole list, through the friend below (tests/doors/midi_file_door.h).
+    std::vector<MidiTrack> tracks;
+    friend struct MidiFileTestDoor;
+
     MidiFile() = default;
     void parse(const uint8_t* data, size_t size);
     MidiTrack parse_track(const uint8_t* data, size_t pos, size_t end);

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 #include <tuple>
 
@@ -25,9 +26,9 @@ std::optional<TransferScale> transfer_scale_between(int64_t anchor_tick,
 std::optional<TransferScale> step_transfer_scale(const Activation& act,
                                                  size_t step_index,
                                                  const SongTiming& timing) {
-    if (step_index >= act.sp_end_steps.size()) return std::nullopt;
+    if (step_index >= act.sp_end_step_count()) return std::nullopt;
     return transfer_scale_between(act.end_anchor_tick(step_index),
-                                  act.sp_end_steps[step_index].end_tick, timing);
+                                  act.sp_end_step(step_index).end_tick, timing);
 }
 
 double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
@@ -37,23 +38,23 @@ double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double
     const double press_ms = ms.at(anchor_tick) + (press == Press::Early ? -lead_ms : lead_ms);
     const double past = timing.measures_at_tick_f(static_cast<double>(end_tick)) -
                         timing.measures_at_tick_f(static_cast<double>(anchor_tick));
-    const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;
+    const double at = timing.measures_at_ms_f(press_ms) + past;
     return ms.ms_at_tick_f(timing.measure_count().ticks_at(at));
 }
 
 std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
                                           double lead_ms, const SongTiming& timing) {
-    if (step_index >= act.sp_end_steps.size()) return std::nullopt;
-    return end_at_lead_ms(act.end_anchor_tick(step_index), act.sp_end_steps[step_index].end_tick, press,
+    if (step_index >= act.sp_end_step_count()) return std::nullopt;
+    return end_at_lead_ms(act.end_anchor_tick(step_index), act.sp_end_step(step_index).end_tick, press,
                           lead_ms, timing);
 }
 
 std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
                                                           const SongTiming& timing) {
     // D is the last step's end.
-    if (act.sp_end_steps.empty()) return std::nullopt;
+    if (act.sp_end_step_count() == 0) return std::nullopt;
     const std::optional<TransferScale> post =
-        step_transfer_scale(act, act.sp_end_steps.size() - 1, timing);
+        step_transfer_scale(act, act.sp_end_step_count() - 1, timing);
     if (!post) return std::nullopt;
     ActTransferScales out;
     out.post = *post;
@@ -80,6 +81,14 @@ std::optional<ActTransferScales> stored_transfer_scales(const Activation& act) {
         s.sqins.push_back(*own);
     }
     return s;
+}
+
+std::optional<TransferScale> ActTransferScales::sqin(const Activation& act, size_t k) const {
+    if (k >= act.sqinouts.size() || !is_sqin_squeeze(act.sqinouts[k])) return std::nullopt;
+    const auto first = act.sqinouts.begin();
+    const size_t rank = sqin_rank(first, first + static_cast<std::ptrdiff_t>(k), is_sqin_squeeze);
+    if (rank >= sqins.size()) return std::nullopt;
+    return sqins[rank];
 }
 
 // ---- the multiplier a squeeze or a row reads -------------------------------
@@ -112,7 +121,7 @@ std::optional<PricedScale> squeeze_multiplier(const Activation& act, size_t k) {
 
 std::optional<PricedScale> row_multiplier(const Activation& act, const BackendSqueeze& row,
                                           double leeway_ms) {
-    if (!row.offset_ms) return std::nullopt;
+    if (!row.has_offset()) return std::nullopt;
     if (act.is_sqout_backend(row)) {
         // The squeezed-out row is its squeeze out's note: one route, so the
         // row and its badge read one side.
@@ -238,7 +247,7 @@ void mark_read(SidesRead& read, const PricedScale& priced) {
 
 bool is_frontend_decided(const BackendRating& row, double backend_leeway_ms) {
     return row.squeezed_out ||
-           (row.row.offset_ms &&
+           (row.row.has_offset() &&
             !core::counted_without_squeeze(row.row.offset(), backend_leeway_ms,
                                            row.row.forced_sp_points));
 }
@@ -278,7 +287,7 @@ ActivationRating rate_activation(const Activation& act, double backend_leeway_ms
     // and that row was rated above. Its side still goes on post_read, so a
     // side the owner priced is never missing from the scale line. A SqIn's
     // side goes on sqins_read in this same walk, so that list pairs with
-    // scales->sqins the way stored_transfer_scales built it: one entry per
+    // the SqIn scales the way stored_transfer_scales built them: one entry per
     // SqIn, in list order.
     out.note_effective_ms.reserve(act.sqinouts.size());
     for (size_t k = 0; k < act.sqinouts.size(); ++k) {
@@ -312,27 +321,39 @@ ActivationRating rate_activation(const Activation& act, double backend_leeway_ms
     return out;
 }
 
-std::vector<TimingTier> timing_tiers() {
+TimingLadder timing_tiers() {
     const double w = kTimingStepMs;
     // Normal's edge is the difficult floor past_difficult_floor tests, and
     // it is inclusive: a timing exactly on it (2.0 ms) is Normal (D48 Q3).
-    return {
-        {"Normal", "t0", kDifficultMs}, {"Hard", "t1", w / 2},
-        {"Extreme", "t2", w},           {"Insane", "t3", 3 * w / 2},
-        {"Insane+", "t4", nominal_budget_ms()},
-        {"Beyond", "t5", std::nullopt},
-        {"None", "tn", std::nullopt},
-    };
+    return TimingLadder(
+        {
+            {"Normal", "t0", kDifficultMs}, {"Hard", "t1", w / 2},
+            {"Extreme", "t2", w},           {"Insane", "t3", 3 * w / 2},
+            {"Insane+", "t4", nominal_budget_ms()},
+        },
+        {"Beyond", "t5", std::nullopt}, {"None", "tn", std::nullopt});
 }
 
-const TimingTier& beyond_tier(const std::vector<TimingTier>& tiers) {
-    return tiers[tiers.size() - 2];
+const TimingTier& TimingLadder::at_place(std::size_t at) const {
+    if (at < banded_.size()) return banded_[at];
+    return at == banded_.size() ? beyond_ : none_;
 }
 
-const TimingTier& none_tier(const std::vector<TimingTier>& tiers) { return tiers.back(); }
+std::optional<std::size_t> TimingLadder::place(std::string_view name) const {
+    std::size_t at = 0;
+    for (const TimingTier& t : *this) {
+        if (name == t.name) return at;
+        ++at;
+    }
+    return std::nullopt;
+}
+
+const TimingTier& beyond_tier(const TimingLadder& tiers) { return tiers.beyond_; }
+
+const TimingTier& none_tier(const TimingLadder& tiers) { return tiers.none_; }
 
 std::pair<std::string, std::string> tier_for(const std::optional<double>& ms,
-                                             const std::vector<TimingTier>& tiers) {
+                                             const TimingLadder& tiers) {
     const TimingTier& none = none_tier(tiers);
     const TimingTier& beyond = beyond_tier(tiers);
     if (!ms) return {none.name, none.tok};

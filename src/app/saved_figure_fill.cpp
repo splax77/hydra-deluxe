@@ -12,7 +12,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // engine_hardest_ms
 #include "parse/song.h"
-#include "search/graph.h"  // fill_rule_for
+#include "search/graph.h"  // ScoreGraph
 #include "search/pather.h"  // search_graph
 #include "search/pathstring_read.h"
 
@@ -96,7 +96,7 @@ ChartFigures chart_figures(size_t chart, const AnalysisSettings& settings,
     try {
         if (!chart_still_there(*first)) return out;
         const Song song = load_songpath(first->notespath, settings.reading(), settings.rules,
-                                        fill_rule_for(settings.legacy_fills));
+                                        settings.fill_rule);
         const ScoreGraph graph = search_graph(song, settings);
         out.found = replayed_figures(song, graph, replay, first, last);
     } catch (...) {
@@ -146,7 +146,7 @@ bool fill_saved_hardest(store::RecordStore& store, const Settings& settings, Gam
             if (stop.load()) return;
             // A failed write is the store's fault, not the song's: it throws on,
             // out of the fill.
-            const std::string& song_id = rows[starts[chart.chart]].song_id;
+            const store::ChartHash& song_id = rows[starts[chart.chart]].song_id;
             for (const ProfileFigures& p : chart.found)
                 if (!p.figures.empty()) store.set_hardest(song_id, p.profile_id, p.figures);
             ++done;

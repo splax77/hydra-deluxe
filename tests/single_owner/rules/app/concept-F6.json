@@ -9,11 +9,15 @@
       "decision": "D114 item 6 (concept audit M17)",
       "added_by": "concept-F6",
       "pattern": "why_not_comparable\\(\\s*Difficulty::Expert",
+      "scope": [
+        "src/app/dm_report.cpp"
+      ],
       "must_match": [
         "why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, lens.legacy_fills != 0,"
       ],
       "must_not_match": [
-        "const std::string refused = why_not_comparable(mode.difficulty(), kCloneHeroSpCap,",
+        "return why_not_comparable(mode.difficulty(), profile.cap_query().exact,",
+        "const std::string refused = why_not_comparable(profile);",
         "const std::string refused = app::dm_report::why_not_comparable(app.settings);"
       ],
       "note": "A caller that hands the gate a literal Expert instead of the difficulty it was given. The gate would then pass a Hard page the toolbar refuses, and the comparison window's rebuild buttons have no other check."
@@ -84,15 +88,15 @@
         "std::string cap_label = \"SP cap \" + bars_text(options.cap.exact);",
         "return \"Within \" + score_range_text(depth_mode, depth_value);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/dm_report.cpp",
-          "line_text": "const std::string scores_count = hydra::counted(out.stats.total, \"score\", \"scores\");",
+          "name": "generate_dm_report",
           "why": "counts a player's leaderboard scores, not a score range"
         },
         {
           "file": "src/ui/library_dialogs.cpp",
-          "line_text": "const std::string scores = counted(u.total_scores, \"score\", \"scores\");",
+          "name": "render_dm_picker_modal",
           "why": "counts a player's leaderboard scores in the player picker, not a score range"
         }
       ],

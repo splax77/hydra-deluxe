@@ -18,10 +18,10 @@
         "draw_cut_text(text, render::ellipsize(text, avail, text_width), avail);",
         "dl->AddText(ImVec2(x, y), color, label.c_str());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/widgets.h",
-          "line_text": "window->DrawList->AddText(window->DC.CursorPos, ImGui::GetColorU32(ImGuiCol_Text),",
+          "name": "draw_cut_text",
           "why": "draw_cut_text, the owner: the cut text at the cursor"
         }
       ],

@@ -28,6 +28,7 @@
 #include <thread>
 #include <vector>
 
+#include "../doors/background_jobs_door.h"
 #include "../env_util.h"
 #include "../temp_util.h"
 #include "../testdata_dirs.h"  // root
@@ -389,7 +390,7 @@ void test_command_open(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
     IM_CHECK_NO_RET(r.ok);
     IM_CHECK_NO_RET(h.app->details_open());
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == kSong);
     IM_CHECK_STR_EQ_NO_RET(ctx->RefStr, "//Hydra");
 }
 
@@ -438,7 +439,7 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
     if (ctx->IsError()) return std::nullopt;
     IM_CHECK_RETV(h.app->library_shown_count() == 3, std::nullopt);
     TwinSession t;
-    std::string twin_md5;
+    hydra::store::ChartHash twin_md5;
     for (size_t i = 0; i < 3; ++i)
         for (size_t j = i + 1; j < 3; ++j)
             if (h.app->library_row_at(i).entry.md5 == h.app->library_row_at(j).entry.md5)
@@ -466,7 +467,7 @@ std::optional<TwinSession> twin_session(ImGuiTestContext* ctx, const char* folde
         h.app->select(*entry, hydra::ui::SelectionSource::Click);
         ctx->Yield(3);
         IM_CHECK_RETV(h.app->details_open(), std::nullopt);
-        IM_CHECK_RETV(h.app->selected && h.app->selected->notespath == notespath, std::nullopt);
+        IM_CHECK_RETV(h.app->open_song_entry() && h.app->open_song_entry()->notespath == notespath, std::nullopt);
     }
     ctx->SetRef("//Hydra");
     t.session.live = true;
@@ -500,8 +501,8 @@ void run_open_stale_list(ImGuiTestContext* ctx, bool twin_open) {
     IM_CHECK_STR_EQ_NO_RET(h.app->search.c_str(), t->title.c_str());
     const std::optional<size_t> first = first_titled(h, t->title);
     IM_CHECK_RETV(first.has_value(), );
-    IM_CHECK_NO_RET(h.app->selected &&
-             h.app->selected->notespath == h.app->library_row_at(*first).entry.notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry() &&
+             h.app->open_song_entry()->notespath == h.app->library_row_at(*first).entry.notespath);
 }
 
 void test_command_open_stale_list(ImGuiTestContext* ctx) { run_open_stale_list(ctx, false); }
@@ -523,7 +524,7 @@ void run_open_shared_title(ImGuiTestContext* ctx, bool twin_open) {
     const hydra::ui::LibraryRow& opened = h.app->library_row_at(0);
     const hydra::ui::LibraryRow& other_copy = h.app->library_row_at(1);
     IM_CHECK_RETV(opened.title == t->title && other_copy.title == t->title, );
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->notespath == opened.entry.notespath);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->notespath == opened.entry.notespath);
     const std::string head = "opened row 1 of 2 titled \"" + t->title + "\": " +
                              hydra::ui::library_cell_text(opened, hydra::ui::kColumnArtist) +
                              ", charted by " +
@@ -553,7 +554,7 @@ void test_command_row_click_refused(ImGuiTestContext* ctx) {
         IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
         if (ctx->IsError()) return;
     }
-    IM_CHECK_NO_RET(!h.app->selected);
+    IM_CHECK_NO_RET(!h.app->open_song_entry());
 }
 
 void test_command_row_click_after_search(ImGuiTestContext* ctx) {
@@ -568,7 +569,7 @@ void test_command_row_click_after_search(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(r.ok);
     if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == kSong);
 }
 
 // An absolute ref to a row is held to the same guard as a wildcard one. The
@@ -594,7 +595,7 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!r.ok);
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), kRowRefusal);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!h.app->selected);
+    IM_CHECK_NO_RET(!h.app->open_song_entry());
 
     if (ctx->IsError()) return;
     r = run_command(ctx, session, "type **/##search | burnout");
@@ -605,7 +606,7 @@ void test_library_scroll_guard_absolute_ref(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(r.ok);
     if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK_NO_RET(h.app->selected && h.app->selected->title == kSong);
+    IM_CHECK_NO_RET(h.app->open_song_entry() && h.app->open_song_entry()->title == kSong);
 }
 
 // The key verb refuses the keys that scroll the focused library by a page or
@@ -739,7 +740,8 @@ void test_command_during_scan(ImGuiTestContext* ctx) {
     r = run_command(ctx, session, "wait-idle");
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
     IM_CHECK_NO_RET(r.ok);
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr && h.app->last_scan.has_value());
+    IM_CHECK_NO_RET(!hydra::ui::BackgroundJobsTestDoor::jobs(*h.app).held(hydra::ui::JobKind::Scan) &&
+                    h.app->last_scan.has_value());
 }
 
 // The Song folders dialog blocks every click and key outside it until it is

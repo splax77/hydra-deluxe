@@ -79,7 +79,7 @@ int track_height(const PreviewConfig& cfg, int width, int height) {
 }
 
 double far_time(const PreviewConfig& cfg, double now_s, double speed) {
-    return now_s + speed * cfg.track.secs_future;
+    return cfg.track.far_end.far_time(now_s, speed);
 }
 
 double time_to_z(const PreviewConfig& cfg, double now_s, double t_s, double speed) {

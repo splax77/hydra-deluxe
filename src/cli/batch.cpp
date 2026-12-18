@@ -104,7 +104,7 @@ std::string workers_refusal(const std::optional<std::string>& typed) {
 void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
                       hydra::FillDeadlineRule run_rule, hydra::app::GameMode game) {
     std::printf("Database   : %s\n", db.c_str());
-    std::printf("Chart mode : %s\n", run.profile.chartmode.c_str());
+    std::printf("Chart mode : %s\n", run.profile.chart_mode().c_str());
     const hydra::app::SettingsText described = hydra::app::describe_settings(run.settings);
     std::printf("Score range: %s\n", described.depth.c_str());
     // Padded to the other names' width; a longer name runs past it.
@@ -129,8 +129,8 @@ void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
 // is run_and_report's.
 int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode game,
                      hydra::cli::BatchScope scope, const std::vector<std::string>& song_ids,
-                     const std::optional<std::string>& dbpath, bool redo, bool legacy_fills,
-                     int worker_count) {
+                     const std::optional<std::string>& dbpath, bool redo,
+                     hydra::FillDeadlineRule run_rule, int worker_count) {
     namespace st = hydra::stagetour;
     const st::InstallSearch install = hydra::app::find_stage_tour_install();
     if (!install.found()) {
@@ -151,7 +151,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
     }
     hydra::store::RecordStore& store = *store_ptr;
 
-    print_run_header(db, run, hydra::fill_rule_for(legacy_fills), game);
+    print_run_header(db, run, run_rule, game);
     std::printf("Install    : %s\n", install.folder.c_str());
 
     std::vector<hydra::app::ScanItem> items;
@@ -189,7 +189,10 @@ int batch_main() {
     using hydra::cli::BatchScope;
     using hydra::cli::kWholeLibraryFlag;
 
-    bool redo = false, legacy_fills = false, whole_library = false;
+    bool redo = false, whole_library = false;
+    // The run's fill version: kLegacyFillsFlag names Clone Hero 1.0's, and the
+    // run never takes the app's setting (Settings::load_for_command_line).
+    hydra::FillDeadlineRule run_rule = hydra::FillDeadlineRule::Ch11;
     std::optional<std::string> dbpath;
     std::optional<std::string> rulespath;
     std::vector<std::string> folder_args;
@@ -208,7 +211,7 @@ int batch_main() {
             game = *named;
         } else if (arg == hydra::app::kSongFlag && i + 1 < argc) song_args.push_back(args[++i]);
         else if (arg == "--redo") redo = true;
-        else if (arg == hydra::app::kLegacyFillsFlag) legacy_fills = true;
+        else if (arg == hydra::app::kLegacyFillsFlag) run_rule = hydra::FillDeadlineRule::Ch10;
         else if (arg == kWholeLibraryFlag) whole_library = true;
         else if (arg == "--db" && i + 1 < argc) dbpath = args[++i];
         else if (arg == "--rules" && i + 1 < argc) rulespath = args[++i];
@@ -246,7 +249,7 @@ int batch_main() {
     // A game with no fill rule takes no fill-rule flag, so its run never
     // stores a non-default one.
     if (const std::string no_fill_rule = hydra::app::legacy_fills_flag_error(game);
-        legacy_fills && !no_fill_rule.empty()) {
+        run_rule == hydra::FillDeadlineRule::Ch10 && !no_fill_rule.empty()) {
         std::fprintf(stderr, "%s\n", no_fill_rule.c_str());
         return 2;
     }
@@ -262,11 +265,11 @@ int batch_main() {
     // A bad settings file stops the run before the store opens, as a bad
     // rules file does (D270 call 4).
     hydra::app::Settings settings;
-    if (const int code = hydra::app::load_tool_settings(settings, legacy_fills)) return code;
+    if (const int code = hydra::app::load_tool_settings(settings, run_rule)) return code;
     if (const int code = hydra::app::load_tool_rules(rulespath, settings.rules)) return code;
     const int worker_count = workers ? *workers : hydra::app::batch_worker_count();
     if (from_install)
-        return stage_tour_batch(settings, game, scope, song_args, dbpath, redo, legacy_fills,
+        return stage_tour_batch(settings, game, scope, song_args, dbpath, redo, run_rule,
                                 worker_count);
     // A whole-library run saves its scan as the library, so a chart folder it
     // cannot read stops it before the store opens, as Scan library stops
@@ -292,8 +295,7 @@ int batch_main() {
         return hydra::app::tool_error(e, 2);
     }
     hydra::store::RecordStore& store = *store_ptr;
-    // Each result is saved under this run's profile, which carries the rule.
-    const hydra::FillDeadlineRule run_rule = hydra::fill_rule_for(legacy_fills);
+    // Each result is saved under this run's profile, which carries run_rule.
 
     std::vector<std::string> folders =
         scope == BatchScope::Library ? settings.chartfolders : folder_args;

@@ -32,6 +32,7 @@
 #include "core/strutil.h"         // starts_with
 #include "corpus_util.h"
 #include "dm_fixture.h"           // testdm::settings, profile, save, make_score, kHash
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "headless_imgui_fixture.h"
 #include "imgui.h"
 #include "net/dmbot_client.h"     // DmScore, kBaseSpeedPercent, is_base_speed
@@ -66,7 +67,7 @@ namespace {
 // report and the leaderboard comparison both read it.
 store::RecordStore& corpus_store() {
     static const std::unique_ptr<store::RecordStore> db = [] {
-        auto out = std::make_unique<store::RecordStore>(":memory:");
+        auto out = store::RecordStoreTestDoor::open_unique(":memory:");
         auto [items, errors] = discover_charts({corpus::root()});
         if (!errors.empty()) throw std::runtime_error("corpus discovery error: " + errors.front());
         if (const std::optional<std::string> problem = save_scan_as_library(*out, items))
@@ -121,7 +122,7 @@ std::vector<DmReportRow> corpus_scores() {
         if (!seen) best.push_back(&r);
     }
     REQUIRE(best.size() >= 4);
-    for (const ReportRow& r : corpus_report_rows()) CHECK(r.hyhash != testdm::kHash);
+    for (const ReportRow& r : corpus_report_rows()) CHECK(r.hyhash.text() != testdm::kHash);
 
     const auto score = [](const std::string& id, int64_t points, int speed, const char* posted,
                           std::optional<int> rank) {
@@ -134,13 +135,13 @@ std::vector<DmReportRow> corpus_scores() {
         return s;
     };
     std::vector<net::DmScore> scores(kScoreCount);
-    scores[kUnder] = score(best[0]->hyhash, best[0]->score - 2000, net::kBaseSpeedPercent,
+    scores[kUnder] = score(best[0]->hyhash.text(), best[0]->score - 2000, net::kBaseSpeedPercent,
                            "2024-05-01T12:00:00Z", 3);
-    scores[kAbove] = score(best[1]->hyhash, best[1]->score + 1234, net::kBaseSpeedPercent,
+    scores[kAbove] = score(best[1]->hyhash.text(), best[1]->score + 1234, net::kBaseSpeedPercent,
                            "2023-01-02T00:00:00Z", 1);
     scores[kAbove].is_fc = true;
-    scores[kAt] = score(best[2]->hyhash, best[2]->score, net::kBaseSpeedPercent, "", 7);
-    scores[kOtherSpeed] = score(best[3]->hyhash, best[3]->score + 50,
+    scores[kAt] = score(best[2]->hyhash.text(), best[2]->score, net::kBaseSpeedPercent, "", 7);
+    scores[kOtherSpeed] = score(best[3]->hyhash.text(), best[3]->score + 50,
                                 net::kBaseSpeedPercent + 50, "2025-12-31T23:59:59Z", 12);
     scores[kMissing] = score(testdm::kHash, 5000, net::kBaseSpeedPercent,
                              "2022-06-15T08:30:00Z", std::nullopt);
@@ -493,7 +494,7 @@ TEST_CASE("report view sort: first directions, empty values sink, two keys, stab
 
 // D284 item 1.
 TEST_CASE("report view sort: Timing sorts in ladder order, not by name") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     std::vector<std::string> ladder;
     for (const TimingTier& t : tiers) ladder.push_back(t.name);
     // Each row's song is its tier's name, so songs() reads the order back.
@@ -539,7 +540,7 @@ TEST_CASE("path report columns: one id each and number columns drawn in figures"
 
 TEST_CASE("path report cells read as the page wrote them") {
     const auto cols = path_report_view::path_columns();
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const std::string dash = report::kDash;
     const auto ms_text = [&](const std::optional<double>& ms) {
         return ms ? format_ms(*ms) : dash;
@@ -586,16 +587,18 @@ TEST_CASE("path report cells read as the page wrote them") {
 }
 
 TEST_CASE("path report: Timing choices and the keep-rule") {
-    const std::vector<TimingTier> tiers = timing_tiers();
+    const TimingLadder tiers = timing_tiers();
     const auto choices = path_report_view::timing_choices();
     REQUIRE(choices.size() == tiers.size() + 1);
     // The window's start, new-result and Clear filters index keeps every tier.
     CHECK_FALSE(choices[report_view::kEveryRowChoice].tier.has_value());
-    for (size_t i = 0; i < tiers.size(); ++i) {
-        CHECK(choices[i + 1].tier == std::optional<std::string>(tiers[i].name));
-        CHECK(choices[i + 1].label == path_report_view::tier_label(tiers[i].name));
+    size_t i = 0;
+    for (const TimingTier& t : tiers) {
+        CHECK(choices[i + 1].tier == std::optional<std::string>(t.name));
+        CHECK(choices[i + 1].label == path_report_view::tier_label(t.name));
+        ++i;
     }
-    CHECK(choices[1].label == tiers.front().name);
+    CHECK(choices[1].label == tiers.first().name);
     CHECK(holds(choices[choices.size() - 2].label, report::beyond_edge_text()));
     CHECK(choices.back().label == path_report_view::tier_label(none_tier(tiers).name));
     // The every-tier choice and each tier's choice read differently.
@@ -674,7 +677,7 @@ TEST_CASE("dm comparison cells read as the page wrote them") {
         return column_named(cols, id).sort_key(r);
     };
     for (const DmReportRow& r : rows) {
-        INFO(r.identifier << " " << r.status);
+        INFO(r.identifier.text() << " " << r.status);
         CHECK(cell_of(cols, "song", r) == r.song);
         CHECK(cell_of(cols, "artist", r) == r.artist);
         CHECK(cell_of(cols, "charter", r) == r.charter);

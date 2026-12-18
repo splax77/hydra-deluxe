@@ -118,11 +118,24 @@ double floored_lead_ms(double lead_ms);
 
 // Where a press may be judged, in song ms. `to_ms` is always inside. A late
 // gem must be judged after its end, not on it (SP-29 on
-// docs/clone-hero/05-star-power.md), so its `from_ms` is strict.
-struct Band {
-    double from_ms = 0.0;
+// docs/clone-hero/05-star-power.md), so its front edge `from_ms` is strict
+// (`from_strict`). The front edge is private: only before_band_front,
+// inside_band and band_middle_ms read it.
+class Band {
+public:
+    Band() = default;
+    Band(double front_ms, double back_ms, bool front_strict)
+        : to_ms(back_ms), from_ms_(front_ms), from_strict_(front_strict) {}
+
     double to_ms = 0.0;
-    bool from_strict = false;
+
+private:
+    double from_ms_ = 0.0;
+    bool from_strict_ = false;
+
+    friend bool before_band_front(const Band& band, double ms);
+    friend bool inside_band(const Band& band, double ms);
+    friend double band_middle_ms(const Band& band);
 };
 
 // Whether a song time `ms` comes before `band`'s front edge, by the band's

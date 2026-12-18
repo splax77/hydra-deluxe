@@ -24,6 +24,7 @@
 
 #include "app/config.h"  // GameMode
 #include "app/job_base.h"
+#include "app/parked_jobs.h"
 #include "app/path_costs.h"
 #include "core/model.h"
 #include "search/graph.h"
@@ -272,7 +273,7 @@ private:
     SearchSettings settings_;
     std::vector<PinnedWindow> windows_;
     std::unique_ptr<LadderJob> job_;
-    std::vector<std::unique_ptr<LadderJob>> retired_;
+    ui::ParkedJobs<LadderJob> retired_;
     size_t superseded_ = 0;
 
     // The ticks asked for, and whether their queue has started (or was
@@ -280,7 +281,7 @@ private:
     std::optional<std::vector<int64_t>> candidate_ticks_;
     bool candidates_started_ = false;
     std::unique_ptr<CandidateJob> candidate_job_;
-    std::vector<std::unique_ptr<CandidateJob>> retired_candidates_;
+    ui::ParkedJobs<CandidateJob> retired_candidates_;
     size_t candidates_superseded_ = 0;
 
     void retire_candidates();
@@ -406,8 +407,8 @@ private:
     uint64_t click_generation_ = 0;
     // Replaced jobs still running: dropped once they finish, so the window
     // never waits on one.
-    std::vector<std::unique_ptr<WorkJob<std::vector<EndChoice>>>> retired_ends_;
-    std::vector<std::unique_ptr<WorkJob<ClickResult>>> retired_clicks_;
+    ui::ParkedJobs<WorkJob<std::vector<EndChoice>>> retired_ends_;
+    ui::ParkedJobs<WorkJob<ClickResult>> retired_clicks_;
     std::string message_;
     std::string detail_;
     // PathHistory::generation() that message_ was made at.

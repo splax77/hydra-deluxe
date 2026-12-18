@@ -31,6 +31,7 @@
 #include "core/error_kind.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/srb_header_door.h"
 #include "midi_util.h"
 #include "parse/song.h"
 #include "parse/srb.h"
@@ -234,7 +235,7 @@ TEST_CASE("srb: the note loader reads the metadata and notes streams, not the re
     uint64_t notes_end = 0;
     srb_inflate_stream_reading(memory_byte_source(srb), meta.notes_offset, kSrbMaxStream,
                                &notes_end);
-    const uint64_t allowed = piece_reads_covering(meta.notes_offset - kSrbHeaderSize) +
+    const uint64_t allowed = piece_reads_covering(meta.notes_offset - SrbHeaderTestDoor::size()) +
                              piece_reads_covering(notes_end - meta.notes_offset);
     // The tail is big enough that a load reading the whole file breaks the
     // bound.
@@ -245,7 +246,8 @@ TEST_CASE("srb: the note loader reads the metadata and notes streams, not the re
 TEST_CASE("srb: a stream inflates the same from ranged reads as from the whole buffer") {
     // A 3 MB stream crosses many reads; the stream after it must not be eaten.
     const std::vector<uint8_t> payload = noise(3 << 20, 7);
-    std::vector<uint8_t> buf(kSrbHeaderSize, 0xAB);
+    const size_t header = SrbHeaderTestDoor::size();
+    std::vector<uint8_t> buf(header, 0xAB);
     const std::vector<uint8_t> d = testsrb::deflate_raw(payload);
     buf.insert(buf.end(), d.begin(), d.end());
     const std::vector<uint8_t> tail = testsrb::deflate_raw({1, 2, 3});
@@ -253,34 +255,34 @@ TEST_CASE("srb: a stream inflates the same from ranged reads as from the whole b
 
     size_t end_whole = 0;
     const std::vector<uint8_t> whole =
-        srb_inflate_stream(buf.data(), buf.size(), kSrbHeaderSize, kSrbMaxStream, &end_whole);
+        srb_inflate_stream(buf.data(), buf.size(), header, kSrbMaxStream, &end_whole);
     uint64_t end_reads = 0;
     const std::vector<uint8_t> reads = srb_inflate_stream_reading(
-        memory_byte_source(buf), kSrbHeaderSize, kSrbMaxStream, &end_reads);
+        memory_byte_source(buf), header, kSrbMaxStream, &end_reads);
     CHECK(whole == payload);
     CHECK(reads == payload);
     CHECK(end_reads == end_whole);
-    CHECK(end_whole == kSrbHeaderSize + d.size());
+    CHECK(end_whole == header + d.size());
 
     // The same failures, by the same words.
     std::vector<uint8_t> cut(buf.begin(), buf.begin() + buf.size() / 2);
-    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(cut), kSrbHeaderSize,
+    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(cut), header,
                                                  kSrbMaxStream, nullptr),
                       "SRB stream is truncated.");
     CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(buf), buf.size(),
                                                  kSrbMaxStream, nullptr),
                       "SRB stream starts past end of file.");
-    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(buf), kSrbHeaderSize,
+    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(buf), header,
                                                  1 << 20, nullptr),
                       "SRB stream exceeds size limit.");
     // A short read ends the source, even when later reads would be whole.
     CHECK_THROWS_WITH(srb_inflate_stream_reading(
                           testbytes::short_first_read(memory_byte_source(buf), 32768),
-                          kSrbHeaderSize, kSrbMaxStream, nullptr),
+                          header, kSrbMaxStream, nullptr),
                       "SRB stream is truncated.");
     std::vector<uint8_t> junk = buf;
-    for (size_t i = kSrbHeaderSize; i < kSrbHeaderSize + 64; ++i) junk[i] = 0xFF;
-    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(junk), kSrbHeaderSize,
+    for (size_t i = header; i < header + 64; ++i) junk[i] = 0xFF;
+    CHECK_THROWS_WITH(srb_inflate_stream_reading(memory_byte_source(junk), header,
                                                  kSrbMaxStream, nullptr),
                       "SRB stream is corrupt.");
 }
@@ -403,7 +405,7 @@ TEST_CASE("srb: discovery surfaces the embedded metadata") {
     CHECK(items[0].title == "Scanned Song");
     CHECK(items[0].artist == "Scanned Artist");
     CHECK(items[0].charter == "Scanned Charter");
-    CHECK(items[0].md5 == kNoKnownSuspectsHex);
+    CHECK(items[0].md5.text() == kNoKnownSuspectsHex);
     // The scan stores the fingerprint the bundle's file gives, and an edited
     // bundle (here one more trailing stream) gives another one.
     CHECK(items[0].sig == hydra::app::chart_files_sig(bundle));
@@ -431,11 +433,11 @@ TEST_CASE("srb: a chart's id is the checksum its metadata stores") {
     auto [items, errors] = hydra::app::discover_charts({dir});
     REQUIRE(errors.empty());
     REQUIRE(items.size() == 1);
-    CHECK(items[0].md5 == kNoKnownSuspectsHex);
+    CHECK(items[0].md5.text() == kNoKnownSuspectsHex);
     // The tools' and the click's lookup by path reads the same id.
-    CHECK(hydra::app::hash_chart_file(path) == kNoKnownSuspectsHex);
+    CHECK(hydra::app::hash_chart_file(path).text() == kNoKnownSuspectsHex);
     // The loose notes file hashes to its own MD5, a different id.
-    CHECK(hydra::app::hash_chart_file(loose) != kNoKnownSuspectsHex);
+    CHECK(hydra::app::hash_chart_file(loose).text() != kNoKnownSuspectsHex);
 }
 
 // A block that ends before its checksum holds no id: the scan lists the file
@@ -494,9 +496,14 @@ TEST_CASE("srb: one reader gives the metadata and where the notes stream starts"
                       load_songpath(src, ChartReading{})));
 
     // Only a header, or junk where the metadata should be: it throws.
-    const std::vector<uint8_t> header_only(srb.begin(), srb.begin() + kSrbHeaderSize);
+    const size_t header = SrbHeaderTestDoor::size();
+    const std::vector<uint8_t> header_only(srb.begin(), srb.begin() + header);
     CHECK_THROWS_AS(srb_read_metadata(memory_byte_source(header_only)), std::runtime_error);
+    // The size check the reader and the Preview's audio walk both ask: a file
+    // that ends with the header holds nothing past it, and one more byte does.
+    CHECK_FALSE(srb_longer_than_header(header_only.size()));
+    CHECK(srb_longer_than_header(header_only.size() + 1));
     std::vector<uint8_t> junk = srb;
-    for (size_t i = kSrbHeaderSize; i < kSrbHeaderSize + 64; ++i) junk[i] = 0xFF;
+    for (size_t i = header; i < header + 64; ++i) junk[i] = 0xFF;
     CHECK_THROWS_AS(srb_read_metadata(memory_byte_source(junk)), std::runtime_error);
 }

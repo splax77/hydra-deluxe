@@ -24,6 +24,7 @@
 
 #include "audio/decode.h"
 #include "audio/stream_mix.h"
+#include "core/audio_time.h"
 
 namespace hydra::audio {
 
@@ -40,13 +41,15 @@ public:
 
     // Move the playhead. Positions are clamped to [0, length]. Only records
     // the position; the source follows on the next read_frames() while playing.
+    // The source's frames are played frames, so its times are played time
+    // (PlayedMs, core/audio_time.h).
     void seek_frames(int64_t frame);
-    void seek_ms(double ms);
+    void seek_ms(PlayedMs ms);
 
     int64_t position_frames() const { return position_; }
-    double position_ms() const;
+    PlayedMs position_ms() const;
     int64_t length_frames() const { return length_; }
-    double length_ms() const;
+    PlayedMs length_ms() const;
     int channels() const { return channels_; }
     int sample_rate() const { return sample_rate_; }
 

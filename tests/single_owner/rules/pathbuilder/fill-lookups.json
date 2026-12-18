@@ -40,10 +40,10 @@
         "const std::optional<size_t> i = app::fill_index_on_chord(scene, best->act_tick);",
         "while (from < fills.size() && fills[from].chord_tick < tick) ++from;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.cpp",
-          "line_text": "if (from >= fills.size() || fills[from].chord_tick != tick) return std::nullopt;",
+          "name": "fill_on_chord",
           "why": "fill_on_chord, the owner"
         }
       ],

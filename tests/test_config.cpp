@@ -18,15 +18,18 @@
 
 #include "app/analysis.h"  // AnalysisSettings
 #include "app/config.h"
+#include "app/depth_mode_int.h"  // depth_mode_int
 #include "app/report_files.h"  // replacing_temp_path
 #include "core/model.h"
 #include "core/strutil.h"
 #include "core/version.h"
 #include "core/winstr.h"
 #include "db_file_util.h"  // scalar_on_file
+#include "doors/store_profile_door.h"  // LensTestDoor
 #include "parse/song.h"  // difficulty_name
 #include "scoped_game_mode.h"
 #include "scratch_paths.h"
+#include "search/graph.h"  // fill_rule_for, legacy_fills_for
 #include "search/pather.h"  // kDefaultDepthValue, SearchSettings
 #include "source_tree.h"  // sourcetree::root
 #include "store/record_store.h"  // CapQuery, Lens
@@ -103,7 +106,7 @@ void check_same_settings(const Settings& r, const Settings& s) {
     CHECK(r.backendlimit_value == s.backendlimit_value);
     CHECK(r.preview_volume == s.preview_volume);
     CHECK(r.sp_cap == s.sp_cap);
-    CHECK(r.legacy_fills == s.legacy_fills);
+    CHECK(r.fill_rule == s.fill_rule);
     CHECK(r.early_fill_window_ms == s.early_fill_window_ms);
     CHECK(r.speed_percent == s.speed_percent);
     CHECK(r.auto_open_report == s.auto_open_report);
@@ -122,7 +125,7 @@ TEST_CASE("settings round-trip through an INI file") {
     s.view_bass2x = false;
     s.view_noteshuffle = true;
     s.depth_value = 25;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.mslimit_enabled = false;
     s.mslimit_value = 42;
     s.safe_paths = !Settings{}.safe_paths;
@@ -131,7 +134,7 @@ TEST_CASE("settings round-trip through an INI file") {
     s.backendlimit_value = s.mslimit_value + 1;
     s.preview_volume = 23;
     s.sp_cap = 16;
-    s.legacy_fills = true;
+    s.fill_rule = hydra::FillDeadlineRule::Ch10;
     s.early_fill_window_ms = 37;
     s.speed_percent = 150;
     s.auto_open_report = true;
@@ -196,26 +199,27 @@ TEST_CASE("the updater's settings round-trip and survive Reset to defaults") {
 }
 
 TEST_CASE("the 1.0 fills setting reaches the search and the result's key together") {
+    using hydra::FillDeadlineRule;
     Settings s;
-    CHECK_FALSE(s.legacy_fills);  // Clone Hero 1.1 by default
-    CHECK_FALSE(s.to_analysis_settings().legacy_fills);
-    CHECK_FALSE(s.lens().legacy_fills != 0);
+    CHECK(s.fill_rule == FillDeadlineRule::Ch11);  // Clone Hero 1.1 by default
+    CHECK(s.to_analysis_settings().fill_rule == FillDeadlineRule::Ch11);
+    CHECK(s.lens().fill_deadline_rule() == FillDeadlineRule::Ch11);
 
-    s.legacy_fills = true;
-    CHECK(s.to_analysis_settings().legacy_fills);
-    CHECK(s.lens().legacy_fills != 0);
-    CHECK(s.profile().lens == s.lens());
+    s.fill_rule = FillDeadlineRule::Ch10;
+    CHECK(s.to_analysis_settings().fill_rule == FillDeadlineRule::Ch10);
+    CHECK(s.lens().fill_deadline_rule() == FillDeadlineRule::Ch10);
+    CHECK(s.profile().lens_part() == s.lens());
     // The key differs from the off key in the fill rule alone.
     {
         Settings off = s;
-        off.legacy_fills = false;
+        off.fill_rule = FillDeadlineRule::Ch11;
         CHECK(s.lens() != off.lens());
         hydra::store::Lens rest = s.lens();
-        rest.legacy_fills = off.lens().legacy_fills;
+        hydra::store::LensTestDoor::fill_rule(rest) = off.lens().fill_deadline_rule();
         CHECK(rest == off.lens());
     }
     const hydra::app::BatchRun run = s.batch_run();
-    CHECK(run.settings.legacy_fills);
+    CHECK(run.settings.fill_rule == FillDeadlineRule::Ch10);
     CHECK(run.profile == s.profile());
 }
 
@@ -229,16 +233,17 @@ TEST_CASE("command-line settings take the fill rule from the flag, the rest from
         f << text;
     };
 
+    using hydra::FillDeadlineRule;
     write_ini("legacy_fills=1\nsp_cap=2\n");
-    const Settings off = Settings::load_for_command_line(false);
-    CHECK_FALSE(off.legacy_fills);
-    CHECK_FALSE(off.batch_run().settings.legacy_fills);
+    const Settings off = Settings::load_for_command_line(FillDeadlineRule::Ch11);
+    CHECK(off.fill_rule == FillDeadlineRule::Ch11);
+    CHECK(off.batch_run().settings.fill_rule == FillDeadlineRule::Ch11);
     CHECK(off.sp_cap == 2);  // every other setting still comes from the INI
 
     write_ini("legacy_fills=0\n");
-    const Settings on = Settings::load_for_command_line(true);
-    CHECK(on.legacy_fills);
-    CHECK(on.batch_run().profile.lens.legacy_fills != 0);
+    const Settings on = Settings::load_for_command_line(FillDeadlineRule::Ch10);
+    CHECK(on.fill_rule == FillDeadlineRule::Ch10);
+    CHECK(on.batch_run().profile.lens_part().fill_deadline_rule() == FillDeadlineRule::Ch10);
 }
 
 // The tools' one loader. The text it prints is checked through the tools
@@ -254,14 +259,14 @@ TEST_CASE("load_tool_settings gives the tools' settings, or a failing exit code 
     write_ini("legacy_fills=1\nsp_cap=2\n");
     Settings st;
     CHECK(hydra::app::load_tool_settings(st, std::nullopt) == 0);
-    CHECK(st.legacy_fills);  // no flag of its own: the file's setting stands
+    CHECK(st.fill_rule == hydra::FillDeadlineRule::Ch10);  // no flag of its own: the file's setting stands
     CHECK(st.sp_cap == 2);
 
     write_ini("sp_cap=abc\n");
     Settings untouched;
     untouched.sp_cap = 7;
     CHECK(hydra::app::load_tool_settings(untouched, std::nullopt) != 0);
-    CHECK(hydra::app::load_tool_settings(untouched, true) != 0);
+    CHECK(hydra::app::load_tool_settings(untouched, hydra::FillDeadlineRule::Ch10) != 0);
     CHECK(untouched.sp_cap == 7);
 }
 
@@ -370,7 +375,7 @@ TEST_CASE("early_fill_window_ms reaches the search and the result's key together
     for (const Settings* s : std::initializer_list<const Settings*>{&at_default, &at_max}) {
         CAPTURE(s->early_fill_window_ms);
         CHECK(s->to_analysis_settings().early_fill_window_ms ==
-              static_cast<double>(s->lens().efill_window_ms));
+              static_cast<double>(s->lens().early_fill_window_ms()));
     }
     // Two different windows search differently and file under different keys.
     CHECK(at_default.to_analysis_settings().early_fill_window_ms !=
@@ -380,17 +385,17 @@ TEST_CASE("early_fill_window_ms reaches the search and the result's key together
     const store::Profile p_default = at_default.profile();
     const store::Profile p_max = at_max.profile();
     CHECK(p_default != p_max);
-    CHECK(p_default.chartmode == p_max.chartmode);
-    CHECK(p_default.cap == p_max.cap);
-    CHECK(p_default.lens != p_max.lens);
-    store::Lens rest = p_max.lens;
-    rest.efill_window_ms = p_default.lens.efill_window_ms;
-    CHECK(rest == p_default.lens);
+    CHECK(p_default.chart_mode() == p_max.chart_mode());
+    CHECK(p_default.cap_query() == p_max.cap_query());
+    CHECK(p_default.lens_part() != p_max.lens_part());
+    store::Lens rest = p_max.lens_part();
+    store::LensTestDoor::efill_window_ms(rest) = p_default.lens_part().early_fill_window_ms();
+    CHECK(rest == p_default.lens_part());
 
     // A batch files under the window it searches with.
     const hydra::app::BatchRun run = at_max.batch_run();
     CHECK(run.settings.early_fill_window_ms ==
-          static_cast<double>(run.profile.lens.efill_window_ms));
+          static_cast<double>(run.profile.lens_part().early_fill_window_ms()));
     CHECK(run.profile == p_max);
 }
 
@@ -421,7 +426,7 @@ TEST_CASE("speed_percent reaches the reading and the result's key, and with_char
 
     CHECK(at150.reading().speed_percent == 150);
     CHECK(at150.to_analysis_settings().reading().speed_percent == 150);
-    CHECK(at150.lens().speed_percent == 150);
+    CHECK(at150.lens().song_speed_percent() == 150);
     CHECK(at150.with_reading(at150.reading()).speed_percent == 150);
 
     // A chart-mode change sets the four chart-mode choices and keeps the speed.
@@ -437,15 +442,15 @@ TEST_CASE("speed_percent reaches the reading and the result's key, and with_char
     const store::Profile p100 = at_default.profile();
     const store::Profile p150 = at150.profile();
     CHECK(p100 != p150);
-    CHECK(p100.chartmode == p150.chartmode);
-    CHECK(p100.cap == p150.cap);
-    store::Lens rest = p150.lens;
-    rest.speed_percent = p100.lens.speed_percent;
-    CHECK(rest == p100.lens);
+    CHECK(p100.chart_mode() == p150.chart_mode());
+    CHECK(p100.cap_query() == p150.cap_query());
+    store::Lens rest = p150.lens_part();
+    store::LensTestDoor::speed_percent(rest) = p100.lens_part().song_speed_percent();
+    CHECK(rest == p100.lens_part());
 
     // A batch reads and files at the same speed.
     const hydra::app::BatchRun run = at150.batch_run();
-    CHECK(run.settings.reading().speed_percent == run.profile.lens.speed_percent);
+    CHECK(run.settings.reading().speed_percent == run.profile.lens_part().song_speed_percent());
     CHECK(run.profile == p150);
 }
 
@@ -535,24 +540,24 @@ TEST_CASE("safe_paths reaches the search and the result's key together") {
     for (const Settings* s : std::initializer_list<const Settings*>{&off, &on}) {
         CAPTURE(s->safe_paths);
         CHECK(s->to_analysis_settings().safe_paths == s->safe_paths);
-        CHECK(s->lens().safe_paths == (s->safe_paths ? 1 : 0));
+        CHECK(s->lens().safe_paths_on() == (s->safe_paths ? 1 : 0));
     }
 
     // The two profiles differ in the lens's Safe paths and nowhere else.
     const store::Profile p_off = off.profile();
     const store::Profile p_on = on.profile();
     CHECK(p_off != p_on);
-    CHECK(p_off.chartmode == p_on.chartmode);
-    CHECK(p_off.cap == p_on.cap);
-    CHECK(p_off.lens != p_on.lens);
-    store::Lens rest = p_on.lens;
-    rest.safe_paths = p_off.lens.safe_paths;
-    CHECK(rest == p_off.lens);
+    CHECK(p_off.chart_mode() == p_on.chart_mode());
+    CHECK(p_off.cap_query() == p_on.cap_query());
+    CHECK(p_off.lens_part() != p_on.lens_part());
+    store::Lens rest = p_on.lens_part();
+    store::LensTestDoor::safe_paths(rest) = p_off.lens_part().safe_paths_on();
+    CHECK(rest == p_off.lens_part());
 
     // A batch files under the setting it searches with.
     const hydra::app::BatchRun run = on.batch_run();
     CHECK(run.settings.safe_paths);
-    CHECK(run.profile.lens.safe_paths == 1);
+    CHECK(run.profile.lens_part().safe_paths_on() == 1);
     CHECK(run.profile == p_on);
 
     // Reset to defaults turns it on.
@@ -572,8 +577,8 @@ TEST_CASE("safe_paths and the Path limit move separately") {
         // search's limit as they were.
         Settings safe = base;
         safe.safe_paths = true;
-        CHECK(safe.lens().ms_enabled == base.lens().ms_enabled);
-        CHECK(safe.lens().ms_value == base.lens().ms_value);
+        CHECK(safe.lens().ms_limit_on() == base.lens().ms_limit_on());
+        CHECK(safe.lens().ms_limit_value() == base.lens().ms_limit_value());
         CHECK(safe.to_analysis_settings().ms_filter == base.to_analysis_settings().ms_filter);
         CHECK(safe.mslimit_enabled == base.mslimit_enabled);
         CHECK(safe.mslimit_value == base.mslimit_value);
@@ -590,7 +595,7 @@ TEST_CASE("safe_paths and the Path limit move separately") {
         limit_moved.mslimit_value = base.mslimit_value + 5;
         for (const Settings* s :
              std::initializer_list<const Settings*>{&limit_off, &limit_moved}) {
-            CHECK(s->lens().safe_paths == base.lens().safe_paths);
+            CHECK(s->lens().safe_paths_on() == base.lens().safe_paths_on());
             CHECK(s->to_analysis_settings().safe_paths == safe_on);
             CHECK(s->safe_paths == safe_on);
         }
@@ -686,7 +691,6 @@ TEST_CASE("settings: a value outside its range loads at the nearest edge") {
     };
     const NumberKey number_keys[] = {
         {"depth_value", &Settings::depth_value},
-        {"depth_mode", &Settings::depth_mode},
         {"mslimit_value", &Settings::mslimit_value},
         {"backendlimit_value", &Settings::backendlimit_value},
         {"preview_volume", &Settings::preview_volume},
@@ -735,7 +739,7 @@ TEST_CASE("settings: a value outside its range loads at the nearest edge") {
     CHECK(load_ini_text("range_cap3", "sp_cap=-3\n").sp_cap == 1);
     // "depth_mode=7 reads 1" (D270 call 2): points, as the search reads it.
     const Settings mode7 = load_ini_text("range_mode7", "depth_mode=7\n");
-    CHECK(mode7.depth_mode == 1);
+    CHECK(hydra::depth_mode_int(mode7.depth_mode) == 1);
     CHECK(mode7.search_depth_mode() == hydra::DepthMode::Points);
 }
 
@@ -953,31 +957,31 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
     s.sp_cap = 32;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.depth_value = 5000;
     const store::Profile p = s.profile();
-    CHECK(p.chartmode == s.chartmode_key());
-    CHECK(p.cap == s.cap_query());
-    CHECK(p.lens == s.lens());
+    CHECK(p.chart_mode() == s.chartmode_key());
+    CHECK(p.cap_query() == s.cap_query());
+    CHECK(p.lens_part() == s.lens());
 
     // The chartmode follows the view flags: the key reads back with Pro Drums
     // off, and differs from the default settings' key.
-    const std::optional<Settings> from_key = Settings{}.with_chartmode(p.chartmode);
+    const std::optional<Settings> from_key = Settings{}.with_chartmode(p.chart_mode());
     REQUIRE(from_key.has_value());
     CHECK_FALSE(from_key->view_prodrums);
-    CHECK(p.chartmode != Settings{}.profile().chartmode);
+    CHECK(p.chart_mode() != Settings{}.profile().chart_mode());
     // A fixed cap asks for the record analyzed at exactly that cap.
-    CHECK(p.cap == store::CapQuery::at(s.sp_cap));
+    CHECK(p.cap_query() == store::CapQuery::at(s.sp_cap));
 
     // Switching the ms limit off drops its number, because the search stops
     // reading it: the lens no longer moves with the number.
     s.mslimit_enabled = false;
     const store::Lens off = s.lens();
-    CHECK(off.ms_enabled == 0);
-    CHECK(off.ms_value == 0);
+    CHECK(off.ms_limit_on() == 0);
+    CHECK(off.ms_limit_value() == 0);
     s.mslimit_value = 42;
     CHECK(s.lens() == off);
-    CHECK(s.profile().lens == off);
+    CHECK(s.profile().lens_part() == off);
 
     // A real v2.12.1 run filed one profile row (testdata/store/README.md
     // gives its settings: Expert Pro Drums 2x Bass, SP cap 4 bars, path limit
@@ -990,20 +994,23 @@ TEST_CASE("profile carries the chartmode, the SP cap and the lens") {
     run.sp_cap = 4;
     run.mslimit_enabled = true;
     run.mslimit_value = 10;
-    run.depth_mode = 0;
+    run.depth_mode = hydra::DepthMode::Scores;
     run.depth_value = 4;
-    run.legacy_fills = false;
+    run.fill_rule = hydra::FillDeadlineRule::Ch11;
     const store::Profile filed = run.profile();
+    const store::Lens& filed_lens = filed.lens_part();
+    CHECK(filed_lens.fill_deadline_rule() == hydra::FillDeadlineRule::Ch11);
     const testtemp::ScopedFile library = copy_of_store_fixture("v2.12.1_library.db");
     CHECK(hydra::test::scalar_on_file(
               library.path,
-              "SELECT COUNT(*) FROM profiles WHERE chartmode = '" + filed.chartmode +
-                  "' AND sp_cap = " + std::to_string(filed.cap.exact) +
-                  " AND ms_enabled = " + std::to_string(filed.lens.ms_enabled) +
-                  " AND ms_value = " + std::to_string(filed.lens.ms_value) +
-                  " AND depth_mode = " + std::to_string(filed.lens.depth_mode) +
-                  " AND depth_value = " + std::to_string(filed.lens.depth_value) +
-                  " AND legacy_fills = " + std::to_string(filed.lens.legacy_fills)) == 1);
+              "SELECT COUNT(*) FROM profiles WHERE chartmode = '" + filed.chart_mode() +
+                  "' AND sp_cap = " + std::to_string(filed.cap_query().exact) +
+                  " AND ms_enabled = " + std::to_string(filed_lens.ms_limit_on()) +
+                  " AND ms_value = " + std::to_string(filed_lens.ms_limit_value()) +
+                  " AND depth_mode = " + std::to_string(filed_lens.depth_unit()) +
+                  " AND depth_value = " + std::to_string(filed_lens.depth_amount()) +
+                  " AND legacy_fills = " +
+                  std::to_string(store::fill_rule_column(filed_lens.fill_deadline_rule()))) == 1);
 }
 
 namespace {
@@ -1016,9 +1023,9 @@ Settings every_key_part_changed() {
     s.sp_cap = 32;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     s.depth_value = 5000;
-    s.legacy_fills = true;
+    s.fill_rule = hydra::FillDeadlineRule::Ch10;
     return s;
 }
 
@@ -1030,10 +1037,10 @@ TEST_CASE("profile_at_clone_hero_cap differs from profile only in the cap") {
     Settings s = every_key_part_changed();
     s.sp_cap = 8;
     const store::Profile at_ch = s.profile_at_clone_hero_cap();
-    CHECK(at_ch.cap == store::CapQuery::at(hydra::kCloneHeroSpCap));
-    CHECK(at_ch.cap != s.profile().cap);
-    CHECK(at_ch.chartmode == s.profile().chartmode);
-    CHECK(at_ch.lens == s.profile().lens);
+    CHECK(at_ch.cap_query() == store::CapQuery::at(hydra::kCloneHeroSpCap));
+    CHECK(at_ch.cap_query() != s.profile().cap_query());
+    CHECK(at_ch.chart_mode() == s.profile().chart_mode());
+    CHECK(at_ch.lens_part() == s.profile().lens_part());
 
     // Already at Clone Hero's cap, the variant is profile() itself.
     s.sp_cap = hydra::kCloneHeroSpCap;
@@ -1052,11 +1059,12 @@ TEST_CASE("profile_at_clone_hero_cap holds the default speed at any speed settin
     at150.speed_percent = 150;
 
     const store::Profile from150 = at150.profile_at_clone_hero_cap();
-    CHECK(from150.lens.speed_percent == hydra::kNormalSpeedPercent);
-    CHECK(from150.lens.speed_percent != at150.profile().lens.speed_percent);
+    CHECK(from150.lens_part().song_speed_percent() == hydra::kNormalSpeedPercent);
+    CHECK(from150.lens_part().song_speed_percent() !=
+          at150.profile().lens_part().song_speed_percent());
     // Otherwise it is the profile the same settings give at the default speed.
     CHECK(from150 == at100.profile_at_clone_hero_cap());
-    CHECK(from150.chartmode == at150.profile().chartmode);
+    CHECK(from150.chart_mode() == at150.profile().chart_mode());
 
     // At Clone Hero's cap the only difference from profile() is the speed.
     at150.sp_cap = hydra::kCloneHeroSpCap;
@@ -1068,21 +1076,21 @@ TEST_CASE("profile_with_fills differs from profile only in the fill rule") {
     namespace store = hydra::store;
 
     Settings s = every_key_part_changed();
-    s.legacy_fills = false;
+    s.fill_rule = hydra::FillDeadlineRule::Ch11;
     const store::Profile ch10 = s.profile_with_fills(hydra::FillDeadlineRule::Ch10);
-    CHECK((ch10.lens.legacy_fills != 0) == hydra::legacy_fills_for(hydra::FillDeadlineRule::Ch10));
-    CHECK(ch10.lens.legacy_fills != s.profile().lens.legacy_fills);
-    CHECK(ch10.chartmode == s.profile().chartmode);
-    CHECK(ch10.cap == s.profile().cap);
-    store::Lens rest = ch10.lens;
-    rest.legacy_fills = s.profile().lens.legacy_fills;
-    CHECK(rest == s.profile().lens);
+    CHECK(ch10.lens_part().fill_deadline_rule() == hydra::FillDeadlineRule::Ch10);
+    CHECK(ch10.lens_part().fill_deadline_rule() != s.profile().lens_part().fill_deadline_rule());
+    CHECK(ch10.chart_mode() == s.profile().chart_mode());
+    CHECK(ch10.cap_query() == s.profile().cap_query());
+    store::Lens rest = ch10.lens_part();
+    store::LensTestDoor::fill_rule(rest) = s.profile().lens_part().fill_deadline_rule();
+    CHECK(rest == s.profile().lens_part());
 
     // The other way round: 1.0 fills on, asked for the 1.1 rule.
-    s.legacy_fills = true;
+    s.fill_rule = hydra::FillDeadlineRule::Ch10;
     const store::Profile ch11 = s.profile_with_fills(hydra::FillDeadlineRule::Ch11);
-    CHECK((ch11.lens.legacy_fills != 0) == hydra::legacy_fills_for(hydra::FillDeadlineRule::Ch11));
-    CHECK(ch11.lens.legacy_fills != s.profile().lens.legacy_fills);
+    CHECK(ch11.lens_part().fill_deadline_rule() == hydra::FillDeadlineRule::Ch11);
+    CHECK(ch11.lens_part().fill_deadline_rule() != s.profile().lens_part().fill_deadline_rule());
     CHECK(s.profile_with_fills(hydra::FillDeadlineRule::Ch10) == s.profile());
 }
 
@@ -1166,10 +1174,10 @@ TEST_CASE("batch_run bundles one Settings' profile and search settings") {
         CAPTURE(key);
         const hydra::app::BatchRun run = s.batch_run();
         // The record's key and the search it files read the same settings.
-        CHECK(run.profile.chartmode ==
+        CHECK(run.profile.chart_mode() ==
               hydra::app::chartmode_key(run.settings.reading(),
                                         hydra::app::game_rules(hydra::app::game_mode())));
-        CHECK(run.profile.cap == hydra::store::CapQuery::at(run.settings.sp_cap));
+        CHECK(run.profile.cap_query() == hydra::store::CapQuery::at(run.settings.sp_cap));
     }
 }
 
@@ -1248,13 +1256,21 @@ TEST_CASE("save_file that cannot land keeps the old file whole and leaves no .tm
 }
 
 // A value other than the field's default, for each kind of field in
-// kAnalysisFields: the other switch position, the next number, another
-// difficulty name.
+// kAnalysisFields: the other switch position, the other fill version, the
+// other score range mode, the next number, another difficulty name.
 static void change_analysis_field(Settings& t, const hydra::app::AnalysisField& f) {
     struct Change {
         Settings& t;
         void operator()(bool Settings::* m) const { t.*m = !(t.*m); }
+        void operator()(hydra::FillDeadlineRule Settings::* m) const {
+            t.*m = t.*m == hydra::FillDeadlineRule::Ch10 ? hydra::FillDeadlineRule::Ch11
+                                                         : hydra::FillDeadlineRule::Ch10;
+        }
         void operator()(int Settings::* m) const { t.*m += 1; }
+        void operator()(hydra::DepthMode Settings::* m) const {
+            t.*m = t.*m == hydra::DepthMode::Points ? hydra::DepthMode::Scores
+                                                    : hydra::DepthMode::Points;
+        }
         void operator()(std::string Settings::* m) const {
             t.*m = t.*m == "Hard" ? "Expert" : "Hard";
         }
@@ -1388,7 +1404,7 @@ TEST_CASE("config: describe_settings uses the app's words") {
     // Each value is set here, so the words below follow from the test's own
     // settings and not from the fields' defaults.
     Settings s;
-    s.depth_mode = 0;
+    s.depth_mode = hydra::DepthMode::Scores;
     s.depth_value = 4;
     s.sp_cap = 4;
     s.mslimit_enabled = true;
@@ -1401,7 +1417,7 @@ TEST_CASE("config: describe_settings uses the app's words") {
     s.mslimit_enabled = false;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).timing == "off");
 
-    s.depth_mode = 1;
+    s.depth_mode = hydra::DepthMode::Points;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).depth == "4 points");
     s.depth_value = 1;
     CHECK(hydra::app::describe_settings(s.to_analysis_settings()).depth == "1 point");

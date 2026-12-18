@@ -12,7 +12,6 @@
 #include "parse/stagetour_chart.h"      // read_stagetour_chart
 #include "stagetour/decryptor.h"        // blob_bytes
 #include "stagetour/package.h"          // kPackageVersion, PackageSong
-#include "search/graph.h"           // fill_rule_for
 #include "search/pather.h"          // analyze_chart
 
 namespace hydra::app {
@@ -74,14 +73,15 @@ KindedError unscanned_song_error(std::string_view song_id) {
 }
 
 const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::string_view song_id) {
+    const store::ChartHash id = store::ChartHash::from_stage_tour_id(std::string(song_id));
     const auto it = std::find_if(entries.begin(), entries.end(),
-                                 [&](const ScanItem& e) { return e.md5 == song_id; });
+                                 [&](const ScanItem& e) { return e.md5 == id; });
     return it == entries.end() ? nullptr : &*it;
 }
 
 Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettings& settings) {
     return stagetour::read_stagetour_chart(file, settings.reading(), settings.rules,
-                                           fill_rule_for(settings.legacy_fills))
+                                           settings.fill_rule)
         .song;
 }
 
@@ -208,7 +208,7 @@ void release_stage_tour_songs() {
 ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs) {
     return [songs = std::move(songs)](const ScanItem& item, const AnalysisSettings& settings,
                                       const std::function<void(float)>& on_progress) {
-        return analyze_song_file(songs->song_file(item.md5), settings, on_progress);
+        return analyze_song_file(songs->song_file(item.md5.text()), settings, on_progress);
     };
 }
 

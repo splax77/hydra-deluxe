@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "corpus_util.h"
+#include "doors/song_door.h"
 #include "parse/song.h"
 #include "search/graph.h"
 #include "speed_percents.h"
@@ -58,7 +59,7 @@ Song song_on_grid(const std::vector<int64_t>& chords, int64_t seven_eight_at = 0
 Song song_with_chords(const std::vector<int64_t>& chords, int64_t seven_eight_at = 0,
                       FillDeadlineRule fills = FillDeadlineRule::Ch11) {
     Song song = song_on_grid(chords, seven_eight_at);
-    song.check_activations(core::default_rules(), fills);
+    SongTestDoor::check_activations(song, core::default_rules(), fills);
     return song;
 }
 
@@ -157,8 +158,8 @@ TEST_CASE("generated fills: Clone Hero 1.0 mode starts fills at the midpoint, 1.
     // than 1930 is, so it takes the fill from the midpoint of 8 s and 10 s,
     // 9 s, tick 8640.
     Song old = song_on_grid(chords);
-    old.last_note_end_tick = chords.back();
-    old.check_activations(core::default_rules(), FillDeadlineRule::Ch10);
+    SongTestDoor::set_last_note_end_tick(old, chords.back());
+    SongTestDoor::check_activations(old, core::default_rules(), FillDeadlineRule::Ch10);
     CHECK(fills_of(old) == Fills{{960, 1930}, {8640, 9610}});
 }
 
@@ -252,7 +253,7 @@ TEST_CASE("generated fills: a chart with its own fills gets none generated") {
     // A written fill, one beat long, on the second chord.
     const int64_t written_length = kRes;
     song.sequence[1].activation_length = written_length;
-    song.check_activations(core::default_rules(), kTestFillRule);
+    SongTestDoor::check_activations(song, core::default_rules(), kTestFillRule);
     CHECK_FALSE(song.sequence[0].has_activation());
     REQUIRE(song.sequence[1].has_activation());
     CHECK(*song.sequence[1].activation_length == written_length);
@@ -377,10 +378,10 @@ TEST_CASE("1.0 measure lines: the walk ends one beat past the chart's last note 
     // track and difficulty, plus the resolution (F10, fill_generator.cs lines
     // 626 to 658). Inputs: resolution 192, last note end 2808: 2808 + 192 = 3000.
     Song song = song_with_meters({});
-    song.last_note_end_tick = 2808;
+    SongTestDoor::set_last_note_end_tick(song, 2808);
     CHECK(ch10_last_line_tick(song) == 3000);
     // A chart with no note: the game's largest end starts at 0, so 0 + 192.
-    song.last_note_end_tick.reset();
+    SongTestDoor::set_last_note_end_tick(song, std::nullopt);
     CHECK(ch10_last_line_tick(song) == kCh10Res);
 }
 
@@ -409,7 +410,8 @@ const std::string& ch10_generated_chart() {
     static const std::string path = [] {
         for (const std::string& p : corpus::chart_paths()) {
             const Song song = ch10_at_speed(p, kNormalSpeedPercent);
-            if (song.generated_fills == FillDeadlineRule::Ch10 && song.last_note_end_tick.has_value())
+            if (song.generated_fills == FillDeadlineRule::Ch10 &&
+                SongTestDoor::last_note_end_tick(song).has_value())
                 return p;
         }
         return std::string{};
@@ -424,7 +426,7 @@ TEST_CASE("1.0 measure lines: the walk's last beat is the file's resolution time
     REQUIRE_FALSE(path.empty());
     CAPTURE(path);
     const Song normal = ch10_at_speed(path, kNormalSpeedPercent);
-    const int64_t end = *normal.last_note_end_tick;
+    const int64_t end = *SongTestDoor::last_note_end_tick(normal);
     // At 100% the beat is the file's own resolution.
     const int64_t normal_beat = ch10_last_line_tick(normal) - end;
     CHECK(normal_beat == normal.tick_resolution());
@@ -434,7 +436,7 @@ TEST_CASE("1.0 measure lines: the walk's last beat is the file's resolution time
         CAPTURE(percent);
         const Song song = ch10_at_speed(path, percent);
         CHECK(song.generated_fills == FillDeadlineRule::Ch10);
-        CHECK(song.last_note_end_tick == normal.last_note_end_tick);
+        CHECK(SongTestDoor::last_note_end_tick(song) == SongTestDoor::last_note_end_tick(normal));
         const int64_t beat = ch10_last_line_tick(song) - end;
         // Half the file's beat at 50%, twice it at 200%.
         CHECK(beat * kNormalSpeedPercent == normal_beat * percent);
@@ -448,7 +450,7 @@ TEST_CASE("1.0 measure lines: a beat that is not a whole tick is cut to the tick
     song.bpm_changes[0] = 120.0;
     song.set_speed_percent(110);
     song.build_timing();
-    song.last_note_end_tick = 2808;
+    SongTestDoor::set_last_note_end_tick(song, 2808);
     const double working = song.timing().working_resolution();
     const int64_t beat = ch10_last_line_tick(song) - 2808;
     REQUIRE(working != static_cast<double>(static_cast<int64_t>(working)));
@@ -539,8 +541,9 @@ Song ch10_song(const std::map<int64_t, double>& bpms, const std::vector<int64_t>
         ts.chord.add_note(NoteColor::Red);
         song.sequence.push_back(ts);
     }
-    song.last_note_end_tick = last_end.has_value() ? last_end : std::optional<int64_t>{chords.back()};
-    song.check_activations(rules, FillDeadlineRule::Ch10);
+    SongTestDoor::set_last_note_end_tick(
+        song, last_end.has_value() ? last_end : std::optional<int64_t>{chords.back()});
+    SongTestDoor::check_activations(song, rules, FillDeadlineRule::Ch10);
     return song;
 }
 
@@ -686,8 +689,8 @@ TEST_CASE("1.0 generator: a mid-measure meter change puts the midpoint before th
         ts.chord.add_note(NoteColor::Red);
         song.sequence.push_back(ts);
     }
-    song.last_note_end_tick = 2600;
-    song.check_activations(core::default_rules(), FillDeadlineRule::Ch10);
+    SongTestDoor::set_last_note_end_tick(song, 2600);
+    SongTestDoor::check_activations(song, core::default_rules(), FillDeadlineRule::Ch10);
     CHECK(fills_of(song) == Fills{{960, 1152}});
 }
 

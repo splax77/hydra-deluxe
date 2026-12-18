@@ -189,7 +189,7 @@ bool squeeze_forces_sqout(const Activation& act, size_t k, const ChordTimes& cho
     if (!is_sqin_squeeze(act.sqinouts[k])) return false;
     const std::optional<int64_t> end = act.deact_tick();
     if (!end) return false;
-    return sqin_forces_sqout(chords, squeezed_tick, *end, act.sqout_tick);
+    return sqin_forces_sqout(chords, squeezed_tick, *end, act.squeezed_out_tick());
 }
 
 }  // namespace

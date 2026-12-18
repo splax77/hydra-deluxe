@@ -416,8 +416,10 @@ add_library(hydra_core STATIC
     src/core/audio_sniff.cpp
     src/core/app_version.cpp
     src/core/app_version.h
+    src/core/audio_time.h
     src/core/backend_value.h
     src/core/drum_keys.h
+    src/core/fill_rule.h
     src/core/sqout_chord.h
     src/core/version.h
 )
@@ -470,6 +472,8 @@ add_library(hydra_store STATIC
     src/store/chart_index.cpp
     src/store/upgrade_files.cpp
     src/store/library_file.cpp
+    src/store/chart_fingerprint.h
+    src/store/chart_hash.h
     src/store/stored_versions.h
 )
 target_link_libraries(hydra_store PUBLIC hydra_core sqlite3)
@@ -509,9 +513,11 @@ add_library(hydra_app STATIC
     src/app/user_messages.cpp
     src/app/xlsx.cpp
     src/app/update_verify.cpp
+    src/app/depth_mode_int.h
     src/app/game_flag.h
     src/app/ini_errors.h
     src/app/job_base.h
+    src/app/parked_jobs.h
     src/app/preview_clock.h
     src/app/report_export.h
     src/app/time_left.h
@@ -608,6 +614,10 @@ add_library(hydra_preview STATIC
     src/ui/preview_controller.h
     src/ui/preview_load_job.cpp
     src/ui/preview_load_job.h
+    src/ui/preview_overlay_key.h
+    src/ui/preview_request.h
+    src/ui/preview_shown_scene.h
+    src/ui/preview_song_key.h
     src/ui/preview_transport.cpp
     src/ui/preview_transport.h
 )
@@ -679,6 +689,7 @@ target_link_libraries(hydra_uibase PRIVATE ole32 hydra_image hydra_warnings)
 add_library(hydra_ui STATIC
     src/ui/app_shell.cpp
     src/ui/app_state.cpp
+    src/ui/background_jobs.cpp
     src/ui/details_panel.cpp
     src/ui/dm_jobs.cpp
     src/ui/dynamics_tab.cpp
@@ -1060,14 +1071,31 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_REPLAY_EXE="$<TARGET_FILE:hydra_replay>"
 )
 
+# ---- hydra_precheck_finder: the precheck's named-place finder -------------
+# The finder of tools/precheck/definitions.h, with the brace matcher and the
+# file views it reads. views.cpp asks range.cpp which lexer a file takes and
+# reads files through git_text.cpp, so both sit here too. It links no Hydra
+# library but hydra_platform, so the mutation tool can ask the finder without
+# reaching hydra_core (hydra_mutate_lib's note below). hydra_precheck_lib
+# links it. tests/source_tree.h, which range.cpp includes, needs
+# HYDRA_SOURCE_DIR defined; the finder never reads that folder.
+add_library(hydra_precheck_finder STATIC
+    tools/precheck/git_text.cpp
+    tools/precheck/range.cpp
+    tools/precheck/views.cpp
+    tools/precheck/braces.cpp
+    tools/precheck/definitions.cpp
+)
+target_include_directories(hydra_precheck_finder PUBLIC tools tests)
+target_link_libraries(hydra_precheck_finder PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_compile_definitions(hydra_precheck_finder PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
 # ---- hydra_precheck: the derive-once precheck (a developer tool) ---------
 # It reads a git range and lists what a derive-once reviewer should look at
 # (docs/agents/derive-once-review.md). Everything but main.cpp is a library,
 # so tests/test_precheck_git.cpp calls the same code the exe runs, and the
 # tests also run the exe itself, so building the tests builds it first.
 add_library(hydra_precheck_lib STATIC
-    tools/precheck/git_text.cpp
-    tools/precheck/range.cpp
     tools/precheck/items.cpp
     tools/precheck/checks.cpp
     tools/precheck/check_1.cpp
@@ -1077,9 +1105,6 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/check_4.cpp
     tools/precheck/check_5.cpp
     tools/precheck/code_mask.cpp
-    tools/precheck/views.cpp
-    tools/precheck/braces.cpp
-    tools/precheck/definitions.cpp
     tools/precheck/records.cpp
     tools/precheck/check_rows.cpp
     tools/precheck/changed_names.cpp
@@ -1091,7 +1116,7 @@ add_library(hydra_precheck_lib STATIC
 )
 # Callers include its headers as "precheck/<name>.h".
 target_include_directories(hydra_precheck_lib PUBLIC tools tests third_party/json)
-target_link_libraries(hydra_precheck_lib PUBLIC hydra_core PRIVATE hydra_warnings)
+target_link_libraries(hydra_precheck_lib PUBLIC hydra_core hydra_precheck_finder PRIVATE hydra_warnings)
 # tests/source_tree.h names the folders the scan walks and needs this defined;
 # the precheck reads the repo it is given through git, never this folder.
 target_compile_definitions(hydra_precheck_lib PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -1225,10 +1250,12 @@ target_compile_definitions(hydra_tests PRIVATE
 # scoring and report ----------------------------------------------------------
 # It links no Hydra library but hydra_platform, whose owners it calls for
 # paths, files and starting a program, so it sees no chart and no engine
-# (plan G4). The code lexer it reads code with is header-only. third_party/json
-# reads and writes mutants.json and the run folder's files; tools/ is public so
-# a caller names a header as "mutate/<name>.h". tests/test_mutate_*.cpp test it
-# on hydra_tests.
+# (plan G4). The code lexer it reads code with is header-only. Its first-use
+# and timeout-split studies ask hydra_precheck_finder which test case holds a
+# line; that library links no Hydra library but hydra_platform either.
+# third_party/json reads and writes mutants.json and the run folder's files;
+# tools/ is public so a caller names a header as "mutate/<name>.h".
+# tests/test_mutate_*.cpp test it on hydra_tests.
 add_library(hydra_mutate_lib STATIC
     tools/mutate/find.cpp
     tools/mutate/rewrite.cpp
@@ -1240,7 +1267,7 @@ add_library(hydra_mutate_lib STATIC
     tools/mutate/studies.cpp
 )
 target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
-target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform hydra_precheck_finder PRIVATE hydra_warnings)
 target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
 # hydra_mutate: the tool's command line (tools/mutate/main.cpp says each
 # command). Its gate starts hydra_precheck --added-lines beside it, so building

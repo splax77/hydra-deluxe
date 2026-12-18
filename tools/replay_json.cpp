@@ -6,10 +6,10 @@
 #include <string>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/fill_rule.h"       // FillDeadlineRule
 #include "core/model.h"           // color_str, dynamic_str
 #include "core/squeeze_rating.h"  // steady_spans
 #include "core/timing.h"  // SongTiming
-#include "search/graph.h"  // fill_rule_for
 #include "store/record_store.h"  // record_of, RecordRow::best_path_text
 
 namespace hydra {
@@ -96,7 +96,7 @@ std::vector<ReplayWindow> windows_from_json(const nlohmann::json& path) {
 WindowScore score_windows(const Song& song, const SearchSettings& settings,
                           const std::vector<ReplayWindow>& windows) {
     WindowScore out;
-    const FillDeadlineRule rule = fill_rule_for(settings.legacy_fills);
+    const FillDeadlineRule rule = settings.fill_rule;
     if (passed_fill_note_pays_plain(rule)) {
         out.found = search_target(song, settings, pinned_windows(song, windows));
         if (out.found.paths.empty()) return out;
@@ -174,7 +174,7 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
             acts.push_back(nlohmann::json{
                 {"act_tick", act_tick},
                 {"deact_tick", d ? *d : -1},
-                {"sqout_tick", act.sqout_tick ? *act.sqout_tick : -1},
+                {"sqout_tick", act.squeezed_out_tick().value_or(-1)},
                 {"window_end_tick", end ? *end : -1},
                 {"nominal_deact_tick", nominal},
                 {"sp_meter", act.sp_meter()},
@@ -224,7 +224,7 @@ nlohmann::json result_json(const HydraRecord& rec) {
     // its text. The replay has no profile, so it builds the record unchecked.
     const std::optional<int64_t> best = rec.optimal_score();
     return nlohmann::json{{"score", best ? nlohmann::json(*best) : nlohmann::json(nullptr)},
-                          {"bestpath", store::record_of(std::string(), rec).best_path_text()}};
+                          {"bestpath", store::record_of(store::ChartHash(), rec).best_path_text()}};
 }
 
 nlohmann::json replay_note_json(const ReplayNote& n) {

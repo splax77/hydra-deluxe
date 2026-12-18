@@ -41,7 +41,7 @@ void open_in_path_builder(AppState& app) {
     const app::GameMode game = app.game_mode();
     // The row's key is its chart file, or its song id for a Stage Tour song, which has no
     // file (row_key).
-    const std::string& chart = row_key(*app.selected);
+    const std::string& chart = row_key(*app.open_song_entry());
     try {
         app::launch_path_builder({game, chart});
     } catch (const std::exception& e) {
@@ -100,7 +100,7 @@ void render_panel_header(AppState& app) {
     hint("Close (Esc)");
 
     ImGui::SetCursorPos(ImVec2(left_x, top_y));
-    const store::ChartLibraryEntry& song = *app.selected;
+    const store::ChartLibraryEntry& song = *app.open_song_entry();
     {
         ScopedFont font(TextRole::SongTitle);
         text_ellipsized(display_title(song.title).c_str(), text_w);
@@ -120,7 +120,7 @@ void render_panel_header(AppState& app) {
 // so the states read the same everywhere.
 bool render_state_line(AppState& app) {
     if (!app.viewed.ready()) return false;
-    if (app.viewed.record->paths.empty()) {
+    if (!app.viewed.summary.has_scored_best_path()) {
         ImGui::TextUnformatted(app::kNoPathsFound);
         return false;
     }
@@ -137,8 +137,10 @@ void render_headline(AppState& app) {
     detail::draw_held_row(app, app.details_ui.headline, [&] {
         if (!render_state_line(app)) return;
         const Path& best = app.viewed.record->best_path();
-        // render_state_line returned true, so the record has paths and the
-        // optimal score has a value.
+        // render_state_line returned true, so the summary has a scored best
+        // path. The record is set beside it from the same analysis
+        // (AppState::update_view_job), so it has paths and the optimal score
+        // has a value.
         const int64_t optimal = *app.viewed.record->optimal_score();
         ImGui::PushStyleColor(ImGuiCol_Text, kBestPathColor);
         {
@@ -211,8 +213,9 @@ void render_panel_notices(AppState& app) {
 }
 
 // The click's progress box, its cancel line and its error. Display only;
-// AppState::tick() owns the job. The box shows only once the job has run
-// kViewProgressDelaySeconds, and there's no "Done!" (D87 items 6 and 10).
+// AppState::tick() owns the job. The box shows only once the job has waited
+// out the progress delay (ProgressDelay, ui/app_state.h), and there's no
+// "Done!" (D87 items 6 and 10).
 void render_view_progress(AppState& app) {
     if (!app.view_progress_shown()) return;
     ImGui::BeginChild("analyzeprogress", ImVec2(0, px(140)), ImGuiChildFlags_Borders);
@@ -297,7 +300,7 @@ void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& dra
 }  // namespace detail
 
 void render_song_panel(AppState& app) {
-    if (!app.selected) return;
+    if (!app.open_song_entry()) return;
 
     // All of this panel's own state lives on AppState (DetailsViewState).
     const Path*& selected_path = app.details_ui.selected_path;
@@ -309,7 +312,10 @@ void render_song_panel(AppState& app) {
     // previous / next buttons swap the song in the middle of this frame.
     auto sync_selected_path = [&] {
         if (record_watcher.changed(app.record_generation)) {
-            selected_path = app.viewed.ready() && !app.viewed.record->paths.empty()
+            // The summary and the record are set together from the same
+            // analysis (AppState::update_view_job), so the summary has a
+            // scored best path exactly when the record has a path to point at.
+            selected_path = app.viewed.ready() && app.viewed.summary.has_scored_best_path()
                                 ? &app.viewed.record->best_path()
                                 : nullptr;
         }
@@ -329,7 +335,7 @@ void render_song_panel(AppState& app) {
         detail::copy_selected_path(app);
 
     render_panel_header(app);
-    if (!app.selected) return;
+    if (!app.open_song_entry()) return;
     sync_selected_path();
     ImGui::Spacing();
     render_headline(app);

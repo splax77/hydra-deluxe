@@ -22,10 +22,10 @@
         "preview_->seek_ms(ui::timeline_fill_ms(f));",
         "preview_->seek_ms(*ev.dragged_ms);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/preview_timeline.cpp",
-          "line_text": "double timeline_fill_ms(const app::PreviewFill& fill) { return fill.span.end_ms; }",
+          "name": "timeline_fill_ms",
           "why": "timeline_fill_ms: the one place the Path Builder reads where a fill sits"
         }
       ],

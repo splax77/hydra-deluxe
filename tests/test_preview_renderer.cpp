@@ -16,6 +16,7 @@
 #include "app/preview_view.h"
 #include "app/user_messages.h"
 #include "core/winstr.h"  // os_path
+#include "doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "render/highway_draw.h"  // track_height, build_highway_draws
 #include "render/overlay_layout.h"  // project_to_image
 #include "render/preview_renderer.h"
@@ -226,8 +227,8 @@ TEST_CASE("PreviewRenderer: SP phrase energy gems and active SP floor change pix
     lit.sp_phrases.push_back(span(1100.0, 1200.0));
     hydra::app::PreviewActivation act;
     act.ms = 900.0;
-    act.has_sp_end = true;
-    act.sp_end_ms = 2500.0;
+    hydra::app::PreviewActivationTestDoor::has_sp_end(act) = true;
+    hydra::app::PreviewActivationTestDoor::sp_end_ms(act) = 2500.0;
     lit.activations.push_back(act);
     r.set_scene(lit);
     r.render(1000.0);
@@ -265,8 +266,8 @@ TEST_CASE("PreviewRenderer: a prebuilt track state draws the same pixels (WARP)"
     scene.sp_phrases.push_back(span(1100.0, 1200.0));
     hydra::app::PreviewActivation act;
     act.ms = 900.0;
-    act.has_sp_end = true;
-    act.sp_end_ms = 2500.0;
+    hydra::app::PreviewActivationTestDoor::has_sp_end(act) = true;
+    hydra::app::PreviewActivationTestDoor::sp_end_ms(act) = 2500.0;
     scene.activations.push_back(act);
     scene.song_length_ms = 2500.0;
 

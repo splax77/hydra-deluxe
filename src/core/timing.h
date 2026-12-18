@@ -96,28 +96,42 @@ public:
     // The chart's BPM in force at `ticks`, read the same way as tps_at.
     double bpm_at(int64_t ticks) const;
 
-    // Continuous (sub-tick) variants of at(): piecewise-linear, monotone,
-    // mutually inverse, and agreeing with at() on integer ticks. NOT part of
-    // the bit-for-bit scoring surface (see the header comment) -- never use
-    // them in the graph or the engine's scoring path, apart from the Clone
-    // Hero 1.0 fill generator below. tick_at_ms serves
-    // SongTiming::display_tick_at_ms, the tick a screen shows at a time,
-    // which the Preview's time box, drain box and beat-line end and the Paths
-    // timeline's end (app/path_view.cpp) call, and the Clone Hero 1.0 fill
-    // generator (core/song.cpp's ch10_tick_at_second), which turns the game's
-    // float seconds back into ticks as the game does and so is off the
-    // bit-for-bit surface on purpose. ms_at_tick_f serves the end of a
-    // shaded span (render/track_state.cpp). Both serve end_at_lead_ms
-    // (core/squeeze_rating.cpp), where the press schedule's SP end lands
-    // when a press is moved off its note; no score reads it.
+    // The continuous (sub-tick) variant of at(): piecewise-linear, monotone,
+    // and agreeing with at() on integer ticks. NOT part of the bit-for-bit
+    // scoring surface (see the header comment) -- never use it in the graph
+    // or the engine's scoring path. It serves the end of a shaded span
+    // (render/track_state.cpp) and end_at_lead_ms (core/squeeze_rating.cpp),
+    // where the press schedule's SP end lands when a press is moved off its
+    // note; no score reads it. Its inverse, tick_at_ms, is private below.
     double ms_at_tick_f(double ticks) const;
-    double tick_at_ms(double ms) const;
+
+    // Clone Hero 1.0's seconds-to-tick (F9, fill_generator.cs lines 601 to
+    // 623), for its fill generator (Song::place_fills_ch10 in core/song.cpp):
+    // a negative second reads as 0; the tempo in force is the last one
+    // starting strictly before the second; the ticks since that tempo are
+    // rounded half to even (Math.Round, F13) and added to its tick.
+    // tick_at_ms gives the unrounded tick, from the last tempo starting at or
+    // before the second. On a second exactly at a tempo's start the two
+    // tempos give that tempo's own tick, so only the rounding is copied here,
+    // on the ticks since the tempo tick_at_ms read. It turns the game's float
+    // seconds back into ticks as the game does, so it is off the bit-for-bit
+    // surface on purpose.
+    int64_t ch10_tick_at_second(float second) const;
 
     // The tick of every entry in the bpm map, sorted: where each tempo
     // section starts, the opening one included.
     const std::vector<int64_t>& change_ticks() const { return keys_; }
 
 private:
+    // The sub-tick inverse of ms_at_tick_f. It stays private so the raw
+    // fractional tick never leaves this file: each reader turns it into the
+    // answer its caller needs here (ch10_tick_at_second above, and
+    // SongTiming's display_tick_at_ms and measures_at_ms_f).
+    double tick_at_ms(double ms) const;
+    friend class SongTiming;
+    // The one other place that reads it: tests/doors/timing_door.h.
+    friend struct MsIndexTestDoor;
+
     int span_at(int64_t ticks) const;
 
     std::vector<int64_t> keys_;
@@ -158,7 +172,10 @@ public:
     // tick exactly on a restart is in the new span.
     int span_at(int64_t ticks) const;
 
-    int64_t restart_at(int i) const { return spans_[i].restart; }
+    // Whether a tick is the first line of its span: the tick the span it sits
+    // in (span_at) restarts on.
+    bool is_span_first_line(int64_t ticks) const;
+
     int64_t step_at(int i) const { return spans_[i].step; }
     int numerator_at(int i) const { return spans_[i].numerator; }
     int denominator_at(int i) const { return spans_[i].denominator; }
@@ -192,6 +209,12 @@ public:
     int64_t first_measure_line_at_or_after(int64_t ticks) const;
 
 private:
+    // Where span i restarts. Private so no file outside this class orders a
+    // tick against the restarts: span_at and is_span_first_line answer that.
+    int64_t restart_at(int i) const { return spans_[i].restart; }
+    // The one other place that reads it: tests/doors/timing_door.h.
+    friend struct MeasureIndexTestDoor;
+
     struct Span {
         int64_t restart = 0;
         int64_t step = 0;
@@ -344,6 +367,12 @@ public:
     // plusmeasure tick rounding, so it must never feed the
     // graph/engine/stored records.
     double measures_at_tick_f(double ticks) const;
+
+    // Continuous measure position at a played time: measures_at_tick_f at the
+    // sub-tick that time falls on. Display-layer only, like
+    // measures_at_tick_f; end_at_lead_ms (core/squeeze_rating.h) reads it for
+    // a press moved off its note.
+    double measures_at_ms_f(double ms) const;
 
     // The tick a playhead at `ms` shows: tick_at_ms rounded to the nearest
     // tick, and never below 0. This is the one rule for which tick the

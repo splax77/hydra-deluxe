@@ -11,7 +11,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"  // counted, group_thousands, shown_timing
 #include "parse/song.h"  // display_title, display_artist, display_charter, kUnknownTitle
-#include "search/graph.h"  // fill_rule_for, fill_rule_name
+#include "search/graph.h"  // fill_rule_name
 #include "store/chart_index.h"
 
 namespace hydra::app::dm_report {
@@ -23,16 +23,6 @@ namespace {
 void count_status(DmReportStats& stats, const DmReportRow& r) {
     ++stats.total;
     ++(stats.*status_words(r.status).count);
-}
-
-// why_not_comparable for the profile a page is listed under. Of the gate's
-// four inputs, the cap and the fill rule arrive in `profile`, and the
-// difficulty and Note Shuffle in its chart mode, read back through its owner
-// (which throws for a mode no settings spell).
-std::string why_not_comparable_profile(const store::Profile& profile) {
-    const Settings mode = Settings{}.with_known_chartmode(profile.chartmode);
-    return why_not_comparable(mode.difficulty(), profile.cap.exact,
-                              profile.lens.legacy_fills != 0, mode.view_noteshuffle);
 }
 
 }  // namespace
@@ -52,7 +42,11 @@ const StatusWords& status_words(const std::string& status) {
     return status_words(kStatusNotInLibrary);  // in the table, so this returns
 }
 
-std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fills,
+namespace {
+
+// The gate on its four inputs. Callers outside this file ask the Profile or
+// Settings form (dm_report.h), so no caller can hand it a literal difficulty.
+std::string why_not_comparable(Difficulty difficulty, int sp_cap, FillDeadlineRule fill_rule,
                                bool note_shuffle) {
     if (difficulty != Difficulty::Expert)
         return "Needs Expert: the leaderboard only has Expert scores.";
@@ -61,7 +55,7 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
                ": the leaderboard's scores were played under it.";
     // The fill rule the board's scores were played under.
     const FillDeadlineRule board_rule = FillDeadlineRule::Ch11;
-    if (fill_rule_for(legacy_fills) != board_rule)
+    if (fill_rule != board_rule)
         return std::string("Needs ") + fill_rule_name(board_rule, FillRuleNameStyle::Long) +
                " fills: untick \"" + kLegacyFillsName +
                "\". The leaderboard is played on current Clone Hero.";
@@ -72,8 +66,16 @@ std::string why_not_comparable(Difficulty difficulty, int sp_cap, bool legacy_fi
     return std::string();
 }
 
+}  // namespace
+
+std::string why_not_comparable(const store::Profile& profile) {
+    const Settings mode = Settings{}.with_known_chartmode(profile.chart_mode());
+    return why_not_comparable(mode.difficulty(), profile.cap_query().exact,
+                              profile.lens_part().fill_deadline_rule(), mode.view_noteshuffle);
+}
+
 std::string why_not_comparable(const Settings& settings) {
-    return why_not_comparable_profile(settings.profile_at_clone_hero_cap());
+    return why_not_comparable(settings.profile_at_clone_hero_cap());
 }
 
 std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
@@ -83,7 +85,7 @@ std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
     // cap is refused: a what-if cap's score would read as "above optimal"
     // nonsense. The window's rebuild buttons reach here without the toolbar's
     // check, so this call is the gate for them (D114 item 6).
-    const std::string refused = why_not_comparable_profile(profile);
+    const std::string refused = why_not_comparable(profile);
     if (!refused.empty()) throw KindedError(ErrorKind::AlreadyPlain, refused);
     // The page compares library charts only, as the path report does (D92).
     if (report::lacks_chart_library(store))
@@ -95,7 +97,7 @@ std::vector<DmReportRow> collect_dm_rows(store::StoreReads& store,
     const store::ChartIndex library = store.chart_index();
 
     // One read of every listed Ready record under the profile, by song id.
-    const std::unordered_map<std::string, store::RecordRow> by_id =
+    const std::unordered_map<store::ChartHash, store::RecordRow> by_id =
         report::library_lookup(store, profile, library).ready;
 
     std::vector<DmReportRow> rows;
@@ -222,7 +224,7 @@ GeneratedDmReport generate_dm_report(store::StoreReads& store,
                                      const std::string& username) {
     GeneratedDmReport out;
     out.username = username;
-    const std::string& chartmode = profile.chartmode;
+    const std::string& chartmode = profile.chart_mode();
     std::vector<DmReportRow> rows = collect_dm_rows(store, scores, profile);
     out.stats = tally_dm_rows(rows);
     if (rows.empty()) return out;

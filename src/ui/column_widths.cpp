@@ -260,20 +260,6 @@ float first_columns_min_width(const MeasuredWidths& measured, const std::vector<
     return width;
 }
 
-float table_outer_height(std::size_t rows, const ColumnLayout& layout, const TableRoom& room,
-                        const std::vector<float>& cell_heights) {
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float line = ImGui::GetFontSize();
-    const float padding = style.CellPadding.y * 2.0f;
-    // The header row, then each row: a line, or its wrapped cell when taller
-    // (TableGetHeaderRowHeight is a line plus the padding above and below).
-    float height = line + padding;
-    for (std::size_t r = 0; r < rows; ++r)
-        height += (std::max)(line, r < cell_heights.size() ? cell_heights[r] : 0.0f) + padding;
-    if (layout.inner_width > room.available) height += style.ScrollbarSize;
-    return height;
-}
-
 void setup_column(const ColumnSpec& spec, const ColumnLayout& layout, int column,
                   ImGuiTableColumnFlags flags, ImGuiID user_id) {
     flags = (flags & ~ImGuiTableColumnFlags_WidthMask_) | ImGuiTableColumnFlags_WidthFixed;
@@ -307,9 +293,18 @@ bool begin_small_table(const char* str_id, ImGuiTableFlags look,
     const ColumnLayout layout = place_columns(measured, specs, room);
     const std::vector<float> heights =
         wrapped_heights ? wrapped_heights(layout) : std::vector<float>{};
+    // The outer height that shows the header and every row.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float line = ImGui::GetFontSize();
+    const float padding = style.CellPadding.y * 2.0f;
+    // The header row, then each row: a line, or its wrapped cell when taller
+    // (TableGetHeaderRowHeight is a line plus the padding above and below).
+    float height = line + padding;
+    for (std::size_t r = 0; r < rows; ++r)
+        height += (std::max)(line, r < heights.size() ? heights[r] : 0.0f) + padding;
+    if (layout.inner_width > room.available) height += style.ScrollbarSize;
     if (!ImGui::BeginTable(str_id, static_cast<int>(specs.size()), look | scroll_fixed_flags(),
-                           ImVec2(0.0f, table_outer_height(rows, layout, room, heights)),
-                           layout.inner_width))
+                           ImVec2(0.0f, height), layout.inner_width))
         return false;
     for (std::size_t c = 0; c < specs.size(); ++c)
         setup_column(specs[c], layout, static_cast<int>(c));

@@ -22,39 +22,14 @@
         "// ends in \"…\" rather than vanish",
         "label = \"a\";  // ends in … when cut"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/overlay_layout.cpp",
-          "line_text": "static const std::string kEllipsis = \"\\xE2\\x80\\xA6\";",
+          "name": "ellipsize",
           "why": "ellipsize, the owner: the one ellipsis a cut ends in"
         }
       ],
       "note": "Cutting a label to end in \"…\": ImGui's own ellipsis renderer, its ellipsis glyph, the \"…\" bytes typed out as escapes, or a \"…\" typed straight into a string before any // comment. ellipsize is the one rule (no trailing space, an exact fit allowed); text_ellipsized cuts through it. The last alternative is built from the three UTF-8 bytes of \"…\", so this file holds no raw one in a pattern."
-    },
-    {
-      "question": "What state does a span have at an instant?",
-      "owner": "SpanSweep in src/render/track_state.h and src/render/track_state.cpp",
-      "owner_file": "src/render/track_state.h",
-      "owner_symbol": "SpanSweep",
-      "date": "2026-10-04",
-      "decision": "audit R7.13; phase 6 task J1-3; D54 (toggle_at deleted, not kept as a test oracle)",
-      "added_by": "J1-3",
-      "pattern": "\\btoggle_at\\s*\\(",
-      "anchor": "toggle_at",
-      "must_match": [
-        "inst.overdrive = toggle_at(overdrive_, t);",
-        "CHECK(toggle_at(ivs, 1.0) == Toggle::Start);"
-      ],
-      "must_not_match": [
-        "CHECK(sweep.at(1.0) == Toggle::Start);",
-        "inst.overdrive = overdrive_.at(t);"
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "The track state's owners. A toggle_at function would be a second copy of the span rule beside SpanSweep. The Toggle order itself is toggle_of in track_state.cpp, which SpanSweep::at and SpRunSweep::at (the sp_active field) both read."
     },
     {
       "question": "Is a span on after this instant?",
@@ -74,10 +49,10 @@
         "bool on = first == Toggle::End || first == Toggle::Restart || first == Toggle::On;",
         "on = toggle_on_after(inst.*field);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.h",
-          "line_text": "return t == Toggle::Start || t == Toggle::Restart || t == Toggle::On;",
+          "name": "toggle_on_after",
           "why": "toggle_on_after, the owner"
         }
       ],
@@ -93,6 +68,10 @@
       "added_by": "J1-3",
       "pattern": "&\\s*(st\\.)?fill_\\s*,\\s*&\\s*(st\\.)?fill_taken_\\s*,\\s*&\\s*(st\\.)?fill_ghost_\\s*,\\s*&\\s*(st\\.)?sp_active_\\s*,\\s*&\\s*(st\\.)?fill_lane_ivs_\\b",
       "anchor": "fill_lane_ivs_",
+      "scope": [
+        "src/render/track_state.cpp",
+        "src/render/track_state.h"
+      ],
       "must_match": [
         "{&st.fill_, &st.fill_taken_, &st.fill_ghost_, &st.sp_active_, &st.fill_lane_ivs_})",
         "sorted_edges({&st.fill_, &st.fill_taken_, &st.fill_ghost_, &st.sp_active_, &st.fill_lane_ivs_});"
@@ -100,76 +79,13 @@
       "must_not_match": [
         "for (const std::vector<TrackState::Interval>* ivs : {&st.overdrive_, &st.solo_})"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.cpp",
-          "line_text": "sorted_edges({&fill_, &fill_taken_, &fill_ghost_, &sp_active_, &fill_lane_ivs_});",
+          "name": "TrackState::merge_overlay_edges",
           "why": "merge_overlay_edges, the one merge build_track_state and rebuild_overlay_fields use"
         }
       ]
-    },
-    {
-      "question": "Which pad colours a fill lane?",
-      "owner": "LaneSweep and TrackState::make_lane_bounds in src/render/track_state.cpp",
-      "owner_file": "src/render/track_state.cpp",
-      "owner_symbol": "LaneSweep",
-      "date": "2026-10-04",
-      "decision": "audit R7.14 and finding 76; D53 item 3 (two touching taken fills each light their own lane)",
-      "added_by": "J1-3",
-      "pattern": "\\binst\\.fill_lane_pad\\b",
-      "anchor": "inst.fill_lane_pad",
-      "must_match": [
-        "if (inst.fill_lane_pad) { pad = inst.fill_lane_pad; break; }",
-        "inst.fill_lane_pad = li.pad;"
-      ],
-      "must_not_match": [
-        "const std::optional<Pad> pad = opened ? opened->fill_lane_pad : entering;",
-        "for (const LaneSpan& s : state.make_lane_bounds(win, near_t, far_t)) {"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/render/track_state.cpp",
-          "line_text": "inst.fill_lane_pad.reset();",
-          "why": "TrackState::set_span_fields, which asks LaneSweep"
-        },
-        {
-          "file": "src/render/track_state.cpp",
-          "line_text": "if (std::optional<size_t> w = sweep_.lane_pad.at(t)) inst.fill_lane_pad = fill_lane_[*w].pad;",
-          "why": "TrackState::set_span_fields, which asks LaneSweep"
-        }
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The tests read the per-instant pad under other names (i.fill_lane_pad, taken->fill_lane_pad), so the row scans src only."
-    },
-    {
-      "question": "Where is the far end of the highway?",
-      "owner": "far_time in src/render/highway_draw.cpp",
-      "owner_file": "src/render/highway_draw.cpp",
-      "owner_symbol": "far_time",
-      "date": "2026-10-04",
-      "decision": "audit finding 224; phase 6 task J2-8 (D54)",
-      "added_by": "J2-8",
-      "pattern": "\\b(?:speed\\s*\\*\\s*(?:cfg\\.track|T)\\.secs_future|(?:cfg\\.track|T)\\.secs_future\\s*\\*\\s*speed)\\b",
-      "anchor": ".secs_future",
-      "must_match": [
-        "const double far_time = now_s + speed * cfg.track.secs_future;",
-        "const double far_t = now_s + speed * T.secs_future;",
-        "const double far_t = T.secs_future * speed;"
-      ],
-      "must_not_match": [
-        "const double far_t = far_time(cfg, now_s, speed);",
-        "CHECK(c.track.secs_future == doctest::Approx(1.35));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "return now_s + speed * cfg.track.secs_future;",
-          "why": "far_time, the owner"
-        }
-      ],
-      "note": "The highway's far end is now plus speed times secs_future; time_to_z, z_to_time and the draw list's window all ask far_time."
     },
     {
       "question": "Where does the track rectangle sit, and at what size?",
@@ -197,25 +113,10 @@
         "const HighwayCamera cam = make_camera(cfg, r.aspect);",
         "r.track_height = std::max(1, t);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/highway_draw.cpp",
-          "line_text": "r.width = std::max(1, width);",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.height = std::max(1, height);",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.top = r.height - r.track_height;",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.aspect = static_cast<float>(r.width) / static_cast<float>(r.track_height);",
+          "name": "track_rect",
           "why": "track_rect, the owner"
         }
       ],
@@ -244,20 +145,10 @@
         "for (int k = 0; k < 3; ++k) sorted.push_back(mesh.vertices[tri * 3 + k]);",
         "push_fan(m, {a, b, c, d});"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[0]);",
-          "why": "push_fan, the owner"
-        },
-        {
-          "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[i]);",
-          "why": "push_fan, the owner"
-        },
-        {
-          "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[i + 1]);",
+          "name": "push_fan",
           "why": "push_fan, the owner"
         }
       ],
@@ -283,10 +174,10 @@
         "railing_x(cfg, right, rail.lo[0], rail.hi[0]);",
         "const float outer = railing_outer_x(cfg, right);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/highway_draw.cpp",
-          "line_text": "return right ? x2 : x1;",
+          "name": "railing_outer_x",
           "why": "railing_outer_x, the owner"
         }
       ],
@@ -308,10 +199,10 @@
       "must_not_match": [
         "while (start < text.size() && text[start] == ' ') ++start;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/overlay_layout.cpp",
-          "line_text": "size_t next = text.find(' ', end);",
+          "name": "wrap_words",
           "why": "wrap_words, the owner"
         }
       ],
@@ -340,7 +231,7 @@
       "must_not_match": [
         "float r = 1, g = 1, b = 1, a = 1;",
         "float x = 0, y = 0, z = 0;",
-        "float secs_future{};  // events this far ahead sit at z_future",
+        "float secs_future_{};  // events this far ahead sit at z_future",
         "LightConfig light{};"
       ],
       "scope": [
@@ -409,10 +300,10 @@
         "for (Pad p : kPads) {",
         "case Pad::Red:    return TextureId::LaneRed;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.h",
-          "line_text": "constexpr std::array<Pad, 4> kPads = {Pad::Red, Pad::Yellow, Pad::Blue, Pad::Green};",
+          "name": "kPads",
           "why": "kPads, the owner"
         }
       ],

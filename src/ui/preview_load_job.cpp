@@ -210,14 +210,14 @@ void PreviewLoadJob::run_stage_tour() {
     const std::shared_ptr<app::StageTourSongs> install =
         app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
     throw_if_cancelled();
-    PreviewNotes notes = read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5), in_.reading,
+    PreviewNotes notes = read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5.text()), in_.reading,
                                                       in_.fills, in_.rules);
     reading_done_.store(true);
     report();
     throw_if_cancelled();
     // A sound bank that cannot be read leaves no tracks and its reason; the
     // chart still previews, and the Preview names the failure.
-    app::StageTourPreviewAudio sound = app::resolve_stagetour_preview_stems(*install, in_.entry.md5);
+    app::StageTourPreviewAudio sound = app::resolve_stagetour_preview_stems(*install, in_.entry.md5.text());
     const app::KeepGoing keep_going = [this] { return !is_cancelled(); };
     if (!keep_going()) throw JobCancelled{};
     audio::OpenedStems opened = open_stems(mapped_tracks(std::move(sound.tracks)), keep_going);
@@ -380,7 +380,7 @@ std::string PreviewLoadJob::Progress::label() const {
 // with a byte rate. The gate check and the words are app::time_left_line's.
 std::string PreviewLoadJob::Progress::time_left_text() const {
     if (step != Step::Opening) return "";
-    return app::time_left_line(elapsed_s, kTimeLeftAfterSeconds, time_left_s);
+    return app::time_left_line(elapsed_s, time_left_s);
 }
 
 PreviewNotesJob::PreviewNotesJob(store::ChartLibraryEntry entry, const ChartReading& reading,
@@ -400,7 +400,7 @@ PreviewNotes PreviewNotesJob::read_notes() {
         const std::shared_ptr<app::StageTourSongs> install =
             app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
         throw_if_cancelled();
-        return read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5), in_.reading, in_.fills,
+        return read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5.text()), in_.reading, in_.fills,
                                             in_.rules);
     }
     // A .sng or .srb is read whole: its notes live inside it. Its audio is

@@ -16,6 +16,7 @@
 #include "app/song_length.h"
 #include "app/stagetour_library.h"
 #include "core/winstr.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -121,8 +122,8 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     REQUIRE(scan.entries.size() == 2);
     const store::ChartLibraryEntry& a = scan.entries[0];
     const store::ChartLibraryEntry& b = scan.entries[1];
-    CHECK(a.md5 == p.songs[0].id);  // the index's text id, never a hash
-    CHECK(b.md5 == p.songs[3].id);
+    CHECK(a.md5.text() == p.songs[0].id);  // the index's text id, never a hash
+    CHECK(b.md5.text() == p.songs[3].id);
     CHECK(a.title == "First Song");
     CHECK(a.artist == "Band A");
     CHECK(a.album == "Album A");
@@ -135,7 +136,7 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     CHECK(b.charter == "Charter B");  // a lone name, as text
     REQUIRE(b.timing.has_value());
     CHECK(b.timing->length_ms == app::stated_length_ms(180500.0));
-    for (const store::ChartLibraryEntry& e : scan.entries) CHECK(e.md5 != "tut_basics");
+    for (const store::ChartLibraryEntry& e : scan.entries) CHECK(e.md5.text() != "tut_basics");
 }
 
 TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no chart, on every scan") {
@@ -209,8 +210,9 @@ TEST_CASE("stagetour library: the Stage Tour database files the entries under th
 
     const std::string dir = testtemp::temp_dir("stagetour_library");
     {
-        store::RecordStore db(dir + "/hydra_stagetour.db", hydra::core::default_stamp(), {},
-                              store::StoreResults::stage_tour());
+        store::RecordStore db = store::RecordStoreTestDoor::open(
+            dir + "/hydra_stagetour.db", hydra::core::default_stamp(), {},
+            store::StoreResults::stage_tour());
         CHECK_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
         const std::vector<store::ChartLibraryEntry> listed = db.list_chart_library(0, -1);  // -1 = no limit
         REQUIRE(listed.size() == scan.entries.size());

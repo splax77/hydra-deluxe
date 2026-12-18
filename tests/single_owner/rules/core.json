@@ -43,10 +43,10 @@
         "if (fits_shell(path)) return path;",
         "if (!fits_shell(copy.native())) return {};"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "return path.size() < MAX_PATH && !has_namespace_prefix(path);",
+          "name": "fits_shell",
           "why": "fits_shell, the owner: shell_path, open_in_browser and copy_to_short_temp call it"
         }
       ],
@@ -79,15 +79,15 @@
         "return hydra::open_file_size_bytes(f).value_or(static_cast<ImU64>(-1));",
         "const std::optional<uint64_t> size = hydra::open_handle_size_bytes(file);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "if (!GetFileSizeEx(h, &size) || size.QuadPart < 0) return std::nullopt;",
+          "name": "open_handle_size_bytes",
           "why": "open_handle_size_bytes, the owner: the other size helpers call it"
         },
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "e.size = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;",
+          "name": "entry_from_find",
           "why": "entry_from_find, the one function that turns a find record into a DirEntry for list_dir and file_entry, keeps the find record's size for the rescan cache, because opening every library file would slow scans: the user's decision D39 (2026-10-04)"
         }
       ],
@@ -322,38 +322,6 @@
       "note": "Tests too (J3-2): a test asks sqout_position."
     },
     {
-      "question": "Is this SP-end step a squeeze-in?",
-      "owner": "is_sqin_kind in src/core/model.h",
-      "owner_file": "src/core/model.h",
-      "owner_symbol": "is_sqin_kind",
-      "date": "2026-10-04",
-      "decision": "ADR 0014 (D34: the window holds an SqIn step on that phrase); step-1 derive-once review findings 2 and 3 (2026-10-04)",
-      "added_by": "step-1 derive-once fixes",
-      "pattern": "\\bkind\\s*==\\s*SpEndKind::SqIn\\b",
-      "anchor": "SpEndKind::SqIn",
-      "must_match": [
-        "if (s.tick == tick && s.kind == SpEndKind::SqIn) return true;",
-        "if (s.kind == SpEndKind::SqIn) out.push_back(s.tick);"
-      ],
-      "must_not_match": [
-        "if (s.kind != SpEndKind::SqIn) continue;",
-        "if (is_sqin_kind(s.kind)) out.push_back(s.tick);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/model.h",
-          "line_text": "inline bool is_sqin_kind(SpEndKind kind) { return kind == SpEndKind::SqIn; }",
-          "why": "is_sqin_kind, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "Tests too (step-1 derive-once sweep after the review of cc2e1d9): a test asks is_sqin_kind, is_sqin_step_on or sqin_phrase_ticks."
-    },
-    {
       "question": "Does an E0 need nothing passed over?",
       "owner": "is_e0 in src/core/model.h",
       "owner_file": "src/core/model.h",
@@ -371,15 +339,15 @@
         "CHECK(act.skips() == 0);",
         "if (is_e0(e_offset, p.currentskips, window_ms)) ++over;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return e_offset < window_ms && skips == 0;",
+          "name": "is_e0",
           "why": "is_e0, the owner"
         },
         {
           "file": "src/core/model.h",
-          "line_text": "return skips == 0 || (skips == 1 && is_e0(game, e_offset, 0, window_ms));",
+          "name": "allzero_activation",
           "why": "allzero_activation, the owner of the all-0 rule (D102), asks is_e0 for the E"
         }
       ]
@@ -402,10 +370,10 @@
         "if (!allzero_activation(act.e_offset, act.skips(), act.e_window_ms)) return false;",
         "if (theirs[i].skips() != mine[i].skips())"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return skips == 0 || (skips == 1 && is_e0(game, e_offset, 0, window_ms));",
+          "name": "allzero_activation",
           "why": "allzero_activation, the owner"
         }
       ]
@@ -454,10 +422,10 @@
         "const double w = kTimingStepMs;",
         "return e_offset < window_ms && skips == 0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "inline bool fill_refuses(double e_offset, double window_ms) { return e_offset < -window_ms; }",
+          "name": "fill_refuses",
           "why": "fill_refuses, the owner of the refusal"
         }
       ],
@@ -484,10 +452,10 @@
         "if (e_offset >= -window_ms) return true;",
         "const double w = kTimingStepMs;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return e_offset < window_ms && skips == 0;",
+          "name": "is_e0",
           "why": "is_e0, the owner of the E0"
         }
       ],
@@ -536,64 +504,18 @@
         "w.opt_i64(act.sqout_tick);",
         "if (a.sqout_tick != b.sqout_tick) return false;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "sqout_tick = tick;",
-          "why": "set_sqout, the one writer"
-        },
-        {
-          "file": "src/core/model.cpp",
-          "line_text": "sqout_tick.reset();",
-          "why": "set_sqout, undoing its write when no row is on the tick"
-        },
-        {
-          "file": "src/core/replay.cpp",
-          "line_text": "win.sqout_tick = w.sqout_tick;",
-          "why": "the replay's own window (ReplayWindow), not an Activation"
-        },
-        {
-          "file": "src/core/replay.cpp",
-          "line_text": "w.sqout_tick = row->timecode.ticks();",
-          "why": "the replay's own window (replay.cpp's Window), not an Activation"
-        },
-        {
-          "file": "src/core/replay.cpp",
-          "line_text": "w.sqout_tick = n.tick;",
-          "why": "resolve_window_sqout, on a typed or dumped window (ReplayWindow), not an Activation"
-        },
-        {
-          "file": "tools/replay_json.cpp",
-          "line_text": "w.sqout_tick = act[\"sqout_tick\"].get<int64_t>();",
-          "why": "a window read from hydra_replay's JSON (ReplayWindow), not an Activation"
+          "name": "Activation::set_sqout",
+          "why": "set_sqout, the one writer; set_sqout, undoing its write when no row is on the tick"
         }
       ],
-      "note": "The replay keeps its own windows (ReplayWindow, and replay.cpp's Window) with a field of the same name; those are always named w or win, and a write to w.sqout_tick or win.sqout_tick is not flagged."
-    },
-    {
-      "question": "Is this SP-end step a clamp?",
-      "owner": "is_clamp_kind in src/core/model.h (last_clamp_tick asks it)",
-      "owner_file": "src/core/model.h",
-      "owner_symbol": "is_clamp_kind",
-      "date": "2026-10-04",
-      "decision": "ADR 0013 (the clamp note is stored); step-1 derive-once review of fb1189b, finding 2 (2026-10-04); T10+T11 derive-once review finding 6 (2026-10-04)",
-      "added_by": "step-1 derive-once fixes round 2",
-      "pattern": "\\bkind\\s*==\\s*SpEndKind::Clamped\\b",
-      "anchor": "SpEndKind::Clamped",
-      "must_match": [
-        "if (it->kind == SpEndKind::Clamped) return it->tick;",
-        "if (sp_end_steps[s].kind == SpEndKind::Clamped) return sp_end_steps[s].tick;"
+      "scope": [
+        "src/core/model.h",
+        "src/core/model.cpp"
       ],
-      "must_not_match": [
-        "mit->second.clamped ? SpEndKind::Clamped"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/model.h",
-          "line_text": "inline bool is_clamp_kind(SpEndKind kind) { return kind == SpEndKind::Clamped; }",
-          "why": "is_clamp_kind, the owner"
-        }
-      ]
+      "note": "Activation's sqout_tick is private, so only Activation's own two files can write it, and set_sqout is the one writer there. The replay keeps its own windows (ReplayWindow, and replay.cpp's Window) with a field of the same name, in files this row does not read; the w.sqout_tick example is that field."
     },
     {
       "question": "Does this SP end offer the window its newest phrase?",
@@ -613,10 +535,10 @@
         "const int64_t at = ends_[(size_t)p.end_tail].sqout_at;",
         "newest.sqout_at == NO_TIME ? std::nullopt : std::optional<int64_t>(newest.sqout_at),"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/sqout_chord.h",
-          "line_text": "if (newest_moved_from == sp_end && !squeezed_in(newest_tick)) {",
+          "name": "offered_phrase",
           "why": "offered_phrase, the owner"
         }
       ],
@@ -641,10 +563,10 @@
         "clamp(v, 0, hydra::kSqueezeWindowMs)",
         "static_cast<int>(kSqueezeWindowMs));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return std::fabs(offset_from_sp_end_ms) < kSqueezeWindowMs;",
+          "name": "within_squeeze_window",
           "why": "within_squeeze_window, the owner"
         }
       ],
@@ -736,32 +658,6 @@
       "note": "all_paths already walks every root's tied variants (flatten_paths), so adding all_tied's list to it checks each variant twice."
     },
     {
-      "question": "Which chords can this SP end squeeze out (the deleted sqout_chord's name)?",
-      "owner": "core::sqout_chords in src/core/sqout_chord.h",
-      "owner_file": "src/core/sqout_chord.h",
-      "owner_symbol": "sqout_chords",
-      "date": "2026-10-04",
-      "decision": "D36 derive-once review finding 10 (2026-10-04)",
-      "added_by": "d36-review-fixes",
-      "pattern": "\\bsqout_chord\\b(?![s.])",
-      "anchor": "sqout_chord",
-      "must_match": [
-        "// the one core::sqout_chord names. A typed offset is matched",
-        "// The engine squeezes out only the chord core::sqout_chord names for this"
-      ],
-      "must_not_match": [
-        "core::sqout_chords(song, deact_tc, w.act_tick, w.sqin_ticks, false);",
-        "#include \"core/sqout_chord.h\""
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "scan_comments": true,
-      "note": "D36 deleted core::sqout_chord; a comment that still names it points at nothing. Comments are scanned too, since that is where it lived."
-    },
-    {
       "question": "How far is a note from an SP end, in a test?",
       "owner": "offset_from_sp_end in src/core/model.h",
       "owner_file": "src/core/model.h",
@@ -807,10 +703,10 @@
         "if (!w.sqout_offset_ms)",
         "if (sqout_needs_resolving(w))"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/replay.cpp",
-          "line_text": "return w.sqout_offset_ms && !w.sqout_tick;",
+          "name": "sqout_needs_resolving",
           "why": "sqout_needs_resolving, the owner"
         }
       ],
@@ -836,48 +732,26 @@
         "if (j >= scales->sqins.size() || differs(scales->sqins[j], *sq.transfer)) {"
       ],
       "must_not_match": [
-        "sq->transfer = scales->sqins[sqin_rank(first, sq, is_sqin_squeeze)];",
+        "if (const std::optional<TransferScale> own = scales->sqin(act, k))",
         "CHECK(scales->sqins[0].late == doctest::Approx(1.0));"
       ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A SqIn's transfer scale sits at its SqIn rank. Indexing the list with a hand-kept counter restates that rank; index it with sqin_rank, or compare whole lists (stored_transfer_scales pairs them). Literal-index pins in tests do not match."
-    },
-    {
-      "question": "Which stored transfer scale belongs to this squeeze?",
-      "owner": "stored_scale in src/core/squeeze_rating.cpp",
-      "owner_file": "src/core/squeeze_rating.cpp",
-      "owner_symbol": "stored_scale",
-      "date": "2026-11-24",
-      "decision": "the user's words of 2026-11-24, \"why are you even offering an option that would make the display wrong?\", in docs/superpowers/plans/2026-11-24-one-multiplier.md (task M6; removed, git show 014838d30:docs/superpowers/plans/2026-11-24-one-multiplier.md)",
-      "added_by": "one-multiplier M6",
-      "pattern": "\\?\\s*\\*?\\w+(\\.|->)(transfer_post\\s*:\\s*\\*?\\w+(\\.|->)transfer\\b|transfer\\s*:\\s*\\*?\\w+(\\.|->)transfer_post\\b)",
-      "anchor": "transfer",
-      "must_match": [
-        "q.kind == SqueezeKind::SqOut ? act.transfer_post : q.transfer;",
-        "const std::optional<TransferScale>& ratio = is_in ? q.transfer : act.transfer_post;",
-        "sq.kind == SqueezeKind::SqIn ? sq.transfer : act.transfer_post;"
-      ],
-      "must_not_match": [
-        "act.transfer_post = scales->post;",
-        "end_scale_early = act.transfer_post->early;",
-        "const char* field = &ratio == &act.transfer_post ? \"Activation::transfer_post\" : \"SPSqueeze::transfer\";"
-      ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/squeeze_rating.cpp",
-          "line_text": "return q.kind == SqueezeKind::SqOut ? act.transfer_post : q.transfer;",
-          "why": "stored_scale, the owner"
+          "name": "ActTransferScales::sqin",
+          "why": "ActTransferScales::sqin, which finds the scale at its SqIn rank through sqin_rank"
+        },
+        {
+          "file": "src/core/squeeze_rating.h",
+          "name": "ActTransferScales::each_sqin_with",
+          "why": "ActTransferScales::each_sqin_with, which walks the list beside another list kept in the same SqIn order"
         }
       ],
       "scope": [
-        "src",
-        "tools"
+        "src/core/squeeze_rating.h",
+        "src/core/squeeze_rating.cpp"
       ],
-      "note": "A squeeze's stored scale is stored_scale's answer: picking between Activation::transfer_post and SPSqueeze::transfer by the squeeze's kind restates it. A plain read of either field, and a message that names which field the owner returned, pick nothing and do not match. Applying a press to a scale is transfer_side's question, not this one."
+      "note": "A SqIn's transfer scale sits at its SqIn rank. Indexing the list with a hand-kept counter restates that rank; index it with sqin_rank, or compare whole lists (stored_transfer_scales pairs them). Literal-index pins in tests do not match. The list is private to ActTransferScales, so only its own two files can index it; everyone else asks sqin or each_sqin_with."
     },
     {
       "question": "Is this transfer scale x1.00?",
@@ -921,10 +795,10 @@
         "can += chord_text(c);",
         "\"tick %lld (%.2f ms from the SP end)\\n\","
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/replay.cpp",
-          "line_text": "std::snprintf(one, sizeof(one), \"tick %lld (%.2f ms)\", (long long)ts->timecode.ticks(),",
+          "name": "resolve_sqout_note",
           "why": "chord_text, the owner"
         }
       ],
@@ -954,20 +828,20 @@
         "hydra::counted(report.rows, \"path row\", \"path rows\").c_str());",
         "group_thousands(out.stats.ch11_higher) + \" score higher under 1.1, \" +"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return group_thousands(n) + \" \" + (n == 1 ? one : many);",
+          "name": "counted",
           "why": "counted, the owner"
         },
         {
           "file": "src/core/model.cpp",
-          "line_text": "return n == 1 ? \"has\" : \"have\";",
+          "name": "has_have",
           "why": "has_have, the owner"
         },
         {
           "file": "src/core/model.cpp",
-          "line_text": "return n == 1 ? \"is\" : \"are\";",
+          "name": "is_are",
           "why": "is_are, the owner"
         }
       ],
@@ -1005,10 +879,10 @@
         "std::snprintf(buf, sizeof(buf), \"%.1f\", ms);",
         "const long long total = std::llround(ms);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return std::to_string(std::lround(ms)) + \" ms\";",
+          "name": "format_ms_whole",
           "why": "format_ms_whole, the owner"
         }
       ],
@@ -1034,10 +908,10 @@
         "else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));",
         "throw std::runtime_error(\"unknown chart mode \" + mode);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/unknown_option.h",
-          "line_text": "return \"Unknown option: \" + option;",
+          "name": "unknown_option_line",
           "why": "unknown_option_line, the owner"
         }
       ],
@@ -1062,32 +936,36 @@
       "must_not_match": [
         "const int64_t end_tick = timing->display_tick_at_ms(*song_length_ms);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/timing.cpp",
-          "line_text": "const int64_t tick = std::llround(ms_.tick_at_ms(ms));",
+          "name": "SongTiming::display_tick_at_ms",
           "why": "display_tick_at_ms, the owner"
         },
         {
           "file": "src/core/timing.cpp",
-          "line_text": "double MsIndex::tick_at_ms(double ms) const {",
+          "name": "MsIndex::tick_at_ms",
           "why": "the ms-to-tick map itself"
         },
         {
+          "file": "src/core/timing.cpp",
+          "name": "MsIndex::ch10_tick_at_second",
+          "why": "MsIndex::ch10_tick_at_second, Clone Hero 1.0's own seconds-to-tick (fill_generator.cs F9) for its generator, rounded as the game rounds; no screen shows it"
+        },
+        {
+          "file": "src/core/timing.cpp",
+          "name": "SongTiming::measures_at_ms_f",
+          "why": "SongTiming::measures_at_ms_f, a different question: the measure position at a time, which end_at_lead_ms reads for a press moved off its note's time and MeasureCount::ticks_at turns back into the moved SP end. It needs the fractional tick, and display_tick_at_ms rounds to a whole tick and floors at zero, which would move that end by up to half a tick; no screen shows this tick"
+        },
+        {
           "file": "src/core/timing.h",
-          "line_text": "double tick_at_ms(double ms) const;",
+          "name": "MsIndex::tick_at_ms",
           "why": "the ms-to-tick map's declaration"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "const double tick = ms.tick_at_ms(static_cast<double>(second) * 1000.0);",
-          "why": "ch10_tick_at_second, Clone Hero 1.0's own seconds-to-tick (fill_generator.cs F9) for its generator, rounded as the game rounds; no screen shows it"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;",
-          "why": "end_at_lead_ms, a different question: the measure position of a press moved off its note's time, which MeasureCount::ticks_at turns back into the moved SP end. It needs the fractional tick, and display_tick_at_ms rounds to a whole tick and floors at zero, which would move that end by up to half a tick; no screen shows this tick"
         }
+      ],
+      "scope": [
+        "src/core/timing.h",
+        "src/core/timing.cpp"
       ],
       "note": "A time turned into a tick outside the timing code. display_tick_at_ms is the one rule for which tick a screen shows at a time (D48, Q23). The row flags every raw tick_at_ms call, so a rounding of any kind (llround, round, floor, a cast) is caught, and so is one split over two lines, whose second line still holds the call. The second line of \"std::llround(\\n timing->ms_index().tick_at_ms(ms));\"."
     },
@@ -1133,42 +1011,14 @@
         "return budget_for_window(transfer_r, kTimingStepMs);",
         "return std::abs(offset_ms) * budget_for_window(kIdentityScale, kUnitWindow) /"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/squeeze_rating.cpp",
-          "line_text": "return squeeze_budget_ms(kIdentityScale);",
+          "name": "nominal_budget_ms",
           "why": "nominal_budget_ms, the owner"
         }
       ],
       "note": "The two-hit budget written out as twice the window (either way round), as squeeze_budget_ms or budget_for_window at a hand-typed identity scale, or the backend rescale written out as 2 / (1 + r), instead of nominal_budget_ms and squeeze_budget_ms."
-    },
-    {
-      "question": "How does a ByteSource read its bytes?",
-      "owner": "file_byte_source and memory_byte_source in src/platform/core/winstr.cpp; testbytes::counting in tests/byte_source_util.h",
-      "owner_file": "src/platform/core/winstr.cpp",
-      "owner_symbol": "file_byte_source",
-      "date": "2026-10-04",
-      "decision": "container ranged-reads derive-once review of cbd1ee6, finding 2 (2026-10-04)",
-      "added_by": "container ranged reads",
-      "pattern": "\\.read\\s*=\\s*\\[",
-      "anchor": ".read",
-      "owner_files": [
-        "src/platform/core/winstr.cpp",
-        "tests/byte_source_util.h"
-      ],
-      "must_match": [
-        "src.read = [file, total = *size](uint64_t offset, size_t length) {",
-        "out.read = [inner, &bytes_read](uint64_t offset, size_t length) {"
-      ],
-      "must_not_match": [
-        "const std::vector<uint8_t> b = src.read(0, 16);"
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "A ByteSource's reads come from a file or from memory, and tests count them through one wrapper; a lambda written elsewhere would be a second reader of the same bytes."
     },
     {
       "question": "How much of a container is read first?",
@@ -1187,10 +1037,10 @@
       "must_not_match": [
         "std::vector<uint8_t> head = src.read(0, kFirstPieceRead);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.h",
-          "line_text": "constexpr size_t kFirstPieceRead = 64 * 1024;",
+          "name": "kFirstPieceRead",
           "why": "kFirstPieceRead, the owner"
         }
       ],
@@ -1246,10 +1096,10 @@
       "must_not_match": [
         "std::vector<uint8_t> head = src.read(0, asked);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "return src.read(0, static_cast<size_t>(src.size));",
+          "name": "read_all",
           "why": "read_all, the owner"
         }
       ],
@@ -1323,20 +1173,20 @@
         "if (count % 10 == 0) return;",
         "if (combo > 100) return;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/timing.h",
-          "line_text": "inline constexpr int kX2StartCombo = 10;",
+          "name": "kX2StartCombo",
           "why": "kX2StartCombo, the combo where the multiplier reaches x2"
         },
         {
           "file": "src/core/timing.h",
-          "line_text": "inline constexpr int kX3StartCombo = 20;",
+          "name": "kX3StartCombo",
           "why": "kX3StartCombo, the combo where the multiplier reaches x3"
         },
         {
           "file": "src/core/timing.h",
-          "line_text": "inline constexpr int kX4StartCombo = 30;",
+          "name": "kX4StartCombo",
           "why": "kX4StartCombo, the combo where the multiplier reaches x4, the top"
         }
       ],
@@ -1360,15 +1210,10 @@
         "if (a.ms == \"off\") s.mslimit_enabled = false;",
         "if (const std::optional<bool> on = parse_bool(line.value)) s.**b = *on;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "if (text == \"1\") return true;",
-          "why": "parse_bool, the owner"
-        },
-        {
-          "file": "src/platform/core/strutil.cpp",
-          "line_text": "if (text == \"0\") return false;",
+          "name": "parse_bool",
           "why": "parse_bool, the owner"
         }
       ],
@@ -1394,10 +1239,10 @@
         "return dot == std::string::npos ? b : b.substr(0, dot);",
         "size_t slash = path.find_last_of(\"/\\\\\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "return pos == std::string::npos ? std::string() : p.substr(0, pos);",
+          "name": "parent_folder",
           "why": "parent_folder, the owner"
         }
       ],
@@ -1421,10 +1266,10 @@
         "return shell_execute_ok(rc);",
         "ov.OffsetHigh = static_cast<DWORD>(at >> 32);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "return reinterpret_cast<INT_PTR>(shell_execute_result) > 32;",
+          "name": "shell_execute_ok",
           "why": "shell_execute_ok, the owner"
         }
       ],
@@ -1442,15 +1287,15 @@
       "anchor": "folder",
       "must_match": [
         "return ini ? folder + \"\\\\\" + ini->name : std::string();",
-        "if (!e.is_dir && is_song_ini(e.name)) return folder + \"\\\\\" + e.name;"
+        "if (!e.is_dir && equals_ci(e.name, \"song.ini\")) return folder + \"\\\\\" + e.name;"
       ],
       "must_not_match": [
         "return (last == '\\\\' || last == '/') ? a + b : a + \"\\\\\" + b;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "return (last == '\\\\' || last == '/') ? folder + name : folder + \"\\\\\" + name;",
+          "name": "join_folder",
           "why": "join_folder, the owner"
         }
       ],
@@ -1508,6 +1353,10 @@
         "const int64_t first = mi->restart_at(i);",
         "const int i = idx.span_at(static_cast<int64_t>(std::ceil(ticks)));"
       ],
+      "scope": [
+        "src/core/timing.h",
+        "src/core/timing.cpp"
+      ],
       "note": "Picking a tick's grid span by ordering it against the spans' restart ticks. span_at answers that through last_at_or_before, so no restart_at ordering is the owner's. An equality test against a restart, and reading a span's bounds, answer other questions. A tick on a restart is in the new span."
     },
     {
@@ -1555,45 +1404,45 @@
         "if (starts_with(what, \"cannot write \")) return kReportWrite;",
         "c = lower_ascii(c);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "char lower_ascii(char c) {",
+          "name": "lower_ascii",
           "why": "lower_ascii, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool is_ascii_space(char c) {",
+          "name": "is_ascii_space",
           "why": "is_ascii_space, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool equals_ci(std::string_view a, std::string_view b) {",
+          "name": "equals_ci",
           "why": "equals_ci, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool starts_with(std::string_view s, std::string_view prefix) {",
+          "name": "starts_with",
           "why": "starts_with, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool starts_with_ci(std::string_view s, std::string_view prefix) {",
+          "name": "starts_with_ci",
           "why": "starts_with_ci, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool ends_with(std::string_view s, std::string_view suffix) {",
+          "name": "ends_with",
           "why": "ends_with, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "bool ends_with_ci(std::string_view s, std::string_view suffix) {",
+          "name": "ends_with_ci",
           "why": "ends_with_ci, the owner"
         },
         {
           "file": "src/platform/core/winstr.cpp",
-          "line_text": "bool starts_with(const std::wstring& s, std::wstring_view prefix) {",
+          "name": "starts_with",
           "why": "the wide prefix test winstr keeps for its long-path prefixes (J2-1, decided at launch)"
         }
       ],
@@ -1627,10 +1476,10 @@
         "return slash == std::string::npos ? path : path.substr(slash + 1);",
         "const std::string tail = s.substr(s.size() - 4);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "path = path.substr(root.size() + 1);",
+          "name": "relative_slash_path",
           "why": "relative_slash_path, the owner"
         }
       ],
@@ -1662,15 +1511,15 @@
         "const std::string tail = s.substr(s.size() - 4);",
         "return slash == std::string::npos ? path : path.substr(slash + 1);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;",
+          "name": "ends_with",
           "why": "ends_with, the owner"
         },
         {
           "file": "src/platform/core/strutil.cpp",
-          "line_text": "return s.size() >= suffix.size() && equals_ci(s.substr(s.size() - suffix.size()), suffix);",
+          "name": "ends_with_ci",
           "why": "ends_with_ci, the owner"
         }
       ],
@@ -1680,29 +1529,6 @@
         "tests"
       ],
       "note": "A string's tail compared by hand, under any name: the text's size minus the tail's size picks where the tail starts."
-    },
-    {
-      "question": "How is a little-endian number written byte by byte?",
-      "owner": "append_le_u32 and read_le_u32 in src/platform/core/little_endian.h",
-      "owner_file": "src/platform/core/little_endian.h",
-      "owner_symbol": "append_le_u32",
-      "date": "2026-10-04",
-      "decision": "audit finding 195 (the Dynamics half); phase 6 task J2-5 (D53)",
-      "added_by": "J2-5",
-      "pattern": "\\b(write|read)_u32_le\\(",
-      "anchor": "_u32_le(",
-      "must_match": [
-        "write_u32_le(out, static_cast<uint32_t>(b.rows[i].ghost));",
-        "const uint32_t tag_ms = read_u32_le(p);                        p += 4;"
-      ],
-      "must_not_match": [
-        "w.u32(static_cast<uint32_t>(b.rows[i].ghost));",
-        "const uint32_t tag_ms = r.u32();"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A private byte-by-byte little-endian helper. src/platform/core/little_endian.h is the codec. This row catches the u32 helper names; the row whose question ends \"(any width or name)\" catches the rest."
     },
     {
       "question": "What is a path's score without the solo bonus?",
@@ -1726,10 +1552,10 @@
         "row.cum_onscreen_total = cum.total() - solo_pending;",
         "CHECK(path.totalscore() == 6680);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/stars.cpp",
-          "line_text": "int64_t score_without_solo(const ReplayScore& score) { return score.total() - score.solo; }",
+          "name": "score_without_solo",
           "why": "score_without_solo, the owner; the Path overload reads a Path through score_of into this"
         }
       ],
@@ -1759,10 +1585,10 @@
         "out.solo_bonus = path.score_solo;",
         "const bool has_solo = sc.solo_bonus > 0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/stars.cpp",
-          "line_text": "out.with_solo[stars - 1] = out.cutoffs[stars - 1] + out.solo_bonus;",
+          "name": "star_cutoffs",
           "why": "star_cutoffs, the owner"
         }
       ],
@@ -1771,40 +1597,6 @@
         "tests"
       ],
       "note": "The Stars tab's \"With full solo bonus\" column and its GUI test read StarCutoffs::with_solo instead of adding the two themselves."
-    },
-    {
-      "question": "How many solo-bonus points does a chord earn?",
-      "owner": "solo_bonus in src/core/scoring.cpp",
-      "owner_file": "src/core/scoring.cpp",
-      "owner_symbol": "solo_bonus",
-      "date": "2026-10-04",
-      "decision": "audit finding 163; phase 6 task J2-7 (D53, D54)",
-      "added_by": "J2-7",
-      "pattern": "\\bkSoloBonusPerNote\\)?\\s*\\*|\\*\\s*(\\w+::)*kSoloBonusPerNote\\b",
-      "anchor": "kSoloBonusPerNote",
-      "must_match": [
-        "store_soloscore(kSoloBonusPerNote * timestamp.chord.count());",
-        "ts.flag_solo ? static_cast<int64_t>(kSoloBonusPerNote) * ts.chord.count() : 0;",
-        "int solo = ts.chord.count() * hydra::kSoloBonusPerNote;"
-      ],
-      "must_not_match": [
-        "CHECK(kSoloBonusPerNote == 100);",
-        "inline constexpr int kSoloBonusPerNote = 100;",
-        "store_soloscore(solo_bonus(timestamp.chord, timestamp.flag_solo));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/scoring.cpp",
-          "line_text": "return kSoloBonusPerNote * solo_note_count(chord, flag_solo);",
-          "why": "solo_bonus, the owner"
-        }
-      ],
-      "scope": [
-        "src",
-        "tools",
-        "tests"
-      ],
-      "note": "The constant multiplied by a note count. Pinning the constant (test_model.cpp) is not an answer."
     },
     {
       "question": "How many of a chord's notes count toward a solo?",
@@ -1824,10 +1616,10 @@
         "return kSoloBonusPerNote * solo_note_count(chord, flag_solo);",
         "const bool has_solo = sc.solo_bonus > 0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/scoring.cpp",
-          "line_text": "return flag_solo ? chord.count() : 0;",
+          "name": "solo_note_count",
           "why": "solo_note_count, the owner"
         }
       ],
@@ -1862,7 +1654,7 @@
         "tools",
         "tests"
       ],
-      "note": "A running combo stepped by a whole chord's note count. The scorer steps one note at a time (combo += 1), so it has no owner line."
+      "note": "A running combo stepped by a whole chord's note count. The scorer steps one note at a time (combo += 1), so it has no owner name."
     },
     {
       "question": "What is the combo before a chord?",
@@ -1886,10 +1678,10 @@
         "row.combo_before = combo;",
         "row.combo_after = sg.combo_after;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/scoring.cpp",
-          "line_text": "combo = sg.combo_after;",
+          "name": "chord_score_table",
           "why": "chord_score_table, the owner"
         }
       ],
@@ -1917,10 +1709,10 @@
       "must_not_match": [
         "std::size_t pos = id3v2_tag_length(b.data(), b.size());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/audio_sniff.cpp",
-          "line_text": "const std::size_t body = (static_cast<std::size_t>(data[6] & 0x7F) << 21) |",
+          "name": "id3v2_tag_length",
           "why": "id3v2_tag_length, the owner"
         }
       ],
@@ -1974,10 +1766,10 @@
         "src",
         "tests"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "constexpr int kMaxEarlyFillWindowMs = static_cast<int>(kTimingStepMs);",
+          "name": "kMaxEarlyFillWindowMs",
           "why": "kMaxEarlyFillWindowMs, the most the Early fill window setting allows in whole ms: the one whole-ms cut of the timing step for the setting's range (the user's rulings of 2026-11-15 in docs/agents/rulings/code-and-engine.md)"
         }
       ],
@@ -2010,26 +1802,6 @@
       "note": "The row's full SP value less what backend_row_value pays it as the squeezed-out chord."
     },
     {
-      "question": "What is a backend row's offset?",
-      "owner": "BackendSqueeze::offset in src/core/model.cpp",
-      "owner_file": "src/core/model.cpp",
-      "owner_symbol": "BackendSqueeze::offset",
-      "date": "2026-10-05",
-      "decision": "audit finding 346; phase 6 task J3-1 (D53, D54)",
-      "added_by": "J3-1",
-      "pattern": "offset_ms\\.value_or\\(",
-      "anchor": "offset_ms.value_or(",
-      "must_match": [
-        "double off = offset_ms.value_or(0.0);",
-        "if (within_squeeze_window(bsq.offset_ms.value_or(0.0)) || is_sqout_backend(bsq))"
-      ],
-      "must_not_match": [
-        "if (!sqout || !sqout->offset_ms || *sqout->offset_ms != sq.offset_ms)",
-        "const double off = offset();"
-      ],
-      "note": "The value_or fallback. A bare dereference of the optional reads the same fact; the J3-9 row at the end of rules() scans for those."
-    },
-    {
       "question": "Which lanes may carry a flag, and what does the flag mean?",
       "owner": "lane_allows_flag, set_lane_flag and lane_flag in src/core/model.cpp",
       "owner_file": "src/core/model.cpp",
@@ -2049,20 +1821,20 @@
         "if (note.colortype == NoteColor::Kick) return lane_flag(note) ? \"2x kick\" : \"Kick\";",
         "CHECK(k2.colortype == NoteColor::Kick);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return c == NoteColor::Kick || allows_cymbals(c);",
+          "name": "lane_allows_flag",
           "why": "lane_allows_flag, the owner"
         },
         {
           "file": "src/core/model.cpp",
-          "line_text": "if (note.colortype == NoteColor::Kick) note.is2x = true;",
+          "name": "set_lane_flag",
           "why": "set_lane_flag, the owner"
         },
         {
           "file": "src/core/model.cpp",
-          "line_text": "return note.colortype == NoteColor::Kick ? note.is2x : note.is_cymbal();",
+          "name": "lane_flag",
           "why": "lane_flag, the owner"
         }
       ],
@@ -2109,20 +1881,15 @@
       "must_not_match": [
         "if (squeeze_kind_from_name(sq.value(\"kind\", std::string())) != SqueezeKind::SqOut)"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return kind == SqueezeKind::SqIn ? \"SqIn\" : \"SqOut\";",
+          "name": "SPSqueeze::type_name",
           "why": "type_name, the owner"
         },
         {
           "file": "src/app/path_report_view.cpp",
-          "line_text": "cols.push_back(count_column(\"sqin\", \"SqIn\",",
-          "why": "a column title the user reads, not a kind read from data (derive-once review of RW-T3, finding 1)"
-        },
-        {
-          "file": "src/app/path_report_view.cpp",
-          "line_text": "cols.push_back(count_column(\"sqout\", \"SqOut\",",
+          "name": "path_columns",
           "why": "a column title the user reads, not a kind read from data (derive-once review of RW-T3, finding 1)"
         }
       ],
@@ -2144,10 +1911,10 @@
       "must_not_match": [
         "s += multsqueezes[i].notationstr();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return std::to_string(multiplier()) + \"x\";",
+          "name": "MultSqueeze::notationstr",
           "why": "MultSqueeze::notationstr, the owner"
         }
       ],
@@ -2174,7 +1941,8 @@
         "for (size_t i = vp; i < mine.size(); ++i) v.variant_tail.push_back(mine[i]);"
       ],
       "scope": [
-        "src"
+        "src/core/model.h",
+        "src/core/model.cpp"
       ],
       "note": "prepare_variants writes the tail; only reading it is the question."
     },
@@ -2196,10 +1964,10 @@
         "return notes_points + score_ghosts + score_accents;",
         "p.score += (int64_t)e.notes_points + e.comboscore + e.spscore + e.soloscore +"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "return notes + combo + sp + solo + accents + ghosts;",
+          "name": "score_total",
           "why": "score_total, the owner"
         }
       ],
@@ -2272,15 +2040,15 @@
         "void BinaryWriter::u64(uint64_t v) { core::append_le_u64(bytes, v); }",
         "hydra::core::append_le(out, v, bytes);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/little_endian.h",
-          "line_text": "for (std::size_t i = 0; i < sizeof(T); ++i) v = static_cast<T>(v | (static_cast<T>(p[i]) << (8 * i)));",
+          "name": "read_le",
           "why": "read_le, the owner of reading"
         },
         {
           "file": "src/platform/core/little_endian.h",
-          "line_text": "for (int i = 0; i < bytes; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));",
+          "name": "append_le",
           "why": "append_le, the owner of writing"
         }
       ],
@@ -2288,7 +2056,7 @@
         "src",
         "tests"
       ],
-      "note": "A hand-written little-endian helper beside the shared codec. The byte-at-a-time shift loop is the form most copies use, whatever the helper is called. A fully unrolled helper with no telling name is not caught. The hash's byte loops store no number, so they are listed as owner lines, not copies. The row for the u32 helper names asks the same question; the suffix keeps the two rows' questions apart. The codec lives in hydra_platform, the library every reader links. The pattern also catches a helper named for its width alone (le32) and the second byte of an unrolled read OR-ed in shifted by 8. A big-endian read (MIDI) and the hash's XOR-ed tail bytes are other questions and are not flagged."
+      "note": "A hand-written little-endian helper beside the shared codec. The byte-at-a-time shift loop is the form most copies use, whatever the helper is called. A fully unrolled helper with no telling name is not caught. The hash's byte loops store no number, so their functions are listed as owner names, not copies. The codec lives in hydra_platform, the library every reader links. The pattern also catches a helper named for its width alone (le32) and the second byte of an unrolled read OR-ed in shifted by 8. A big-endian read (MIDI) and the hash's XOR-ed tail bytes are other questions and are not flagged."
     },
     {
       "question": "How many paths did a record keep?",
@@ -2298,44 +2066,20 @@
       "date": "2026-10-05",
       "decision": "audit finding 172, folded under D53 (phase 6 task J3-6)",
       "added_by": "J3-6",
-      "pattern": "\\+=\\s*\\w+\\.tied_pathcount\\(\\)",
-      "anchor": ".tied_pathcount()",
+      "pattern": "\\+=\\s*\\w+\\.tied_pathcount\\(\\)|\\b(?!tied_count\\b)\\w+\\s*\\+=\\s*\\w+\\.tied_count\\b",
+      "anchor": "tied_",
       "must_match": [
-        "for (const Path& p : record.paths) pathcount += p.tied_pathcount();"
+        "for (const Path& p : record.paths) pathcount += p.tied_pathcount();",
+        "for (const Path& root : roots) pathcount += root.tied_count;"
       ],
       "must_not_match": [
         "tied_count += v.tied_count;"
       ],
-      "note": "Summing each root's tied count instead of counting all_paths()."
-    },
-    {
-      "question": "What is a backend row's offset? (a bare dereference)",
-      "owner": "BackendSqueeze::offset in src/core/model.cpp",
-      "owner_file": "src/core/model.cpp",
-      "owner_symbol": "BackendSqueeze::offset",
-      "date": "2026-10-05",
-      "decision": "audit finding 346; the J3 join (task J3-9)",
-      "added_by": "J3-9",
-      "pattern": "(^|[(,=!&|?:{]|\\breturn)\\s*\\*\\s*(\\w+(\\.|->)|\\w+\\(\\)(\\.|->))*offset_ms\\b",
-      "anchor": "offset_ms",
-      "must_match": [
-        "!core::counted_without_squeeze(*row.row.offset_ms, backend_leeway_ms));",
-        "const double o = *bsq.offset_ms;",
-        "const double stored_ms = *act.sqout_row()->offset_ms;"
+      "scope": [
+        "src/core/model.h",
+        "src/core/model.cpp"
       ],
-      "must_not_match": [
-        "const double o = bsq.offset();",
-        "*w.sqout_offset_ms);",
-        "const double t = scale * offset_ms;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/model.cpp",
-          "line_text": "return *offset_ms;",
-          "why": "BackendSqueeze::offset, the owner"
-        }
-      ],
-      "note": "The J3-1 offset row above catches the value_or fallback; this one catches a bare dereference of the same optional. The star must follow an opening, an operator or return, so a product with a local named offset_ms is not flagged. Tests pin stored offsets and stay out of scope."
+      "note": "Summing each root's tied count instead of counting all_paths(). Path::tied_count is private, so only a Path member can add it up; the second branch of the pattern flags such a sum into any counter but tied_count itself, and the first branch is the old public accessor, flagged if it ever returns. Path::recount_tied_paths adds a path's variants to its own tied_count, which is not flagged."
     },
     {
       "question": "Which position does a backend row take when the Paths tab prices it?",
@@ -2356,7 +2100,7 @@
         "off, row.sp_points, row.sqout_sp_points, core::SqOutPosition::Exact, leeway_ms);"
       ],
       "must_not_match": [
-        "core::sqout_position(bsq.timecode.ticks(), act.sqout_tick),",
+        "core::sqout_position(bsq.timecode.ticks(), act.squeezed_out_tick()),",
         "return core::sqout_position(bsq.timecode.ticks(), sqout_tick) == core::SqOutPosition::Exact;"
       ],
       "scope": [
@@ -2385,7 +2129,7 @@
       "scope": [
         "tests"
       ],
-      "note": "The owner lives in src, so no line under tests/ is an owner line."
+      "note": "The owner lives in src, so no place under tests/ is an owner name."
     },
     {
       "question": "What multiplier does each note in a chord score at? (tests)",
@@ -2409,21 +2153,16 @@
         "tests"
       ],
       "note": "A test that adds one to a combo to find a note's multiplier, where category_scores already stamps it.",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/test_stars.cpp",
-          "line_text": "const int multiplier = to_multiplier(combo + 1);",
+          "name": "scoring: one note's value at every combo band, by category",
           "why": "the unit test of category_scores itself: its expected multiplier comes from to_multiplier at the combo the note lands on, so it does not read the stamp it checks"
         },
         {
           "file": "tests/test_stars.cpp",
-          "line_text": "CHECK(total.multiplier == to_multiplier(start + 1));",
-          "why": "the unit test of category_scores itself: the chord's first note lands at start + 1, and to_multiplier, not the stamp under test, gives its multiplier"
-        },
-        {
-          "file": "tests/test_stars.cpp",
-          "line_text": "CHECK(per_note[static_cast<size_t>(i)].multiplier == to_multiplier(start + 1 + i));",
-          "why": "the unit test of category_scores itself: note i lands at start + 1 + i, and to_multiplier, not the stamp under test, gives its multiplier"
+          "name": "scoring: combo_after is the combo plus the chord's notes",
+          "why": "the unit test of category_scores itself: the chord's first note lands at start + 1, and to_multiplier, not the stamp under test, gives its multiplier; the unit test of category_scores itself: note i lands at start + 1 + i, and to_multiplier, not the stamp under test, gives its multiplier"
         }
       ]
     },
@@ -2464,10 +2203,10 @@
       "must_not_match": [
         "s.ghost = path.score_ghosts;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/preview_song_fixtures.h",
-          "line_text": "path.score_ghosts = s.ghost;",
+          "name": "set_path_score",
           "why": "set_path_score, the owner"
         }
       ],
@@ -2532,10 +2271,10 @@
         "return fill_within_limit(a.e_offset, a.skips, ms_filter_);",
         "if (has_ms_filter_ && !fill_within_limit(e_offset, p.currentskips, ms_filter_)) ++over;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "inline bool timing_within_limit(double ms, double limit_ms) { return ms <= limit_ms; }",
+          "name": "timing_within_limit",
           "why": "timing_within_limit, the owner"
         }
       ],
@@ -2567,10 +2306,10 @@
         "if (*facts.hardest_ms <= *q.squeeze_max_ms) return true;",
         "if (q.squeeze_max_ms >= hardest) return true;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "inline bool timing_reaches_floor(double ms, double floor_ms) { return ms >= floor_ms; }",
+          "name": "timing_reaches_floor",
           "why": "timing_reaches_floor, the owner"
         }
       ],
@@ -2593,10 +2332,10 @@
       "must_not_match": [
         "if (i) out += kPathSectionSeparator;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "inline constexpr std::string_view kPathSectionSeparator = \" | \";",
+          "name": "kPathSectionSeparator",
           "why": "kPathSectionSeparator, the owner: Path::pathstring_verbose writes it and the reader cuts at it"
         }
       ],
@@ -2624,10 +2363,10 @@
         "const int at_1x = note.basescore(game);",
         "if (note.basescore(game) < cheapest_past) must_stay.push_back(note);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_)) {",
+          "name": "Chord::note_list",
           "why": "Chord::note_list, the owner"
         }
       ],
@@ -2655,10 +2394,10 @@
         "std::array<std::optional<ChordNote>, kLanes> notemap_{};",
         "std::array<NoteCymbalType, Chord::kLanes> flag_cymbals_{};"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.h",
-          "line_text": "static constexpr size_t kLanes = 5;",
+          "name": "Chord::kLanes",
           "why": "Chord::kLanes, the owner"
         }
       ],
@@ -2748,10 +2487,10 @@
         "inline constexpr const wchar_t* kWindowTitleW = HYDRA_WIDEN(HYDRA_APP_NAME);",
         "set_update_phase(Phase::Updated, \"Updated to \" + core::named_version(running) + \".\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/app_version.h",
-          "line_text": "return std::string(HYDRA_APP_NAME) + \" \" + version_text(v);",
+          "name": "named_version",
           "why": "named_version, the owner: the version bar's name and every update sentence that names a version call it"
         }
       ],

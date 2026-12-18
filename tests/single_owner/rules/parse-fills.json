@@ -21,21 +21,11 @@
         "if (section_name_of(std::string_view(s).substr(1, s.size() - 2), &name))",
         "const std::string top = rel.substr(0, rel.find('/'));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/section_names.cpp",
-          "line_text": "if (body.rfind(\"section \", 0) == 0) {",
-          "why": "marker_name, which section_display_name and is_section_marker call: the Clone Hero spelling's test"
-        },
-        {
-          "file": "src/parse/section_names.cpp",
-          "line_text": "return body.substr(8);",
-          "why": "marker_name, which section_display_name and is_section_marker call: the Clone Hero spelling's name, after the .mid reader's veto"
-        },
-        {
-          "file": "src/parse/section_names.cpp",
-          "line_text": "if (body.rfind(\"prc_\", 0) == 0) return body.substr(4);",
-          "why": "marker_name, which section_display_name and is_section_marker call: the Rock Band spelling"
+          "name": "marker_name",
+          "why": "marker_name, which section_display_name and is_section_marker call: the Clone Hero spelling's test; marker_name, which section_display_name and is_section_marker call: the Clone Hero spelling's name, after the .mid reader's veto; marker_name, which section_display_name and is_section_marker call: the Rock Band spelling"
         }
       ],
       "exempt": [
@@ -70,92 +60,14 @@
         "double fill_max_distance_beats = 0.5;",
         "const double slop = rules.fill_land_slop_beats;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/song.cpp",
-          "line_text": "static_cast<int64_t>(tick_resolution_ * rules.fill_max_distance_beats) + 1;",
+          "name": "Song::place_fills_ch11",
           "why": "Song::check_activations, the owner: how far from a measure line a chord may sit"
         }
       ],
       "note": "Reading the generated-fill reach from a Rules value. Song::check_activations places every generated fill from the measure lines, as Clone Hero's generator does; rules_fields in src/core/rules.cpp names the fields through member pointers, which is loading them, not placing fills. check_activations chooses between two generators in core/song.cpp: Clone Hero 1.1's (place_fills_ch11) reads the field, and 1.0's (place_fills_ch10) does not, as it keeps the 1.0 game's own reach. The step after a fill is not a rule: both generators read song.cpp's kLinesAfterFill."
-    },
-    {
-      "question": "Which game version's generator places a chart's own fills?",
-      "owner": "Song::check_activations in src/core/song.cpp",
-      "owner_file": "src/core/song.cpp",
-      "owner_symbol": "Song::check_activations",
-      "date": "2026-10-14",
-      "decision": "D115 TJ-1 (user, 2026-10-14: keep Clone Hero 1.0 exactly as before)",
-      "added_by": "D115-TJ-1",
-      "pattern": "\\b(check_activations|place_fills_ch1[01])\\(",
-      "must_match": [
-        "song.check_activations(rules_, fills_rule_);",
-        "song.place_fills_ch10();",
-        "place_fills_ch11(settings.rules);"
-      ],
-      "must_not_match": [
-        "place_authored_fills(song, fills_, rules_.fill_land_slop_beats, coda_tick_, fills_rule_);",
-        "check_timing_maps(tick_resolution_, tpm_changes, bpm_changes);",
-        "Song song = load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "place_fills_ch10();",
-          "why": "Song::check_activations, the owner: Clone Hero 1.0 mode's generator"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "place_fills_ch11(rules);",
-          "why": "Song::check_activations, the owner: Clone Hero 1.1's generator, every other mode"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "void Song::check_activations(const core::Rules& rules, FillDeadlineRule fills) {",
-          "why": "the owner's own definition"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "void Song::place_fills_ch10() {",
-          "why": "the 1.0 generator's definition, called only by the owner"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "void Song::place_fills_ch11(const core::Rules& rules) {",
-          "why": "the 1.1 generator's definition, called only by the owner"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.check_activations(rules_, fills_rule_);",
-          "why": "MidiParser::parse hands the owner the rule its caller passed"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": "song.check_activations(rules_, fills_rule_);",
-          "why": "ChartParser::parse hands the owner the rule its caller passed"
-        },
-        {
-          "file": "src/core/song.h",
-          "line_text": "void check_activations(const core::Rules& rules, FillDeadlineRule fills);",
-          "why": "the owner's declaration"
-        },
-        {
-          "file": "src/parse/stagetour_chart.cpp",
-          "line_text": "song.check_activations(rules, fills);",
-          "why": "read_stagetour_chart hands the owner the rule its caller passed, as the .mid and .chart readers do"
-        },
-        {
-          "file": "src/core/song.h",
-          "line_text": "void place_fills_ch10();",
-          "why": "the 1.0 generator's private declaration"
-        },
-        {
-          "file": "src/core/song.h",
-          "line_text": "void place_fills_ch11(const core::Rules& rules);",
-          "why": "the 1.1 generator's private declaration"
-        }
-      ],
-      "note": "Running a fill generator, or choosing between them, anywhere but the parser. The parser picks the generator from the FillDeadlineRule its caller passes to the parse/song.h loaders; a caller holding a setting converts it with search/graph.h's fill_rule_for."
     },
     {
       "question": "Which written fills does the coda skip?",
@@ -180,16 +92,11 @@
         "if (!coda_body.empty() && coda_body.front() == '[') {",
         "place_authored_fills(song, fills_, rules_.fill_land_slop_beats, coda_tick, fills_rule_);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/song.cpp",
-          "line_text": "? f.start == *coda_tick",
-          "why": "place_authored_fills, the owner: Clone Hero 1.0 mode skips only the fill on the coda tick"
-        },
-        {
-          "file": "src/parse/song.cpp",
-          "line_text": ": f.start >= *coda_tick;",
-          "why": "place_authored_fills, the owner: Clone Hero 1.1 skips every fill from the coda on"
+          "name": "place_authored_fills",
+          "why": "place_authored_fills, the owner: Clone Hero 1.0 mode skips only the fill on the coda tick; place_authored_fills, the owner: Clone Hero 1.1 skips every fill from the coda on"
         }
       ],
       "note": "Comparing a fill's tick with the coda tick. The readers only find the coda tick, through song.cpp's is_coda_event, and hand it to place_authored_fills, which alone decides which fills it skips."
@@ -215,16 +122,11 @@
         "const DecodeStep step = decode(frame - pos < chunk ? frame - pos : chunk);",
         "const ChordsAround around = chords_around(sequence, line_tick);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/song.cpp",
-          "line_text": "const int64_t to_after = sequence[*out.after].timecode.ticks() - tick;",
-          "why": "chords_around, the owner: how far the chord after the tick sits from it"
-        },
-        {
-          "file": "src/core/song.cpp",
-          "line_text": "const int64_t to_before = tick - sequence[*out.before].timecode.ticks();",
-          "why": "chords_around, the owner: how far the chord at or before the tick sits from it"
+          "name": "chords_around",
+          "why": "chords_around, the owner: how far the chord after the tick sits from it; chords_around, the owner: how far the chord at or before the tick sits from it"
         }
       ],
       "note": "Measuring a chord's distance from a tick, or comparing two such distances, which is how a copy of the nearest-chord pick starts. Song::place_fills_ch10, Song::place_fills_ch11 and place_authored_fills (src/parse/song.cpp) call chords_around; place_authored_fills passes its own range limits in, and place_fills_ch10 the chord its search starts from."

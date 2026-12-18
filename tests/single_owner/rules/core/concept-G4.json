@@ -1,60 +1,6 @@
 {
   "rules": [
     {
-      "question": "Is this squeeze already done with no frontend timing?",
-      "owner": "SPSqueeze::needs_no_timing in src/core/model.h",
-      "owner_file": "src/core/model.h",
-      "owner_symbol": "needs_no_timing",
-      "date": "2026-10-11",
-      "decision": "D114 (concept audit finding M41)",
-      "added_by": "concept-G4",
-      "pattern": "\\bis_free\\b",
-      "anchor": "is_free",
-      "must_match": [
-        "if (!free_squeezes && sq.is_free()) continue;",
-        "const std::string when = sq.is_free() ? \"no more than \" + edge + \" early\""
-      ],
-      "must_not_match": [
-        "if (!untimed_squeezes && sq.needs_no_timing()) continue;",
-        "static inline bool mi_ptr_decode_canary_is_freed(uint32_t canary) {"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "A squeeze test named is_free. \"Free\" is not a word on screen (the Rating cell reads the report's timing tiers), so the squeeze's own test is named for what it asks."
-    },
-    {
-      "question": "Which code reads the last stored SP-end step (the deact node D)?",
-      "owner": "Activation::deact_tick in src/core/model.cpp",
-      "owner_file": "src/core/model.cpp",
-      "owner_symbol": "deact_tick",
-      "date": "2026-10-11",
-      "decision": "D114 (concept audit finding M44)",
-      "added_by": "concept-G4",
-      "pattern": "sp_end_steps\\.back\\(\\)",
-      "anchor": "sp_end_steps.back()",
-      "owner_lines": [
-        {
-          "file": "src/core/model.cpp",
-          "line_text": "return sp_end_steps.back().end_tick;",
-          "why": "Activation::deact_tick, the owner"
-        }
-      ],
-      "must_match": [
-        "const int64_t end = act.sp_end_steps.back().end_tick;",
-        "if (std::optional<int64_t> d = a.sp_end_steps.back().end_tick) {"
-      ],
-      "must_not_match": [
-        "if (std::optional<int64_t> d = a.deact_tick()) {",
-        "const std::optional<int64_t> window_end = a.window_end_tick();"
-      ],
-      "scope": [
-        "src",
-        "tools"
-      ],
-      "note": "A second reader of the last SP-end step. Call Activation::deact_tick. Where Star Power ends as played is Activation::window_end_tick, not this node. Tests are out of scope because a few of them move the last step's end on purpose to make a different path."
-    },
-    {
       "question": "What does squeezing out this row cost?",
       "owner": "core::sqout_cost in src/core/backend_value.h",
       "owner_file": "src/core/backend_value.h",

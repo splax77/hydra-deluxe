@@ -16,6 +16,8 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../doors/open_song_entry_door.h"
+#include "../doors/preview_activation_door.h"  // PreviewActivationTestDoor
 #include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
 
@@ -30,6 +32,7 @@
 #include "imgui_internal.h"
 #include "parse/song.h"  // no_notes_message
 #include "render/overlay_layout.h"
+#include "store/chart_hash.h"
 #include "ui/app_state.h"
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
@@ -200,7 +203,7 @@ void test_preview_path_overlay(ImGuiTestContext* ctx) {
     // one. The path's overlay can land a frame or two after the load itself.
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->shows_path(first_key); }, 10));
-    const std::string first_overlay = h.app->preview->overlay_path_key();
+    const hydra::ui::PreviewOverlayKey first_overlay = h.app->preview->overlay_path_key();
     IM_CHECK_NO_RET(h.app->preview->shows_path(first_key));
 
     // Park the playhead mid-song: a reload would rewind it to zero.
@@ -635,12 +638,15 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
         IM_CHECK_EQ_NO_RET(act.tick, rec.timecode.ticks());
         IM_CHECK_FLOAT_NEAR_EQ(act.ms, rec.timecode.ms(), 0.5);
         const std::optional<int64_t> end = rec.window_end_tick();
-        IM_CHECK_EQ_NO_RET(act.has_sp_end, end.has_value());
-        if (!end || !act.has_sp_end) continue;  // no window: nothing runs (checked above)
+        using hydra::app::PreviewActivationTestDoor;
+        const bool has_end = PreviewActivationTestDoor::has_sp_end(act);
+        const double end_ms = PreviewActivationTestDoor::sp_end_ms(act);
+        IM_CHECK_EQ_NO_RET(has_end, end.has_value());
+        if (!end || !has_end) continue;  // no window: nothing runs (checked above)
         IM_CHECK_EQ_NO_RET(act.sp_end_tick, *end);
-        IM_CHECK_NO_RET(act.sp_end_ms > act.ms);
+        IM_CHECK_NO_RET(end_ms > act.ms);
         ++walked;
-        for (double at : {act.ms, (act.ms + act.sp_end_ms) / 2.0}) {
+        for (double at : {act.ms, (act.ms + end_ms) / 2.0}) {
             pc.seek_ms(at);
             const hydra::app::PreviewDrainBox on = pc.drain_box();
             IM_CHECK_NO_RET(on.shown);
@@ -660,9 +666,9 @@ void test_preview_drain_box(ImGuiTestContext* ctx) {
         // At the SP end. The boxes read the playhead held inside the song, so
         // an end past where playback stops is never reached: SP still runs
         // there.
-        pc.seek_ms(act.sp_end_ms);
-        const bool next_begun = i + 1 < shown.size() && shown[i + 1].ms <= act.sp_end_ms;
-        const bool past_song = act.sp_end_ms > pc.playback_end_ms();
+        pc.seek_ms(end_ms);
+        const bool next_begun = i + 1 < shown.size() && shown[i + 1].ms <= end_ms;
+        const bool past_song = end_ms > pc.playback_end_ms();
         IM_CHECK_EQ_NO_RET(pc.drain_box().active, next_begun || past_song);
         if (!next_begun && !past_song) IM_CHECK_NO_RET(pc.drain_box().header == idle.header);
     }
@@ -724,8 +730,8 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         std::vector<const hydra::Activation*> earlies;
         const hydra::Activation* late = nullptr;
         for (const hydra::Activation& a : acts) {
-            if (!a.sqout_tick || !a.window_end_tick()) continue;
-            if (*a.window_end_tick() == *a.sqout_tick) {
+            if (!a.squeezed_out_tick() || !a.window_end_tick()) continue;
+            if (*a.window_end_tick() == *a.squeezed_out_tick()) {
                 if (!early_checked) earlies.push_back(&a);
             } else if (!late_checked && !late) {
                 late = &a;
@@ -750,7 +756,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
         pc.pause();
 
         for (const hydra::Activation* early : earlies) {
-            const int64_t tick = *early->sqout_tick - 1;
+            const int64_t tick = *early->squeezed_out_tick() - 1;
             const double level = *early->meter_bars_at(tick, timing);
             const std::string want = readout_of(level, cap);
             // A level that prints as empty cannot tell the record's level from
@@ -758,7 +764,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
             if (want == readout_of(0.0, cap)) continue;
             pc.seek_ms(timing.ms_index().at(tick));
             std::fprintf(stderr, "early squeeze-out on \"%s\", chord %lld: readout %s, record %s\n",
-                         title.c_str(), static_cast<long long>(*early->sqout_tick),
+                         title.c_str(), static_cast<long long>(*early->squeezed_out_tick()),
                          pc.sp_meter_readout().c_str(), want.c_str());
             IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), want.c_str());
             early_checked = true;
@@ -771,7 +777,7 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
             pc.seek_ms(timing.ms_index().at(tick));
             std::fprintf(stderr, "late squeeze-out on \"%s\", meter end %lld, chord %lld: readout %s\n",
                          title.c_str(), static_cast<long long>(tick),
-                         static_cast<long long>(*late->sqout_tick), pc.sp_meter_readout().c_str());
+                         static_cast<long long>(*late->squeezed_out_tick()), pc.sp_meter_readout().c_str());
             IM_CHECK_EQ_NO_RET(pc.sp_meter_bars(), 0.0);
             IM_CHECK_STR_EQ_NO_RET(pc.sp_meter_readout().c_str(), readout_of(level, cap).c_str());
             late_checked = true;
@@ -1175,8 +1181,8 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
     // reloads and fails. The panel prints the plain sentence for it, which
     // quotes the chart's own refusal and so runs long. (A missing file's
     // plain sentence holds no path and fits on one line, so it can't test this.)
-    IM_CHECK(h.app->selected.has_value());
-    if (!h.app->selected) return;
+    IM_CHECK(h.app->open_song_entry().has_value());
+    if (!h.app->open_song_entry()) return;
     const std::string chart = h.temp_dir + "\\notes.chart";
     {
         const std::string text = testchart::chart_text(
@@ -1187,8 +1193,9 @@ void test_preview_error_wraps(ImGuiTestContext* ctx) {
         std::fputs(text.c_str(), f);
         std::fclose(f);
     }
-    h.app->selected->notespath = chart;
-    h.app->selected->md5 = "0123456789abcdef0123456789abcdef";
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->notespath = chart;
+    hydra::ui::OpenSongEntryTestDoor::entry(*h.app)->md5 =
+        hydra::store::ChartHash::from_digest_hex("0123456789abcdef0123456789abcdef");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.has_error(); }, 30));
     if (ctx->IsError()) return;
     ctx->Yield(3);
@@ -1494,7 +1501,7 @@ void check_preview_held_through(ImGuiTestContext* ctx, const char* what,
     }
     // Landing: a path on every frame, and only the old, the new or the
     // notes reload's empty identity.
-    const std::string& final_overlay = frames.back().overlay;
+    const hydra::ui::PreviewOverlayKey& final_overlay = frames.back().overlay;
     for (size_t i = opened_at; i < frames.size() && !ctx->IsError(); ++i) {
         const RecordedFrame& f = frames[i];
         if (!f.activations)
@@ -1527,11 +1534,11 @@ void test_settings_change_holds_preview(ImGuiTestContext* ctx) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     check_preview_held_through(ctx, "1.0 rules and Note Shuffle", [&] {
-        IM_CHECK_NO_RET(!h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
         IM_CHECK_NO_RET(!h.app->settings.view_noteshuffle);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##legacyfills");
-        IM_CHECK_NO_RET(h.app->settings.legacy_fills);
+        IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch10);
         if (ctx->IsError()) return;
         ctx->ItemCheck("**/##noteshuffle");
         IM_CHECK_NO_RET(h.app->settings.view_noteshuffle);
@@ -1792,7 +1799,7 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // Paused at kParkMs, then twice as fast.
     pc.pause();
     pc.seek_ms(kParkMs);
-    const double place = pc.file_position_ms();
+    const hydra::audio::AudioFileMs place = pc.file_position_ms();
     change_speed(2 * hydra::kNormalSpeedPercent, pc.scene().timing->speed_ratio());
     if (ctx->IsError()) return;
     const double fast_ratio = pc.scene().timing->speed_ratio();
@@ -1803,14 +1810,14 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     // preview-mode-reload checks its spot.
     IM_CHECK_NO_RET(!pc.playing());
     IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - fast_ms), 1.0);
-    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms() - place), 1.0);
+    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms().ms() - place.ms()), 1.0);
 
     // Playing, then back to normal speed, as the other tests expect: it plays
     // on, and the clock runs only forward from the place it left.
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
     IM_CHECK_NO_RET(pc.playing());
-    const double left = pc.file_position_ms();
+    const hydra::audio::AudioFileMs left = pc.file_position_ms();
     if (ctx->IsError()) return;
     change_speed(hydra::kNormalSpeedPercent, fast_ratio);
     if (ctx->IsError()) return;

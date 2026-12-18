@@ -87,13 +87,13 @@
 #include "audio/decode.h"
 #include "audio/stem_reader.h"
 #include "audio/stream_mix.h"  // StreamMix::kBlockFrames, the Preview's read block
+#include "core/fill_rule.h"  // FillDeadlineRule
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/winstr.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "parse/stagetour_chart.h"
-#include "search/graph.h"  // fill_rule_for
 #include "stagetour/decryptor.h"
 #include "stagetour/fmod_decoder.h"
 #include "stagetour/fsb5_reader.h"
@@ -101,6 +101,7 @@
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
+#include "store/chart_hash.h"
 
 namespace {
 
@@ -343,7 +344,7 @@ int run(const std::vector<std::string>& args) {
     hydra::app::set_game_mode(hydra::app::GameMode::StageTour);
     hydra::app::Settings settings;
     if (const int code = hydra::app::load_tool_settings(settings, std::nullopt)) return code;
-    const hydra::FillDeadlineRule fills = hydra::fill_rule_for(settings.legacy_fills);
+    const hydra::FillDeadlineRule fills = settings.fill_rule;
 
     const st::InstallSearch install = st::find_user_install();
     if (!install.found()) {
@@ -412,11 +413,13 @@ int run(const std::vector<std::string>& args) {
         if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
         // The ids of the songs the game lists: the first scan's entries, each
         // named by its song's package id (ChartLibraryEntry::md5).
-        std::unordered_set<std::string> listed_ids;
+        std::unordered_set<hydra::store::ChartHash> listed_ids;
         for (const hydra::store::ChartLibraryEntry& e : first_scan.entries) listed_ids.insert(e.md5);
         for (const size_t i : checked) {
             const st::PackageSong& song = index.songs[i];
-            FlamTally& tally = listed_ids.count(song.id) ? flams_listed : flams_unlisted;
+            FlamTally& tally = listed_ids.count(hydra::store::ChartHash::from_stage_tour_id(song.id))
+                                   ? flams_listed
+                                   : flams_unlisted;
             ++tally.songs;
             std::string line = song.id;
             try {

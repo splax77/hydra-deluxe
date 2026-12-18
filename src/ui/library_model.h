@@ -73,7 +73,7 @@ constexpr int column_of(LibrarySort sort) {
 // scan's row (the names as written, sig, timing) is read from the store when
 // a song is clicked or a batch starts (AppState::select, library_matches).
 struct LibraryChart {
-    std::string md5;         // the chart's hash
+    store::ChartHash md5;    // the chart's hash
     std::string notespath;   // which row is selected, and the sort's last tie-break
     std::string rootfolder;  // the Folder column
 };
@@ -85,8 +85,8 @@ struct LibraryChart {
 // leaves the path empty), and the game lists each song once, so its key is
 // its song id. Which row is selected, a click's copy and a batch's entries all
 // compare this.
-inline const std::string& row_key(const std::string& notespath, const std::string& md5) {
-    return notespath.empty() ? md5 : notespath;
+inline const std::string& row_key(const std::string& notespath, const store::ChartHash& md5) {
+    return notespath.empty() ? md5.text() : notespath;
 }
 inline const std::string& row_key(const LibraryChart& row) { return row_key(row.notespath, row.md5); }
 inline const std::string& row_key(const store::ChartLibraryEntry& row) {
@@ -109,7 +109,6 @@ struct LibraryRow {
     bool stale_build = false;             // why a Stale row is Stale (the store's
     bool stale_rules = false;             // RecordLookup); the tooltip names it
     std::string bestpath;                 // set when Ready
-    store::PathSummary summary;           // set when Ready
     // Set when CantAnalyze: the stored failure's kind and raw text
     // (store::RecordLookup). The Best path cell's hover words them through
     // app::stored_failure_text.
@@ -120,6 +119,21 @@ struct LibraryRow {
     // Whether `lookup` changes nothing the library shows, filters or sorts on:
     // the one list of the lookup's fields the library reads.
     bool shows_same_as(const store::RecordLookup& lookup) const;
+    // Whether this row and `other` hold the same stored summary.
+    bool same_summary(const LibraryRow& other) const;
+    // The Best path column's order between this row and `other`, before any
+    // tie-break: negative when this row sorts first, positive when `other`
+    // does, 0 when the column ties them. `ascending` is the column's
+    // direction (LibraryModel::set_sort).
+    int best_path_order(const LibraryRow& other, bool ascending) const;
+
+private:
+    // The stored best path's summary, set when Ready. Read through the
+    // members above and the two library_model.cpp functions named here.
+    store::PathSummary summary;
+    friend app::RowFacts facts_of(const LibraryRow& row);
+    friend bool apply_summary(LibraryRow& row, const store::RecordLookup& lookup);
+    friend struct LibraryRowTestDoor;
 };
 
 // The word for a record's status, such as "Analyzed". The status chips, the
@@ -164,14 +178,18 @@ const std::string& library_search_hint(bool songs_from_install);
 
 // Rows the current query matches, by status. The chips show these; the
 // selected chip never changes them. Every row counts under exactly one status
-// chip, so `all` is the sum of the others.
+// chip, so the All count is the sum of the others. Read the All count
+// through of(StatusChip::All); only LibraryModel's refilter counts it.
 struct ChipCounts {
-    size_t all = 0;
     size_t not_analyzed = 0;
     size_t stale = 0;
     size_t analyzed = 0;
     size_t cant_analyze = 0;
     size_t of(StatusChip chip) const;
+
+private:
+    friend class LibraryModel;
+    size_t all = 0;
 };
 
 class LibraryModel {
@@ -181,7 +199,7 @@ public:
     void set_charts(std::vector<store::ChartLibraryEntry> charts);
     // Each row's chart hash, parallel to rows(): what RecordStore::lookup
     // asks about.
-    std::vector<std::string> hashes() const;
+    std::vector<store::ChartHash> hashes() const;
     // `lookups` is parallel to rows(). Returns how many rows changed. The
     // rows on screen and the counts are rebuilt only when some did, and the
     // rows keep their order: see sort_if_out_of_date.
@@ -190,14 +208,14 @@ public:
     // sit in two folders). Returns how many rows changed. The rows keep their
     // order, as they do for set_summaries. A call to set_summaries_for with
     // one answer.
-    size_t set_summary_for(const std::string& md5, const store::RecordLookup& lookup);
+    size_t set_summary_for(const store::ChartHash& md5, const store::RecordLookup& lookup);
     // Many charts' new answers, each a chart hash and its lookup, applied to
     // every row that lists that chart. The rows on screen and the counts are
     // rebuilt once, and only when some row changed. Returns how many rows
     // changed. When one chart is listed twice, its later answer is the one
     // applied. The rows keep their order, as they do for set_summaries.
     size_t set_summaries_for(
-        const std::vector<std::pair<std::string, store::RecordLookup>>& answers);
+        const std::vector<std::pair<store::ChartHash, store::RecordLookup>>& answers);
 
     // Changes when set_charts replaces the rows, and at no other time: a new
     // summary changes a row's text but not which rows there are. With

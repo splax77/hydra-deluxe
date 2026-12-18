@@ -55,11 +55,9 @@ const DirEntry* pick_notes_entry(const std::vector<DirEntry>& listing) {
     return pick ? files[pick->index] : nullptr;
 }
 
-bool is_song_ini(std::string_view filename) { return to_lower_ascii(filename) == "song.ini"; }
-
 const DirEntry* find_song_ini(const std::vector<DirEntry>& listing) {
     for (const DirEntry& e : listing)
-        if (!e.is_dir && is_song_ini(e.name)) return &e;
+        if (!e.is_dir && equals_ci(e.name, "song.ini")) return &e;
     return nullptr;
 }
 

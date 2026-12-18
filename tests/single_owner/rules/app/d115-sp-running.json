@@ -21,10 +21,10 @@
         "return struck_at(now, s.ms);",
         "if (const std::optional<std::pair<double, double>> w = a.sp_window())"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.h",
-          "line_text": "return struck_at(now, w.first) && now < w.second;",
+          "name": "sp_running_in",
           "why": "app::sp_running_in, the owner"
         }
       ],

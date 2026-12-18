@@ -10,8 +10,8 @@
       "added_by": "D115-A2-4",
       "pattern": "CapQuery::at\\(kCloneHeroSpCap\\)|legacy_fills\\s*=\\s*[01]\\s*;",
       "scope": [
-        "src/app/dm_report.cpp",
-        "src/app/fill_report.cpp"
+        "src/app/config.cpp",
+        "src/store/record_store.cpp"
       ],
       "must_match": [
         "report::records_by_hash(store, chartmode, store::CapQuery::at(kCloneHeroSpCap), lens);",
@@ -21,9 +21,9 @@
       "must_not_match": [
         "settings.profile_with_fills(FillDeadlineRule::Ch10)",
         "settings.profile_at_clone_hero_cap()",
-        "profile.lens.legacy_fills != 0"
+        "profile.lens_part().legacy_fills_on() != 0, mode.view_noteshuffle);"
       ],
-      "owner_lines": [],
+      "owner_names": [],
       "note": "The leaderboard comparison lists the profile at Clone Hero's SP cap, and the fill comparison lists one profile per fill rule. A page that sets the cap or the fill rule on a lens by hand can list other records than the named variants name."
     }
   ]

@@ -1,7 +1,6 @@
 #include "ui/preview_controller.h"
 
 #include <cstdint>
-#include <algorithm>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -16,38 +15,6 @@
 #include "ui/preview_load_job.h"
 
 namespace hydra::ui {
-
-namespace {
-
-// The separators in an overlay key, typed once for the writer and the reader
-// below: after the ghost key's length, and between the path part and the cap.
-constexpr const char* kGhostSeparator = "|ghost";
-constexpr const char* kCapSeparator = "|cap";
-
-// The overlay's identity: the ghost path and the path it was built from, plus
-// the SP cap the meter was scaled to. A ghost or cap change must rebuild the
-// scene just like a path change, so all three live in the one key the three
-// key_ members compare. The ghost key goes first behind its length, so the
-// reader can step over it whatever it holds.
-std::string overlay_key(const std::string& path_key, int sp_cap, const std::string& ghost_key) {
-    return std::to_string(ghost_key.size()) + kGhostSeparator + ghost_key + path_key +
-           kCapSeparator + std::to_string(sp_cap);
-}
-
-// The path part of an overlay_key: the one place a key is read back. The
-// length is written first and the cap last, both in digits, so the first
-// ghost separator ends the length and the last cap separator ends the path
-// part. Empty for an empty key (nothing has loaded).
-std::string overlay_key_path_part(const std::string& key) {
-    const std::size_t cap_at = key.rfind(kCapSeparator);
-    const std::size_t length_end = key.find(kGhostSeparator);
-    if (cap_at == std::string::npos || length_end == std::string::npos) return {};
-    const std::size_t from = length_end + std::char_traits<char>::length(kGhostSeparator) +
-                             std::stoul(key.substr(0, length_end));
-    return from > cap_at ? std::string() : key.substr(from, cap_at - from);
-}
-
-}  // namespace
 
 PreviewController::PreviewController(ID3D11Device* device, ID3D11DeviceContext* context)
     : device_(device), context_(context), volume_pct_(app::Settings{}.preview_volume) {}
@@ -64,12 +31,9 @@ bool PreviewController::busy() const {
 
 bool PreviewController::threads_running() const {
     const auto running = [](const auto& job) { return job && !job->finished(); };
-    const auto any_running = [&](const auto& jobs) {
-        return std::any_of(jobs.begin(), jobs.end(), running);
-    };
     return running(job_) || running(notes_job_) || running(base_job_) || running(scene_job_) ||
-           any_running(retired_scene_jobs_) || any_running(retired_base_jobs_) ||
-           any_running(retired_notes_jobs_);
+           retired_scene_jobs_.any_unfinished() || retired_base_jobs_.any_unfinished() ||
+           retired_notes_jobs_.any_unfinished();
 }
 
 namespace {
@@ -77,10 +41,10 @@ namespace {
 // Moves a running job to `retired` after cancelling it, so poll() drops it
 // once its thread ends and the UI thread never waits on it.
 template <typename Job>
-void retire(std::unique_ptr<Job>& job, std::vector<std::unique_ptr<Job>>& retired) {
+void retire(std::unique_ptr<Job>& job, ParkedJobs<Job>& retired) {
     if (!job) return;
     job->cancel();
-    retired.push_back(std::move(job));
+    retired.park(std::move(job));
 }
 
 }  // namespace
@@ -91,7 +55,7 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
                              const ChartReading& reading, FillDeadlineRule fills,
                              const Path* path, const std::string& path_key, int sp_cap,
                              const core::Rules& rules, bool result_pending) {
-    const PreviewSongKey key{entry.md5, reading, fills, app::game_mode()};
+    const PreviewSongKey key(entry.md5, reading, fills, app::game_mode());
     // The open song is analyzing again and this chart is on screen: keep the
     // picture, the request behind it and every running job as they are, so
     // the new notes and the new path go up together once the result lands.
@@ -99,8 +63,8 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
     rules_ = rules;
     if (active_ && open_key_ == key) {
         // Same chart, same overlay: nothing to do, and nothing built.
-        if (sp_cap == sp_cap_ && path_key == requested_path_key_) return;
-        record_request(path, path_key, sp_cap);
+        if (request_.asks_for(path_key, sp_cap)) return;
+        request_.record(path, path_key, sp_cap, ghost_key_);
         rebuild_overlay();
         return;
     }
@@ -108,7 +72,7 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
     // already loaded: keep the audio and the playhead, and reload only the
     // notes. take_notes_job times the audio to the new notes' speed.
     if (active_ && first_load_done_ && !job_ && open_key_.same_chart(key)) {
-        record_request(path, path_key, sp_cap);
+        request_.record(path, path_key, sp_cap, ghost_key_);
         start_notes_job(entry, key);
         return;
     }
@@ -119,16 +83,16 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
     error_.clear();
     error_detail_.clear();
     pro_ = reading.prodrums;
-    record_request(path, path_key, sp_cap);
-    job_path_key_ = path_key_;
-    job_ = std::make_unique<PreviewLoadJob>(entry, reading, fills, path_, sp_cap_, rules, ghost_,
-                                            finder_for(key));
+    request_.record(path, path_key, sp_cap, ghost_key_);
+    job_path_key_ = request_.key();
+    job_ = std::make_unique<PreviewLoadJob>(entry, reading, fills, request_.path(),
+                                            request_.sp_cap(), rules, ghost_, finder_for(key));
     job_->start();
     ++full_load_count_;
 }
 
 StageTourFinder PreviewController::finder_for(const PreviewSongKey& key) const {
-    if (key.game != app::GameMode::StageTour) return nullptr;
+    if (key.game() != app::GameMode::StageTour) return nullptr;
     if (stage_tour_finder_) return stage_tour_finder_;
     // A job reads a Stage Tour song only when it holds a finder, so no finder
     // set is a finder that says so.
@@ -144,7 +108,7 @@ void PreviewController::set_ghost_path(const Path* ghost) {
     ghost_ = ghost ? std::optional<Path>(*ghost) : std::nullopt;
     ghost_key_ = std::move(ghost_key);
     // The request stays as open() last made it; only its key takes the ghost.
-    record_request(path_ ? &*path_ : nullptr, requested_path_key_, sp_cap_);
+    request_.rekey(ghost_key_);
     rebuild_overlay();
 }
 
@@ -153,14 +117,6 @@ void PreviewController::rebuild_overlay() {
     // reconciles. Once the song is here, the new overlay builds on a job and
     // poll() swaps it in, which leaves the audio and the playhead alone.
     if (!job_ && !notes_job_ && song_ && !song_->is_empty()) start_scene_job();
-}
-
-void PreviewController::record_request(const Path* path, const std::string& path_key,
-                                       int sp_cap) {
-    path_ = path ? std::optional<Path>(*path) : std::nullopt;
-    sp_cap_ = sp_cap;
-    requested_path_key_ = path_key;
-    path_key_ = overlay_key(path_key, sp_cap, ghost_key_);
 }
 
 std::optional<Path> PreviewController::path_to_draw(const std::optional<Path>& stored) const {
@@ -183,11 +139,11 @@ void PreviewController::start_notes_job(const store::ChartLibraryEntry& entry,
     retire(notes_job_, retired_notes_jobs_);
     // The highway on screen is the old notes until the new ones land, so it
     // no longer answers shows_path for any selection.
-    scene_path_key_.clear();
-    job_path_key_ = path_key_;
-    notes_job_ = std::make_unique<PreviewNotesJob>(entry, key.reading, key.fills,
-                                                   path_to_draw(path_), sp_cap_, rules_,
-                                                   path_to_draw(ghost_), finder_for(key));
+    shown_.forget_key();
+    job_path_key_ = request_.key();
+    notes_job_ = std::make_unique<PreviewNotesJob>(entry, key.reading(), key.fills(),
+                                                   path_to_draw(request_.path()), request_.sp_cap(),
+                                                   rules_, path_to_draw(ghost_), finder_for(key));
     notes_job_->start();
 }
 
@@ -210,8 +166,8 @@ void PreviewController::take_notes_job() {
             audio_warning_ = hydra::app::plain_error_line(e);
         }
         pro_ = notes_job_->pro();
-        show_scene(std::move(result.scene), std::move(result.track_state), result.track_opts,
-                   job_path_key_);
+        shown_.show(std::move(result.scene), std::move(result.track_state), result.track_opts,
+                    job_path_key_);
         // The path-free base belonged to the old notes; poll() builds the new
         // one as it does after a first load.
         scene_base_.reset();
@@ -227,30 +183,23 @@ void PreviewController::take_notes_job() {
         song_.reset();
         flam_chords_.clear();
         transport_.set_song_length_ms(std::nullopt);
-        show_scene({}, std::nullopt, {}, {});
+        shown_.show({}, std::nullopt, {}, {});
         scene_base_.reset();
         base_started_ = false;
     }
     notes_job_.reset();
-    job_path_key_.clear();
-}
-
-void PreviewController::show_scene(hydra::app::PreviewScene scene,
-                                   std::optional<render::TrackState> track,
-                                   render::TrackStateOptions track_opts, std::string path_key) {
-    scene_ = std::move(scene);
-    pending_track_ = std::move(track);
-    pending_track_opts_ = track_opts;
-    scene_path_key_ = std::move(path_key);
-    scene_dirty_ = true;
-    ++scene_swap_count_;
+    job_path_key_ = {};
 }
 
 void PreviewController::start_scene_job() {
     retire(scene_job_, retired_scene_jobs_);
+    // The job's own key text is not read: its scene goes up with
+    // scene_job_key_, the overlay key it was started for.
+    scene_job_key_ = request_.key();
     scene_job_ = std::make_unique<PreviewSceneJob>(
-        song_, scene_base_, path_to_draw(path_), sp_cap_, rules_, path_key_, track_opts(),
-        transport_.song_length_ms(), path_to_draw(ghost_), open_key_.fills, flam_chords_);
+        song_, scene_base_, path_to_draw(request_.path()), request_.sp_cap(), rules_,
+        std::string(), track_opts(), transport_.song_length_ms(), path_to_draw(ghost_),
+        open_key_.fills(), flam_chords_);
     scene_job_->start();
 }
 
@@ -286,22 +235,21 @@ void PreviewController::close() {
     first_load_done_ = false;
     held_progress_.reset();
     finished_load_progress_.clear();
-    retired_scene_jobs_.clear();
-    retired_base_jobs_.clear();
-    retired_notes_jobs_.clear();
-    requested_path_key_.clear();
+    // The parked jobs may still be running; each one's thread is waited for.
+    retired_scene_jobs_.join_all();
+    retired_base_jobs_.join_all();
+    retired_notes_jobs_.join_all();
     // The renderer (if kept) must drop the old chart; render() builds the
     // empty scene's timeline.
-    show_scene({}, std::nullopt, {}, {});
+    shown_.show({}, std::nullopt, {}, {});
     song_.reset();
     flam_chords_.clear();
     scene_base_.reset();
-    path_.reset();
+    request_.reset();
     ghost_.reset();
     ghost_key_.clear();
-    sp_cap_ = kCloneHeroSpCap;
-    path_key_.clear();
-    job_path_key_.clear();
+    job_path_key_ = {};
+    scene_job_key_ = {};
     have_frame_ = false;
     // The targets go (D95 call 4); zero sizes make the next render() resize.
     if (renderer_) renderer_->release_targets();
@@ -330,22 +278,22 @@ std::vector<std::string> PreviewController::stopped_stem_labels() const {
 
 void PreviewController::poll() {
     // Replaced notes, base and overlay builds that have finished can go.
-    drop_finished_jobs(retired_scene_jobs_);
-    drop_finished_jobs(retired_base_jobs_);
-    drop_finished_jobs(retired_notes_jobs_);
+    retired_scene_jobs_.sweep();
+    retired_base_jobs_.sweep();
+    retired_notes_jobs_.sweep();
     // A new mode's notes are ready: swap them in (or show why not). If the
     // path changed while they were read, its overlay builds next.
     if (notes_job_ && notes_job_->finished()) {
         take_notes_job();
-        if (song_ && scene_path_key_ != path_key_) start_scene_job();
+        if (song_ && shown_.key() != request_.key()) start_scene_job();
     }
     // A new selection's overlay is ready: swap it in.
     if (scene_job_ && scene_job_->finished()) {
         if (scene_job_->ok()) {
             PreviewSceneJob::Output out = scene_job_->take_output();
             scene_base_ = std::move(out.base);  // the next path change reuses it
-            show_scene(std::move(out.scene), std::move(out.track_state), out.track_opts,
-                       scene_job_->key());
+            shown_.show(std::move(out.scene), std::move(out.track_state), out.track_opts,
+                        scene_job_key_);
         } else if (error_.empty()) {
             error_ = scene_job_->message();
             error_detail_ = scene_job_->error();
@@ -385,8 +333,8 @@ void PreviewController::poll() {
         stopped_stems_ = std::move(result.stopped_stems);
         stem_labels_ = std::move(result.stem_labels);
         song_audio_error_ = std::move(result.song_audio_error);
-        show_scene(std::move(result.scene), std::move(result.track_state), result.track_opts,
-                   job_path_key_);
+        shown_.show(std::move(result.scene), std::move(result.track_state), result.track_opts,
+                    job_path_key_);
         first_load_done_ = true;
         transport_.set_gain(app::Settings::volume_gain(volume_pct_));
         transport_.load(std::make_unique<audio::Playhead>(std::move(result.audio)),
@@ -400,11 +348,11 @@ void PreviewController::poll() {
         error_detail_ = job_->error();
     }
     job_.reset();
-    job_path_key_.clear();
+    job_path_key_ = {};
 
     // The Paths tab can change the selection while the load runs, and the job
     // built its scene from the path it was started with.
-    if (ok && scene_path_key_ != path_key_) start_scene_job();
+    if (ok && shown_.key() != request_.key()) start_scene_job();
 }
 
 void PreviewController::keep_sound_on() {
@@ -473,18 +421,17 @@ ID3D11ShaderResourceView* PreviewController::render(int width, int height) {
             rt_w_ = width;
             rt_h_ = height;
         }
-        if (scene_dirty_) {
+        if (shown_.dirty()) {
             const render::TrackStateOptions opts = track_opts();
-            // A job built scene_'s timeline on its worker: just move it in.
+            // A job built the scene's timeline on its worker: just move it in.
             // If it was built for other options than the ones drawn now, or
             // there is none (the empty scene after close()), build it here as
             // before.
-            if (pending_track_ && pending_track_opts_ == opts)
-                renderer_->set_scene(scene_, std::move(*pending_track_));
+            if (render::TrackState* built = shown_.track_built_for(opts))
+                renderer_->set_scene(shown_.scene(), std::move(*built));
             else
-                renderer_->set_scene(scene_, opts);
-            pending_track_.reset();
-            scene_dirty_ = false;
+                renderer_->set_scene(shown_.scene(), opts);
+            shown_.drawn();
             ++scene_generation_;  // the per-scene caches built before this are stale
         }
         renderer_->render(transport_.tick());
@@ -503,7 +450,7 @@ std::optional<size_t> PreviewController::fill_at_image(render::ImagePoint point,
                                                        int height) const {
     // A scene not yet taken in by render() is not the one on screen, and the
     // renderer's indices are into the one it drew.
-    if (!renderer_ || !have_frame_ || scene_dirty_) return std::nullopt;
+    if (!renderer_ || !have_frame_ || shown_.dirty()) return std::nullopt;
     return renderer_->fill_at_image(point, width, height, transport_.now_ms());
 }
 
@@ -572,26 +519,26 @@ void PreviewController::set_volume(int percent) {
 }
 
 hydra::app::PreviewTimeBox PreviewController::time_box() const {
-    return hydra::app::build_time_box(scene_, transport_.now_ms(), playback_end_ms());
+    return hydra::app::build_time_box(scene(), transport_.now_ms(), playback_end_ms());
 }
 
 hydra::app::PreviewCountdown PreviewController::countdown() const {
-    return hydra::app::build_countdown(scene_, transport_.now_ms(), playback_end_ms());
+    return hydra::app::build_countdown(scene(), transport_.now_ms(), playback_end_ms());
 }
 
 hydra::app::PreviewScoreBox PreviewController::score_box() const {
-    return hydra::app::build_score_box(scene_, transport_.now_ms(), playback_end_ms());
+    return hydra::app::build_score_box(scene(), transport_.now_ms(), playback_end_ms());
 }
 
 hydra::app::PreviewDrainBox PreviewController::drain_box() const {
-    return hydra::app::build_drain_box(scene_, transport_.now_ms(), playback_end_ms());
+    return hydra::app::build_drain_box(scene(), transport_.now_ms(), playback_end_ms());
 }
 
 const std::vector<double>& PreviewController::scrub_marks() const {
     // Placed by the same end the scrubber spans.
     const double length = playback_end_ms();
     if (!cache_fresh(scrub_marks_cache_) || scrub_marks_cache_.length_ms != length) {
-        scrub_marks_ = hydra::app::build_scrub_marks(scene_, length);
+        scrub_marks_ = hydra::app::build_scrub_marks(scene(), length);
         stamp(scrub_marks_cache_);
         scrub_marks_cache_.length_ms = length;
     }
@@ -599,53 +546,53 @@ const std::vector<double>& PreviewController::scrub_marks() const {
 }
 
 hydra::app::PreviewNextActBox PreviewController::next_act_box() const {
-    return hydra::app::build_next_act_box(scene_, transport_.now_ms(), playback_end_ms(), pro_);
+    return hydra::app::build_next_act_box(scene(), transport_.now_ms(), playback_end_ms(), pro_);
 }
 
 const std::vector<hydra::app::PreviewNextActBox>& PreviewController::next_act_boxes() const {
     if (!cache_fresh(next_act_boxes_cache_)) {
         next_act_boxes_.clear();
-        next_act_boxes_.reserve(scene_.activations.size());
-        for (const hydra::app::PreviewActivation& a : scene_.activations)
+        next_act_boxes_.reserve(scene().activations.size());
+        for (const hydra::app::PreviewActivation& a : scene().activations)
             next_act_boxes_.push_back(
-                hydra::app::build_next_act_box(scene_, a.ms, playback_end_ms(), pro_));
+                hydra::app::build_next_act_box(scene(), a.ms, playback_end_ms(), pro_));
         stamp(next_act_boxes_cache_);
     }
     return next_act_boxes_;
 }
 
 hydra::app::PreviewSoloBox PreviewController::solo_box() const {
-    return hydra::app::build_solo_box(scene_, transport_.now_ms(), playback_end_ms());
+    return hydra::app::build_solo_box(scene(), transport_.now_ms(), playback_end_ms());
 }
 
 const std::vector<hydra::app::PreviewSoloBox>& PreviewController::solo_boxes() const {
     if (!cache_fresh(solo_boxes_cache_)) {
-        solo_boxes_ = hydra::app::build_solo_box_samples(scene_);
+        solo_boxes_ = hydra::app::build_solo_box_samples(scene());
         stamp(solo_boxes_cache_);
     }
     return solo_boxes_;
 }
 
 std::string PreviewController::sp_meter_readout() const {
-    return hydra::app::sp_meter_readout(scene_.sp_meter, transport_.now_ms());
+    return hydra::app::sp_meter_readout(scene().sp_meter, transport_.now_ms());
 }
 
 bool PreviewController::has_activations() const {
-    return active_ && !job_ && !scene_.activations.empty();
+    return active_ && !job_ && !scene().activations.empty();
 }
 
 bool PreviewController::jump_activation(int direction) {
     if (!has_activations()) return false;  // nothing loaded yet, or no path
     const std::optional<double> to =
-        hydra::app::activation_jump_ms(scene_, transport_.now_ms(), direction);
+        hydra::app::activation_jump_ms(scene(), transport_.now_ms(), direction);
     if (!to) return false;
     transport_.seek_ms(*to);
     return true;
 }
 
 bool PreviewController::seek_activation(size_t index) {
-    if (!has_activations() || index >= scene_.activations.size()) return false;
-    transport_.seek_ms(scene_.activations[index].ms);
+    if (!has_activations() || index >= scene().activations.size()) return false;
+    transport_.seek_ms(scene().activations[index].ms);
     return true;
 }
 
@@ -659,16 +606,12 @@ const render::PreviewConfig& PreviewController::preview_config() const {
 }
 
 double PreviewController::sp_meter_bars() const {
-    return hydra::app::sp_meter_bars_at(scene_.sp_meter, transport_.now_ms());
+    return hydra::app::sp_meter_bars_at(scene().sp_meter, transport_.now_ms());
 }
 
-int PreviewController::sp_meter_cap() const { return scene_.sp_meter.cap; }
+int PreviewController::sp_meter_cap() const { return scene().sp_meter.cap; }
 
-bool PreviewController::has_sp_gauge() const { return scene_.has_sp_gauge(); }
-
-bool PreviewController::shows_path(const std::string& path_key) const {
-    return !scene_path_key_.empty() && overlay_key_path_part(scene_path_key_) == path_key;
-}
+bool PreviewController::has_sp_gauge() const { return scene().has_sp_gauge(); }
 
 render::TrackStateOptions PreviewController::track_opts() const { return track_options(pro_); }
 

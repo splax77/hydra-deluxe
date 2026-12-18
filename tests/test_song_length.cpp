@@ -22,6 +22,8 @@
 #include "chart_text.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/song_door.h"
 #include "load_util.h"
 #include "parse/chart_files.h"
 #include "parse/song.h"
@@ -84,12 +86,20 @@ std::optional<double> length_of(const ChartTimingMeta& meta, const std::vector<u
 // map: a tick in chart ms, the last note's end, and the end event.
 double ms_at(const hydra::Song& song, int64_t tick) { return song.timecode(tick).ms(); }
 double last_note_ms(const hydra::Song& song) {
-    REQUIRE(song.last_note_end_tick.has_value());
-    return ms_at(song, *song.last_note_end_tick);
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::last_note_end_tick(song);
+    REQUIRE(tick.has_value());
+    return ms_at(song, *tick);
 }
 double end_event_ms(const hydra::Song& song) {
-    REQUIRE(song.end_event_tick.has_value());
-    return ms_at(song, *song.end_event_tick);
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::end_event_tick(song);
+    REQUIRE(tick.has_value());
+    return ms_at(song, *tick);
+}
+// The stored tick where `song`'s last note ends, which must be set.
+int64_t last_note_tick(const hydra::Song& song) {
+    const std::optional<int64_t>& tick = hydra::SongTestDoor::last_note_end_tick(song);
+    REQUIRE(tick.has_value());
+    return *tick;
 }
 
 // `meta`'s stated length moved into `song`'s chart time by the delay rule's
@@ -99,7 +109,8 @@ double stated_chart_ms(const ChartTimingMeta& meta, const hydra::Song& song) {
     const std::optional<double> raw = hydra::app::stated_length_ms(meta.length_ms);
     REQUIRE(raw.has_value());
     return hydra::app::chart_ms_of_audio_ms(
-        *raw, hydra::app::preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s),
+        hydra::audio::AudioFileMs{*raw},
+        hydra::app::preview_audio_offset_ms(meta.delay_ms, song.chart_offset_s),
         song.timing().speed_ratio());
 }
 
@@ -165,7 +176,7 @@ std::vector<EndCase> corpus_end_cases() {
         if (!item.timing.has_value()) continue;
         if (!hydra::app::stated_length_ms(item.timing->length_ms)) continue;
         const hydra::Song& song = corpus::song(item.notespath, kExpert2x);
-        if (!song.last_note_end_tick || !hydra::app::end_event_counts(song)) continue;
+        if (!hydra::SongTestDoor::last_note_end_tick(song) || !song.counted_end_event_ms()) continue;
         const double stated = stated_chart_ms(*item.timing, song);
         if (stated < last_note_ms(song)) continue;
         out.push_back(EndCase{item.notespath, hydra::app::song_length_ms(*item.timing, song),
@@ -356,12 +367,11 @@ TEST_CASE("song length: with no stated length, the end event stands in") {
 TEST_CASE("song length: an end event inside one beat of the last note is ignored") {
     // The end event counts from one beat past the last note's end on.
     const hydra::Song bare = song_of(drums_and(""));
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t edge = *bare.last_note_end_tick + bare.tick_resolution();
+    const int64_t edge = last_note_tick(bare) + bare.tick_resolution();
     const hydra::Song counts = song_of(drums_and(end_event_at(edge)));
     const hydra::Song ignored = song_of(drums_and(end_event_at(edge - 1)));
-    CHECK(hydra::app::end_event_counts(counts));
-    CHECK_FALSE(hydra::app::end_event_counts(ignored));
+    CHECK(counts.counted_end_event_ms().has_value());
+    CHECK_FALSE(ignored.counted_end_event_ms().has_value());
 
     // With no stated length: the event at the edge, else the last note.
     std::optional<double> length = length_of({}, drums_and(end_event_at(edge)));
@@ -498,12 +508,12 @@ TEST_CASE("song length: at 200% the end event counts only two file beats past th
     // resolution times the speed, cut to a whole number. At 200% that is two
     // of the file's beats.
     const hydra::Song bare = song_of(drums_and(""));
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t last = *bare.last_note_end_tick;
+    const int64_t last = last_note_tick(bare);
     const int64_t file_beat = bare.tick_resolution();
     const auto counts_at = [&](int speed_percent, int64_t end_tick) {
-        return hydra::app::end_event_counts(
-            song_of_at_speed(drums_and(end_event_at(end_tick)), speed_percent));
+        return song_of_at_speed(drums_and(end_event_at(end_tick)), speed_percent)
+            .counted_end_event_ms()
+            .has_value();
     };
     // At 100%, one file beat, as today.
     CHECK(counts_at(100, last + file_beat));
@@ -530,33 +540,33 @@ TEST_CASE("song length: the end event's margin is the working resolution cut to 
     // 63.36 ticks; the game cuts it to 63 (CR-41), never rounds it up to 64.
     const hydra::Song bare = song_of_at_speed(drums_and(""), 33);
     REQUIRE(bare.tick_resolution() == 192);
-    REQUIRE(bare.last_note_end_tick.has_value());
-    const int64_t last = *bare.last_note_end_tick;
-    CHECK(hydra::app::end_event_counts(song_of_at_speed(drums_and(end_event_at(last + 63)), 33)));
-    CHECK_FALSE(
-        hydra::app::end_event_counts(song_of_at_speed(drums_and(end_event_at(last + 62)), 33)));
+    const int64_t last = last_note_tick(bare);
+    CHECK(song_of_at_speed(drums_and(end_event_at(last + 63)), 33).counted_end_event_ms().has_value());
+    CHECK_FALSE(song_of_at_speed(drums_and(end_event_at(last + 62)), 33).counted_end_event_ms().has_value());
 }
 
 TEST_CASE("chart sync rule: song_length_ms's audio-to-chart step runs both ways at 50%, 100% and 200%") {
     // TM-05: the game's clock is (audio position - delay) / speed. The delay
     // is in the file's time and is never scaled.
-    const double offset_ms = 250.0;
+    const hydra::audio::AudioOffsetMs offset_ms{250.0};
     for (const double ratio : {0.5, 1.0, 2.0}) {
         CAPTURE(ratio);
         for (const double chart_ms : {0.0, 1234.5, 200000.0}) {
             CAPTURE(chart_ms);
-            const double audio_ms = hydra::app::audio_ms_of_chart_ms(chart_ms, offset_ms, ratio);
+            const hydra::audio::AudioFileMs audio_ms =
+                hydra::app::audio_ms_of_chart_ms(chart_ms, offset_ms, ratio);
             CHECK(hydra::app::chart_ms_of_audio_ms(audio_ms, offset_ms, ratio) ==
                   doctest::Approx(chart_ms));
         }
         // Chart time 0 is the delay's place in the audio at every speed.
-        CHECK(hydra::app::audio_ms_of_chart_ms(0.0, offset_ms, ratio) == offset_ms);
+        CHECK(hydra::app::audio_ms_of_chart_ms(0.0, offset_ms, ratio).ms() == offset_ms.ms());
     }
     // At 200% one chart second covers two seconds of the file.
-    CHECK(hydra::app::audio_ms_of_chart_ms(1000.0, offset_ms, 2.0) == 2000.0 + offset_ms);
+    CHECK(hydra::app::audio_ms_of_chart_ms(1000.0, offset_ms, 2.0).ms() == 2000.0 + offset_ms.ms());
     // At 100% both are the one-offset rule.
-    CHECK(hydra::app::audio_ms_of_chart_ms(1234.5, offset_ms, 1.0) == 1234.5 + offset_ms);
-    CHECK(hydra::app::chart_ms_of_audio_ms(1234.5, offset_ms, 1.0) == 1234.5 - offset_ms);
+    CHECK(hydra::app::audio_ms_of_chart_ms(1234.5, offset_ms, 1.0).ms() == 1234.5 + offset_ms.ms());
+    CHECK(hydra::app::chart_ms_of_audio_ms(hydra::audio::AudioFileMs{1234.5}, offset_ms, 1.0) ==
+          1234.5 - offset_ms.ms());
 }
 
 TEST_CASE("song length: the library keeps what the scan read, so a stored row gives the same length") {
@@ -564,7 +574,7 @@ TEST_CASE("song length: the library keeps what the scan read, so a stored row gi
     // scan's rows reading no timing is tested in test_store_library.cpp.
     auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
-    hydra::store::RecordStore store(":memory:");
+    hydra::store::RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
 
     std::map<std::string, ChartTimingMeta> scanned;

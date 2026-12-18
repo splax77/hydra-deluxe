@@ -21,6 +21,7 @@
 #include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"          // replace_all
 #include "core/winstr.h"           // join_folder, os_path
+#include "doors/background_jobs_door.h"
 #include "scoped_hook.h"
 #include "scratch_paths.h"
 #include "stagetour/install.h"    // find_install, kStageTourAppId
@@ -33,6 +34,8 @@
 
 using hydra::app::GameMode;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -222,7 +225,7 @@ void check_stage_tour_without_install(AppState& app, const hydra::stagetour::Ins
     CHECK(app.stage_tour_without_install());
     CHECK(app.main_window_ready());
     CHECK_FALSE(app.store_ready());
-    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
     CHECK_FALSE(app.store_open_failed());
     CHECK(app.library.rows().empty());
     CHECK_FALSE(app.stage_tour_install().found());
@@ -234,12 +237,12 @@ void check_stage_tour_without_install(AppState& app, const hydra::stagetour::Ins
     CHECK_FALSE(app.can_analyze());
     app.dismiss_status();
     app.start_scan();
-    CHECK(app.scan_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK(app.status_is_problem);
     CHECK(app.status_message == search.reason);
     app.dismiss_status();
     app.start_batch(false);
-    CHECK(app.batch_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
     CHECK_FALSE(app.batch_confirm_pending);
     CHECK(app.status_is_problem);
     CHECK(app.status_message == search.reason);
@@ -330,10 +333,10 @@ TEST_CASE("app mode: Stage Tour starts no dmleaderboards comparison") {
 
     CHECK_FALSE(app.dm_comparison_offered());
     app.start_dm_report("123", "Someone");
-    CHECK(app.dm_report_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::DmReport));
     CHECK_FALSE(app.dm_report.window_open);
     app.request_dm_report();
-    CHECK(app.dm_report_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::DmReport));
 }
 
 // While a switch from Clone Hero waits, the toolbar still draws the
@@ -359,7 +362,7 @@ TEST_CASE("app mode: a waiting switch from Clone Hero keeps the comparison's but
     CHECK(app.dm_comparison_shown());
     CHECK_FALSE(app.dm_comparison_offered());
     app.start_dm_report("123", "Someone");
-    CHECK(app.dm_report_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::DmReport));
     CHECK_FALSE(app.dm_report.window_open);
 }
 
@@ -578,7 +581,7 @@ struct HeldOpens {
 // Each library row's chart hash, in the model's order.
 std::vector<std::string> row_hashes(const AppState& app) {
     std::vector<std::string> hashes;
-    for (const hydra::ui::LibraryRow& row : app.library.rows()) hashes.push_back(row.entry.md5);
+    for (const hydra::ui::LibraryRow& row : app.library.rows()) hashes.push_back(row.entry.md5.text());
     return hashes;
 }
 
@@ -641,28 +644,29 @@ TEST_CASE("app mode: a switch keeps the old mode's store, settings and library u
     // The click changes none of them, and starts no open.
     check_still_old(app, old);
     CHECK(app.mode_switch_pending());
-    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
 
     for (int i = 0; i < kHeldTicks; ++i) {
         app.tick(0.0);
         check_still_old(app, old);
         CHECK(app.mode_switch_pending());
-        REQUIRE(app.store_open_job != nullptr);
+        REQUIRE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
         // The mode to start in is saved once the new open has started,
         // before it finishes.
         CHECK(hydra::ui::saved_game_mode() == GameMode::StageTour);
     }
 
     held.release();
-    testwait::wait_until([&] { return app.store_open_job->finished(); },
-                         "the Stage Tour open to finish");
+    testwait::wait_until(
+        [&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::StoreOpen); },
+        "the Stage Tour open to finish");
     app.tick(0.0);
     // All four are the new mode's together.
     CHECK_FALSE(app.mode_switch_pending());
     CHECK(app.game_mode() == GameMode::StageTour);
     CHECK(hydra::app::game_mode() == GameMode::StageTour);
     CHECK(app.store_ready());
-    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
     CHECK(app.settings.chartfolders == st_folders);
     // Stage Tour's database is new, so it holds none of Clone Hero's charts.
     CHECK(app.library.rows().empty());
@@ -737,7 +741,7 @@ TEST_CASE("app mode: no switch starts while a scan runs, and the scan is not can
         app.tick(0.0);
         app.tick_library(0.0);
         CHECK_FALSE(app.mode_switch_pending());
-        CHECK(app.store_open_job == nullptr);
+        CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
         CHECK(app.game_mode() == GameMode::CloneHero);
         CHECK(app.scan_running());
     }
@@ -745,7 +749,7 @@ TEST_CASE("app mode: no switch starts while a scan runs, and the scan is not can
     let_go = true;
     testwait::wait_until([&] { return !app.scan_running(); }, "the scan to finish");
     app.tick_library(0.0);
-    REQUIRE(app.scan_job == nullptr);
+    REQUIRE_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     REQUIRE(app.last_scan.has_value());
     CHECK_FALSE(app.last_scan->cancelled);
     switch_and_wait(app, GameMode::StageTour);
@@ -816,15 +820,16 @@ TEST_CASE("app mode: a switch away from Stage Tour with no install keeps the mai
     REQUIRE(app.set_game_mode(GameMode::CloneHero));
     for (int i = 0; i < kHeldTicks; ++i) {
         app.tick(0.0);
-        REQUIRE(app.store_open_job != nullptr);
+        REQUIRE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
         CHECK(app.main_window_ready());
         CHECK(app.game_mode() == GameMode::StageTour);
         CHECK(app.mode_switch_pending());
     }
 
     held.release();
-    testwait::wait_until([&] { return app.store_open_job->finished(); },
-                         "the Clone Hero open to finish");
+    testwait::wait_until(
+        [&] { return BackgroundJobsTestDoor::jobs(app).finished(JobKind::StoreOpen); },
+        "the Clone Hero open to finish");
     app.tick(0.0);
     CHECK(app.game_mode() == GameMode::CloneHero);
     CHECK(app.store_ready());

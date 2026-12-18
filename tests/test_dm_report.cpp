@@ -36,10 +36,12 @@
 #include "corpus_util.h"
 #include "display_fixtures.h"
 #include "dm_fixture.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "net/dmbot_client.h"
 #include "net/http.h"
 #include "parse/song.h"
-#include "search/graph.h"     // fill_rule_for, fill_rule_name
+#include "search/graph.h"     // fill_rule_name
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "temp_util.h"
@@ -58,8 +60,13 @@ using testdm::make_score;
 namespace {
 
 // A song id no chart in any test store has: a score on a song the library
-// never listed.
-const std::string kUnlistedHash = "00ff00ff00ff00ff00ff00ff00ff00ff";
+// never listed. It is a leaderboard's identifier, so it is made the way the
+// leaderboard's reply makes one (app::normalize_chart_hash).
+const store::ChartHash kUnlistedHash = app::normalize_chart_hash("00ff00ff00ff00ff00ff00ff00ff00ff");
+
+// kHash's chart as the shared fixture stores it (testdm::fill_store): a chart
+// file's hash, made as the scan makes one, a digest.
+const store::ChartHash kHashId = store::ChartHash::from_digest_hex(kHash);
 
 // A corpus chart folder whose song.ini names carry Clone Hero rich-text tags,
 // as a real charter writes them: its artist and its charter are tagged.
@@ -155,7 +162,7 @@ std::string join_refusal(store::RecordStore& store, const store::Profile& profil
 }
 
 // The names `store`'s library lists chart `song_id` under (its naming copy).
-store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::string& song_id) {
+store::ChartLibraryEntry listed_names(store::RecordStore& store, const store::ChartHash& song_id) {
     const store::ChartIndex library = store.chart_index();
     const store::ChartLibraryEntry* named = library.naming(song_id);
     REQUIRE(named != nullptr);
@@ -164,7 +171,7 @@ store::ChartLibraryEntry listed_names(store::RecordStore& store, const std::stri
 
 // A score on `song_id` whose leaderboard entry is an "unknown song" one, with
 // no usable metadata, so the row takes the library's names.
-net::DmScore unknown_song_score(const std::string& song_id) {
+net::DmScore unknown_song_score(const store::ChartHash& song_id) {
     net::DmScore s = make_score(song_id, 0);
     s.known = false;
     return s;
@@ -190,7 +197,7 @@ app::report_view::SortKey dm_sort_key(const std::string& id, const DmReportRow& 
 }  // namespace
 
 TEST_CASE("collect_dm_rows joins scores to records and labels them") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
     REQUIRE_FALSE(store.chart_index().lists(kUnlistedHash));
@@ -222,7 +229,7 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     // Each joined row's Timing required is the figure the store saved for the
     // record's rank-1 path, shown as the path report shows it (shown_timing),
     // and its cell is the path report's ms text for that figure.
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     REQUIRE_FALSE(found.record.paths.empty());
     const std::optional<double> rank1_ms = shown_timing(found.record.paths.front().hardest_ms);
@@ -239,13 +246,13 @@ TEST_CASE("collect_dm_rows joins scores to records and labels them") {
     CHECK(dm_cell("timing", rows[3]) == app::report::kDash);
 
     // The leaderboard's own name wins over the library's when it has one.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(scores[0].song_name) != display_title(listed.title));
     CHECK(rows[0].song == display_title(scores[0].song_name));
 }
 
 TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallback") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
 
@@ -253,7 +260,7 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     const int off_speed = net::kBaseSpeedPercent + 50;
     REQUIRE_FALSE(net::is_base_speed(off_speed));
     const net::DmScore fast = make_score(kHash, optimal - 10, off_speed);
-    const net::DmScore unknown_meta = unknown_song_score(kHash);
+    const net::DmScore unknown_meta = unknown_song_score(kHashId);
 
     std::vector<DmReportRow> rows =
         dmr::collect_dm_rows(store, {fast, unknown_meta}, testdm::profile());
@@ -262,11 +269,11 @@ TEST_CASE("collect_dm_rows: Hydra's numbers off 100% speed; store identity fallb
     // An off-speed score keeps Hydra's numbers, its Timing required with
     // them: the store's own summary figure, as shown_timing shows it.
     CHECK(rows[0].optimal == optimal);
-    const store::RecordLookup found = store.lookup_one(kHash, testdm::profile());
+    const store::RecordLookup found = store.lookup_one(kHashId, testdm::profile());
     REQUIRE(found.status == store::RecordStatus::Ready);
     CHECK(rows[0].timing_required == shown_timing(found.record.summary().hardest_ms));
     // An "unknown song" entry takes the library's name for its chart.
-    const store::ChartLibraryEntry listed = listed_names(store, kHash);
+    const store::ChartLibraryEntry listed = listed_names(store, kHashId);
     REQUIRE(display_title(listed.title) != display_title(unknown_meta.song_name));
     CHECK(rows[1].song == display_title(listed.title));
 }
@@ -314,8 +321,8 @@ TEST_CASE("dmbot JSON parsers handle canned payloads") {
     // Both arrays' entries, each one row.
     const size_t entries = scores_json["scores"].size() + scores_json["unknown_scores"].size();
     REQUIRE(scores.size() == entries);
-    CHECK(scores[0].identifier == to_lower_ascii(known_json["identifier"].get<std::string>()));
-    CHECK(scores[0].identifier != known_json["identifier"].get<std::string>());
+    CHECK(scores[0].identifier.text() == to_lower_ascii(known_json["identifier"].get<std::string>()));
+    CHECK(scores[0].identifier.text() != known_json["identifier"].get<std::string>());
     CHECK(scores[0].charter == known_json["charter_refs"][0].get<std::string>() + ", " +
                                    known_json["charter_refs"][1].get<std::string>());
     CHECK(scores[0].score == known_json["score"].get<int64_t>());
@@ -357,7 +364,7 @@ TEST_CASE("collect_dm_rows answers above-optimal beside the status") {
     // over". Its status is "other speed", so the row carries the
     // above-optimal answer collect_dm_rows already gave, next to the delta;
     // the Delta cell (dm_report_view) reads it instead of the delta's sign.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
     const int off_speed = net::kBaseSpeedPercent + 50;
@@ -390,7 +397,7 @@ TEST_CASE("collect_dm_rows answers above-optimal beside the status") {
 TEST_CASE("dm comparison: a score's search text is folded and tag-free") {
     // A real chart's names, as the scan read them from its song.ini, reach
     // the row through collect_dm_rows.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry chart = scan_and_analyze(store, kTaggedChartFolder);
     REQUIRE(chart.charter.find('<') != std::string::npos);
 
@@ -415,7 +422,7 @@ TEST_CASE("dm comparison: a score's search text is folded and tag-free") {
 }
 
 TEST_CASE("generate_dm_report: tally and framing behind one seam") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 1000);
 
@@ -476,7 +483,7 @@ TEST_CASE("generate_dm_report: tally and framing behind one seam") {
 // What a window draws from: the rows, the subtitle and footer the page shows,
 // and who it compared. The footer names the mode it compared.
 TEST_CASE("generate_dm_report hands over its rows, subtitle, footer, player and mode") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 1000);
     std::vector<net::DmScore> scores;
@@ -524,7 +531,7 @@ TEST_CASE("generate_dm_report hands over its rows, subtitle, footer, player and 
 }
 
 TEST_CASE("dm_tiles: the tiles count only the scores shown") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
     const int off_speed = net::kBaseSpeedPercent + 50;
@@ -592,7 +599,7 @@ TEST_CASE("status_token: each status's chip colour") {
     // On real rows: a score compared with Hydra's optimal is coloured, under
     // and at alike, above apart from them; a score shown but not compared
     // (played off speed) is muted.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
     const int off_speed = net::kBaseSpeedPercent + 50;
@@ -617,7 +624,7 @@ TEST_CASE("collect_dm_rows: the stored names go through display_title, display_a
           "display_charter") {
     // A real chart's names as the scan stored them from its song.ini. The
     // artist and the charter carry tags, so a row that skipped an owner shows.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry chart = scan_and_analyze(store, kTaggedChartFolder);
     REQUIRE(display_artist(chart.artist) != chart.artist);
     REQUIRE(display_charter(chart.charter) != chart.charter);
@@ -636,7 +643,7 @@ TEST_CASE("collect_dm_rows: the stored names go through display_title, display_a
 // as the stored ones, so Clone Hero tags in DMBot's text never reach the page.
 TEST_CASE("collect_dm_rows: a leaderboard row's DMBot names lose their Clone Hero tags") {
     // The board names a real chart the way its song.ini does, tags and all.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry chart = scan_and_analyze(store, kTaggedChartFolder);
     REQUIRE(display_artist(chart.artist) != chart.artist);
     REQUIRE(display_charter(chart.charter) != chart.charter);
@@ -664,7 +671,7 @@ TEST_CASE("collect_dm_rows: a leaderboard row's DMBot names lose their Clone Her
 
 TEST_CASE("collect_dm_rows: a leaderboard row with no charter shows the library's, else "
           "(unknown) (D266 item 2)") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry chart = scan_and_analyze(store, kTaggedChartFolder);
     REQUIRE(display_charter(chart.charter) != kUnknownTitle);
 
@@ -688,7 +695,7 @@ TEST_CASE("collect_dm_rows: a leaderboard row with no charter shows the library'
 // same chart's best path: the user asked for "the timing required for the
 // optimal shown".
 TEST_CASE("dm comparison: Timing required reads the path report's rank-1 Hardest ms") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
     const int off_speed = net::kBaseSpeedPercent + 50;
@@ -708,7 +715,7 @@ TEST_CASE("dm comparison: Timing required reads the path report's rank-1 Hardest
         app::report::collect_rows(store, options).rows;
     const auto best = std::find_if(path_rows.begin(), path_rows.end(),
                                    [](const app::report::ReportRow& r) {
-                                       return r.hyhash == kHash && r.rank == 1;
+                                       return r.hyhash == kHashId && r.rank == 1;
                                    });
     REQUIRE(best != path_rows.end());
 
@@ -757,7 +764,7 @@ TEST_CASE("dm comparison: Timing required is a dash when the best path needs non
 TEST_CASE("collect_dm_rows tells no current result from not in library") {
     // A real library of two scanned corpus charts, one of them analyzed, and a
     // song id the scan never found.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry analyzed = discover_one(kTaggedChartFolder);
     const store::ChartLibraryEntry scanned = discover_one(kSecondChartFolder);
     list_as_library(store, {analyzed, scanned});
@@ -780,7 +787,7 @@ TEST_CASE("collect_dm_rows tells no current result from not in library") {
 
 // D51 call 11.
 TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const int64_t optimal = fill_store(store);
     REQUIRE(optimal > 0);
 
@@ -789,12 +796,12 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
     constexpr const char* kEmpty = "abcdef00112233445566778899aabbcc";
     testdm::save_no_paths(store, kEmpty);
     store::ChartLibraryEntry analyzed;
-    analyzed.md5 = kHash;
+    analyzed.md5 = kHashId;
     analyzed.title = "Stored Title";
     store::ChartLibraryEntry empty;
-    empty.md5 = kEmpty;
+    empty.md5 = store::ChartHash::from_digest_hex(kEmpty);
     empty.title = "Empty Title";
-    store.rebuild_chart_library({analyzed, empty});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {analyzed, empty});
 
     std::vector<DmReportRow> rows = dmr::collect_dm_rows(
         store, {make_score(kHash, optimal - 1000), make_score(kEmpty, 5000)}, testdm::profile());
@@ -846,27 +853,51 @@ TEST_CASE("collect_dm_rows: a Ready record with no paths reads \"no paths\"") {
     }
 }
 
+// The profile the gate is asked about, from the gate's four inputs: the chart
+// mode testdm::settings() spells at `difficulty` with Note Shuffle
+// `note_shuffle` (Clone Hero's spelling, the one the gate reads back), SP cap
+// `sp_cap`, and the fill rule `fill_rule`.
+store::Profile gate_profile(Difficulty difficulty, int sp_cap, FillDeadlineRule fill_rule,
+                            bool note_shuffle) {
+    app::Settings s = testdm::settings();
+    s.view_difficulty = difficulty_name(difficulty);
+    s.view_noteshuffle = note_shuffle;
+    return store::ProfileTestDoor::make(s.chartmode_key(app::GameMode::CloneHero),
+                                        store::CapQuery::at(sp_cap),
+                                        store::Lens::from(std::nullopt, 0, 0, fill_rule));
+}
+
 // The gate's answer for each rule moved off the value the leaderboard plays
-// at, one at a time, from the four-argument owner.
+// at, one at a time, from the profile form.
 struct GateAnswers {
     std::string non_expert;
     std::string other_cap;
     std::string legacy_fills;
     std::string shuffle;
 };
+// The two fill versions the gate is asked about: Clone Hero 1.1, the one the
+// leaderboard plays, and 1.0.
+constexpr FillDeadlineRule kGateFills11 = FillDeadlineRule::Ch11;
+constexpr FillDeadlineRule kGateFills10 = FillDeadlineRule::Ch10;
+
 GateAnswers gate_answers() {
     using dmr::why_not_comparable;
     GateAnswers a;
-    a.non_expert = why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, false);
-    a.other_cap = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, false, false);
-    a.legacy_fills = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, false);
-    a.shuffle = why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, true);
+    a.non_expert =
+        why_not_comparable(gate_profile(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, false));
+    a.other_cap = why_not_comparable(
+        gate_profile(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills11, false));
+    a.legacy_fills =
+        why_not_comparable(gate_profile(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, false));
+    a.shuffle =
+        why_not_comparable(gate_profile(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, true));
     return a;
 }
 
 TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     using dmr::why_not_comparable;
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, false, false).empty());
+    CHECK(why_not_comparable(gate_profile(Difficulty::Expert, kCloneHeroSpCap, kGateFills11, false))
+              .empty());
 
     // Each rule broken alone refuses, each with its own sentence, which names
     // the value the leaderboard needs.
@@ -880,7 +911,7 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     }
     CHECK(a.non_expert.find(difficulty_name(Difficulty::Expert)) != std::string::npos);
     CHECK(a.other_cap.find(dmr::clone_hero_cap_phrase()) != std::string::npos);
-    CHECK(a.legacy_fills.find(fill_rule_name(fill_rule_for(false), FillRuleNameStyle::Long)) !=
+    CHECK(a.legacy_fills.find(fill_rule_name(kGateFills11, FillRuleNameStyle::Long)) !=
           std::string::npos);
     // It names the checkbox to untick by the panel row's own label.
     CHECK(a.legacy_fills.find(std::string("untick \"") + hydra::app::kLegacyFillsName + "\"") !=
@@ -890,26 +921,32 @@ TEST_CASE("why_not_comparable names the missing Clone Hero rule") {
     // with the same sentence.
     for (const Difficulty d : kAllDifficulties) {
         CAPTURE(difficulty_name(d));
-        CHECK(why_not_comparable(d, kCloneHeroSpCap, false, false) ==
+        CHECK(why_not_comparable(gate_profile(d, kCloneHeroSpCap, kGateFills11, false)) ==
               (d == Difficulty::Expert ? std::string() : a.non_expert));
     }
     for (const int cap : {kCloneHeroSpCap - 1, kCloneHeroSpCap + 1, kCloneHeroSpCap + 4}) {
         CAPTURE(cap);
-        CHECK(why_not_comparable(Difficulty::Expert, cap, false, false) == a.other_cap);
+        CHECK(why_not_comparable(gate_profile(Difficulty::Expert, cap, kGateFills11, false)) ==
+              a.other_cap);
     }
 
     // The first rule that fails names the reason, in the order Expert, cap,
     // fills, Note Shuffle.
-    CHECK(why_not_comparable(Difficulty::Easy, kCloneHeroSpCap + 1, true, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap + 1, true, true) == a.other_cap);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(
+              gate_profile(Difficulty::Easy, kCloneHeroSpCap + 1, kGateFills10, true)) ==
+          a.non_expert);
+    CHECK(why_not_comparable(
+              gate_profile(Difficulty::Expert, kCloneHeroSpCap + 1, kGateFills10, true)) ==
+          a.other_cap);
+    CHECK(why_not_comparable(gate_profile(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true)) ==
+          a.legacy_fills);
 
     // The join refuses a 1.0-fills profile with the same sentence, as an
     // AlreadyPlain error, so a screen shows the sentence as it is.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store) > 0);
     app::Settings legacy = testdm::settings();
-    legacy.legacy_fills = true;
+    legacy.fill_rule = kGateFills10;
     CHECK(join_refusal(store, legacy.profile_at_clone_hero_cap()) == a.legacy_fills);
 }
 
@@ -928,9 +965,9 @@ TEST_CASE("why_not_comparable for settings asks about the Clone Hero cap profile
         s.view_difficulty = difficulty_name(Difficulty::Hard);
         CHECK(why_not_comparable(s) == a.non_expert);
         s.view_difficulty = difficulty_name(Difficulty::Expert);
-        s.legacy_fills = true;
+        s.fill_rule = kGateFills10;
         CHECK(why_not_comparable(s) == a.legacy_fills);
-        s.legacy_fills = false;
+        s.fill_rule = kGateFills11;
         s.view_noteshuffle = true;
         CHECK(why_not_comparable(s) == a.shuffle);
     }
@@ -950,8 +987,10 @@ TEST_CASE("why_not_comparable refuses Note Shuffle, and only Note Shuffle change
     using dmr::why_not_comparable;
     const GateAnswers a = gate_answers();
     // An earlier rule still names the reason first.
-    CHECK(why_not_comparable(Difficulty::Hard, kCloneHeroSpCap, false, true) == a.non_expert);
-    CHECK(why_not_comparable(Difficulty::Expert, kCloneHeroSpCap, true, true) == a.legacy_fills);
+    CHECK(why_not_comparable(gate_profile(Difficulty::Hard, kCloneHeroSpCap, kGateFills11, true)) ==
+          a.non_expert);
+    CHECK(why_not_comparable(gate_profile(Difficulty::Expert, kCloneHeroSpCap, kGateFills10, true)) ==
+          a.legacy_fills);
 
     // The settings with Note Shuffle ticked and nothing else changed: the
     // toolbar's gate and the join both refuse them with the shuffle sentence,
@@ -959,9 +998,9 @@ TEST_CASE("why_not_comparable refuses Note Shuffle, and only Note Shuffle change
     // unshuffled settings still join.
     app::Settings shuffled = testdm::settings();
     shuffled.view_noteshuffle = true;
-    REQUIRE(shuffled.profile_at_clone_hero_cap().chartmode != testdm::profile().chartmode);
+    REQUIRE(shuffled.profile_at_clone_hero_cap().chart_mode() != testdm::profile().chart_mode());
     CHECK(why_not_comparable(shuffled) == a.shuffle);
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store) > 0);
     CHECK(join_refusal(store, shuffled.profile_at_clone_hero_cap()) == a.shuffle);
     CHECK(dmr::collect_dm_rows(store, {make_score(kHash, 1)}, testdm::profile()).size() == 1);
@@ -971,7 +1010,7 @@ TEST_CASE("why_not_comparable refuses Note Shuffle, and only Note Shuffle change
 // the join without the toolbar's gate, so the join reads the difficulty back
 // from the mode text and refuses a non-Expert one with the toolbar's sentence.
 TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's sentence") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store) > 0);
     for (const Difficulty d : kAllDifficulties) {
         if (d == Difficulty::Expert) continue;
@@ -982,8 +1021,8 @@ TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's se
             s.view_difficulty = difficulty_name(d);
             s.view_prodrums = prodrums;
             CHECK(s.difficulty() == d);
-            const std::string sentence =
-                dmr::why_not_comparable(d, kCloneHeroSpCap, s.legacy_fills, s.view_noteshuffle);
+            const std::string sentence = dmr::why_not_comparable(
+                gate_profile(d, kCloneHeroSpCap, s.fill_rule, s.view_noteshuffle));
             CHECK_FALSE(sentence.empty());
             CHECK(join_refusal(store, s.profile_at_clone_hero_cap()) == sentence);
         }
@@ -992,19 +1031,20 @@ TEST_CASE("collect_dm_rows refuses a non-Expert chart mode with the toolbar's se
 
 // M17: a mode text the parser can't read is refused, not treated as comparable.
 TEST_CASE("collect_dm_rows refuses a chart mode it cannot read") {
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     REQUIRE(fill_store(store) > 0);
-    store::Profile unreadable = testdm::profile();
-    unreadable.chartmode = "not a chart mode";
+    const store::Profile listed = testdm::profile();
+    const store::Profile unreadable = store::ProfileTestDoor::make(
+        "not a chart mode", listed.cap_query(), listed.lens_part());
     // The refusal is the mode reader's own (Settings::with_known_chartmode).
     std::string owner_says;
     try {
-        (void)app::Settings{}.with_known_chartmode(unreadable.chartmode);
+        (void)app::Settings{}.with_known_chartmode(unreadable.chart_mode());
     } catch (const std::runtime_error& e) {
         owner_says = e.what();
     }
     REQUIRE_FALSE(owner_says.empty());
-    CHECK(owner_says.find(unreadable.chartmode) != std::string::npos);
+    CHECK(owner_says.find(unreadable.chart_mode()) != std::string::npos);
     bool refused = false;
     try {
         dmr::collect_dm_rows(store, {make_score(kHash, 1)}, unreadable);
@@ -1021,7 +1061,7 @@ TEST_CASE("collect_dm_rows: a database with no chart library stops with the path
           "sentence") {
     // What hydra_batch with folder arguments leaves: a corpus chart's result,
     // and no library.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry chart = discover_one(kTaggedChartFolder);
     save_analysis(store, chart, testdm::settings());
     REQUIRE(store.lookup_one(chart.md5, testdm::profile()).status == store::RecordStatus::Ready);
@@ -1039,7 +1079,7 @@ TEST_CASE("collect_dm_rows: a database with no chart library stops with the path
 TEST_CASE("collect_dm_rows: a result whose chart the library doesn't list is left out") {
     // A library of one scanned corpus chart, and a second chart's result saved
     // with no library row for it, as when its folder left the library.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry listed = discover_one(kTaggedChartFolder);
     const store::ChartLibraryEntry outside = discover_one(kSecondChartFolder);
     list_as_library(store, {listed});
@@ -1063,7 +1103,7 @@ TEST_CASE("collect_dm_rows: a result whose chart the library doesn't list is lef
 TEST_CASE("collect_dm_rows reads the Clone Hero cap profile by name") {
     // Two scanned corpus charts: the first analyzed at Clone Hero's cap and
     // at a what-if cap, the second only at the what-if cap.
-    store::RecordStore store(":memory:");
+    store::RecordStore store = store::RecordStoreTestDoor::open(":memory:");
     const store::ChartLibraryEntry both = discover_one(kTaggedChartFolder);
     const store::ChartLibraryEntry whatif_only = discover_one(kSecondChartFolder);
     list_as_library(store, {both, whatif_only});
@@ -1088,8 +1128,8 @@ TEST_CASE("collect_dm_rows reads the Clone Hero cap profile by name") {
     CHECK(rows[0].optimal == at_ch_cap.record.summary().score);
 
     // A profile at another cap is refused with the gate's cap sentence.
-    const std::string sentence = dmr::why_not_comparable(
-        whatif.difficulty(), whatif.sp_cap, whatif.legacy_fills, whatif.view_noteshuffle);
+    const std::string sentence = dmr::why_not_comparable(gate_profile(
+        whatif.difficulty(), whatif.sp_cap, whatif.fill_rule, whatif.view_noteshuffle));
     REQUIRE_FALSE(sentence.empty());
     CHECK(join_refusal(store, whatif.profile()) == sentence);
 }
@@ -1106,7 +1146,13 @@ TEST_CASE("settings_change_touches: every analysis setting but the SP cap and th
     struct Change {
         app::Settings& t;
         void operator()(bool app::Settings::* m) const { t.*m = !(t.*m); }
+        void operator()(FillDeadlineRule app::Settings::* m) const {
+            t.*m = t.*m == kGateFills10 ? kGateFills11 : kGateFills10;
+        }
         void operator()(int app::Settings::* m) const { t.*m += 1; }
+        void operator()(DepthMode app::Settings::* m) const {
+            t.*m = t.*m == DepthMode::Points ? DepthMode::Scores : DepthMode::Points;
+        }
         void operator()(std::string app::Settings::* m) const {
             t.*m = t.*m == difficulty_name(Difficulty::Hard) ? difficulty_name(Difficulty::Expert)
                                                              : difficulty_name(Difficulty::Hard);

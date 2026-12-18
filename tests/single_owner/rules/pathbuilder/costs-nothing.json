@@ -22,10 +22,10 @@
         "if (app::costs_nothing(c.cost)) return &c;",
         "const int64_t cost = best - f;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/path_costs.cpp",
-          "line_text": "bool costs_nothing(int64_t cost) { return cost <= 0; }",
+          "name": "costs_nothing",
           "why": "costs_nothing, the owner"
         }
       ],

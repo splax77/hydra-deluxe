@@ -1,75 +1,6 @@
 {
   "rules": [
     {
-      "question": "How many ms do audio frames last, and how many frames do ms hold?",
-      "owner": "ms_of_frames and frames_of_ms in src/audio/frames.h",
-      "owner_file": "src/audio/frames.h",
-      "owner_symbol": "ms_of_frames",
-      "date": "2026-10-04",
-      "decision": "audit findings 182 and R7.21; derive-once review of M_D, preview finding 2 (phase 3 task FX-P)",
-      "added_by": "FX-P",
-      "pattern": "\\*\\s*1000(\\.0)?\\s*/\\s*[\\w.>()-]*([sS]ample_?[rR]ate|[rR]ate)|\\*\\s*[\\w.>-]*([sS]ample_?[rR]ate|[rR]ate)\\w*(\\(\\))?\\s*/\\s*1000(\\.0)?\\b",
-      "anchor": "1000",
-      "must_match": [
-        "seek_frames(static_cast<int64_t>(std::llround(ms * sample_rate_ / 1000.0)));",
-        "return sample_rate_ > 0 ? length_ * 1000.0 / sample_rate_ : 0.0;",
-        "return static_cast<double>(audio.length_frames()) * 1000.0 / audio.sample_rate() -",
-        "front_pad = static_cast<int64_t>(std::llround(-offset_ms * kOutRate / 1000.0));"
-      ],
-      "must_not_match": [
-        "return audio::ms_of_frames(audio.length_frames(), audio.sample_rate()) - audio_offset_ms;",
-        "front_pad = audio::frames_of_ms(-offset_ms, kOutRate);",
-        "const double seconds = ms / 1000.0;"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/audio/frames.h",
-          "line_text": "return sample_rate > 0 ? static_cast<double>(frames) * 1000.0 / sample_rate : 0.0;",
-          "why": "ms_of_frames, the owner"
-        },
-        {
-          "file": "src/audio/frames.h",
-          "line_text": "return static_cast<int64_t>(std::llround(ms * sample_rate / 1000.0));",
-          "why": "frames_of_ms, the owner"
-        }
-      ],
-      "note": "Frames times 1000 over a sample rate, or ms times a rate over 1000, written out instead of calling the frames helpers."
-    },
-    {
-      "question": "How does chart time become audio time, and back?",
-      "owner": "audio_ms_of_chart_ms and chart_ms_of_audio_ms in src/app/preview_source.h",
-      "owner_file": "src/app/preview_source.h",
-      "owner_symbol": "audio_ms_of_chart_ms",
-      "date": "2026-10-05",
-      "decision": "derive-once review of M7-2c, finding 2 (phase 7 task PV join); moved into hydra_audio by D69 (phase 7 task AL1); moved beside chart_audio_offset_ms in app/preview_source.h by the Hydra libraries plan (task T1b)",
-      "added_by": "M7-2c",
-      "pattern": "\\w*chart_ms\\s*[+-]\\s*audio_offset_ms|\\bchart_ms\\s*\\*\\s*\\w+\\s*[+-]\\s*audio_offset_ms|\\bms\\s*[+-]\\s*audio_offset_ms_|-\\s*audio_offset_ms\\b",
-      "anchor": "audio_offset_ms",
-      "must_match": [
-        "playhead_->seek_ms(ms + audio_offset_ms_);",
-        "return chart_ms + audio_offset_ms;",
-        "return chart_ms * speed_ratio + audio_offset_ms;",
-        "return audio::ms_of_frames(audio.length_frames(), audio.sample_rate()) - audio_offset_ms;"
-      ],
-      "must_not_match": [
-        "playhead_->seek_ms(audio_ms_of_chart_ms(ms, audio_offset_ms_));",
-        "front_pad = frames_of_ms(-offset_ms, kOutRate);"
-      ],
-      "owner_lines": [
-        {
-          "file": "src/app/preview_source.h",
-          "line_text": "return chart_ms * speed_ratio + audio_offset_ms;",
-          "why": "audio_ms_of_chart_ms, the owner"
-        },
-        {
-          "file": "src/app/preview_source.h",
-          "line_text": "return (audio_ms - audio_offset_ms) / speed_ratio;",
-          "why": "chart_ms_of_audio_ms, the owner"
-        }
-      ],
-      "note": "Moving between chart time and audio time with the offset written out, either way, instead of calling the sync rule's two owners."
-    },
-    {
       "question": "What is the lowest legal output gain?",
       "owner": "Playhead::set_gain in src/audio/player.h",
       "owner_file": "src/audio/player.h",
@@ -85,14 +16,14 @@
       "must_not_match": [
         "float gain() const { return gain_; }"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/player.h",
-          "line_text": "void set_gain(float gain) { gain_ = gain < 0.0f ? 0.0f : gain; }",
+          "name": "Playhead::set_gain",
           "why": "Playhead::set_gain, the owner"
         }
       ],
-      "note": "---- audio owners ---- The frame pair's row is phase 3's (\"How many ms do audio frames last...\", above)."
+      "note": "---- audio owners ---- The frame conversion and the chart-to-audio time conversion have no row: their types in src/core/audio_time.h let only their owners cross."
     },
     {
       "question": "How is a stem converted to the output format?",
@@ -111,10 +42,10 @@
       "must_not_match": [
         "s->init_converter(sc.config);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/mixer.cpp",
-          "line_text": "c.config = ma_data_converter_config_init(",
+          "name": "stem_converter_config",
           "why": "stem_converter_config, the owner"
         }
       ]
@@ -157,10 +88,10 @@
       "must_not_match": [
         "reserv = reservoir_after(reserv, back, s.own[j]);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "return std::min(kMaxReservoir, std::min(reserv, back) + own);",
+          "name": "reservoir_after",
           "why": "reservoir_after, the owner"
         }
       ],
@@ -184,15 +115,15 @@
       "must_not_match": [
         "constexpr int kMaxReservoir = MA_DR_MP3_MAX_BITRESERVOIR_BYTES;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "#define MA_DR_MP3_MAX_BITRESERVOIR_BYTES      511",
+          "name": "MA_DR_MP3_MAX_BITRESERVOIR_BYTES",
           "why": "the macro, in the verbatim dr_mp3 copy"
         },
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "ma_uint8 header[4], reserv_buf[511];",
+          "name": "ma_dr_mp3dec::reserv_buf",
           "why": "dr_mp3's own struct field, in the verbatim copy (kept byte for byte)"
         }
       ],
@@ -239,10 +170,10 @@
         "if (seek_clamp_or_end(frame, length_, pos_, at_end_)) return;",
         "pos_ = std::clamp<int64_t>(frame, 0, length_);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/stem_reader.h",
-          "line_text": "frame = std::clamp<int64_t>(frame, 0, length);",
+          "name": "seek_clamp_or_end",
           "why": "seek_clamp_or_end, the owner"
         }
       ],

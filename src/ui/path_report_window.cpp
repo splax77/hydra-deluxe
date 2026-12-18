@@ -28,7 +28,7 @@ namespace hydra::ui {
 // except one built because the window opened (PathReportInput::keep_filters).
 struct PathWindow : report_frame::WindowState<app::report::GeneratedReport, app::report::ReportRow,
                                              app::path_report_view::TimingChoice> {
-    int timing = app::report_view::kEveryRowChoice;
+    app::report_view::FilterChoice timing;
     bool best_only = true;
     // The view's sort, kept while the window has no rows.
     std::vector<app::report_view::SortSpec> sort;
@@ -52,7 +52,7 @@ constexpr const char* kPathHeading = "Path Index";
 void apply_filters(PathWindow& w) {
     w.view->set_search(w.memory.search);
     w.view->set_keep(path_view_rules::path_keep(
-        w.choices[static_cast<size_t>(w.timing)].tier, w.best_only));
+        w.choices[w.timing.index()].tier, w.best_only));
     w.tiles_dirty = true;
 }
 
@@ -75,7 +75,7 @@ void rebuild(PathWindow& w, const std::shared_ptr<const GeneratedReport>& result
     if (keep) {
         std::copy(std::begin(kept.search), std::end(kept.search), std::begin(w.memory.search));
     } else {
-        w.timing = app::report_view::kEveryRowChoice;
+        w.timing = app::report_view::FilterChoice::every_row();
         w.best_only = true;
         w.sort.clear();
     }
@@ -104,7 +104,7 @@ void rebuild(PathWindow& w, const std::shared_ptr<const GeneratedReport>& result
     w.choices = path_view_rules::timing_choices();
     std::vector<std::string> labels;
     for (const path_view_rules::TimingChoice& c : w.choices) labels.push_back(c.label);
-    if (labels != w.labels) w.timing = app::report_view::kEveryRowChoice;
+    if (labels != w.labels) w.timing = app::report_view::FilterChoice::every_row();
     w.labels = std::move(labels);
     apply_filters(w);
 }
@@ -171,7 +171,7 @@ void draw_body(PathWindow& w, const report_frame::Frame& frame, const PathReport
         // Clear filters leaves Optimal paths only as it is.
         if (report_frame::nothing_matches()) {
             w.memory.clear_search();
-            w.timing = app::report_view::kEveryRowChoice;
+            w.timing = app::report_view::FilterChoice::every_row();
             apply_filters(w);
         }
         return;
@@ -249,9 +249,10 @@ PathReportInput path_report_input(AppState& app) {
     PathReportInput in = input_from_slot(slot, app.path_report_build());
     in.analysis_off = app.analysis_off_lines();
     in.keep_filters = slot.built_on_open;
-    if (const BatchJob* batch = app.path_report_batch()) {
-        const BatchJob::Snapshot s = batch->snapshot();
-        in.batch = PathReportInput::WaitedBatch{s.preparing, s.completed, s.total};
+    if (app.path_report_waits_on_batch()) {
+        // Read once: the batch finishes on its own thread.
+        if (const std::optional<BatchJob::Snapshot> s = app.batch_progress())
+            in.batch = PathReportInput::WaitedBatch{s->preparing, s->completed, s->total};
     }
     // The report's own plan, never redone: the popup's question with its
     // redo box clear, and the batch start_batch(false) runs.

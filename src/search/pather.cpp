@@ -70,7 +70,7 @@ EngineOptions allzero_options() {
     // required early fill on the path is 0 ms or easier. It is a requirement,
     // and it ignores the user's Path limit.
     options.ms_filter = 0.0;
-    options.hard_ms_filter = true;
+    options.hard_ms_filter_ = true;
     return options;
 }
 
@@ -123,11 +123,10 @@ void keep_qualifying_variants(Path& p, const Keep& keep);
 
 // keep_target_paths' rescue for a dropped path (D45 addendum): its tied
 // variants, and theirs under a dropped variant, that pass `keep`, appended
-// to `out` in the search's order. Each comes out standalone: a variant
-// stores only the activations before its fold and reads the rest from its
-// parent (variant_tail), so its whole walk is copied into its own list and
-// the link to the parent cleared. Its own tied variants stay with it, kept
-// by the same rule; their tails index its walk, which is unchanged.
+// to `out` in the search's order. Each comes out standalone
+// (Path::make_standalone): a variant stores only the activations before its
+// fold and reads the rest from its parent. Its own tied variants stay with
+// it, kept by the same rule; their tails index its walk, which is unchanged.
 template <class Keep>
 void rescue_variants(Path& dropped, const Keep& keep, std::vector<Path>& out) {
     for (Path& v : dropped.variants) {
@@ -135,9 +134,7 @@ void rescue_variants(Path& dropped, const Keep& keep, std::vector<Path>& out) {
             rescue_variants(v, keep, out);
             continue;
         }
-        v.activations = v.all_activations();
-        v.variant_tail.clear();
-        v.var_point.reset();
+        v.make_standalone();
         keep_qualifying_variants(v, keep);
         out.push_back(std::move(v));
     }
@@ -271,14 +268,11 @@ std::vector<Path> keep_prefix_paths(std::vector<Path> paths,
 ScoreGraph search_graph(const Song& song, const SearchSettings& settings) {
     return ScoreGraph(song,
                       std::optional<int>(graph_build_cap(settings.sp_cap, song.sp_phrase_count())),
-                      fill_rule_for(settings.legacy_fills), settings.rules,
+                      settings.fill_rule, settings.rules,
                       settings.early_fill_window_ms);
 }
 
-namespace {
-
-// Pins `windows` on `options`: their act ticks as the activations the search
-// must take, and the ends of the windows pinned in full. Both target runs and
+// Pins `windows` on `options` (see search/engine.h). Both target runs and
 // best_finish_options pin windows here.
 void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& windows) {
     std::vector<int64_t> ticks;
@@ -287,8 +281,10 @@ void pin_windows(EngineOptions& options, const std::vector<PinnedWindow>& window
         ticks.push_back(w.act_tick);
         if (w.deact_tick) options.target_deact_ticks.push_back(*w.deact_tick);
     }
-    options.target_act_ticks = ticks;
+    options.target_act_ticks_ = ticks;
 }
+
+namespace {
 
 // The one target run both search_target entry points make, over a graph
 // already built: activate at exactly the windows' act ticks (sorted, pinned
@@ -585,7 +581,7 @@ HydraRecord analyze_chart(const Song& song, const SearchSettings& settings,
     attach_allzero(graph, record,
                    split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
     record.rules_fingerprint = settings.rules.fingerprint();
-    record.legacy_fills = settings.legacy_fills;
+    record.fill_rule = settings.fill_rule;
     record.early_fill_window_ms = settings.early_fill_window_ms;
     // The speed the chart's times were read at, from the song itself: the
     // search settings carry no speed, and the song is what was searched.

@@ -43,12 +43,15 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // exec_on_file
 #include "display_fixtures.h"  // save_batch_record, save_old_build_record, other_rules_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
+#include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "env_util.h"  // read_env
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // NoNotesError
 #include "scoped_game_mode.h"
 #include "scoped_hook.h"
 #include "record_lookup_same.h"  // same_answer
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "store_fixtures.h"  // save_as_old_build
@@ -77,7 +80,9 @@ std::vector<ChartLibraryEntry> fake_charts(int n) {
     std::vector<ChartLibraryEntry> charts;
     for (int i = 0; i < n; ++i) {
         ChartLibraryEntry e;
-        e.md5 = "fake" + std::to_string(i);
+        // A made-up id standing in for a chart file's hash, so it is made as
+        // the scan makes one: a digest.
+        e.md5 = hydra::store::ChartHash::from_digest_hex("fake" + std::to_string(i));
         e.title = "fake " + std::to_string(i);
         e.artist = "artist " + std::to_string(i);
         e.notespath = "fake_" + std::to_string(i) + ".chart";
@@ -88,7 +93,8 @@ std::vector<ChartLibraryEntry> fake_charts(int n) {
 
 BatchRun test_run() {
     BatchRun run;
-    run.profile.chartmode = "jobs-test";
+    run.profile = hydra::store::ProfileTestDoor::make("jobs-test", run.profile.cap_query(),
+                                                      run.profile.lens_part());
     return run;
 }
 
@@ -265,7 +271,7 @@ constexpr int finished_while_saver_held(int workers) {
 // its one problem line. It writes no library: the library a real scan of the
 // corpus saved before stays as it was.
 TEST_CASE("jobs: a scan that throws finishes with its error as a problem") {
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     REQUIRE_FALSE(hydra::app::save_scan_as_library(store, corpus_scan()).has_value());
     const std::vector<ChartLibraryEntry> before = store.list_chart_library(0, -1);
     REQUIRE_FALSE(before.empty());
@@ -290,7 +296,7 @@ TEST_CASE("jobs: a scan that throws finishes with its error as a problem") {
 // A running scan says how long it has run, and no time left before its clock
 // has a rate to go by.
 TEST_CASE("jobs: a held scan's progress has time elapsed and no time left") {
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::atomic<bool> open{false};
     const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&open] {
         wait_until([&open] { return open.load(); }, "the test to let the scan go on");
@@ -418,7 +424,7 @@ TEST_CASE("jobs: the batch strip's time left waits for two rounds of its workers
     // turn, then is analyzed for real.
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of(corpus_rows(4)), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
     job.start();
@@ -444,7 +450,7 @@ TEST_CASE("jobs: time left leaves a pause out of its window") {
     const auto seconds = [](Clock::duration d) { return std::chrono::duration<double>(d).count(); };
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of(corpus_rows(4)), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released),
                               /*workers=*/1);  // shows from 2 charts
@@ -518,7 +524,7 @@ TEST_CASE("jobs: a running batch's time left neither collapses nor climbs while 
     std::vector<Reading> readings;
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     HeldSaver saver(store);
     BatchJob job(plan_of(fake_charts(kCharts)), test_run(), store);
     job.set_analyzer_for_test(
@@ -587,7 +593,7 @@ TEST_CASE("jobs: a running batch's time left neither collapses nor climbs while 
 TEST_CASE("jobs: pause lets the chart in flight finish and starts no new one") {
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of(corpus_rows(3)), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
     job.start();
@@ -616,7 +622,7 @@ TEST_CASE("jobs: pause lets the chart in flight finish and starts no new one") {
 TEST_CASE("jobs: stop while paused ends the run and fails nothing") {
     std::atomic<int> started{0};
     std::atomic<int> released{4};  // no chart is held: each may run at once
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of(corpus_rows(4)), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/2);
     job.pause();
@@ -638,7 +644,7 @@ TEST_CASE("jobs: stop while paused ends the run and fails nothing") {
 TEST_CASE("jobs: the snapshot names the chart being analyzed and freezes its clock at the end") {
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const std::vector<ChartLibraryEntry> charts = corpus_rows(1);
     REQUIRE_FALSE(charts[0].title.empty());
     REQUIRE_FALSE(charts[0].artist.empty());
@@ -674,7 +680,7 @@ TEST_CASE("jobs: the progress line's artist reads (unknown) when it is only tags
     REQUIRE(row.artist == hydra::test::kTagOnlyTitle);
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of({row}), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
     job.start();
@@ -692,7 +698,7 @@ TEST_CASE("jobs: a failed chart reads in plain words and keeps the raw text") {
     const std::string raw = hydra::app::plain_error_detail(failure);
     REQUIRE_FALSE(raw.empty());  // the plain sentence does not quote the raw text
 
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchJob job(plan_of({gone}), test_run(), store);
     job.set_analyzer_for_test(real_analyzer(), /*workers=*/1);
     job.start();
@@ -712,7 +718,7 @@ TEST_CASE("jobs: a failed chart reads in plain words and keeps the raw text") {
 // (The store read that D72 item 4 covered now happens in the confirm, before
 // the job: test_app_library.cpp.)
 TEST_CASE("jobs: a batch that fails as a whole shows its error and counts no chart") {
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     std::atomic<int> started{0};
     std::atomic<int> released{2};  // no chart is held: each may run at once
     BatchJob job(plan_of(corpus_rows(2)), test_run(), store);
@@ -751,7 +757,7 @@ TEST_CASE("jobs: the snapshot's counts come from the batch in one piece") {
     const size_t failing = 1;
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     HeldSaver saver(store);
     BatchJob job(plan_of(charts), test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
@@ -804,7 +810,7 @@ hydra::app::ChartAnalyzer always(const AnalysisResult& real) {
 using lookuptest::same_answer;
 
 // How many of the tray's answers are for `md5`.
-size_t answers_for(const SavedRows& rows, const std::string& md5) {
+size_t answers_for(const SavedRows& rows, const hydra::store::ChartHash& md5) {
     return static_cast<size_t>(std::count_if(rows.answers.begin(), rows.answers.end(),
                                              [&md5](const auto& a) { return a.first == md5; }));
 }
@@ -812,7 +818,7 @@ size_t answers_for(const SavedRows& rows, const std::string& md5) {
 // Checks each tray answer equals the store's own answer, asked now.
 void check_answers_match_store(const SavedRows& rows, RecordStore& store, const BatchRun& run) {
     for (const auto& answer : rows.answers) {
-        INFO("chart " << answer.first);
+        INFO("chart " << answer.first.text());
         CHECK(same_answer(answer.second, store.lookup_one(answer.first, run.profile)));
     }
 }
@@ -832,7 +838,7 @@ std::vector<ChartLibraryEntry> corpus_rows_with_a_copy(size_t n, const std::stri
 struct HeldTwoChartBatch {
     std::atomic<int> started{0};
     std::atomic<int> released{0};
-    RecordStore store{":memory:"};
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const BatchRun run = test_run();
     const std::vector<ChartLibraryEntry> charts = corpus_rows(2);
     BatchJob job{plan_of(charts), run, store};
@@ -848,7 +854,7 @@ struct HeldTwoChartBatch {
 TEST_CASE("jobs: answered_count reaches the number of charts saved, and counts a chart in two "
           "folders once") {
     const std::string dir = empty_dir("jobs_answered_copy");
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     // Two charts, three library rows: chart 0 sits in two folders.
     BatchJob job(plan_of(corpus_rows_with_a_copy(2, dir)), test_run(), store);
     job.set_analyzer_for_test(real_analyzer(), /*workers=*/1);
@@ -864,7 +870,7 @@ TEST_CASE("jobs: answered_count reaches the number of charts saved, and counts a
 }
 
 TEST_CASE("jobs: a batch job's tray holds the store's answer for each chart it saved") {
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const BatchRun run = test_run();
     const std::vector<ChartLibraryEntry> charts = corpus_rows(2);
     BatchJob job(plan_of(charts), run, store);
@@ -882,7 +888,7 @@ TEST_CASE("jobs: a batch job's tray holds the store's answer for each chart it s
 
 TEST_CASE("jobs: a chart in two folders is asked about once") {
     const std::string dir = empty_dir("jobs_asked_once_copy");
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const BatchRun run = test_run();
     const std::vector<ChartLibraryEntry> charts = corpus_rows_with_a_copy(2, dir);
     const hydra::app::BatchPlan plan = plan_of(charts);
@@ -934,16 +940,16 @@ TEST_CASE("jobs: a failed chart whose failure was stored reaches the tray as the
     std::filesystem::remove(hydra::os_path(gone.notespath));
 
     testtemp::ScopedFile db("jobs_tray_failures", ".db");
-    { RecordStore create(db.path); }
+    { RecordStore create = hydra::store::RecordStoreTestDoor::open(db.path); }
     // A trigger refuses every record of chart 2, so its saves throw, the way
     // "run_batch counts a failed save as a failed chart and goes on" refuses
     // a save.
     const std::string trigger = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
                                 " WHEN NEW.song_id = '" +
-                                refused.md5 + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
+                                refused.md5.text() + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
     hydra::test::exec_on_file(db.path, trigger.c_str());
     {
-        RecordStore store(db.path);
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(db.path);
         BatchJob job(plan_of({no_notes, gone, refused}), run, store);
         job.set_analyzer_for_test(real_analyzer(), /*workers=*/1);
         job.start();
@@ -1026,7 +1032,7 @@ TEST_CASE("jobs: a lookup that fails leaves its sentence in the tray and is trie
     const BatchRun run = test_run();
     const std::vector<ChartLibraryEntry> charts = corpus_rows(2);
     {
-        RecordStore store(db.path);
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(db.path);
         BatchJob job(plan_of(charts), run, store);
         job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
         job.set_lookup_hold_for_test([&] {
@@ -1082,7 +1088,7 @@ TEST_CASE("jobs: a lookup that fails leaves its sentence in the tray and is trie
 // lock. A frame's snapshot and tray take still return at once.
 TEST_CASE("jobs: a frame's snapshot does not wait while the batch job waits on the store") {
     const AnalysisResult real = corpus::first_analyzed_with_paths(AnalysisSettings{});
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     const BatchRun run = test_run();
     std::atomic<bool> at_lookup{false};
     std::atomic<bool> go{false};
@@ -1116,7 +1122,7 @@ TEST_CASE("jobs: a frame's snapshot does not wait while the batch job waits on t
     wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
     const SavedRows rows = job.take_saved_rows();
     REQUIRE(rows.answers.size() == 1);
-    CHECK(rows.answers[0].first == "fake0");
+    CHECK(rows.answers[0].first == hydra::store::ChartHash::from_digest_hex("fake0"));
     check_answers_match_store(rows, store, run);
 }
 
@@ -1130,7 +1136,7 @@ TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, an
     std::atomic<int> started{0};
     std::atomic<int> released{0};
     const hydra::test::StoreFile file("jobs_count_while_saving");
-    RecordStore store(file.path);
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
     HeldSaver saver(store);
     BatchJob job(plan, test_run(), store);
     job.set_analyzer_for_test(real_analysis_in_turn(started, released), /*workers=*/1);
@@ -1148,7 +1154,7 @@ TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, an
         CHECK(s.total == kCharts);
         // The store's reader has a connection of its own, which sees only
         // what the saver committed.
-        CHECK(store.reader().record_count() == 0);
+        CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == 0);
         CHECK(saver.holding());
     }
 
@@ -1158,7 +1164,7 @@ TEST_CASE("jobs: the count rises chart by chart while nothing is being saved, an
     const BatchJob::Snapshot done = job.snapshot();
     CHECK(done.completed == kCharts);
     CHECK(done.failed == 0);
-    CHECK(store.reader().record_count() == done.analyzed);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == done.analyzed);
 }
 
 TEST_CASE("jobs: a save that fails moves its chart from analyzed to failed and leaves the total "
@@ -1169,13 +1175,13 @@ TEST_CASE("jobs: a save that fails moves its chart from analyzed to failed and l
     // two folders, so two rows move.
     const std::vector<ChartLibraryEntry> charts = corpus_rows_with_a_copy(2, dir);
     const hydra::test::StoreFile file("jobs_failed_save");
-    { RecordStore create(file.path); }
+    { RecordStore create = hydra::store::RecordStoreTestDoor::open(file.path); }
     const std::string trigger = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
                                 " WHEN NEW.song_id = '" +
-                                charts[0].md5 + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
+                                charts[0].md5.text() + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
     hydra::test::exec_on_file(file.path, trigger.c_str());
     {
-        RecordStore store(file.path);
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
         HeldSaver saver(store);
         BatchJob job(plan_of(charts), run, store);
         job.set_analyzer_for_test(real_analyzer(), /*workers=*/1);
@@ -1226,7 +1232,7 @@ TEST_CASE("jobs: stop saves every chart whose analysis finished, and the counts 
     std::atomic<int> started{0};
     std::atomic<int> released{0};
     const hydra::test::StoreFile file("jobs_stop_keeps_finished");
-    RecordStore store(file.path);
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(file.path);
     HeldSaver saver(store);
     BatchJob job(plan, run, store);
     // One worker, so the charts start in the plan's order.
@@ -1252,7 +1258,7 @@ TEST_CASE("jobs: stop saves every chart whose analysis finished, and the counts 
     const BatchJob::Snapshot at_stop = job.snapshot();
     CHECK(at_stop.analyzed == 2);
     CHECK(at_stop.failed == 1);
-    CHECK(store.reader().record_count() == 0);
+    CHECK(hydra::store::RecordStoreTestDoor::record_count(store.reader()) == 0);
     job.stop();
     released = kAfterStop + 1;
     wait_for_batch_step(job, [&] { return job.snapshot().completed == at_stop.completed + 1; },
@@ -1334,7 +1340,7 @@ void check_job_hands_memory_back(const std::string& what, const std::function<vo
 TEST_CASE("jobs: a finished batch hands the memory its charts freed back to Windows") {
     const AnalysisResult real = corpus::first_analyzed_with_paths(AnalysisSettings{});
     check_job_hands_memory_back("batch", [&real] {
-        RecordStore store(":memory:");
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
         BatchJob job(plan_of(fake_charts(4)), test_run(), store);
         job.set_analyzer_for_test(analyzer_carrying_chart_bytes(real), /*workers=*/2);
         job.start();
@@ -1344,9 +1350,10 @@ TEST_CASE("jobs: a finished batch hands the memory its charts freed back to Wind
 #endif  // HYDRA_MIMALLOC
 
 TEST_CASE("jobs: a report job keeps the profile of the run it was given") {
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     BatchRun run = test_run();
-    run.profile.lens = hydra::store::Lens::from(std::optional<int>(20), 1, 7);
+    hydra::store::ProfileTestDoor::lens(run.profile) =
+        hydra::store::Lens::from(std::optional<int>(20), 1, 7);
     const hydra::ui::ReportJob job(store, run);
     CHECK(job.profile() == run.profile);
 }
@@ -1357,7 +1364,7 @@ TEST_CASE("jobs: a report job keeps the profile of the run it was given") {
 TEST_CASE("jobs: an empty report shows generate_report's reason, or the app's own") {
     const BatchRun run = test_run();
 
-    RecordStore no_library(":memory:");
+    RecordStore no_library = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::test::save_batch_record(no_library, "orphan", run.profile);
     hydra::ui::ReportJob orphaned(no_library, run);
     orphaned.start();
@@ -1365,7 +1372,7 @@ TEST_CASE("jobs: an empty report shows generate_report's reason, or the app's ow
     CHECK_FALSE(orphaned.ok());
     CHECK(orphaned.message() == std::string(hydra::app::report::kNoChartLibrary));
 
-    RecordStore empty(":memory:");
+    RecordStore empty = hydra::store::RecordStoreTestDoor::open(":memory:");
     hydra::ui::ReportJob nothing(empty, run);
     nothing.start();
     wait_until([&] { return nothing.finished(); }, "the report with no results to finish");
@@ -1436,7 +1443,7 @@ std::string opening_label() {
 void write_old_build_library(const std::string& db, const hydra::app::Settings& settings) {
     const std::string chart = corpus::chart_named("Smash Mouth - I_m A Believer");
     REQUIRE_FALSE(chart.empty());
-    RecordStore store(db);
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
     hydra::test::save_as_old_build(store, chart, corpus::scanned_entry(chart, "I'm A Believer"),
                                    settings, {1});
 }
@@ -1557,7 +1564,7 @@ TEST_CASE("jobs: Clone Hero's open reads the same library whichever mode is open
         CHECK(got.entry.md5 == want.entry.md5);
         CHECK(got.status == want.status);
         CHECK(got.bestpath == want.bestpath);
-        CHECK(got.summary == want.summary);
+        CHECK(got.same_summary(want));
     }
     testtemp::remove_dir(dir);
 }
@@ -1653,7 +1660,7 @@ TEST_CASE("jobs: a stop while the startup open reads saved paths ends it as a ca
     // The stop came before the chart was read: the marker is unset and the
     // row still empty, so the next open fills it.
     {
-        RecordStore store(db);
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(db);
         CHECK_FALSE(store.hardest_figure_filled(settings.profile()));
         CHECK(store.rows_missing_hardest(settings.profile()).size() == 1);
     }
@@ -1663,7 +1670,7 @@ TEST_CASE("jobs: a stop while the startup open reads saved paths ends it as a ca
     const std::string read_db = testtemp::temp_dir("open_fill_stop") + "\\read.db";
     uint64_t library_size = 0;
     {
-        RecordStore store(read_db);
+        RecordStore store = hydra::store::RecordStoreTestDoor::open(read_db);
         REQUIRE_FALSE(hydra::app::save_scan_as_library(store, corpus_scan()).has_value());
         library_size = static_cast<uint64_t>(store.chart_library_count());
     }
@@ -1709,7 +1716,7 @@ namespace {
 
 // Checks that row `got` is row `want` and shows the same saved result.
 void check_same_result(const hydra::ui::LibraryRow& got, const hydra::ui::LibraryRow& want) {
-    CAPTURE(want.entry.md5);
+    CAPTURE(want.entry.md5.text());
     CAPTURE(want.entry.notespath);
     CHECK(got.entry.md5 == want.entry.md5);
     CHECK(got.entry.notespath == want.entry.notespath);
@@ -1770,7 +1777,7 @@ std::vector<uint64_t> slice_ends(size_t rows, size_t slice_charts) {
 TEST_CASE("jobs: results read in slices match one read") {
     const hydra::app::Settings settings;
     const hydra::store::Profile profile = settings.profile();
-    RecordStore store(":memory:");
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
     // Five corpus charts the real analyzer reads to paths, each with its real
     // analysis (charts_with_paths) and the row a scan of the corpus writes.
     const std::vector<corpus::ChartWithPaths> charts =
@@ -1782,7 +1789,7 @@ TEST_CASE("jobs: results read in slices match one read") {
     // their order, Ready, another build's, other rules' and both.
     size_t late_at = 0;
     for (size_t i = 1; i < scanned.size(); ++i)
-        if (scanned[i].md5 > scanned[late_at].md5) late_at = i;
+        if (scanned[late_at].md5 < scanned[i].md5) late_at = i;
     std::vector<size_t> saved_at;
     for (size_t i = 0; i < scanned.size(); ++i) {
         if (i == late_at) continue;
@@ -1805,7 +1812,7 @@ TEST_CASE("jobs: results read in slices match one read") {
     for (const ChartLibraryEntry& e : corpus_scan())
         if (e.notespath != ready.notespath && e.notespath != late.notespath) rows.push_back(e);
     rows.push_back(copy);
-    store.rebuild_chart_library(rows);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(store, rows);
 
     // Each saved chart's own real analysis: one saved by this build, one by
     // another build, one under other rules and one with both.
@@ -1833,10 +1840,11 @@ TEST_CASE("jobs: results read in slices match one read") {
     REQUIRE(row_at_path(whole, ready.notespath).entry.md5 == ready.md5);
     REQUIRE(row_at_path(whole, copy.notespath).entry.md5 == ready.md5);
     // The one read shows each saved result as the store files it.
-    const auto row_of = [&whole](const std::string& md5) -> const hydra::ui::LibraryRow& {
+    const auto row_of = [&whole](const hydra::store::ChartHash& md5)
+        -> const hydra::ui::LibraryRow& {
         for (const hydra::ui::LibraryRow& r : whole.rows())
             if (r.entry.md5 == md5) return r;
-        throw std::runtime_error("the one read has no row for " + md5);
+        throw std::runtime_error("the one read has no row for " + md5.text());
     };
     REQUIRE(row_at_path(whole, ready.notespath).status == hydra::store::RecordStatus::Ready);
     REQUIRE(row_at_path(whole, copy.notespath).status == hydra::store::RecordStatus::Ready);
@@ -1932,7 +1940,8 @@ double ms_between(std::chrono::steady_clock::time_point from,
 StartupReadTimes time_startup_read(const std::string& db, const hydra::app::Settings& settings) {
     using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
-    RecordStore store(db, hydra::core::RulesStamp::of(settings.rules));
+    RecordStore store =
+        hydra::store::RecordStoreTestDoor::open(db, hydra::core::RulesStamp::of(settings.rules));
     const Clock::time_point opened = Clock::now();
     std::vector<ChartLibraryEntry> charts = store.list_chart_library(0, -1);  // -1 = no limit
     const Clock::time_point listed = Clock::now();
@@ -2001,8 +2010,11 @@ TEST_CASE("timing: the startup library read by part") {
 // the machine, and the job ends not ok with no message.
 TEST_CASE("jobs: a cancelled leaderboard fetch is not an error") {
     hydra::net::set_fetcher({});  // the real WinHTTP transport
-    RecordStore store(":memory:");
-    hydra::ui::DmReportJob job(store, "1", "someone", hydra::store::Profile{"jobs-test"});
+    RecordStore store = hydra::store::RecordStoreTestDoor::open(":memory:");
+    hydra::ui::DmReportJob job(
+        store, "1", "someone",
+        hydra::store::ProfileTestDoor::make("jobs-test", hydra::store::CapQuery{},
+                                            hydra::store::Lens{}));
     job.cancel();
     job.start();
     wait_until([&] { return job.finished(); }, "the cancelled fetch to finish");

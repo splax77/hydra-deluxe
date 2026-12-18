@@ -25,9 +25,14 @@
 #include "core/winstr.h"
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/background_jobs_door.h"
+#include "doors/open_song_entry_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
+#include "store/chart_fingerprint.h"  // sig_can_show_unchanged
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"
 #include "ui/app_state.h"
@@ -51,11 +56,11 @@ inline constexpr int kChartCount = 60;
 // (see test_store_results.cpp), and these tests only care which row a lookup
 // finds.
 inline std::unique_ptr<hydra::store::RecordStore> seeded_store(const std::string& db) {
-    auto store = std::make_unique<hydra::store::RecordStore>(db);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(db);
 
     std::vector<hydra::store::ChartLibraryEntry> charts;
     for (int i = 0; i < kChartCount; ++i) charts.push_back(library_entry(i));
-    store->rebuild_chart_library(charts);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*store, charts);
 
     hydra::test::save_batch_record(*store, library_entry(0).md5, kSeededCap);
     return store;
@@ -69,7 +74,7 @@ inline std::unique_ptr<hydra::ui::AppState> app_on(const ScratchPaths& paths) {
     REQUIRE(app->library_shown_count() == static_cast<size_t>(kChartCount));
     REQUIRE(app->library_row_at(0).entry.md5 == library_entry(0).md5);
     REQUIRE(app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
-    app->selected = library_entry(0);
+    hydra::ui::OpenSongEntryTestDoor::replace(*app, library_entry(0));
     return app;
 }
 
@@ -81,7 +86,7 @@ inline std::unique_ptr<hydra::ui::AppState> app_on(const ScratchPaths& paths) {
 inline hydra::store::ChartLibraryEntry entry_for(const std::string& notespath,
                                                  const std::string& title) {
     hydra::store::ChartLibraryEntry e = corpus::scanned_entry(notespath, title);
-    REQUIRE_FALSE(e.sig.empty());
+    REQUIRE(hydra::store::sig_can_show_unchanged(e.sig));
     return e;
 }
 
@@ -123,8 +128,8 @@ inline hydra::store::ChartLibraryEntry corpus_chart(const std::string& tag,
 inline std::unique_ptr<hydra::ui::AppState> app_with(
     const ScratchPaths& paths, const std::vector<hydra::store::ChartLibraryEntry>& charts,
     hydra::app::Settings settings = {}) {
-    auto store = std::make_unique<hydra::store::RecordStore>(paths.db);
-    store->rebuild_chart_library(charts);
+    auto store = hydra::store::RecordStoreTestDoor::open_unique(paths.db);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*store, charts);
     return std::make_unique<hydra::ui::AppState>(std::move(settings), std::move(store));
 }
 
@@ -147,11 +152,18 @@ inline void click(hydra::ui::AppState& app, const hydra::store::ChartLibraryEntr
 
 // The library row of chart `md5`, by search for nothing: every row shows.
 inline const hydra::ui::LibraryRow& row_of(const hydra::ui::AppState& app,
-                                           const std::string& md5) {
+                                           const hydra::store::ChartHash& md5) {
     for (size_t i = 0; i < app.library_shown_count(); ++i)
         if (app.library_row_at(i).entry.md5 == md5) return app.library_row_at(i);
-    FAIL("no library row for " << md5);
+    FAIL("no library row for " << md5.text());
     throw std::logic_error("unreachable");
+}
+
+// The same for a chart id given as text, standing in for a scanned chart
+// file's hash, so it is made as the scan makes one: a digest.
+inline const hydra::ui::LibraryRow& row_of(const hydra::ui::AppState& app,
+                                           const std::string& md5) {
+    return row_of(app, hydra::store::ChartHash::from_digest_hex(md5));
 }
 
 // ---- a click's job held at a latch -------------------------------------------
@@ -182,10 +194,13 @@ struct ViewLatch {
     // Waits until `n` jobs have reached the latch. It fails at once when
     // `app` has no song job running: only a frame (tick) starts the next
     // one, and no frame runs during this wait.
-    void wait_entered(const hydra::ui::AppState& app, int n) {
+    void wait_entered(hydra::ui::AppState& app, int n) {
         testwait::wait_until_or_gone(
             [&] { return entered->load() >= n; },
-            [&] { return !app.view_job || app.view_job->finished(); },
+            [&] {
+                return !hydra::ui::BackgroundJobsTestDoor::jobs(app).working(
+                    hydra::ui::JobKind::View);
+            },
             std::to_string(n) + " jobs to reach the latch",
             "the song's job finished, or none was started, before it reached the latch");
     }
@@ -200,12 +215,15 @@ inline void start_redo_batch(hydra::ui::AppState& app, hydra::app::ChartAnalyzer
         const ScopedHook seam(hydra::ui::set_app_batch_analyzer_for_test, std::move(analyzer), 1);
         app.start_batch(true);
     }
-    REQUIRE(app.batch_job != nullptr);
+    REQUIRE(hydra::ui::BackgroundJobsTestDoor::jobs(app).held(hydra::ui::JobKind::Batch));
 }
 
 // Waits until the batch has finished (however it ends).
 inline void wait_batch_finished(hydra::ui::AppState& app) {
-    testwait::wait_until([&] { return app.batch_job->snapshot().finished; },
+    testwait::wait_until(
+        [&] {
+            return hydra::ui::BackgroundJobsTestDoor::jobs(app).finished(hydra::ui::JobKind::Batch);
+        },
                          "the batch to finish");
 }
 
@@ -213,7 +231,7 @@ inline void wait_batch_finished(hydra::ui::AppState& app) {
 // one save_batch_record files. Any other Ready record in these tests came from
 // the engine (a click's ViewJob), so a batch files it again by running the
 // engine itself.
-inline bool stored_record_is_empty(hydra::ui::AppState& app, const std::string& md5,
+inline bool stored_record_is_empty(hydra::ui::AppState& app, const hydra::store::ChartHash& md5,
                                    const hydra::store::Profile& profile) {
     const hydra::store::RecordLookup stored = app.store->lookup_one(md5, profile);
     if (stored.status != hydra::store::RecordStatus::Ready) return true;
@@ -246,16 +264,17 @@ inline void run_redo_batch_over(hydra::ui::AppState& app, const std::string& sea
 
 // Waits for the path report's job, then collects it as the app's frame does.
 inline void finish_path_report(hydra::ui::AppState& app) {
-    REQUIRE(app.report_job != nullptr);
-    testwait::wait_until([&] { return app.report_job->finished(); },
+    hydra::ui::BackgroundJobs& jobs = hydra::ui::BackgroundJobsTestDoor::jobs(app);
+    REQUIRE(jobs.held(hydra::ui::JobKind::Report));
+    testwait::wait_until([&] { return jobs.finished(hydra::ui::JobKind::Report); },
                          "the path report's job to finish");
     app.update_background_jobs();
-    REQUIRE(app.report_job == nullptr);
+    REQUIRE_FALSE(jobs.held(hydra::ui::JobKind::Report));
 }
 
 // Presses the batch's Stop and waits for the batch to end.
 inline void stop_batch(hydra::ui::AppState& app) {
-    app.batch_job->stop();
+    hydra::ui::BackgroundJobsTestDoor::jobs(app).stop_batch();
     wait_batch_finished(app);
 }
 

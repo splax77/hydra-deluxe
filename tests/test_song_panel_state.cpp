@@ -20,6 +20,9 @@
 #include "app/analysis.h"  // discover_charts
 #include "app/config.h"
 #include "corpus_util.h"  // root
+#include "doors/background_jobs_door.h"
+#include "doors/file_check_cache_door.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "scratch_paths.h"
 #include "store/record_store.h"
 #include "ui/app_state.h"
@@ -27,8 +30,12 @@
 #include "wait_util.h"
 
 using hydra::app::Settings;
-using hydra::store::RecordStore;
+using hydra::store::RecordStoreTestDoor;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobs;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::FileCheckCacheTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -37,8 +44,8 @@ namespace {
 std::unique_ptr<AppState> app_with_corpus(const ScratchPaths& paths) {
     auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
-    auto store = std::make_unique<RecordStore>(paths.db);
-    store->rebuild_chart_library(items);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
+    RecordStoreTestDoor::rebuild_chart_library(*store, items);
     auto app = std::make_unique<AppState>(Settings{}, std::move(store));
     REQUIRE(app->view_row_count() >= 3);
     return app;
@@ -47,7 +54,7 @@ std::unique_ptr<AppState> app_with_corpus(const ScratchPaths& paths) {
 // Whether the selected song is one of the rows the library shows now.
 bool selected_in_view(const AppState& app) {
     for (size_t i = 0; i < app.view_row_count(); ++i) {
-        if (app.view_row(i).notespath == app.selected->notespath) return true;
+        if (app.view_row(i).notespath == app.open_song_entry()->notespath) return true;
     }
     return false;
 }
@@ -63,17 +70,17 @@ TEST_CASE("song panel: next and previous walk the view and never wrap") {
     CHECK(app->can_select_relative(1));
 
     app->select_relative(1);
-    CHECK(app->selected->notespath == app->view_row(1).notespath);
+    CHECK(app->open_song_entry()->notespath == app->view_row(1).notespath);
     app->select_relative(-1);
-    CHECK(app->selected->notespath == app->view_row(0).notespath);
+    CHECK(app->open_song_entry()->notespath == app->view_row(0).notespath);
     app->select_relative(-1);  // no wrap to the last row
-    CHECK(app->selected->notespath == app->view_row(0).notespath);
+    CHECK(app->open_song_entry()->notespath == app->view_row(0).notespath);
 
     const size_t last = app->view_row_count() - 1;
     app->select(app->view_row(last), hydra::ui::SelectionSource::Click);
     CHECK_FALSE(app->can_select_relative(1));
     app->select_relative(1);
-    CHECK(app->selected->notespath == app->view_row(last).notespath);
+    CHECK(app->open_song_entry()->notespath == app->view_row(last).notespath);
 }
 
 // The real way a selected song leaves the view: a search that hides it. The
@@ -97,8 +104,8 @@ TEST_CASE("song panel: a song outside the view has no neighbours") {
     CHECK_FALSE(app->can_select_relative(-1));
 }
 
-// file_checked_at is the teardown's mark: close_details sets it to "look
-// now", so the next look at the chart file happens at once. The test reads
+// The file check's kept time is the teardown's mark: close_details forgets
+// it, so the next look at the chart file happens at once. The test reads
 // that meaning through selected_file_ok, the panel's one look: a fresh look
 // at a corpus file, which exists, says true, and a kept answer says what the
 // test stored.
@@ -107,10 +114,11 @@ TEST_CASE("song panel: tick runs the teardown once, on the closing edge") {
     auto app = app_with_corpus(paths);
     app->select(app->view_row(0), hydra::ui::SelectionSource::Click);
     app->tick(0.0);
-    app->details_ui.file_checked_at = 1.0;  // as if the file was looked at
-    app->details_ui.file_ok = false;        // and its answer kept
-    app->tick(0.1);                         // still open: no teardown
-    CHECK(app->details_ui.file_checked_at == 1.0);
+    hydra::ui::FileCheckCache& check = app->details_ui.file_check;
+    FileCheckCacheTestDoor::set_checked_at(check, 1.0);  // as if the file was looked at
+    FileCheckCacheTestDoor::set_answer(check, false);    // and its answer kept
+    app->tick(0.1);                                      // still open: no teardown
+    CHECK(FileCheckCacheTestDoor::checked_at(check) == 1.0);
     CHECK_FALSE(app->selected_file_ok(1.1));  // the kept answer: no fresh look
 
     app->show_details = false;  // what the X and Escape do
@@ -119,10 +127,10 @@ TEST_CASE("song panel: tick runs the teardown once, on the closing edge") {
     CHECK(app->selected_file_ok(1.2));  // close_details ran: the file is looked at now
 
     // Once: the next tick while closed tears nothing down again.
-    const double looked_at = app->details_ui.file_checked_at;
-    app->details_ui.file_ok = false;
+    const double looked_at = FileCheckCacheTestDoor::checked_at(check);
+    FileCheckCacheTestDoor::set_answer(check, false);
     app->tick(0.3);
-    CHECK(app->details_ui.file_checked_at == looked_at);
+    CHECK(FileCheckCacheTestDoor::checked_at(check) == looked_at);
     CHECK_FALSE(app->selected_file_ok(1.3));
 }
 
@@ -131,7 +139,7 @@ TEST_CASE("song panel: nothing is locked while idle") {
     auto app = app_with_corpus(paths);
     CHECK(app->settings_lock() == AppState::SettingsLock::None);
     CHECK_FALSE(app->view_running());
-    CHECK_FALSE(app->batch_running());
+    CHECK_FALSE(app->settings_lock() == AppState::SettingsLock::Batch);
 }
 
 // The settings button reads the lock once per frame, so a batch that ends on
@@ -144,12 +152,13 @@ TEST_CASE("song panel: a running batch locks the settings as a batch, then unloc
     ScratchPaths paths("panel_batchlock");
     auto app = app_with_corpus(paths);
     app->start_batch(false);
-    REQUIRE(app->batch_job != nullptr);
-    app->batch_job->pause();
+    BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(*app);
+    REQUIRE(jobs.held(JobKind::Batch));
+    jobs.pause_batch();
     CHECK(app->settings_lock() == AppState::SettingsLock::Batch);
 
-    app->batch_job->stop();
-    testwait::wait_until([&] { return app->batch_job->snapshot().finished; },
+    jobs.stop_batch();
+    testwait::wait_until([&] { return jobs.finished(JobKind::Batch); },
                          "the stopped batch to finish");
     CHECK(app->settings_lock() == AppState::SettingsLock::None);
 }

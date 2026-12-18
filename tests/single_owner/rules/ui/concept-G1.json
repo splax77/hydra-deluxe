@@ -19,25 +19,6 @@
       "note": "The song panel shows the toolbar's sentence for a bad hydra_rules.ini, without the file's error, because the toolbar above already shows that."
     },
     {
-      "question": "How are the lines that say analysis is off drawn?",
-      "owner": "analysis_off_notice in src/ui/widgets.h",
-      "owner_file": "src/ui/widgets.h",
-      "owner_symbol": "analysis_off_notice",
-      "date": "2026-10-30",
-      "decision": "D276 item 1",
-      "added_by": "aoa-a3b-review",
-      "pattern": "\\boff\\.(sentence|error)\\b",
-      "owner_files": ["src/ui/widgets.h"],
-      "must_match": [
-        "        ImGui::TextColored(kWarningColor, \"%s\", off.sentence.c_str());",
-        "        if (with_errors) ImGui::TextColored(kWarningColor, \"%s\", off.error.c_str());"
-      ],
-      "must_not_match": [
-        "    analysis_off_notice(app.analysis_off_lines(), /*with_errors=*/true);"
-      ],
-      "note": "The toolbar, the song panel and the path report window each draw AppState::analysis_off_lines through analysis_off_notice, so a bad settings file alone still gives the report window its reason."
-    },
-    {
       "question": "How is a refusal because a batch is running worded on the greyed buttons?",
       "owner": "AppState::kBatchRunningStatus in src/ui/app_state.h",
       "owner_file": "src/ui/app_state.h",
@@ -81,7 +62,10 @@
       "decision": "concept audit M80 (code-only)",
       "added_by": "concept-audit-G1",
       "pattern": "analysis_blocked\\(\\)[^;]*batch_(running|busy)|batch_(running\\(\\)|busy)[^;]*analysis_blocked\\(\\)",
-      "owner_files": ["src/ui/app_state.cpp"],
+      "scope": ["src/ui/app_state.h", "src/ui/app_state.cpp"],
+      "owner_names": [
+        {"file": "src/ui/app_state.cpp", "name": "AppState::can_analyze", "why": "can_analyze, the owner"}
+      ],
       "must_match": [
         "    const bool analyze_off = analyzable == 0 || app.analysis_blocked() || batch_busy;",
         "    if (app.batch_running() || app.analysis_blocked()) return;"
@@ -90,7 +74,7 @@
         "    const bool analyze_off = analyzable == 0 || !app.can_analyze();",
         "    if (app.analysis_blocked()) {"
       ],
-      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. Found by: concept audit M80."
+      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. The rule reads only app_state.h and app_state.cpp: analysis_blocked and batch_running are private to AppState, so only a member there can still pair them, and can_analyze itself is skipped by name. Found by: concept audit M80."
     }
   ]
 }

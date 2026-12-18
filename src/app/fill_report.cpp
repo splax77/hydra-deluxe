@@ -218,17 +218,17 @@ std::vector<FillCompareRow> collect_fill_rows(store::RecordStore& store,
     // the old side asks for 1.0 results, the new side for 1.1, whatever
     // `settings` says. Both keep the charts the store's library lists.
     const store::ChartIndex library = store.chart_index();
-    const std::unordered_map<std::string, store::RecordRow> old_by_id =
+    const std::unordered_map<store::ChartHash, store::RecordRow> old_by_id =
         report::library_lookup(store, settings.profile_with_fills(FillDeadlineRule::Ch10), library)
             .ready;
-    const std::unordered_map<std::string, store::RecordRow> new_by_id =
+    const std::unordered_map<store::ChartHash, store::RecordRow> new_by_id =
         report::library_lookup(store, settings.profile_with_fills(FillDeadlineRule::Ch11), library)
             .ready;
 
     // Walk the union of both key sets so a chart with a record under one
     // rule only still gets a row. Ordered so the page's rows come out
     // deterministically.
-    std::map<std::string, std::pair<const store::RecordRow*, const store::RecordRow*>> united;
+    std::map<store::ChartHash, std::pair<const store::RecordRow*, const store::RecordRow*>> united;
     for (const auto& [id, rec] : old_by_id) united[id].first = &rec;
     for (const auto& [id, rec] : new_by_id) united[id].second = &rec;
 
@@ -293,7 +293,8 @@ FillCompareStats tally_fill_rows(const std::vector<FillCompareRow>& rows,
                                  const store::ChartIndex& chart_index) {
     // The page's stats() adds up each row's "k", the same index's copies, by
     // the same statuses; see the note on `charts` in the page script above.
-    std::vector<std::string> all, same, ch10_higher, ch11_higher, only_old, only_new, in_both;
+    std::vector<store::ChartHash> all, same, ch10_higher, ch11_higher, only_old, only_new,
+        in_both;
     for (const FillCompareRow& r : rows) {
         all.push_back(r.hyhash);
         if (r.status == kStatusSame) same.push_back(r.hyhash);
@@ -303,7 +304,7 @@ FillCompareStats tally_fill_rows(const std::vector<FillCompareRow>& rows,
         else if (r.status == kStatusOnlyNew) only_new.push_back(r.hyhash);
         else if (r.status == kStatusInBoth) in_both.push_back(r.hyhash);
     }
-    auto count = [&](const std::vector<std::string>& ids) {
+    auto count = [&](const std::vector<store::ChartHash>& ids) {
         return static_cast<int>(chart_index.count(ids));
     };
     FillCompareStats stats;
@@ -403,13 +404,13 @@ GeneratedFillReport generate_fill_report(store::RecordStore& store,
     // Both sides were read under this profile's chart mode and cap; only the
     // fill rule differs.
     const store::Profile profile = settings.profile_with_fills(FillDeadlineRule::Ch11);
-    const std::string& chartmode = profile.chartmode;
+    const std::string& chartmode = profile.chart_mode();
     if (rows.empty()) {
         // Same sentence whether the database is empty or holds results under
         // other settings (finding 105, D50 item 3). No fill rule in it: the
         // page compares both. The sentence is in the words of the game the
         // run reads, the open mode, as the path report's is (ReportOptions).
-        out.reason = report::nothing_under_settings(chartmode, profile.cap.exact, std::string(),
+        out.reason = report::nothing_under_settings(chartmode, profile.cap_query().exact, std::string(),
                                                     game_mode());
         return out;
     }

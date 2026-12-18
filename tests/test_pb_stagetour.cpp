@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "pb_open_util.h"  // scratch_settings, testwait
 #include "scoped_game_mode.h"  // ScopedGameMode
 #include "scratch_paths.h"  // ScopedPathOverrides
@@ -39,6 +40,7 @@
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store/stored_versions.h"  // StoreResults
 
@@ -51,6 +53,12 @@ using hydra::ui::StageTourPlace;
 namespace {
 
 using stinstall::snare_song_file;
+
+// A Stage Tour song's id as the library and the store key it: the id the
+// package names the song by, kept exactly.
+hydra::store::ChartHash stage_tour_id(const char* id) {
+    return hydra::store::ChartHash::from_stage_tour_id(id);
+}
 
 // A package holding the songs "song_a" and "song_b", both with `song_file` as
 // their chart blob, all stored plain for the pass-through decryptor and all
@@ -94,9 +102,9 @@ private:
 // The Stage Tour store on `db`, opened as the batch test opens it: under the
 // settings' rules.
 std::unique_ptr<hydra::store::RecordStore> open_stage_tour_db(const std::string& db, const app::Settings& settings) {
-    return std::make_unique<hydra::store::RecordStore>(db, hydra::core::RulesStamp::of(settings.rules),
-                                                       hydra::store::OpenProgressFn{},
-                                                       hydra::store::StoreResults::stage_tour());
+    return hydra::store::RecordStoreTestDoor::open_unique(db, hydra::core::RulesStamp::of(settings.rules),
+                                                          hydra::store::OpenProgressFn{},
+                                                          hydra::store::StoreResults::stage_tour());
 }
 
 // The install's library scan (StageTourSongs::scan), as Scan library makes it.
@@ -186,7 +194,7 @@ TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, 
     for (const auto& step : c->song.sequence) CHECK(&step.chord.game_rules() == &hydra::kStageTourRules);
     // The entry is the saved library row the scan made: the song's id, and
     // the manifest's names.
-    CHECK(c->entry.md5 == "song_a");
+    CHECK(c->entry.md5 == stage_tour_id("song_a"));
     CHECK(c->entry.title == "Snare Song");
     CHECK(c->entry.artist == "Test Band");
     CHECK(c->chart_path == "song_a");
@@ -196,7 +204,7 @@ TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, 
     // same settings.
     const hydra::app::AnalysisSettings run = settings.batch_run().settings;
     const hydra::Song batch_song =
-        st::read_stagetour_chart(song_file, run.reading(), run.rules, hydra::fill_rule_for(run.legacy_fills)).song;
+        st::read_stagetour_chart(song_file, run.reading(), run.rules, run.fill_rule).song;
     const hydra::HydraRecord batch = hydra::analyze_chart(batch_song, run, {});
     REQUIRE(c->has_star_power());
     REQUIRE_FALSE(c->record.paths.empty());
@@ -228,7 +236,7 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
         // "song_b" is in the package, but the manifest does not list it.
         CHECK(app::find_listed_song(scan.entries, "song_b") == nullptr);
 
-        hydra::store::RecordStore db(
+        hydra::store::RecordStore db = hydra::store::RecordStoreTestDoor::open(
             db_file.path, hydra::core::RulesStamp::of(settings.rules), {},
             hydra::store::StoreResults::stage_tour());
         REQUIRE_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
@@ -239,7 +247,7 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
         callbacks.analyze_item = app::stage_tour_item_analyzer(std::move(songs));
         app::run_batch(app::plan_batch({*listed}, {}), run, db, 1, app::BatchItems::StoredLibrary,
                        callbacks);
-        stored = db.lookup_one("song_a", run.profile);
+        stored = db.lookup_one(stage_tour_id("song_a"), run.profile);
     }
     INFO(failure);
     REQUIRE(stored.status == hydra::store::RecordStatus::Ready);
@@ -253,7 +261,8 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
     REQUIRE(c != nullptr);
 
     // The open's record, filed as a store files it, is the row the batch stored.
-    CHECK(hydra::store::prepare_record("song_a", run.profile, c->record).record == stored.record);
+    CHECK(hydra::store::prepare_record(stage_tour_id("song_a"), run.profile, c->record).record ==
+          stored.record);
 }
 
 TEST_CASE("pb stagetour: the open's entry is the song's saved library row") {
@@ -267,7 +276,7 @@ TEST_CASE("pb stagetour: the open's entry is the song's saved library row") {
     // open took from a scan of the manifest would not match it.
     std::vector<app::ScanItem> rows = scan_entries(install);
     REQUIRE(rows.size() == 1);
-    REQUIRE(rows[0].md5 == "song_a");
+    REQUIRE(rows[0].md5 == stage_tour_id("song_a"));
     rows[0].title = "Saved Title";
     rows[0].artist = "Saved Artist";
     rows[0].charter = "Saved Charter";
@@ -276,7 +285,7 @@ TEST_CASE("pb stagetour: the open's entry is the song's saved library row") {
     {
         const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings);
         save_rows_as_library(*store, rows);
-        saved = store->list_chart_library_copies("song_a");
+        saved = store->list_chart_library_copies(stage_tour_id("song_a"));
     }
     REQUIRE(saved.size() == 1);
     REQUIRE(saved[0].title == "Saved Title");
@@ -317,7 +326,7 @@ TEST_CASE("pb stagetour: the open reads no manifest, so a manifest that cannot b
     const OpenChart* c = s.chart();
     REQUIRE(c != nullptr);
     CHECK_FALSE(c->song.sequence.empty());
-    CHECK(c->entry.md5 == "song_a");
+    CHECK(c->entry.md5 == stage_tour_id("song_a"));
     CHECK(c->entry.title == "Snare Song");
     app::release_stage_tour_songs();
 }
@@ -384,7 +393,7 @@ TEST_CASE("pb stagetour: a song with no saved row is refused by its id, while Hy
     save_rows_as_library(*held, scan_entries(install));
     // "song_b" is in the package, but the manifest does not list it, so the
     // saved library has no row for it.
-    REQUIRE(held->list_chart_library_copies("song_b").empty());
+    REQUIRE(held->list_chart_library_copies(stage_tour_id("song_b")).empty());
 
     PbState s;
     s.open_stage_tour_with(install, "song_a", settings);
@@ -396,7 +405,7 @@ TEST_CASE("pb stagetour: a song with no saved row is refused by its id, while Hy
     testwait::poll_until_idle(s, "the Path Builder's open of the song with no row to finish");
     // The saved song stays open.
     REQUIRE(s.chart() != nullptr);
-    CHECK(s.chart()->entry.md5 == "song_a");
+    CHECK(s.chart()->entry.md5 == stage_tour_id("song_a"));
     CHECK(s.error() == app::unscanned_song_sentence("song_b"));
     CHECK(s.error().find("\"song_b\"") != std::string::npos);
     CHECK(s.error_detail().empty());

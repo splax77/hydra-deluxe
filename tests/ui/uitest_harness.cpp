@@ -23,6 +23,7 @@
 #include "imgui_te_context.h"
 #include "imgui_te_internal.h"
 
+#include "../doors/background_jobs_door.h"
 #include "../scratch_settings.h"
 #include "../wait_util.h"  // tests/ is not on the runner's include path
 
@@ -43,6 +44,9 @@
 namespace fs = std::filesystem;
 
 namespace uitest {
+
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -358,7 +362,8 @@ DrawnStart reset_app_drawing(ImGuiTestContext* ctx, Harness& h, double seconds) 
 // A scan also counts before the main window has picked its request up, and
 // until it is collected: Scan library is greyed until then.
 bool jobs_busy(Harness& h) {
-    return h.app->request_scan || h.app->scan_job != nullptr || h.app->any_job_running();
+    return h.app->request_scan || BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan) ||
+           h.app->any_job_running();
 }
 
 namespace {
@@ -604,11 +609,12 @@ std::string state_text(Harness& h) {
         const auto& r = a.library_row_at(i);
         // The status chip's word: "Analyzed", "Stale" or "Not analyzed".
         out.appendf("    row[%zu] \"%s\" - %s (%s) md5=%s status=%s\n", i, r.title.c_str(),
-                    r.artist.c_str(), r.charter.c_str(), r.entry.md5.c_str(),
+                    r.artist.c_str(), r.charter.c_str(), r.entry.md5.text().c_str(),
                     hydra::ui::status_label(r.status));
     }
     out.appendf("  selected=%s panel_open=%s viewed_record=%s paths=%zu\n",
-                a.selected ? a.selected->title.c_str() : "(none)", yes_no(a.details_open()),
+                a.open_song_entry() ? a.open_song_entry()->title.c_str() : "(none)",
+                yes_no(a.details_open()),
                 yes_no(a.viewed.record.has_value()),
                 a.viewed.record ? a.viewed.record->paths.size() : 0);
     if (a.viewed.record && !a.viewed.record->paths.empty())
@@ -617,15 +623,15 @@ std::string state_text(Harness& h) {
                 a.settings.chartmode_key().c_str(), yes_no(a.settings.view_prodrums),
                 yes_no(a.settings.view_bass2x), a.settings.depth_value,
                 yes_no(a.settings.auto_open_report));
+    const hydra::ui::BackgroundJobs& jobs = BackgroundJobsTestDoor::jobs(a);
+    const auto job_word = [&](JobKind kind) {
+        return jobs.held(kind) ? (jobs.finished(kind) ? "finished" : "running") : "-";
+    };
     out.appendf("  viewed=%s view_job=%s view_pending=%s\n", view_state_word(a.viewed.state).c_str(),
-                a.view_job ? (a.view_job->finished() ? "finished" : "running") : "-",
-                yes_no(a.view_pending));
+                job_word(JobKind::View), yes_no(a.view_pending));
     out.appendf("  jobs: scan=%s batch=%s report=%s dm_fetch=%s dm_report=%s\n",
-                a.scan_job ? (a.scan_job->snapshot().finished ? "finished" : "running") : "-",
-                a.batch_job ? (a.batch_job->snapshot().finished ? "finished" : "running") : "-",
-                a.report_job ? (a.report_job->finished() ? "finished" : "running") : "-",
-                a.dm_fetch_job ? (a.dm_fetch_job->finished() ? "finished" : "running") : "-",
-                a.dm_report_job ? (a.dm_report_job->finished() ? "finished" : "running") : "-");
+                job_word(JobKind::Scan), job_word(JobKind::Batch), job_word(JobKind::Report),
+                job_word(JobKind::DmFetch), job_word(JobKind::DmReport));
     if (a.preview)
         out.appendf("  preview: active=%s loading=%s playing=%s error=\"%s\"\n",
                     yes_no(a.preview->active()), yes_no(a.preview->loading()),
@@ -645,7 +651,9 @@ void scan_library(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     // The open's own scan first: the button is greyed while it is pending or
     // running.
-    const auto no_scan = [&] { return !h.app->request_scan && h.app->scan_job == nullptr; };
+    const auto no_scan = [&] {
+        return !h.app->request_scan && !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan);
+    };
     IM_CHECK(wait_until(ctx, no_scan, 60));
     h.app->last_scan.reset();  // so the wait below sees only the clicked scan's end
     ctx->Yield(2);
@@ -726,8 +734,8 @@ bool open_details_within(ImGuiTestContext* ctx, size_t index, double settle_seco
     ctx->ItemClick(ref.c_str());
     ctx->Yield(3);
     IM_CHECK_RETV(h.app->details_open(), true);
-    IM_CHECK_RETV(h.app->selected && h.app->selected->title == title, true);
-    IM_CHECK_RETV(h.app->selected->notespath == notespath, true);
+    IM_CHECK_RETV(h.app->open_song_entry() && h.app->open_song_entry()->title == title, true);
+    IM_CHECK_RETV(h.app->open_song_entry()->notespath == notespath, true);
     set_panel_ref(ctx);
     if (ctx->IsError()) return true;
     // The ImGui context outlives reset_app, so the tab bar remembers the tab a
@@ -886,8 +894,9 @@ void close_settings_and_stop_batch(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
     if (ctx->IsError()) return;
     Harness& h = harness(ctx);
-    h.app->batch_job->stop();
-    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
+    BackgroundJobsTestDoor::jobs(*h.app).stop_batch();
+    IM_CHECK_NO_RET(wait_until(
+        ctx, [&] { return h.app->settings_lock() != hydra::ui::AppState::SettingsLock::Batch; }, 300));
 }
 
 }  // namespace uitest
