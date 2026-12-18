@@ -92,7 +92,7 @@ using clk = std::chrono::steady_clock;
 static core::Rules g_rules;
 // app::kLegacyFillsFlag, given anywhere: --engine and --parse run under Clone
 // Hero 1.0's fill rule (app::Settings::load_for_command_line).
-static bool g_legacy_fills = false;
+static FillDeadlineRule g_fill_rule = FillDeadlineRule::Ch11;
 
 static double secs_since(clk::time_point t0) {
     return std::chrono::duration<double>(clk::now() - t0).count();
@@ -121,7 +121,7 @@ static void folder_breakdown(const std::string& folder, const core::Rules& rules
         std::optional<Song> song_opt;
         try {
             song_opt.emplace(load_songpath(it.notespath, settings.reading(), settings.rules,
-                                           fill_rule_for(settings.legacy_fills)));
+                                           settings.fill_rule));
         } catch (const std::exception& e) {
             std::printf("  (skipped: %s)\n\n", e.what());
             continue;
@@ -244,7 +244,7 @@ static void corpus_bench() {
     for (const std::string& path : corpus::chart_paths()) {
         try {
             songs.push_back(
-                load_songpath(path, ChartReading{}, g_rules, fill_rule_for(g_legacy_fills)));
+                load_songpath(path, ChartReading{}, g_rules, g_fill_rule));
         } catch (const std::exception&) {
         }
     }
@@ -283,7 +283,7 @@ static void corpus_bench() {
 // load_tool_settings gives, which the caller returns before its mode opens
 // anything.
 static int ini_settings(app::Settings& st) {
-    if (const int code = app::load_tool_settings(st, g_legacy_fills)) return code;
+    if (const int code = app::load_tool_settings(st, g_fill_rule)) return code;
     st.rules = g_rules;
     return 0;
 }
@@ -318,7 +318,7 @@ static void engine_mode(const std::string& folder, const app::Settings& st,
         try {
             song.emplace(
                 load_songpath_with_notes(it.notespath, settings.reading(), settings.rules,
-                                         fill_rule_for(settings.legacy_fills)));
+                                         settings.fill_rule));
         } catch (const std::exception&) {
             ++failed;
             continue;
@@ -328,7 +328,7 @@ static void engine_mode(const std::string& folder, const app::Settings& st,
         {
             ScoreGraph g(*song,
                          std::optional<int>(graph_build_cap(settings.sp_cap, song->sp_phrase_count())),
-                         fill_rule_for(settings.legacy_fills), settings.rules,
+                         settings.fill_rule, settings.rules,
                          settings.early_fill_window_ms);
             t_graph += secs_since(t);
             t = clk::now();
@@ -397,7 +397,7 @@ static void parse_mode(const std::string& arg, const app::Settings& st, int reps
             auto t = clk::now();
             try {
                 Song song = load_songpath_with_notes(p, settings.reading(), settings.rules,
-                                                     fill_rule_for(settings.legacy_fills));
+                                                     settings.fill_rule);
                 best = std::min(best, secs_since(t));
                 if (r == 0) {
                     h = digest::song_digest(song);
@@ -459,7 +459,7 @@ static void dump_db(const std::string& dbpath, const std::string& outpath,
 // the scores-only one and one with no windows. That the scores-only replay
 // matches the full one is test_replay.cpp's job.
 static void replay_mode(const std::string& chart) {
-    const Song song = load_songpath(chart, ChartReading{}, g_rules, fill_rule_for(g_legacy_fills));
+    const Song song = load_songpath(chart, ChartReading{}, g_rules, g_fill_rule);
     if (song.is_empty()) {
         std::printf("no notes in %s\n", chart.c_str());
         return;
@@ -1976,7 +1976,7 @@ static int bench_main() {
             continue;
         }
         if (i > 0 && all[i] == app::kLegacyFillsFlag) {
-            g_legacy_fills = true;
+            g_fill_rule = FillDeadlineRule::Ch10;
             continue;
         }
         argv.push_back(all[i]);

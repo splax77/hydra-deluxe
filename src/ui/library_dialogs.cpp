@@ -6,7 +6,7 @@
 #include "core/model.h"
 #include "core/strutil.h"
 #include "imgui.h"
-#include "search/graph.h"  // fill_rule_name
+#include "search/graph.h"  // fill_rule_name, legacy_fills_for
 #include "store/record_store.h"
 #include "ui/fonts.h"
 #include "ui/text_role.h"
@@ -114,7 +114,7 @@ BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     out.sp_cap = app::cap_value_text(s.sp_cap, app::game_mode());
     out.fill_lines = open_game_has_early_fill();
     if (out.fill_lines) {
-        out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
+        out.fills = fill_rule_name(s.fill_rule, FillRuleNameStyle::Long);
         out.early_fill = values.early_fill;
     }
     out.speed = values.speed;
@@ -141,7 +141,8 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
     case AnalysisSetting::Bass2x: return switch_phrase(kBass2xName, s.effective_bass2x());
     case AnalysisSetting::NoteShuffle: return switch_phrase(kNoteShuffleName, s.view_noteshuffle);
     case AnalysisSetting::SpCap: return app::cap_name(app::game_mode()) + " " + values.cap;
-    case AnalysisSetting::Fills: return switch_phrase(kLegacyFillsName, s.legacy_fills);
+    case AnalysisSetting::Fills:
+        return switch_phrase(kLegacyFillsName, legacy_fills_for(s.fill_rule));
     case AnalysisSetting::EarlyFillWindow: return std::string(kEarlyFillWindowName) + " " + values.early_fill;
     case AnalysisSetting::SongSpeed: return std::string(kSongSpeedName) + " " + values.speed;
     case AnalysisSetting::ScoreRange: return "Score range " + values.depth;
