@@ -714,12 +714,15 @@ std::vector<NamedPlace> named_places(const View& view) { return named_places(vie
 
 namespace {
 
-// place_at, with `kind` null for any kind.
-const NamedPlace* innermost_place(const std::vector<NamedPlace>& places, int line, const PlaceKind* kind) {
+// The one span test behind place_at and place_named_at: the innermost place
+// holding `line`, of `kind` when given and called `name` when given.
+const NamedPlace* innermost_place(const std::vector<NamedPlace>& places, int line, const PlaceKind* kind,
+                                  const std::string* name) {
     const NamedPlace* best = nullptr;
     for (const NamedPlace& p : places) {
         if (line < p.line || line > p.last_line) continue;
         if (kind && p.kind != *kind) continue;
+        if (name && p.name != *name) continue;
         if (!best || p.last_line - p.line < best->last_line - best->line) best = &p;
     }
     return best;
@@ -728,11 +731,15 @@ const NamedPlace* innermost_place(const std::vector<NamedPlace>& places, int lin
 }  // namespace
 
 const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line) {
-    return innermost_place(places, line, nullptr);
+    return innermost_place(places, line, nullptr, nullptr);
 }
 
 const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line, PlaceKind kind) {
-    return innermost_place(places, line, &kind);
+    return innermost_place(places, line, &kind, nullptr);
+}
+
+const NamedPlace* place_named_at(const std::vector<NamedPlace>& places, const std::string& name, int line) {
+    return innermost_place(places, line, nullptr, &name);
 }
 
 }  // namespace precheck

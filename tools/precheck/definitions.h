@@ -113,6 +113,12 @@ std::vector<NamedPlace> named_places(const View& view);
 const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line);
 const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line, PlaceKind kind);
 
+// The innermost place called `name` whose lines hold line `line`, or nullptr.
+// Asks whether one named place holds a line even when a smaller place of
+// another kind (a lambda inside the function) holds it too; the single-owner
+// scan reads each owner name's place with it.
+const NamedPlace* place_named_at(const std::vector<NamedPlace>& places, const std::string& name, int line);
+
 // The doctest assertion macros (CHECK, REQUIRE or WARN, with or without
 // FAST_, with any of doctest.h's suffixes), as an ECMAScript pattern with no
 // anchors and no capture groups. Case matters. The one spelling of that
