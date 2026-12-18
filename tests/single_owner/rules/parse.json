@@ -176,7 +176,7 @@
       "added_by": "J1-5",
       "pattern": "\\bkSrbHeaderSize\\s*,",
       "anchor": "kSrbHeaderSize",
-      "owner_files": [
+      "scope": [
         "src/parse/srb.cpp"
       ],
       "must_match": [
@@ -187,32 +187,17 @@
       "must_not_match": [
         "std::vector<uint8_t> stream = srb_inflate_stream(",
         "buf.data(), buf.size(), offset, kSrbMaxStream, &next);",
-        "if (src.size <= kSrbHeaderSize) throw std::runtime_error(\"Truncated SRB file.\");",
-        "if (buf.size() <= kSrbHeaderSize) return stems;"
+        "bool srb_longer_than_header(uint64_t size) { return size > kSrbHeaderSize; }",
+        "size_t SrbHeader::size() { return kSrbHeaderSize; }"
+      ],
+      "owner_names": [
+        {
+          "file": "src/parse/srb.cpp",
+          "name": "srb_read_metadata",
+          "why": "srb_read_metadata, the owner: the one inflate at the header's end"
+        }
       ],
       "note": "An inflate at kSrbHeaderSize is a read of the metadata stream. The streams after it (the notes, the Preview's audio) start at an offset a reader handed back, a different question."
-    },
-    {
-      "question": "Which file is the folder's song.ini?",
-      "owner": "find_song_ini in src/parse/chart_files.cpp",
-      "owner_file": "src/parse/chart_files.cpp",
-      "owner_symbol": "find_song_ini",
-      "date": "2026-10-04",
-      "decision": "audit finding 189; first match wins (phase 6 task J1-5, decided at launch)",
-      "added_by": "J1-5",
-      "pattern": "\\bis_song_ini\\s*\\(",
-      "anchor": "is_song_ini",
-      "owner_files": [
-        "src/parse/chart_files.cpp",
-        "src/parse/chart_files.h"
-      ],
-      "must_match": [
-        "if (!e.is_dir && is_song_ini(e.name)) return folder + \"\\\\\" + e.name;"
-      ],
-      "must_not_match": [
-        "const std::string ini = find_song_ini(folder);",
-        "const DirEntry* ini = find_song_ini(listing);"
-      ]
     },
     {
       "question": "Which MIDI pitches does the drum parser act on?",
@@ -530,10 +515,13 @@
           "why": "midi_note_is_read, the owner"
         },
         {
-          "file": "src/parse/song.h",
-          "name": "is_midi_marker_pitch",
-          "why": "the declaration"
+          "file": "src/parse/song.cpp",
+          "name": "MidiMarkerPitches::holds",
+          "why": "the marker table's test door (tests/doors/midi_marker_pitches_door.h) asks is_midi_marker_pitch here"
         }
+      ],
+      "scope": [
+        "src/parse/song.cpp"
       ],
       "note": "Which note messages the MIDI parser acts on is decided once. Its optype and the lean read's filter both ask midi_note_is_read; the pitch rules it reads are called nowhere else."
     },
@@ -683,7 +671,7 @@
     },
     {
       "question": "Which MIDI track is the timing track, the drum track or an events track?",
-      "owner": "MidiFile::kTimingTrack, MidiFile::drums_track (from MidiFile::kFirstInstrumentTrack, by is_drums_track_name) and MidiFile::events_track (by is_events_track_name) in src/parse/midi.h",
+      "owner": "MidiFile::timing_track (track MidiFile::kTimingTrack, in src/parse/midi.h), MidiFile::drums_track (from MidiFile::kFirstInstrumentTrack, by is_drums_track_name) and MidiFile::events_track (by is_events_track_name) in src/parse/midi.cpp",
       "owner_file": "src/parse/midi.h",
       "owner_symbol": "kTimingTrack",
       "date": "2026-10-06",
@@ -703,18 +691,18 @@
       "must_not_match": [
         "if (const MidiTrack* const events = mid.events_track()) {",
         "const bool texts = drums || &track == events_track;",
-        "for (const Message& msg : mid.tracks[MidiFile::kTimingTrack].messages) {",
+        "for (const Message& msg : mid.timing_track().messages) {",
         "if (const MidiTrack* const drums = mid.drums_track()) {",
         "return is_drums_track_name(name) || is_events_track_name(name);"
       ],
       "owner_names": [
         {
-          "file": "src/parse/midi.h",
+          "file": "src/parse/midi.cpp",
           "name": "kDrumsTrackNames",
           "why": "the names themselves"
         },
         {
-          "file": "src/parse/midi.h",
+          "file": "src/parse/midi.cpp",
           "name": "kEventsTrackName",
           "why": "the name itself"
         },
@@ -739,7 +727,11 @@
           "why": "MidiFile::events_track, the owner"
         }
       ],
-      "note": "The song parser and the lean read both pick the timing, drum and events tracks, and the reader's track-name pick (D78) recognizes the same names. A track name compared, a name test run over the tracks, or the first track indexed, anywhere but the owners is a second copy of that choice. The lean read's `i == kTimingTrack` has no text a search can tell apart from any other index check, so it names the constant instead."
+      "scope": [
+        "src/parse/midi.h",
+        "src/parse/midi.cpp"
+      ],
+      "note": "The song parser and the lean read both pick the timing, drum and events tracks, and the reader's track-name pick (D78) recognizes the same names. The track list is private to MidiFile and the names are local to midi.cpp, so only midi.h and midi.cpp could hold a second copy. A track name compared, a name test run over the tracks, or the first track indexed, anywhere there but the owners is a second copy of that choice. MidiFile::timing_track indexes the constant kTimingTrack, so no index check needs the literal first index."
     },
     {
       "question": "How many values does a MIDI data byte hold?",

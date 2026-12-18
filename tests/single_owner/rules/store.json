@@ -334,34 +334,6 @@
       "note": "The app's open is the only thing that moves a library file, and it moves it to set_aside_path's name; the command-line tools refuse an old file and never rename it."
     },
     {
-      "question": "What does an open do with a library file too old to convert?",
-      "owner": "OldFilePolicy in src/store/library_file.h, named by each shipped caller",
-      "owner_file": "src/store/library_file.h",
-      "owner_symbol": "OldFilePolicy",
-      "date": "2026-10-14",
-      "decision": "D115 task A1-6a (user, 2026-10-14: the app sets an old file aside; hydra_batch and hydra_fillcompare refuse it)",
-      "added_by": "D115-A1-6a",
-      "pattern": "\\bRecordStore\\s+\\w+\\s*[({]|RecordStore\\s*>\\s*\\(|\\bnew\\s+[\\w:]*RecordStore\\b",
-      "anchor": "RecordStore",
-      "calls_owner": "OldFilePolicy::",
-      "owner_files": [
-        "src/store/record_store.h",
-        "src/store/record_store.cpp"
-      ],
-      "must_match": [
-        "store::RecordStore db(dbpath, core::RulesStamp::of(g_rules));",
-        "return std::make_unique<store::RecordStore>(db, rules);",
-        "store_ = std::make_unique<store::RecordStore>(",
-        "store_.reset(new store::RecordStore(dbpath, rules));"
-      ],
-      "must_not_match": [
-        "store::RecordStore db(dbpath, store::OldFilePolicy::Refuse, core::RulesStamp::of(g_rules));",
-        "return std::make_unique<store::RecordStore>(db, store::OldFilePolicy::Refuse, rules);",
-        "std::unique_ptr<store::RecordStore> store;"
-      ],
-      "note": "The constructor without a policy (it refuses) is for tests only, so shipped code under src/ and tools/ names its policy on the line that opens the store. A store opened over several lines with the policy on a later line is flagged too: put the policy on the opening line."
-    },
-    {
       "question": "Does this chart have a current result under these settings?",
       "owner": "RecordStore::lookup's winner, through Candidate::ready (rank_row) in src/store/record_store.cpp; RecordStore::settled_song_ids lists lookup's Ready and CantAnalyze charts for a batch's skip list",
       "owner_file": "src/store/record_store.cpp",

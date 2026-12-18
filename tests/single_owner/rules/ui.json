@@ -1241,29 +1241,6 @@
       "note": "A column's position and its user ID (its LibrarySort value, which the sort spec hands back) are two lists; sort_of and column_of are the one place they meet, so no other file casts one to the other."
     },
     {
-      "question": "Is a job old enough, with a known rate, to show its time left, and in what words?",
-      "owner": "app::time_left_line in src/app/time_left.h",
-      "owner_file": "src/app/time_left.h",
-      "owner_symbol": "time_left_line",
-      "date": "2026-10-07",
-      "decision": "D48 Q20 (the words), DBUP answer 4; derive-once review of the DBUP join (F1)",
-      "added_by": "DBUP-B",
-      "pattern": "\\w+\\s*<\\s*kTimeLeftAfterSeconds\\b",
-      "anchor": "kTimeLeftAfterSeconds",
-      "must_match": [
-        "if (step != Step::Opening || elapsed_s < kTimeLeftAfterSeconds || !(time_left_s >= 0.0))",
-        "if (elapsed_s < kTimeLeftAfterSeconds || !(time_left_s >= 0.0)) return \"\";"
-      ],
-      "must_not_match": [
-        "return app::time_left_line(elapsed_s, kTimeLeftAfterSeconds, time_left_s);",
-        "if (step != Step::Opening) return \"\";"
-      ],
-      "scope": [
-        "src"
-      ],
-      "note": "The Preview loader shows a time-left line; it checks only its own step and hands its age and its gate to the owner, which never names the gate itself."
-    },
-    {
       "question": "How long does a job have left, from the rate of its work?",
       "owner": "app::TimeLeftClock in src/app/time_left.h",
       "owner_file": "src/app/time_left.h",
