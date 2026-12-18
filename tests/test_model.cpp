@@ -881,7 +881,7 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         std::vector<int64_t> anchor(steps.size());
         int64_t latest = a.timecode.ticks();
         for (size_t s = 0; s < steps.size(); ++s) {
-            if (is_clamp_kind(steps[s].kind)) {
+            if (steps[s].is_clamp()) {
                 latest = steps[s].tick;
                 ++clamped;
             }
@@ -894,7 +894,7 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         // The SqIn steps, in order, after the activation's own.
         std::vector<size_t> sqin_steps;
         for (size_t s = 1; s < steps.size(); ++s)
-            if (is_sqin_kind(steps[s].kind)) sqin_steps.push_back(s);
+            if (steps[s].is_sqin()) sqin_steps.push_back(s);
         size_t rank = 0;
         for (size_t k = 0; k < a.sqinouts.size(); ++k) {
             CAPTURE(k);
@@ -1448,11 +1448,11 @@ TEST_CASE("backend leeway: just inside the leeway is counted, exactly on it is n
     // row needs, and a tag after it only on the row the engine does not count.
     const std::vector<TimingTier> tiers = timing_tiers();
     BackendSqueeze row;
-    row.offset_ms = inside;
+    row.set_offset(inside);
     const std::string counted_word =
         tier_for(backend_row_timing(inside, false, lw), tiers).first;
     CHECK(row.summarystr(false, std::nullopt, lw) == counted_word);
-    row.offset_ms = lw;
+    row.set_offset(lw);
     const std::string uncounted_word = tier_for(backend_row_timing(lw, false, lw), tiers).first;
     const std::string uncounted = row.summarystr(false, std::nullopt, lw);
     CHECK(starts_with(uncounted, uncounted_word));
@@ -1876,7 +1876,7 @@ TEST_CASE("Activation: set_sqout stamps the tick, trims later rows, builds the S
     for (const auto& [tick, off] : rows) {
         BackendSqueeze b;
         b.timecode = Timecode::raw(tick);
-        b.offset_ms = off;
+        b.set_offset(off);
         act.backends.push_back(b);
     }
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqIn, 7.0});
@@ -2066,7 +2066,7 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
     int emptied = 0;
     for (BackendSqueeze& b : unsqueezed.backends) {
         if (b.timecode.ticks() != tick) continue;
-        b.offset_ms.reset();
+        b.clear_offset();
         ++emptied;
     }
     REQUIRE(emptied == 1);

@@ -27,6 +27,7 @@
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
 #include "core/model.h"
+#include "doors/sp_end_step_door.h"
 #include "parse/song.h"
 #include "store/record_store.h"
 
@@ -100,7 +101,7 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
         g = fnv_str(g, b.chord.code());
         g = fnv(g, &b.sp_points, sizeof b.sp_points);
         g = fnv(g, &b.sqout_sp_points, sizeof b.sqout_sp_points);
-        return fnv_opt(g, b.offset_ms);
+        return fnv_opt(g, b.has_offset() ? std::optional<double>(b.offset()) : std::nullopt);
     });
     h = fnv_list(h, a.sqinouts, [](uint64_t g, const SPSqueeze& q) {
         g = fnv(g, &q.kind, sizeof q.kind);
@@ -113,7 +114,8 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
     h = fnv_list(h, a.sp_end_steps, [](uint64_t g, const SpEndStep& s) {
         g = fnv(g, &s.tick, sizeof s.tick);
         g = fnv(g, &s.end_tick, sizeof s.end_tick);
-        return fnv(g, &s.kind, sizeof s.kind);
+        const SpEndKind kind = SpEndStepTestDoor::kind(s);
+        return fnv(g, &kind, sizeof kind);
     });
     auto ticks = [](uint64_t g, const int64_t& t) { return fnv(g, &t, sizeof t); };
     h = fnv_list(h, a.bank_rise_ticks, ticks);

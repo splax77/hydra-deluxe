@@ -280,7 +280,7 @@ Activation scale_base() {
 // A backend row `offset_ms` from the SP end (negative = inside SP).
 BackendSqueeze backend_at(double offset_ms) {
     BackendSqueeze row;
-    row.offset_ms = offset_ms;
+    row.set_offset(offset_ms);
     return row;
 }
 
@@ -630,7 +630,7 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
     for (const auto& [ms, tick] : rows_at) {
         BackendSqueeze row;
         row.timecode = Timecode::raw(tick);
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
     // sqout_tick names the +60 row (tick 300), so that row is the
@@ -692,7 +692,7 @@ TEST_CASE("build_activations: the backend limit says how many rows it hides on e
         for (double ms : offsets) {
             BackendSqueeze row;
             row.timecode = Timecode::raw(tick);
-            row.offset_ms = ms;
+            row.set_offset(ms);
             act.backends.push_back(row);
             tick += 100;
         }
@@ -751,7 +751,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     far_row.timecode = Timecode::raw(3256);
     far_row.sp_points = 460;
     far_row.sqout_sp_points = 260;
-    far_row.offset_ms = 479.999;
+    far_row.set_offset(479.999);
     past_leeway.backends.push_back(far_row);
     past_leeway.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
     past_leeway.sqout_tick = 3256;
@@ -770,7 +770,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     // The same chord squeezed out 5 ms inside SP really costs 200, and
     // that row keeps its warning colour.
     Activation inside_sp = past_leeway;
-    inside_sp.backends[0].offset_ms = -5.0;
+    inside_sp.backends[0].set_offset(-5.0);
     inside_sp.sqinouts[0].offset_ms = -5.0;
     Path q;
     q.activations.push_back(inside_sp);
@@ -806,7 +806,7 @@ TEST_CASE("build_activations: plain rows past the leeway show 0") {
         row.timecode = Timecode::raw(tick);
         row.sp_points = full_points;
         row.sqout_sp_points = sqout_points;
-        row.offset_ms = ms;
+        row.set_offset(ms);
         act.backends.push_back(row);
     }
 
@@ -1383,7 +1383,7 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     row.chord.add_note(NoteColor::Yellow);
     row.sp_points = 460;
     row.sqout_sp_points = 260;
-    row.offset_ms = 479.999;
+    row.set_offset(479.999);
     past_end.backends.push_back(row);
     past_end.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
     past_end.sqout_tick = 3256;

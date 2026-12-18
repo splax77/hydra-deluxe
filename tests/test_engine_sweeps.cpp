@@ -428,14 +428,14 @@ TEST_CASE("every fresh activation stores known transfer scales and backends from
             // a record fresh off the engine should never be missing it.
             if (!act.deact_tick().has_value()) return "activation missing deact_tick";
 
-            // Every backend row's offset_ms is offset_from_sp_end from the
+            // Every backend row's offset is offset_from_sp_end from the
             // node deact_tick names. If a row measured from any other SP end,
             // the backend rows and deact_tick would describe two different SP
             // ends. Both sides read the same Timecodes, so they agree exactly.
             const double sp_end_ms = song.timecode(*act.deact_tick()).ms();
             for (const BackendSqueeze& b : act.backends) {
-                if (!b.offset_ms.has_value()) continue;
-                if (*b.offset_ms != offset_from_sp_end(b.timecode.ms(), sp_end_ms))
+                if (!b.has_offset()) continue;
+                if (b.offset() != offset_from_sp_end(b.timecode.ms(), sp_end_ms))
                     return "a backend row measures from another SP end than deact_tick";
             }
             return "";

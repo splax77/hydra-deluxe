@@ -27,6 +27,7 @@
 #include "chart_text.h"
 #include "corpus_util.h"
 #include "core/model.h"
+#include "doors/sp_end_step_door.h"
 #include "fast_tempo_charts.h"
 #include "core/replay.h"
 #include "parse/song.h"
@@ -202,7 +203,7 @@ TEST_CASE("fast tempo: a phrase a SqIn spent banks no bar when SP ends before it
         CAPTURE(p->pathstring());
         for (const Activation& a : p->walk_activations())
             for (const SpEndStep& s : a.sp_end_steps) {
-                if (!is_sqin_kind(s.kind) || s.end_tick >= s.tick) continue;
+                if (!s.is_sqin() || s.end_tick >= s.tick) continue;
                 CAPTURE(a.timecode.ticks());
                 CAPTURE(s.tick);
                 CAPTURE(s.end_tick);
@@ -293,7 +294,7 @@ TEST_CASE("fast tempo: a squeeze-out at an SP end gives back only the newest phr
             CAPTURE(*a.sqout_tick);
             bool collected_any = false;
             for (const SpEndStep& s : a.sp_end_steps) {
-                if (s.kind != SpEndKind::Collected && !is_clamp_kind(s.kind)) continue;
+                if (!s.is_collected() && !s.is_clamp()) continue;
                 collected_any = true;
                 CAPTURE(s.tick);
                 CHECK(s.tick < *a.sqout_tick);
@@ -328,12 +329,13 @@ TEST_CASE("fast tempo: early_sqin_twice offers each SP end one squeeze, in or ou
         for (const Activation& a : p->walk_activations()) {
             StateKey state{a.timecode.ticks(), {}};
             for (const SpEndStep& s : a.sp_end_steps) {
-                if (is_sqin_kind(s.kind)) {
+                if (s.is_sqin()) {
                     Offer& o = offers[state];
                     o.phrases.insert(s.tick);
                     o.in = true;
                 }
-                state.second.emplace_back(s.tick, s.end_tick, static_cast<int>(s.kind));
+                state.second.emplace_back(s.tick, s.end_tick,
+                                          static_cast<int>(SpEndStepTestDoor::kind(s)));
             }
             if (!a.sqout_tick) continue;
             Offer& o = offers[state];

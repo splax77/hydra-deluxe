@@ -30,6 +30,7 @@
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_util.h"
+#include "doors/sp_end_step_door.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -118,9 +119,9 @@ TEST_CASE("SP past the last note: backends measured from the tracked SP end") {
 
     // Every trailing note is before the SP end, so every offset is negative.
     for (const BackendSqueeze& b : act.backends) {
-        CHECK(b.offset_ms.has_value());
-        if (!b.offset_ms.has_value()) continue;
-        CHECK(*b.offset_ms < 0.0);
+        CHECK(b.has_offset());
+        if (!b.has_offset()) continue;
+        CHECK(b.offset() < 0.0);
     }
 
     // The chart's last note is one of the rows, at its true distance.
@@ -128,7 +129,7 @@ TEST_CASE("SP past the last note: backends measured from the tracked SP end") {
     for (const BackendSqueeze& b : act.backends)
         if (b.timecode.ticks() == 5280) last_note = &b;
     REQUIRE(last_note != nullptr);
-    CHECK(*last_note->offset_ms ==
+    CHECK(last_note->offset() ==
           doctest::Approx(offset_from_sp_end(tick_ms(song, 5280), end_ms)).epsilon(1e-9));
 
     // And the rows put the SP end back exactly where the engine had it.
@@ -156,9 +157,9 @@ TEST_CASE("SP past the last note: a mid-activation phrase extends the end") {
 
     REQUIRE(!act.backends.empty());
     for (const BackendSqueeze& b : act.backends) {
-        CHECK(b.offset_ms.has_value());
-        if (!b.offset_ms.has_value()) continue;
-        CHECK(*b.offset_ms < 0.0);
+        CHECK(b.has_offset());
+        if (!b.has_offset()) continue;
+        CHECK(b.offset() < 0.0);
     }
 
     auto deact = act.deact_tick();
@@ -416,7 +417,8 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
             const std::vector<SpEndStep> want = overfill_steps(song, kOverfillCap, c.mid_sp_phrases);
             // The row is the shape its name says.
             std::vector<SpEndKind> want_kinds;
-            for (size_t i = 1; i < want.size(); ++i) want_kinds.push_back(want[i].kind);
+            for (size_t i = 1; i < want.size(); ++i)
+                want_kinds.push_back(SpEndStepTestDoor::kind(want[i]));
             CHECK(want_kinds == c.kinds);
 
             ScoreGraph graph(song, kOverfillCap);
@@ -432,7 +434,7 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
             std::optional<int64_t> last_clamp;
             for (size_t i = 0; i < want.size(); ++i) {
                 CAPTURE(i);
-                if (want[i].kind == SpEndKind::Clamped) last_clamp = want[i].tick;
+                if (want[i].is_clamp()) last_clamp = want[i].tick;
                 CHECK(act.end_anchor_tick(i) == last_clamp.value_or(kOverfillActTick));
             }
             CHECK(act.clamp_tick() == last_clamp);
@@ -748,8 +750,8 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
                     if (b.timecode.ticks() == *act.sqout_tick) row = &b;
                 CHECK(row != nullptr);
                 if (row == nullptr) continue;
-                CHECK(row->offset_ms.has_value());
-                if (!row->offset_ms.has_value()) continue;
+                CHECK(row->has_offset());
+                if (!row->has_offset()) continue;
                 // The row's offset, measured again from D (the SP end every
                 // row is measured against), not read back off the row. Both
                 // sides are the same subtraction, so they match exactly.
@@ -758,7 +760,7 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
                 if (!d.has_value()) continue;
                 const double from_d = offset_from_sp_end(
                     row->timecode.ms(), song.timing().timecode(*d).ms());
-                CHECK(*row->offset_ms == from_d);
+                CHECK(row->offset() == from_d);
             }
         }
     }
@@ -849,7 +851,7 @@ TEST_CASE("SP end history: every corpus activation is consistent") {
                 // No fresh record leaves the history out.
                 CHECK_FALSE(act.sp_end_steps.empty());
                 if (act.sp_end_steps.empty()) continue;
-                CHECK(act.sp_end_steps.front().kind == SpEndKind::Activation);
+                CHECK(act.sp_end_steps.front().is_activation());
                 CHECK(act.sp_end_steps.front().tick == act.timecode.ticks());
                 // A phrase at or before the activation chord was banked
                 // before SP started: no activation squeezes it out.
@@ -857,7 +859,7 @@ TEST_CASE("SP end history: every corpus activation is consistent") {
                 for (size_t k = 1; k < act.sp_end_steps.size(); ++k) {
                     const SpEndStep& prev = act.sp_end_steps[k - 1];
                     const SpEndStep& st = act.sp_end_steps[k];
-                    CHECK(st.kind != SpEndKind::Activation);
+                    CHECK_FALSE(st.is_activation());
                     CHECK(st.tick > prev.tick);
                 }
                 // D34: one SqIn step per SqIn, never repeated or squeezed out
@@ -991,9 +993,9 @@ TEST_CASE("graph: a deactivation edge's rows are a range of the graph's rows") {
             CHECK(e->backend_end <= static_cast<int32_t>(all));
             for (const BackendSqueeze& row : graph.edge_backends(*e)) {
                 CAPTURE(row.timecode.ticks());
-                CHECK(row.offset_ms.has_value());
-                if (!row.offset_ms.has_value()) continue;
-                CHECK(within_squeeze_window(*row.offset_ms));
+                CHECK(row.has_offset());
+                if (!row.has_offset()) continue;
+                CHECK(within_squeeze_window(row.offset()));
             }
         }
     }

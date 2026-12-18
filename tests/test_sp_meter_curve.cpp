@@ -333,7 +333,7 @@ TEST_CASE("sp meter curve: a phrase collected mid-activation jumps the meter a b
                 CAPTURE(i);
                 for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
                     const SpEndStep& step = a.sp_end_steps[k];
-                    if (step.kind != SpEndKind::Collected) continue;
+                    if (!step.is_collected()) continue;
                     // Nothing past the window is drawn.
                     if (step.tick >= *end) continue;
                     // A next activation that starts by the step draws its own window.
@@ -481,7 +481,7 @@ TEST_CASE("sp meter curve: a full bank that collects a phrase and stores no row"
             if (!bars_end.has_value()) continue;
             bool collected = false;
             for (size_t k = 1; k < a.sp_end_steps.size(); ++k)
-                if (a.sp_end_steps[k].kind == SpEndKind::Collected &&
+                if (a.sp_end_steps[k].is_collected() &&
                     a.sp_end_steps[k].tick < *bars_end)
                     collected = true;
             if (!collected || early_sqout(a) || next_starts_by(acts, i, *bars_end)) continue;
@@ -524,7 +524,7 @@ TEST_CASE("sp meter curve: two clamped collections refill twice and empty at the
             bool clamped = false;
             for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
                 const SpEndStep& step = a.sp_end_steps[k];
-                if (step.kind != SpEndKind::Clamped) continue;
+                if (!step.is_clamp()) continue;
                 if (step.tick >= *end || next_starts_by(acts, i, step.tick)) continue;
                 // Two steps on one chord step the gauge once for both.
                 if (a.sp_end_steps[k - 1].tick == step.tick) continue;
@@ -688,7 +688,7 @@ TEST_CASE("sp meter curve: a late squeeze-in refills on the squeezed chord") {
     // force before it, asked with core::after_sp_end, the search's question.
     size_t late = 0;
     for (size_t k = 1; k < a.sp_end_steps.size(); ++k)
-        if (is_sqin_kind(a.sp_end_steps[k].kind) &&
+        if (a.sp_end_steps[k].is_sqin() &&
             core::after_sp_end(a.sp_end_steps[k].tick, a.sp_end_steps[k - 1].end_tick))
             late = k;
     REQUIRE(late > 0);
@@ -1177,7 +1177,7 @@ TEST_CASE("Preview windows end on the squeezed chord on every corpus path") {
                 if (pa.sp_end_changes.size() != a.sp_end_steps.size()) continue;
                 for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
                     const SpEndStep& step = a.sp_end_steps[k];
-                    if (!is_sqin_kind(step.kind)) continue;
+                    if (!step.is_sqin()) continue;
                     CAPTURE(step.tick);
                     CHECK(pa.sp_end_changes[k].at_tick == step.tick);
                     if (core::after_sp_end(step.tick, a.sp_end_steps[k - 1].end_tick)) {

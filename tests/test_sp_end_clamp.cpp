@@ -82,9 +82,9 @@ std::vector<SqOutSeen> sqouts_of(const std::vector<Path>& paths, int64_t phrase_
             const BackendSqueeze* row = act.sqout_row();
             CHECK(row != nullptr);
             if (row == nullptr) continue;
-            CHECK(row->offset_ms.has_value());
-            if (!row->offset_ms.has_value()) continue;
-            out.push_back({act.timecode.ticks(), *end, *row->offset_ms});
+            CHECK(row->has_offset());
+            if (!row->has_offset()) continue;
+            out.push_back({act.timecode.ticks(), *end, row->offset()});
         }
     }
     return out;
@@ -212,7 +212,7 @@ TEST_CASE("SP end clamp: tied paths clamped from different ends keep their own s
             CHECK(last.deact_tick() == std::optional<int64_t>(w.own_end));
             CHECK(last.sqout_row() != nullptr);
             if (last.sqout_row() == nullptr) continue;
-            CHECK(*last.sqout_row()->offset_ms == ms(w.own_ms));
+            CHECK(last.sqout_row()->offset() == ms(w.own_ms));
             w.seen = true;
         }
     }

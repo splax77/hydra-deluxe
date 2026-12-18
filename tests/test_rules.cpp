@@ -371,7 +371,7 @@ TEST_CASE("backend_row_timing: the timing the player needs for each row") {
     // first tier, and the engine still counts the chord, so the word carries
     // no tag.
     BackendSqueeze b;
-    b.offset_ms = lw / 2;
+    b.set_offset(lw / 2);
     CHECK(b.summarystr(true, std::nullopt, lw) == timing_tiers().front().name);
 }
 
@@ -487,9 +487,9 @@ TEST_CASE("BackendSqueeze::summarystr: the tier edges for both row kinds") {
         };
         for (const std::pair<double, std::string>& c : cases) {
             CAPTURE(c.first);
-            b.offset_ms = -c.first;
+            b.set_offset(-c.first);
             CHECK(b.summarystr(true, std::nullopt) == c.second);
-            b.offset_ms = c.first;
+            b.set_offset(c.first);
             const std::optional<std::string> tag =
                 tag_after(b.summarystr(false, std::nullopt, 0.0), c.second);
             CHECK(tag.has_value());
