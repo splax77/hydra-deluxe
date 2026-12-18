@@ -81,7 +81,10 @@
       "decision": "concept audit M80 (code-only)",
       "added_by": "concept-audit-G1",
       "pattern": "analysis_blocked\\(\\)[^;]*batch_(running|busy)|batch_(running\\(\\)|busy)[^;]*analysis_blocked\\(\\)",
-      "owner_files": ["src/ui/app_state.cpp"],
+      "scope": ["src/ui/app_state.h", "src/ui/app_state.cpp"],
+      "owner_names": [
+        {"file": "src/ui/app_state.cpp", "name": "AppState::can_analyze", "why": "can_analyze, the owner"}
+      ],
       "must_match": [
         "    const bool analyze_off = analyzable == 0 || app.analysis_blocked() || batch_busy;",
         "    if (app.batch_running() || app.analysis_blocked()) return;"
@@ -90,7 +93,7 @@
         "    const bool analyze_off = analyzable == 0 || !app.can_analyze();",
         "    if (app.analysis_blocked()) {"
       ],
-      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. Found by: concept audit M80."
+      "note": "Every caller asks can_analyze rather than testing the two conditions itself. A copy that splits the pair across two statements is not caught; the pattern catches the one-expression spelling. The rule reads only app_state.h and app_state.cpp: analysis_blocked and batch_running are private to AppState, so only a member there can still pair them, and can_analyze itself is skipped by name. Found by: concept audit M80."
     }
   ]
 }
