@@ -26,6 +26,7 @@
 #include "app/preview_source.h"  // audio_ms_of_chart_ms, chart_ms_of_audio_ms
 #include "audio/frames.h"
 #include "audio/player.h"
+#include "core/audio_time.h"  // AudioFileMs, AudioOffsetMs, PlayedMs
 
 namespace hydra::ui {
 
@@ -49,8 +50,8 @@ public:
     // played frames. Resets the playhead to chart time 0, paused. Where
     // playback ends is set apart, by set_song_length_ms: the audio's own
     // length never decides it.
-    void load(std::unique_ptr<audio::Playhead> playhead, double audio_offset_ms = 0.0,
-              double speed_ratio = 1.0);
+    void load(std::unique_ptr<audio::Playhead> playhead,
+              audio::AudioOffsetMs audio_offset_ms = audio::AudioOffsetMs{}, double speed_ratio = 1.0);
     void unload();  // drop the playhead, back to an empty paused transport
 
     void play();    // seeks the playhead to the clock and starts both
@@ -100,12 +101,12 @@ public:
     // rule (audio_ms_of_chart_ms) at the loaded offset and speed. Unlike
     // now_ms(), it does not change with the song speed, so it is what a
     // reload at another speed carries across (PreviewController::open).
-    double file_ms() const;
+    audio::AudioFileMs file_ms() const;
     // Seek to the clock time that file place `file_ms` plays at under the
     // loaded offset and speed (chart_ms_of_audio_ms); seek_ms clamps it.
-    void seek_file_ms(double file_ms);
+    void seek_file_ms(audio::AudioFileMs file_ms);
     // Where chart time 0 sits in the loaded audio, as load() got it.
-    double audio_offset_ms() const { return audio_offset_ms_; }
+    audio::AudioOffsetMs audio_offset_ms() const { return audio_offset_ms_; }
 
     // Applied to the playhead if any (audio::Playhead::set_gain owns the
     // floor at 0), and remembered as given for the next load.
@@ -121,12 +122,12 @@ public:
 private:
     // Where the playhead goes for chart time `chart_ms`
     // (app::played_ms_of_chart_ms). Called under mu_.
-    double playhead_ms(double chart_ms) const;
+    audio::PlayedMs playhead_ms(double chart_ms) const;
 
     app::PreviewClock clock_;  // GUI thread only
     std::optional<double> song_length_ms_;
-    double audio_offset_ms_ = 0.0;  // as audio_ms_of_chart_ms takes it
-    double speed_ratio_ = 1.0;      // as audio_ms_of_chart_ms takes it
+    audio::AudioOffsetMs audio_offset_ms_;  // as audio_ms_of_chart_ms takes it
+    double speed_ratio_ = 1.0;              // as audio_ms_of_chart_ms takes it
     float gain_ = 1.0f;
     mutable std::mutex mu_;  // guards playhead_ (device thread pulls, GUI controls)
     std::unique_ptr<audio::Playhead> playhead_;
