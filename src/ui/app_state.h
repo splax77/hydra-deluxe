@@ -1274,8 +1274,9 @@ private:
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
     // The scan the app starts on its own: for the window's startup open
     // (take_opened_store, when startup_open_pending_ is set), or after the
-    // set-aside box when there is one (startup_notice_closed). A mode
-    // switch's open never asks for it. Asks for a scan (request_scan,
+    // set-aside box when there is one (startup_notice_closed). A switch the
+    // user asks for (set_game_mode) asks for it only through that box. Asks
+    // for a scan (request_scan,
     // scan_started_by_open, and scan_for_older_version as `older_version`
     // says), or asks for nothing when can_scan or
     // scan_blocked_by_missing_folder turns it away.

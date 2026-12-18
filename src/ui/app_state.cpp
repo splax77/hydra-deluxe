@@ -200,9 +200,10 @@ void AppState::take_opened_store(StoreOpenResult& opened) {
     library = std::move(opened.library);
     library.set_query(search, app::game_rules(game_mode()));
     startup_notice_ = std::move(opened.startup_notice);
-    // Only the window's startup open asks for a scan; a mode switch's open
-    // asks for none. A set-aside file asks for its scan when its box closes
-    // (startup_notice_closed), so it never asks here too.
+    // Only the window's startup open asks for a scan (startup_open_pending_);
+    // a switch the user asks for asks for none here. A set-aside file asks
+    // for its scan when its box closes (startup_notice_closed), so it never
+    // asks here too.
     const bool startup_open = std::exchange(startup_open_pending_, false);
     if (startup_open && startup_notice_.empty()) request_rescan_on_open(opened.rescan_needed);
     // The library read failed after the store opened: the same problem line
