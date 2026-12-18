@@ -30,6 +30,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/audio_time.h"
 #include "core/rules.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
@@ -57,7 +58,7 @@ struct PreviewSource {
     std::vector<PreviewAudioStem> stems;
     // Where chart time 0 sits in the audio (audio_ms_of_chart_ms, below,
     // turns it into a position), from chart_audio_offset_ms.
-    double audio_offset_ms = 0.0;
+    audio::AudioOffsetMs audio_offset_ms;
 };
 
 // Parse `notespath` (any supported chart kind) and gather its audio.
@@ -97,7 +98,7 @@ SharedBytes read_preview_container(const FileBytesReader& read_bytes,
 // The notes half: the parsed song and where chart time 0 sits in the audio.
 struct PreviewSong {
     Song song;
-    double audio_offset_ms = 0.0;  // as PreviewSource::audio_offset_ms
+    audio::AudioOffsetMs audio_offset_ms;  // as PreviewSource::audio_offset_ms
     // The indexes in song.sequence of the chords the chart marks as flams,
     // as the Stage Tour reader gives them (stagetour::StageTourChart::
     // flam_chords). Empty for a Clone Hero chart: its reader folds flams.
@@ -116,8 +117,8 @@ PreviewSong resolve_preview_song(const std::string& notespath, const SharedBytes
 // chart_offset_s), through preview_audio_offset_ms. `container` is
 // read_preview_container's result for the same notespath. resolve_preview_song
 // asks here.
-double chart_audio_offset_ms(const std::string& notespath, const SharedBytes& container,
-                             std::optional<double> chart_offset_s);
+audio::AudioOffsetMs chart_audio_offset_ms(const std::string& notespath, const SharedBytes& container,
+                                           std::optional<double> chart_offset_s);
 
 // The chart sync rule, chart time to audio time, as Clone Hero's clock runs it
 // (TM-05 on docs/clone-hero/03-timing.md). `audio_ms` is a position in the
@@ -127,12 +128,17 @@ double chart_audio_offset_ms(const std::string& notespath, const SharedBytes& co
 // (SongTiming::speed_ratio): chart time is played time, so one chart ms covers
 // `speed_ratio` ms of the file. chart_ms_of_audio_ms is the same rule run
 // backwards.
-inline double audio_ms_of_chart_ms(double chart_ms, double audio_offset_ms, double speed_ratio) {
-    return chart_ms * speed_ratio + audio_offset_ms;
+//
+// Chart time stays a plain double; the audio side is core/audio_time.h's
+// types, and these functions are where the two meet.
+inline audio::AudioFileMs audio_ms_of_chart_ms(double chart_ms, audio::AudioOffsetMs audio_offset_ms,
+                                               double speed_ratio) {
+    return audio::AudioFileMs{chart_ms * speed_ratio + audio_offset_ms.ms()};
 }
 
-inline double chart_ms_of_audio_ms(double audio_ms, double audio_offset_ms, double speed_ratio) {
-    return (audio_ms - audio_offset_ms) / speed_ratio;
+inline double chart_ms_of_audio_ms(audio::AudioFileMs audio_ms, audio::AudioOffsetMs audio_offset_ms,
+                                   double speed_ratio) {
+    return (audio_ms.ms() - audio_offset_ms.ms()) / speed_ratio;
 }
 
 // Where the Preview's playhead goes for chart time `chart_ms`: the sync rule's
@@ -141,8 +147,9 @@ inline double chart_ms_of_audio_ms(double audio_ms, double audio_offset_ms, doub
 // audio::StretchSource owns how a played frame maps to a file frame, and this
 // is that map run backwards on the sync rule's answer. At a ratio of 1 it is
 // audio_ms_of_chart_ms's own answer.
-inline double played_ms_of_chart_ms(double chart_ms, double audio_offset_ms, double speed_ratio) {
-    return audio_ms_of_chart_ms(chart_ms, audio_offset_ms, speed_ratio) / speed_ratio;
+inline audio::PlayedMs played_ms_of_chart_ms(double chart_ms, audio::AudioOffsetMs audio_offset_ms,
+                                             double speed_ratio) {
+    return audio::PlayedMs{audio_ms_of_chart_ms(chart_ms, audio_offset_ms, speed_ratio).ms() / speed_ratio};
 }
 
 // Asked between a container's audio entries; return false to stop early.
@@ -163,7 +170,7 @@ std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath
 // Where chart time 0 sits in a Stage Tour song's audio. The game plays every
 // stem from the song's start with no per-song delay beyond the player's own
 // calibration (docs/stage-tour/README.md, "The audio"; the plan's P63).
-inline constexpr double kStageTourAudioOffsetMs = 0.0;
+inline constexpr audio::AudioOffsetMs kStageTourAudioOffsetMs{0.0};
 
 // The notes half for a Stage Tour song: `song_file` is the decrypted song
 // file (StageTourSongs::song_file), read with
@@ -230,8 +237,8 @@ std::optional<double> sng_metadata_delay_ms(
 std::optional<double> sng_delay_ms(const std::vector<uint8_t>& sng_bytes);
 
 // The Preview's audio offset in ms from the two values Clone Hero reads.
-double preview_audio_offset_ms(std::optional<double> ini_delay_ms,
-                               std::optional<double> chart_offset_s);
+audio::AudioOffsetMs preview_audio_offset_ms(std::optional<double> ini_delay_ms,
+                                             std::optional<double> chart_offset_s);
 
 // True if `filename` ends in an audio extension Hydra can decode (the list is
 // audio::kAudioExtensions, core/audio_sniff.h), case-insensitive.
