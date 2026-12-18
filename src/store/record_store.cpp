@@ -468,14 +468,14 @@ std::string lens_match(const char* a) {
     return "(" + each_column(kLensColumnList, a, "=?", " AND ") + ")";
 }
 int bind_lens(sqlite3_stmt* s, int idx, const Lens& lens) {
-    sqlite3_bind_int(s, idx, lens.ms_enabled);
-    sqlite3_bind_int(s, idx + 1, lens.ms_value);
-    sqlite3_bind_int(s, idx + 2, lens.depth_mode);
-    sqlite3_bind_int(s, idx + 3, lens.depth_value);
-    sqlite3_bind_int(s, idx + 4, fill_rule_column(lens.fill_rule));
-    sqlite3_bind_int(s, idx + 5, lens.efill_window_ms);
-    sqlite3_bind_int(s, idx + 6, lens.speed_percent);
-    sqlite3_bind_int(s, idx + 7, lens.safe_paths);
+    sqlite3_bind_int(s, idx, lens.ms_limit_on());
+    sqlite3_bind_int(s, idx + 1, lens.ms_limit_value());
+    sqlite3_bind_int(s, idx + 2, lens.depth_unit());
+    sqlite3_bind_int(s, idx + 3, lens.depth_amount());
+    sqlite3_bind_int(s, idx + 4, fill_rule_column(lens.fill_deadline_rule()));
+    sqlite3_bind_int(s, idx + 5, lens.early_fill_window_ms());
+    sqlite3_bind_int(s, idx + 6, lens.song_speed_percent());
+    sqlite3_bind_int(s, idx + 7, lens.safe_paths_on());
     return idx + 8;
 }
 // "the row at alias `a` was stored at the lookup's SP cap". One bound
@@ -733,22 +733,23 @@ namespace {
 void check_profile_fits(const Profile& profile, const HydraRecord& record, const char* who) {
     const std::string w = std::string(who) + ": ";
     if (!record.sp_cap) throw std::invalid_argument(w + "record carries no sp_cap");
-    if (profile.cap.exact != *record.sp_cap)
+    const Lens& lens = profile.lens_part();
+    if (profile.cap_query().exact != *record.sp_cap)
         throw std::invalid_argument(w + "key asks for sp_cap " +
-                                    std::to_string(profile.cap.exact) +
+                                    std::to_string(profile.cap_query().exact) +
                                     " but the record was analyzed at " +
                                     std::to_string(*record.sp_cap));
     // Both sides come from the same int (Settings::mslimit_value, widened to
     // the engine's double), so an exact comparison is the right one.
-    if (profile.lens.ms_enabled == 1 &&
-        (!record.ms_limit || *record.ms_limit != static_cast<double>(profile.lens.ms_value)))
+    if (lens.ms_limit_on() == 1 &&
+        (!record.ms_limit || *record.ms_limit != static_cast<double>(lens.ms_limit_value())))
         throw std::invalid_argument(
-            w + "key asks for an ms limit of " + std::to_string(profile.lens.ms_value) +
+            w + "key asks for an ms limit of " + std::to_string(lens.ms_limit_value()) +
             " but the record was analyzed " +
             (record.ms_limit ? "at " + std::to_string(*record.ms_limit) : "without one"));
     // And the other way: a record searched with a limit never files under a
     // lens that has the limit off (finding 130).
-    if (profile.lens.ms_enabled == 0 && record.ms_limit)
+    if (lens.ms_limit_on() == 0 && record.ms_limit)
         throw std::invalid_argument(w + "key asks for no ms limit but the record was analyzed at " +
                                     std::to_string(*record.ms_limit));
     // The record's own Safe paths setting as a lens stores it (Lens::from).
@@ -757,28 +758,28 @@ void check_profile_fits(const Profile& profile, const HydraRecord& record, const
         Lens::from(std::nullopt, 0, 0, FillDeadlineRule::Ch11,
                    static_cast<int>(kDefaultEarlyFillWindowMs),
                    kNormalSpeedPercent, record.safe_paths);
-    if (profile.lens.safe_paths != record_safe.safe_paths)
+    if (lens.safe_paths_on() != record_safe.safe_paths_on())
         throw std::invalid_argument(w + "key asks for Safe paths " +
-                                    (profile.lens.safe_paths ? "on" : "off") +
+                                    (lens.safe_paths_on() ? "on" : "off") +
                                     " but the record was analyzed with it " +
                                     (record.safe_paths ? "on" : "off"));
-    if (profile.lens.fill_rule != record.fill_rule)
+    if (lens.fill_deadline_rule() != record.fill_rule)
         throw std::invalid_argument(
-            w + "key asks for " + fill_rule_name(profile.lens.fill_rule, FillRuleNameStyle::Long) +
+            w + "key asks for " + fill_rule_name(lens.fill_deadline_rule(), FillRuleNameStyle::Long) +
             " fills but the record was analyzed under the " +
             fill_rule_name(record.fill_rule, FillRuleNameStyle::Long) + " rule");
     // Both sides come from the same int (the early-fill setting, widened to
     // the engine's double), so an exact comparison is the right one.
-    if (static_cast<double>(profile.lens.efill_window_ms) != record.early_fill_window_ms)
+    if (static_cast<double>(lens.early_fill_window_ms()) != record.early_fill_window_ms)
         throw std::invalid_argument(w + "key asks for an early-fill window of " +
-                                    std::to_string(profile.lens.efill_window_ms) +
+                                    std::to_string(lens.early_fill_window_ms()) +
                                     " ms but the record was analyzed at " +
                                     std::to_string(record.early_fill_window_ms) + " ms");
     // Both sides are the same whole percent (the speed setting), so an exact
     // comparison is the right one.
-    if (profile.lens.speed_percent != record.speed_percent)
+    if (lens.song_speed_percent() != record.speed_percent)
         throw std::invalid_argument(w + "key asks for a song speed of " +
-                                    std::to_string(profile.lens.speed_percent) +
+                                    std::to_string(lens.song_speed_percent()) +
                                     "% but the record was analyzed at " +
                                     std::to_string(record.speed_percent) + "%");
 }
@@ -1211,9 +1212,9 @@ void RecordStore::add_early_fill_column() {
             rebuild_profiles(kProfilesBeforeEarlyFillTable, kLensColumnsBeforeEarlyFill,
                              std::string(kEarlyFillWindowColumn) + ", " + kSpeedColumn + ", " +
                                  kSafePathsColumn,
-                             std::to_string(Lens{}.efill_window_ms) + ", " +
-                                 std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.early_fill_window_ms()) + ", " +
+                                 std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1233,8 +1234,8 @@ void RecordStore::add_speed_column() {
             // those rows ran.
             rebuild_profiles(kProfilesBeforeSpeedTable, kLensColumnsBeforeSpeed,
                              std::string(kSpeedColumn) + ", " + kSafePathsColumn,
-                             std::to_string(Lens{}.speed_percent) + ", " +
-                                 std::to_string(Lens{}.safe_paths));
+                             std::to_string(Lens{}.song_speed_percent()) + ", " +
+                                 std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1252,7 +1253,7 @@ void RecordStore::add_safe_paths_column() {
             // Every old row is filed under Safe paths off: no older file
             // recorded the option, and off is the search those rows ran.
             rebuild_profiles(kProfilesBeforeSafePathsTable, kLensColumnsBeforeSafePaths,
-                             kSafePathsColumn, std::to_string(Lens{}.safe_paths));
+                             kSafePathsColumn, std::to_string(Lens{}.safe_paths_on()));
         });
     } catch (const std::bad_alloc&) {
         throw;
@@ -1326,13 +1327,14 @@ void RecordStore::convert_results() {
                                     " FROM results WHERE " + kept + " ORDER BY result_id";
             Stmt s = prepare_read(writer_.db, sql.c_str());
             while (step_row(s)) {
-                Profile profile;
-                profile.chartmode = column_text(s, 1);
-                profile.cap = CapQuery::at(sqlite3_column_int(s, 2));
-                profile.lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
-                profile.lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
-                profile.lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
-                profile.lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
+                // The row's own lens, as it holds it: Lens::from would
+                // rewrite it into canonical form, and the row must keep
+                // the profile it was filed under.
+                Lens lens;
+                lens.ms_enabled = sqlite3_column_int(s, kFirstLens);
+                lens.ms_value = sqlite3_column_int(s, kFirstLens + 1);
+                lens.depth_mode = sqlite3_column_int(s, kFirstLens + 2);
+                lens.depth_value = sqlite3_column_int(s, kFirstLens + 3);
                 // Lens::from wrote this column as 0 or 1. A row holding any
                 // other integer matched no lookup's lens, so nothing could
                 // read it; it is not carried over.
@@ -1342,7 +1344,9 @@ void RecordStore::convert_results() {
                     report(OpenStep::ConvertingRecords, ++rows_done, rows_total);
                     continue;
                 }
-                profile.lens.fill_rule = *fill_rule;
+                lens.fill_rule = *fill_rule;
+                const Profile profile(column_text(s, 1), CapQuery::at(sqlite3_column_int(s, 2)),
+                                      lens);
                 const int64_t profile_id =
                     profile_id_for(profile, column_text(s, 3), column_blob(s, 4));
                 write_record(profile_id, record_from_summary(column_text(s, 0), column_text(s, 5),
@@ -1693,8 +1697,8 @@ int64_t RecordStore::profile_id_for(const Profile& profile, const std::string& h
     // Binds the profile's columns in the order both statements name them:
     // the mode, the cap, the lens, the stamp, the rules.
     auto bind_profile = [&](sqlite3_stmt* s) {
-        bind_text(s, 1, profile.chartmode);
-        int idx = bind_lens(s, bind_cap(s, 2, profile.cap), profile.lens);
+        bind_text(s, 1, profile.chart_mode());
+        int idx = bind_lens(s, bind_cap(s, 2, profile.cap_query()), profile.lens_part());
         bind_text(s, idx++, hyversion);
         bind_blob(s, idx, rules_fp);
     };
@@ -1914,14 +1918,14 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
         append_candidate_filter(sql, "p.");
         CachedStmt s = use_read(conn.db, conn.stmt_cache, sql);
         int idx = 1;
-        bind_text(s, idx++, want.chartmode);
+        bind_text(s, idx++, want.chart_mode());
         for (size_t i = 0; i < n; ++i) bind_text(s, idx++, distinct[first + i].text());
-        bind_candidate_filter(s, idx, want.cap, want.lens);
+        bind_candidate_filter(s, idx, want.cap_query(), want.lens_part());
         while (step_row(s)) {
             RecordRow record;
             record.song_id = ChartHash::from_stored_text(column_text(s, 0));
             const bool kind_known = read_record_columns(s, kFirstRecord, record);
-            picker.offer(record.song_id.text(), want.chartmode,
+            picker.offer(record.song_id.text(), want.chart_mode(),
                          rank_row(column_text(s, 1), column_blob(s, 3),
                                   sqlite3_column_int64(s, 2), fixed_fp, results, kind_known));
             offered.push_back(std::move(record));
@@ -1992,8 +1996,8 @@ std::vector<ChartHash> candidate_song_ids(StoreConnection& conn, const Profile& 
         " WHERE p.chartmode=?";
     append_candidate_filter(sql, "p.");
     Stmt s = prepare_read(conn.db, sql.c_str());
-    bind_text(s, 1, want.chartmode);
-    bind_candidate_filter(s, 2, want.cap, want.lens);
+    bind_text(s, 1, want.chart_mode());
+    bind_candidate_filter(s, 2, want.cap_query(), want.lens_part());
     while (step_row(s)) out.push_back(ChartHash::from_stored_text(column_text(s, 0)));
     return out;
 }
@@ -2075,8 +2079,8 @@ std::vector<int64_t> RecordStore::ready_profile_ids(const Profile& want) {
         " JOIN profiles p ON p.id = r.profile_id WHERE p.chartmode=?";
     append_candidate_filter(sql, "p.");
     Stmt s = prepare_read(writer_.db, sql.c_str());
-    bind_text(s, 1, want.chartmode);
-    bind_candidate_filter(s, 2, want.cap, want.lens);
+    bind_text(s, 1, want.chart_mode());
+    bind_candidate_filter(s, 2, want.cap_query(), want.lens_part());
     const std::vector<uint8_t> fixed_fp = ready_rules_fp(rules_fingerprint_);
     std::vector<int64_t> out;
     while (step_row(s)) {

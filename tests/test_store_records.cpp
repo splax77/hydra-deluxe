@@ -36,6 +36,7 @@
 #include "corpus_util.h"
 #include "db_file_util.h"  // scalar_on_file, exec_on_file
 #include "display_fixtures.h"  // save_old_build_record, kOldBuildStamp, other_rules_record
+#include "doors/store_profile_door.h"  // ProfileTestDoor, LensTestDoor
 #include "library_fixtures.h"  // library_row
 #include "parse/song.h"
 #include "source_tree.h"  // sourcetree::root
@@ -725,8 +726,9 @@ TEST_CASE("store: prepare_record refuses a profile the analysis did not run unde
     // "prepare_record refuses a profile that names the other fill rule").
     const HydraRecord& analysis = fixture().record;
     REQUIRE(analysis.sp_cap == 4);
-    CHECK_THROWS_AS(prepare_record(kH1, Profile{"mode", CapQuery::at(8), Lens{}}, analysis),
-                    std::invalid_argument);
+    CHECK_THROWS_AS(
+        prepare_record(kH1, ProfileTestDoor::make("mode", CapQuery::at(8), Lens{}), analysis),
+        std::invalid_argument);
 }
 
 TEST_CASE("store: prepare_record refuses a profile at another early-fill window") {
@@ -735,7 +737,7 @@ TEST_CASE("store: prepare_record refuses a profile at another early-fill window"
     const HydraRecord& analysis = fixture().record;
     REQUIRE(analysis.early_fill_window_ms == kDefaultEarlyFillWindowMs);
     Profile at_85 = at4();
-    at_85.lens.efill_window_ms = kMaxEarlyFillWindowMs;
+    LensTestDoor::efill_window_ms(ProfileTestDoor::lens(at_85)) = kMaxEarlyFillWindowMs;
     CHECK_THROWS_AS(prepare_record(kH1, at_85, analysis), std::invalid_argument);
     // And the other way: the same chart searched at that window, filed under
     // the default profile.
@@ -743,7 +745,7 @@ TEST_CASE("store: prepare_record refuses a profile at another early-fill window"
     REQUIRE(searched_at_85.early_fill_window_ms == kMaxEarlyFillWindowMs);
     CHECK_THROWS_AS(prepare_record(kH1, at4(), searched_at_85), std::invalid_argument);
     // The matching pair files.
-    CHECK(prepare_record(kH1, at_85, searched_at_85).profile.lens.efill_window_ms ==
+    CHECK(prepare_record(kH1, at_85, searched_at_85).profile.lens_part().early_fill_window_ms() ==
           kMaxEarlyFillWindowMs);
 }
 
@@ -755,16 +757,17 @@ TEST_CASE("store: prepare_record refuses a profile at another song speed") {
     const HydraRecord& searched_at_150 = corpus::analyzed(fixture_chart(), settings_150);
     REQUIRE(searched_at_150.speed_percent == 150);
     // Filed under the profile at 100, it throws.
-    REQUIRE(at4().lens.speed_percent == kNormalSpeedPercent);
+    REQUIRE(at4().lens_part().song_speed_percent() == kNormalSpeedPercent);
     CHECK_THROWS_AS(prepare_record(kH1, at4(), searched_at_150), std::invalid_argument);
     // And the other way: the record at 100 under a profile at 150.
     const HydraRecord& analysis = fixture().record;
     REQUIRE(analysis.speed_percent == kNormalSpeedPercent);
     Profile at150 = at4();
-    at150.lens.speed_percent = 150;
+    LensTestDoor::speed_percent(ProfileTestDoor::lens(at150)) = 150;
     CHECK_THROWS_AS(prepare_record(kH1, at150, analysis), std::invalid_argument);
     // The matching pair files.
-    CHECK(prepare_record(kH1, at150, searched_at_150).profile.lens.speed_percent == 150);
+    CHECK(prepare_record(kH1, at150, searched_at_150).profile.lens_part().song_speed_percent() ==
+          150);
 }
 
 TEST_CASE("store: one chart's results at two early-fill windows are two results") {
@@ -774,7 +777,7 @@ TEST_CASE("store: one chart's results at two early-fill windows are two results"
     // id so each lookup's answer shows whose record it read.
     const Profile at_default = at4();
     Profile at_85 = at4();
-    at_85.lens.efill_window_ms = kMaxEarlyFillWindowMs;
+    LensTestDoor::efill_window_ms(ProfileTestDoor::lens(at_85)) = kMaxEarlyFillWindowMs;
     REQUIRE(at_default != at_85);
     app::AnalysisSettings settings_85 = store_fixture_settings();
     settings_85.early_fill_window_ms = kMaxEarlyFillWindowMs;
@@ -812,9 +815,9 @@ TEST_CASE("store: one chart's results at 100% and 150% are two results") {
     // real analysis read at 150, of another corpus chart filed under the same
     // id, so each lookup's answer shows whose record it read.
     const Profile at100 = at4();
-    REQUIRE(at100.lens.speed_percent == 100);
+    REQUIRE(at100.lens_part().song_speed_percent() == 100);
     Profile at150 = at4();
-    at150.lens.speed_percent = 150;
+    LensTestDoor::speed_percent(ProfileTestDoor::lens(at150)) = 150;
     REQUIRE(at100 != at150);
     app::AnalysisSettings settings_150 = store_fixture_settings();
     settings_150.reading().speed_percent = 150;
@@ -839,7 +842,7 @@ TEST_CASE("store: one chart's results at 100% and 150% are two results") {
     }
     // A speed with no saved result reads Not analyzed, in either store.
     Profile at200 = at4();
-    at200.lens.speed_percent = 200;
+    LensTestDoor::speed_percent(ProfileTestDoor::lens(at200)) = 200;
     RecordStore reopened(file.path);
     CHECK(reopened.lookup_one(kH1, at100).record == saved_100.record);
     CHECK(reopened.lookup_one(kH1, at150).record == saved_150.record);
@@ -864,18 +867,18 @@ TEST_CASE("store: prepare_record refuses a profile with the other Safe paths set
     const HydraRecord& searched_safe = corpus::analyzed(fixture_chart(), fixture_settings_safe(true));
     REQUIRE(searched_safe.safe_paths);
     // Filed under a profile with it off, it throws.
-    REQUIRE(at4().lens.safe_paths == 0);
+    REQUIRE(at4().lens_part().safe_paths_on() == 0);
     CHECK_THROWS_AS(prepare_record(kH1, at4(), searched_safe), std::invalid_argument);
     // And the other way: the record searched with it off under a profile with
     // it on.
     const HydraRecord& analysis = fixture().record;
     REQUIRE_FALSE(analysis.safe_paths);
     Profile safe = at4();
-    safe.lens.safe_paths = 1;
+    LensTestDoor::safe_paths(ProfileTestDoor::lens(safe)) = 1;
     CHECK_THROWS_AS(prepare_record(kH1, safe, analysis), std::invalid_argument);
     // The matching pairs file.
-    CHECK(prepare_record(kH1, safe, searched_safe).profile.lens.safe_paths == 1);
-    CHECK(prepare_record(kH1, at4(), analysis).profile.lens.safe_paths == 0);
+    CHECK(prepare_record(kH1, safe, searched_safe).profile.lens_part().safe_paths_on() == 1);
+    CHECK(prepare_record(kH1, at4(), analysis).profile.lens_part().safe_paths_on() == 0);
 }
 
 TEST_CASE("store: one chart's results with Safe paths on and off are two results") {
@@ -883,9 +886,9 @@ TEST_CASE("store: one chart's results with Safe paths on and off are two results
     // real analysis searched with it on, of another corpus chart filed under
     // the same id, so each lookup's answer shows whose record it read.
     const Profile off = at4();
-    REQUIRE(off.lens.safe_paths == 0);
+    REQUIRE(off.lens_part().safe_paths_on() == 0);
     Profile on = at4();
-    on.lens.safe_paths = 1;
+    LensTestDoor::safe_paths(ProfileTestDoor::lens(on)) = 1;
     REQUIRE(off != on);
     std::string other_chart;
     for (const corpus::ChartWithPaths& c : corpus::charts_with_paths(store_fixture_settings(), 2))
@@ -990,8 +993,8 @@ TEST_CASE("store: a save purges the chart's unreadable records in every mode, an
     OldLibrary old("purge_every_mode");
     const Profile old_profile = OldLibrary::profile();
     const Profile this_mode = at4("other mode");
-    REQUIRE(this_mode.chartmode != old_profile.chartmode);
-    REQUIRE(profiles_in_mode(old.path, old_profile.chartmode) == 1);
+    REQUIRE(this_mode.chart_mode() != old_profile.chart_mode());
+    REQUIRE(profiles_in_mode(old.path, old_profile.chart_mode()) == 1);
     {
         RecordStore store(old.path);
         for (const std::string& old_id : OldLibrary::song_ids()) {
@@ -1010,7 +1013,7 @@ TEST_CASE("store: a save purges the chart's unreadable records in every mode, an
     const std::string profiles_with_no_record =
         "SELECT COUNT(*) FROM profiles WHERE NOT EXISTS"
         " (SELECT 1 FROM records WHERE records.profile_id = profiles.id)";
-    CHECK(profiles_in_mode(old.path, old_profile.chartmode) == 0);
+    CHECK(profiles_in_mode(old.path, old_profile.chart_mode()) == 0);
     CHECK(scalar_on_file(old.path, profiles_with_no_record) == 0);
 }
 
@@ -1076,7 +1079,7 @@ TEST_CASE("store: a profile the scan's purge empties reads as nothing, and the n
     }
     { RecordStore reopened(file.path); }
     CHECK(scalar_on_file(file.path, "SELECT COUNT(*) FROM profiles WHERE chartmode='" +
-                                        gone_mode.chartmode + "'") == 0);
+                                        gone_mode.chart_mode() + "'") == 0);
     RecordStore store(file.path);
     CHECK(store.lookup_one(kept, at4()).status == RecordStatus::Ready);
 }
@@ -1085,7 +1088,7 @@ TEST_CASE("store: an open while another connection holds the write lock keeps th
           "profiles, and a later open deletes them") {
     const Profile gone_mode = at4("gone mode");
     const Profile kept_mode = at4();
-    REQUIRE(gone_mode.chartmode != kept_mode.chartmode);
+    REQUIRE(gone_mode.chart_mode() != kept_mode.chart_mode());
     StoreFile file("store_records");
     {
         RecordStore store(file.path);
@@ -1096,8 +1099,8 @@ TEST_CASE("store: an open while another connection holds the write lock keeps th
         store.rebuild_chart_library({library_row(kKept, "Kept")});
     }
     // The purge emptied the gone mode's profile; it is still in the file.
-    REQUIRE(profiles_in_mode(file.path, gone_mode.chartmode) == 1);
-    REQUIRE(profiles_in_mode(file.path, kept_mode.chartmode) == 1);
+    REQUIRE(profiles_in_mode(file.path, gone_mode.chart_mode()) == 1);
+    REQUIRE(profiles_in_mode(file.path, kept_mode.chart_mode()) == 1);
 
     // Another connection holds the write lock, as a batch's open save group
     // does; reading the file still works, as WAL allows.
@@ -1113,13 +1116,13 @@ TEST_CASE("store: an open while another connection holds the write lock keeps th
     sqlite3_exec(holder, "ROLLBACK", nullptr, nullptr, nullptr);
     sqlite3_close(holder);
     // The open under the lock deleted nothing.
-    CHECK(profiles_in_mode(file.path, gone_mode.chartmode) == 1);
-    CHECK(profiles_in_mode(file.path, kept_mode.chartmode) == 1);
+    CHECK(profiles_in_mode(file.path, gone_mode.chart_mode()) == 1);
+    CHECK(profiles_in_mode(file.path, kept_mode.chart_mode()) == 1);
 
     // A later open deletes the emptied profile and keeps the other.
     { RecordStore reopened(file.path); }
-    CHECK(profiles_in_mode(file.path, gone_mode.chartmode) == 0);
-    CHECK(profiles_in_mode(file.path, kept_mode.chartmode) == 1);
+    CHECK(profiles_in_mode(file.path, gone_mode.chart_mode()) == 0);
+    CHECK(profiles_in_mode(file.path, kept_mode.chart_mode()) == 1);
 }
 
 TEST_CASE("store: a record saved under another build's stamp reads back Stale for that build") {
@@ -1346,7 +1349,8 @@ TEST_CASE("store: settled_song_ids lists exactly lookup's Ready and CantAnalyze 
     OldLibrary old("settled_ids");
     RecordStore store(old.path);
     const Profile profile = OldLibrary::profile();
-    const Profile elsewhere_profile{"other mode", profile.cap, profile.lens};
+    const Profile elsewhere_profile =
+        ProfileTestDoor::make("other mode", profile.cap_query(), profile.lens_part());
     store.save(prepare_record(kReadyChart, profile, old_library_analysis()));
     store.save(failed_chart(kFailed, kNoNotesChart, profile).prepared);
     store.save(prepare_record(kRulesChart, profile, other_rules_analysis(OldLibrary::settings())));
@@ -1377,7 +1381,7 @@ TEST_CASE("store: a profile whose only record is a failure is kept") {
     const ChartHash real_id = scan[1].md5;
     const Profile failed_mode = at4("failed mode");
     const Profile real_mode = at4();
-    REQUIRE(failed_mode.chartmode != real_mode.chartmode);
+    REQUIRE(failed_mode.chart_mode() != real_mode.chart_mode());
 
     StoreFile file("store_records");
     {
@@ -1392,8 +1396,8 @@ TEST_CASE("store: a profile whose only record is a failure is kept") {
     // The open's deletion of empty profiles counts a failure as a record.
     RecordStore reopened(file.path);
     CHECK(reopened.lookup_one(failed_id, failed_mode).status == RecordStatus::CantAnalyze);
-    CHECK(profiles_in_mode(file.path, failed_mode.chartmode) == 1);
-    CHECK(profiles_in_mode(file.path, real_mode.chartmode) == 1);
+    CHECK(profiles_in_mode(file.path, failed_mode.chart_mode()) == 1);
+    CHECK(profiles_in_mode(file.path, real_mode.chart_mode()) == 1);
 }
 
 TEST_CASE("store: lookup's three answers against sibling profiles") {
@@ -1405,11 +1409,13 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
     const HydraRecord& analysis = old_library_analysis();
     store.save(prepare_record(kReadyChart, profile, analysis));
     store.save(prepare_record(kRulesChart, profile, other_rules_analysis(OldLibrary::settings())));
-    store.save(prepare_record(kElsewhere, Profile{"other mode", profile.cap, profile.lens},
-                              analysis));
-    store.save(prepare_record(kElsewhere,
-                              Profile{profile.chartmode, CapQuery::at(8), profile.lens},
-                              old_library_analysis(8)));
+    store.save(prepare_record(
+        kElsewhere, ProfileTestDoor::make("other mode", profile.cap_query(), profile.lens_part()),
+        analysis));
+    store.save(prepare_record(
+        kElsewhere,
+        ProfileTestDoor::make(profile.chart_mode(), CapQuery::at(8), profile.lens_part()),
+        old_library_analysis(8)));
 
     const std::vector<RecordLookup> got =
         store.lookup({kReadyChart, build, kRulesChart, kElsewhere, kNever, kReadyChart}, profile);
@@ -1425,8 +1431,9 @@ TEST_CASE("store: lookup's three answers against sibling profiles") {
     CHECK(got[5].status == RecordStatus::Ready);
     CHECK(got[5].record == got[0].record);
     // Another lens at the same cap is not this profile either.
-    CHECK(store.lookup_one(kReadyChart, Profile{profile.chartmode, profile.cap, Lens::from(20, 0, 4)})
-              .status == RecordStatus::NotAnalyzed);
+    const Profile other_lens =
+        ProfileTestDoor::make(profile.chart_mode(), profile.cap_query(), Lens::from(20, 0, 4));
+    CHECK(store.lookup_one(kReadyChart, other_lens).status == RecordStatus::NotAnalyzed);
 }
 
 TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undoes only its chart") {

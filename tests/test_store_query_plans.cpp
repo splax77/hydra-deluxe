@@ -282,7 +282,8 @@ void fill_profiles(RecordStore& store, int many = kManyRecords) {
     store.save(prepare_record(ChartHash::from_digest_hex("single"), at4("drums"),
                               fixture().record));
     store.save(prepare_record(ChartHash::from_digest_hex("single"),
-                              Profile{"guitar", CapQuery::at(6), Lens{}}, at_cap(6)));
+                              ProfileTestDoor::make("guitar", CapQuery::at(6), Lens{}),
+                              at_cap(6)));
 }
 
 // One new chart and one replaced chart, the two shapes a batch's save takes.

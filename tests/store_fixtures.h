@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "core/rules.h"  // Rules, default_rules
 #include "corpus_util.h"
+#include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "temp_util.h"  // testtemp::temp_path
@@ -77,8 +78,8 @@ struct OldLibrary {
     // The run's profile at `cap` bars; the README gives its settings (4 bars,
     // ms limit 10, score depth 4) and chart mode.
     static store::Profile profile(int cap = 4) {
-        return store::Profile{"Expert Pro Drums, 2x Bass", store::CapQuery::at(cap),
-                              store::Lens::from(10, 0, 4)};
+        return store::ProfileTestDoor::make("Expert Pro Drums, 2x Bass", store::CapQuery::at(cap),
+                                            store::Lens::from(10, 0, 4));
     }
     // The settings a search under profile() runs with.
     static app::AnalysisSettings settings() {
@@ -113,7 +114,7 @@ inline HydraRecord at_cap(int cap) {
 // The fixture's own profile under chart mode `mode`: 4 bars, no ms limit, the
 // 1.1 fill rule. The profile a record from at_cap(4) is saved under.
 inline store::Profile at4(const std::string& mode = "mode") {
-    return store::Profile{mode, store::CapQuery::at(4), store::Lens{}};
+    return store::ProfileTestDoor::make(mode, store::CapQuery::at(4), store::Lens{});
 }
 
 // at_cap with every path taken out: "analyzed, and nothing survived".

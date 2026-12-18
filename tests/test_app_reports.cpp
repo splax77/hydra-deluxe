@@ -745,13 +745,15 @@ TEST_CASE("the post-batch report lists the batch's cap and lens, not the live se
     app->settings.sp_cap += 1;  // edited, not committed
     app->settings.mslimit_enabled = !app->settings.mslimit_enabled;
     // The bar now names another cap and lens than the batch ran with.
-    REQUIRE_FALSE(app->settings.profile().cap == batch_profile.cap);
-    REQUIRE_FALSE(app->settings.lens() == batch_profile.lens);
+    REQUIRE_FALSE(app->settings.profile().cap_query() == batch_profile.cap_query());
+    REQUIRE_FALSE(app->settings.lens() == batch_profile.lens_part());
     app->update_background_jobs();
 
     REQUIRE(jobs(*app).held(JobKind::Report));
-    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().cap == batch_profile.cap);
-    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().lens == batch_profile.lens);
+    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().cap_query() ==
+          batch_profile.cap_query());
+    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().lens_part() ==
+          batch_profile.lens_part());
     wait_until([&] { return jobs(*app).finished(JobKind::Report); },
                "the batch's report job to finish");
 }

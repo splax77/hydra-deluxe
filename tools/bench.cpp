@@ -1300,8 +1300,8 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
                     counted(static_cast<int64_t>(ready.size()), "chart is", "charts are").c_str());
     }
     std::printf("Settings: %s; profile %s at SP cap %d.\n",
-                ini ? ini->c_str() : "the defaults (no --ini)", want.chartmode.c_str(),
-                want.cap.exact);
+                ini ? ini->c_str() : "the defaults (no --ini)", want.chart_mode().c_str(),
+                want.cap_query().exact);
     std::printf("%s (chart_library_count); %s; %s with a path shared by another row.\n",
                 counted(count, "chart row", "chart rows").c_str(),
                 counted(static_cast<int64_t>(ready.size()), "Ready chart", "Ready charts").c_str(),

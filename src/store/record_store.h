@@ -114,6 +114,9 @@ struct CapQuery {
 int fill_rule_column(FillDeadlineRule rule);
 std::optional<FillDeadlineRule> fill_rule_of_column(int value);
 
+// Lens and Profile name it as a friend (it is defined further down).
+class RecordStore;
+
 // The rest of the settings a run happened under: the ms limit, the score
 // range, the fill rule, the early-fill window, the song speed and Safe paths.
 // Two runs of
@@ -123,7 +126,12 @@ std::optional<FillDeadlineRule> fill_rule_of_column(int value);
 // Canonical form, so equal settings always compare equal: a disabled ms limit
 // stores value 0, because the engine ignores the number when the limit is off
 // -- "off at 10" and "off at 42" ran the identical search.
+//
+// The fields are private. Lens::from writes them, the store writes them when
+// it reads an old row back, and tests reach them through LensTestDoor;
+// everyone else reads them through the accessors below.
 struct Lens {
+private:
     // 1 = ms limit on, 0 = off. No lens carries -1, the store's "settings
     // unknown", so no lookup finds a row that holds it.
     int ms_enabled = 0;
@@ -154,6 +162,7 @@ struct Lens {
     // (add_safe_paths_column).
     int safe_paths = 0;
 
+public:
     // `ms` is Settings::mslimit_value when the limit is on, nullopt when off.
     // `efill_window_ms` is the early-fill setting, `speed_percent` the song
     // speed setting and `safe_paths` the Safe paths setting.
@@ -173,6 +182,22 @@ struct Lens {
         return lens;
     }
 
+    // The fields, read-only.
+    int ms_limit_on() const { return ms_enabled; }
+    int ms_limit_value() const { return ms_value; }
+    int depth_unit() const { return depth_mode; }
+    int depth_amount() const { return depth_value; }
+    int legacy_fills_on() const { return legacy_fills; }
+    int early_fill_window_ms() const { return efill_window_ms; }
+    int song_speed_percent() const { return speed_percent; }
+    int safe_paths_on() const { return safe_paths; }
+
+    // The store's old-row reader (RecordStore::convert_results) writes the
+    // fields as the row holds them.
+    friend class RecordStore;
+    // Tests set one field through this door (tests/doors/store_profile_door.h).
+    friend struct LensTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Lens& other) const {
         return ms_enabled == other.ms_enabled && ms_value == other.ms_value &&
@@ -183,14 +208,56 @@ struct Lens {
     bool operator!=(const Lens& other) const { return !(*this == other); }
 };
 
+struct Profile;
+
+}  // namespace hydra::store
+
+namespace hydra::app {
+struct Settings;
+enum class GameMode;
+// Settings::profile's one helper, defined beside it in app/config.cpp. It is
+// declared here so Profile can name it as its friend.
+store::Profile join_profile(const Settings& settings, GameMode mode);
+}  // namespace hydra::app
+
+namespace hydra::store {
+
 // A profile: the settings a record is filed under, without the chart. That
 // is the chart mode, the SP cap (ADR-0003) and the lens. The store adds the
 // results stamp and the rules fingerprint itself when it files or looks up a
-// record. A lookup asks with this and the charts' ids.
+// record. A lookup asks with this and the charts' ids. app::join_profile is
+// the one function that puts the three parts together.
+//
+// The fields and the three-part constructor are private. The constructor is
+// written out, not defaulted: a defaulted one would leave Profile an
+// aggregate, and Profile{a, b, c} would still compile anywhere.
 struct Profile {
+private:
     std::string chartmode;
     CapQuery cap;
     Lens lens;
+
+    Profile(std::string mode_key, CapQuery cap_at, Lens lens_of)
+        : chartmode(std::move(mode_key)), cap(cap_at), lens(lens_of) {}
+
+public:
+    // An empty profile, for a member that is filled in later by copying a
+    // whole profile into it. Nothing outside the friends sets its parts.
+    Profile() = default;
+
+    // The three parts, read-only.
+    const std::string& chart_mode() const { return chartmode; }
+    const CapQuery& cap_query() const { return cap; }
+    const Lens& lens_part() const { return lens; }
+
+    friend Profile app::join_profile(const app::Settings& settings, app::GameMode mode);
+    // The store's old-row reader (RecordStore::convert_results) builds the
+    // profile a row was filed under.
+    friend class RecordStore;
+    // Tests build a profile from literal parts through this door
+    // (tests/doors/store_profile_door.h).
+    friend struct ProfileTestDoor;
+
     // Spelled out rather than defaulted: this project builds as C++17.
     bool operator==(const Profile& other) const {
         return chartmode == other.chartmode && cap == other.cap && lens == other.lens;
