@@ -1562,8 +1562,8 @@ void check_audio_at_clock(PreviewController& pc, const DeviceSpy& spy, double be
     // half the wait. Audio moved to the clock's place runs out before that;
     // audio left where play() put it (chart time 0) still has all of them.
     const int64_t asked =
-        left_from_start - hydra::audio::frames_of_ms(before_ms, spy.sample_rate) +
-        hydra::audio::frames_of_ms(kReopenWaitMs / 2.0, spy.sample_rate);
+        left_from_start - hydra::audio::frames_of_ms(hydra::audio::PlayedMs{before_ms}, spy.sample_rate).count() +
+        hydra::audio::frames_of_ms(hydra::audio::PlayedMs{kReopenWaitMs / 2.0}, spy.sample_rate).count();
     CAPTURE(left_after_open);
     CAPTURE(left_from_start);
     CHECK(left_after_open < asked);
