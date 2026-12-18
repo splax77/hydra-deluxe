@@ -28,6 +28,7 @@
 #include "core/error_kind.h"  // Cancelled
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_entry
 #include "net/dmbot_client.h"   // set_fetcher
 #include "scoped_hook.h"
@@ -366,7 +367,7 @@ TEST_CASE("select_chart selects the first copy in the library's order") {
     copy.title += " copy";
     copy.notespath = "C:\\other\\hash007\\notes.chart";
     charts.push_back(copy);
-    app->store->rebuild_chart_library(charts);
+    hydra::store::RecordStoreTestDoor::rebuild_chart_library(*app->store, charts);
     app->reload_library();
 
     app->select_chart("hash007");
@@ -945,17 +946,18 @@ TEST_CASE("a path report's separate store calls read one moment") {
     app->cancel_path_report();  // the window's Cancel: list what is stored
     // The report reads chart_index, then lookup, inside which the writer
     // saves a result. It finds no rows, so it then asks a separate question,
-    // record_count, to say why.
+    // holds_any_record, to say why.
     wait_path_report_job(*app);
     app->store->set_between_lookup_reads_for_test({});
     finish_path_report(*app);
 
     REQUIRE(saved.load());
-    REQUIRE(app->store->record_count() > 0);  // the save landed
+    REQUIRE(app->store->holds_any_record());  // the save landed
     // Under the one hold every call reads the store as it was at chart_index:
-    // empty, so record_count says 0 and the sentence is the app's "nothing is
-    // analyzed yet". Without the hold, record_count reads on its own after the
-    // save, says 1, and the report says "nothing under these settings".
+    // empty, so holds_any_record says no and the sentence is the app's "nothing
+    // is analyzed yet". Without the hold, holds_any_record reads on its own
+    // after the save, says yes, and the report says "nothing under these
+    // settings".
     CHECK(app->path_report_build() == ReportBuild::Failed);
     CHECK(app->path_report.message ==
           hydra::app::plain_error(

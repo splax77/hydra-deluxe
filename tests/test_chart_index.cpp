@@ -21,6 +21,7 @@
 #include "store/chart_index.h"
 #include "store/record_store.h"
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_row
 #include "store_fixtures.h"    // fixture, fixture_chart, at4
 #include "temp_util.h"
@@ -173,7 +174,7 @@ namespace {
 RecordRow saved_record() {
     const ChartLibraryEntry entry = corpus::scanned_entry(hydra::test::fixture_chart());
     RecordStore store(":memory:");
-    store.rebuild_chart_library({entry});
+    RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     store.save(prepare_record(entry.md5, hydra::test::at4(), hydra::test::fixture().record));
     const RecordLookup found = store.lookup_one(entry.md5, hydra::test::at4());
     REQUIRE(found.status == RecordStatus::Ready);

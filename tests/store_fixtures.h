@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "core/rules.h"  // Rules, default_rules
 #include "corpus_util.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "doors/store_profile_door.h"  // ProfileTestDoor
 #include "store/record_store.h"
 #include "temp_util.h"  // testtemp::temp_path
@@ -142,7 +143,7 @@ inline void save_as_old_build(store::RecordStore& store, const std::string& char
                               const store::ChartLibraryEntry& entry,
                               const app::Settings& settings, const std::vector<int>& emptied,
                               const std::function<void(store::PreparedRecord&)>& edit = {}) {
-    store.rebuild_chart_library({entry});
+    store::RecordStoreTestDoor::rebuild_chart_library(store, {entry});
     store::PreparedRecord prepared = store::prepare_record(
         entry.md5, settings.profile(), ::corpus::analyzed(chart, settings.to_analysis_settings()));
     for (int rank : emptied)

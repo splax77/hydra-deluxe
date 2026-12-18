@@ -17,6 +17,7 @@
 #include "app/preview_view.h"  // last_note_ms, for the audio-tail sanity case
 #include "core/model.h"
 #include "core/rules.h"
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "library_fixtures.h"  // library_row
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -143,7 +144,7 @@ inline void name_chart(store::RecordStore& store, const std::string& md5,
                               [&](const store::ChartLibraryEntry& e) { return e.md5 == md5; }),
                rows.end());
     rows.push_back(library_row(md5, title, artist, charter));
-    store.rebuild_chart_library(rows);
+    store::RecordStoreTestDoor::rebuild_chart_library(store, rows);
 }
 
 // ---- a title made only of tags ------------------------------------------------
