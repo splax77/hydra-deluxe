@@ -723,9 +723,9 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
     REQUIRE(plan.todo.size() == 2);
     REQUIRE(plan.rows.size() == 2);
     for (size_t i = 0; i < plan.todo.size(); ++i) {
-        const std::string& id = index.song_ids()[i];
-        CAPTURE(id);
-        CHECK(plan.todo[i].md5.text() == id);
+        const hydra::store::ChartHash& id = index.song_ids()[i];
+        CAPTURE(id.text());
+        CHECK(plan.todo[i].md5 == id);
         CHECK(index.naming(id) != nullptr);
         if (index.naming(id) == nullptr) continue;
         CHECK(plan.todo[i].notespath == index.naming(id)->notespath);
@@ -734,7 +734,7 @@ TEST_CASE("plan_batch takes its copies from ChartIndex") {
     // The numbers, from the six rows above: A has 3 rows, B 2, and C's one
     // row is skipped.
     CHECK(plan.rows == std::vector<int>{3, 2});
-    CHECK(plan.skipped == index.copies("fake2"));
+    CHECK(plan.skipped == index.copies(chart_id("fake2")));
     CHECK(plan.skipped == 1);
 }
 
