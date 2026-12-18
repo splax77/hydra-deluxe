@@ -23,7 +23,6 @@
 #include "core/model.h"          // HydraRecord, Path
 #include "core/note_window.h"    // ChordTimes
 #include "parse/stagetour_chart.h"
-#include "search/graph.h"        // fill_rule_for
 #include "search/pather.h"       // analyze_chart
 #include "stagetour_install.h"   // stchart, the chart byte builder
 
@@ -69,8 +68,7 @@ const stchart::Span kEmptyFill{kGapFirstBeat * kQ + kQ / 4,
 
 Song read_panel_song(const stchart::Chart& c, const Settings& settings) {
     const Song song = stagetour::read_stagetour_chart(stchart::song_file(c), settings.reading(),
-                                                      settings.rules,
-                                                      fill_rule_for(settings.legacy_fills))
+                                                      settings.rules, settings.fill_rule)
                           .song;
     REQUIRE(song.game_rules == &kStageTourRules);
     return song;
