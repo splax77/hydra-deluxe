@@ -101,6 +101,7 @@
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
+#include "store/chart_hash.h"
 
 namespace {
 
@@ -412,11 +413,13 @@ int run(const std::vector<std::string>& args) {
         if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
         // The ids of the songs the game lists: the first scan's entries, each
         // named by its song's package id (ChartLibraryEntry::md5).
-        std::unordered_set<std::string> listed_ids;
+        std::unordered_set<hydra::store::ChartHash> listed_ids;
         for (const hydra::store::ChartLibraryEntry& e : first_scan.entries) listed_ids.insert(e.md5);
         for (const size_t i : checked) {
             const st::PackageSong& song = index.songs[i];
-            FlamTally& tally = listed_ids.count(song.id) ? flams_listed : flams_unlisted;
+            FlamTally& tally = listed_ids.count(hydra::store::ChartHash::from_stage_tour_id(song.id))
+                                   ? flams_listed
+                                   : flams_unlisted;
             ++tally.songs;
             std::string line = song.id;
             try {

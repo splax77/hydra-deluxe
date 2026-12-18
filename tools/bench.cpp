@@ -80,6 +80,7 @@
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store/upgrade_files.h"
 #include "ui/library_jobs.h"
@@ -157,12 +158,12 @@ static void folder_breakdown(const std::string& folder, const core::Rules& rules
 // relative_slash_path (core/strutil.h) keys them, under `rel` (which may be
 // empty), so dumps also compare across machines.
 static nlohmann::json row_json(const std::string& notespath, const std::string& rootfolder,
-                               const std::string& md5, const std::string& title,
+                               const store::ChartHash& md5, const std::string& title,
                                const std::string& artist, const std::string& charter,
                                const std::string& rel) {
     return {{"path", relative_slash_path(notespath, rel)},
             {"folder", relative_slash_path(rootfolder, rel)},
-            {"md5", md5},
+            {"md5", md5.text()},
             {"title", title},
             {"artist", artist},
             {"charter", charter}};
@@ -348,7 +349,7 @@ static void engine_mode(const std::string& folder, const app::Settings& st,
         t_prep += secs_since(t);
         const uint64_t h = digest::row_hash(prepared, *rec);
         all = digest::fold(all, h);
-        if (out) *out << it.md5 << ' ' << std::hex << h << std::dec << '\n';
+        if (out) *out << it.md5.text() << ' ' << std::hex << h << std::dec << '\n';
         ++n;
     }
     std::printf("charts %d failed %d | parse %.3fs | graph %.3fs | analyze x%d %.3fs | "
@@ -600,7 +601,7 @@ static void upgrade_mode(const std::string& dbpath) {
 namespace {
 
 using Entries = std::vector<store::ChartLibraryEntry>;
-using PathsBySong = std::unordered_map<std::string, std::vector<store::PathRow>>;
+using PathsBySong = std::unordered_map<store::ChartHash, std::vector<store::PathRow>>;
 
 double ms_since(clk::time_point t0) {
     return std::chrono::duration<double, std::milli>(clk::now() - t0).count();
@@ -742,8 +743,8 @@ std::string column_string(sqlite3_stmt* s, int i) {
 // reads only that profile's rows: the winner-only prototype. Both send as many
 // song ids per statement as the connection's bound-parameter limit allows, one
 // kept back for the profile. `rows_read` counts every row the SQL returned.
-PathsBySong read_paths(sqlite3* db, const std::vector<std::string>& ids,
-                       const std::unordered_map<std::string, int64_t>& winner,
+PathsBySong read_paths(sqlite3* db, const std::vector<store::ChartHash>& ids,
+                       const std::unordered_map<store::ChartHash, int64_t>& winner,
                        std::optional<int64_t> only, int64_t& rows_read) {
     PathsBySong out;
     rows_read = 0;
@@ -761,12 +762,12 @@ PathsBySong read_paths(sqlite3* db, const std::vector<std::string>& ids,
         int idx = 1;
         if (only) sqlite3_bind_int64(s, idx++, *only);
         for (size_t i = 0; i < n; ++i) {
-            const std::string& id = ids[first + i];
+            const std::string& id = ids[first + i].text();
             sqlite3_bind_text(s, idx++, id.data(), static_cast<int>(id.size()), SQLITE_TRANSIENT);
         }
         while (store::step_row(s)) {
             ++rows_read;
-            const std::string id = column_string(s, 0);
+            const store::ChartHash id = store::ChartHash::from_stored_text(column_string(s, 0));
             if (winner.at(id) != sqlite3_column_int64(s, 1)) continue;
             if (std::optional<store::PathRow> p = store::read_path_row(s, 3, sqlite3_column_int(s, 2)))
                 out[id].push_back(std::move(*p));
@@ -778,15 +779,15 @@ PathsBySong read_paths(sqlite3* db, const std::vector<std::string>& ids,
 // The first way `got` differs from lookup's paths for the Ready charts, or ""
 // when they agree.
 std::string paths_differ(const PathsBySong& got,
-                         const std::map<std::string, std::vector<store::PathRow>>& want) {
+                         const std::map<store::ChartHash, std::vector<store::PathRow>>& want) {
     const std::vector<store::PathRow> none;
     for (const auto& kv : want) {
         const auto it = got.find(kv.first);
         if ((it == got.end() ? none : it->second) != kv.second)
-            return "chart " + kv.first + "'s paths differ";
+            return "chart " + kv.first.text() + "'s paths differ";
     }
     for (const auto& kv : got)
-        if (want.find(kv.first) == want.end()) return "chart " + kv.first + " is not Ready";
+        if (want.find(kv.first) == want.end()) return "chart " + kv.first.text() + " is not Ready";
     return "";
 }
 
@@ -927,11 +928,11 @@ void on_threads(size_t n, size_t rows, const Work& work) {
 // The results for `ids`, asked of `db` in kResultsSliceCharts slices taken in
 // `order` (indexes into `ids`), each answer put back at its own chart's index.
 std::vector<store::RecordLookup> lookup_in_slices(store::RecordStore& db,
-                                                  const std::vector<std::string>& ids,
+                                                  const std::vector<store::ChartHash>& ids,
                                                   const std::vector<size_t>& order,
                                                   const store::Profile& want) {
     std::vector<store::RecordLookup> out(ids.size());
-    std::vector<std::string> slice;
+    std::vector<store::ChartHash> slice;
     for (size_t from = 0; from < order.size(); from += ui::kResultsSliceCharts) {
         const size_t to = std::min(order.size(), from + ui::kResultsSliceCharts);
         slice.clear();
@@ -1186,7 +1187,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
     doing = "the untimed reference read";
     Entries today;
     int64_t count = 0;
-    std::vector<std::string> hashes;
+    std::vector<store::ChartHash> hashes;
     std::vector<store::RecordLookup> answers;
     {
         std::unique_ptr<store::RecordStore> db = open_store();
@@ -1226,18 +1227,18 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
             if (paths[i] == paths[i - 1]) ++same_path;
     }
     // Lookup's answer for every Ready chart, and the ids its second read asks about.
-    std::map<std::string, std::vector<store::PathRow>> ready;
+    std::map<store::ChartHash, std::vector<store::PathRow>> ready;
     for (size_t i = 0; i < hashes.size() && i < answers.size(); ++i)
         if (answers[i].status == store::RecordStatus::Ready)
             ready.emplace(hashes[i], answers[i].record.paths);
-    std::vector<std::string> ready_ids;
+    std::vector<store::ChartHash> ready_ids;
     for (const auto& kv : ready) ready_ids.push_back(kv.first);
     int64_t max_rowid = 0;
     // The profile whose path rows give lookup's paths for every Ready chart:
     // found from the data, by trying each profile one Ready chart's rows are
     // filed under and keeping the one that reproduces all of lookup's answers.
     std::optional<int64_t> winner_profile;
-    std::unordered_map<std::string, int64_t> winner;
+    std::unordered_map<store::ChartHash, int64_t> winner;
     std::string winner_problem;
     int64_t rows_today_shape = 0, rows_winner_only = 0;
     doing = "the search for the winning profile";
@@ -1247,7 +1248,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
             store::Stmt s = store::prepare_read(conn.get(), "SELECT max(rowid) FROM charts");
             if (store::step_row(s)) max_rowid = sqlite3_column_int64(s, 0);
         }
-        std::string probe;
+        store::ChartHash probe;
         for (const auto& kv : ready)
             if (!kv.second.empty()) {
                 probe = kv.first;
@@ -1260,13 +1261,13 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
             {
                 store::Stmt s = store::prepare_read(
                     conn.get(), "SELECT DISTINCT profile_id FROM record_paths WHERE song_id = ?");
-                sqlite3_bind_text(s, 1, probe.data(), static_cast<int>(probe.size()),
+                sqlite3_bind_text(s, 1, probe.text().data(), static_cast<int>(probe.text().size()),
                                   SQLITE_TRANSIENT);
                 while (store::step_row(s)) candidates.push_back(sqlite3_column_int64(s, 0));
             }
             for (int64_t c : candidates) {
-                std::unordered_map<std::string, int64_t> trial;
-                for (const std::string& id : ready_ids) trial.emplace(id, c);
+                std::unordered_map<store::ChartHash, int64_t> trial;
+                for (const store::ChartHash& id : ready_ids) trial.emplace(id, c);
                 int64_t rows = 0;
                 if (paths_differ(read_paths(conn.get(), ready_ids, trial, c, rows), ready).empty()) {
                     winner_profile = c;
@@ -1808,7 +1809,7 @@ static int stagetour_click_mode(const std::optional<std::string>& song_id, int c
     // The clicked row, holding only the song's id; app::stage_tour_item_analyzer
     // says which of an entry's fields it reads.
     app::ScanItem item;
-    item.md5 = *song_id;
+    item.md5 = store::ChartHash::from_stage_tour_id(*song_id);
     const std::function<void(float)> no_progress;
 
     for (int run = 1; run <= clicks; ++run) {
