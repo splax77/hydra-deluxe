@@ -609,6 +609,13 @@ struct BackendSqueeze {
     // without it (hand-built or corrupt) throws std::logic_error naming its
     // tick instead of showing a confident 0 ms (audit finding 346).
     double offset() const;
+    // Whether the row holds an offset: offset() throws exactly when it does not.
+    bool has_offset() const { return offset_ms.has_value(); }
+    // The row's offset from the SP end it is measured against
+    // (offset_from_sp_end).
+    void set_offset(double ms) { offset_ms = ms; }
+    // Drops the row's offset, so offset() throws on it.
+    void clear_offset() { offset_ms.reset(); }
 
     bool operator==(const BackendSqueeze& o) const;
     // The Rating word: backend_row_timing banded on the report's timing
@@ -669,14 +676,17 @@ enum class SpEndKind : uint8_t { Activation = 0, Collected = 1, Clamped = 2, SqI
 constexpr SpEndKind kLastSpEndKind = SpEndKind::SqIn;
 
 // Is this step a squeeze-in? The one statement of that rule: the engine's
-// running window (Engine::squeezed_in), the stored list
-// (sqin_phrase_ticks) and nth_sqin_step all ask it.
+// running window (Engine::squeezed_in) and SpEndStep::is_sqin ask it.
 inline bool is_sqin_kind(SpEndKind kind) { return kind == SpEndKind::SqIn; }
 
 // Is this step a clamp (the cap pinned the end on its phrase)? The one
-// statement of that rule: the stored list's last_clamp_tick (model.cpp)
-// asks it, for Activation::clamp_tick and end_anchor_tick.
+// statement of that rule: SpEndStep::is_clamp asks it.
 inline bool is_clamp_kind(SpEndKind kind) { return kind == SpEndKind::Clamped; }
+
+// Is this step the activation's own (the end its banked bars give)? The one
+// statement of that rule: SpEndStep::is_activation and the engine's running
+// window (Engine::is_sqin_step) ask it.
+inline bool is_activation_kind(SpEndKind kind) { return kind == SpEndKind::Activation; }
 
 // Did this step squeeze in the phrase on `tick`?
 inline bool is_sqin_step_on(int64_t step_tick, SpEndKind kind, int64_t tick) {
@@ -684,11 +694,25 @@ inline bool is_sqin_step_on(int64_t step_tick, SpEndKind kind, int64_t tick) {
 }
 
 // One place an activation's SP end moved: `tick` is the note that moved it,
-// `end_tick` the SP end in force after it.
+// `end_tick` the SP end in force after it. Why it moved is asked through the
+// predicates below.
 struct SpEndStep {
+    SpEndStep() = default;
+    SpEndStep(int64_t step_tick, int64_t step_end_tick, SpEndKind step_kind = SpEndKind::Activation)
+        : tick(step_tick), end_tick(step_end_tick), kind(step_kind) {}
+
     int64_t tick = 0;
     int64_t end_tick = 0;
     SpEndKind kind = SpEndKind::Activation;
+
+    bool is_activation() const { return is_activation_kind(kind); }
+    bool is_collected() const { return kind == SpEndKind::Collected; }
+    bool is_clamp() const { return is_clamp_kind(kind); }
+    bool is_sqin() const { return is_sqin_kind(kind); }
+    // Relabels the step SqIn: the engine's folded-variant copy-out
+    // (Engine::close_folded_act) gives a variant's step its leader's label.
+    void relabel_sqin() { kind = SpEndKind::SqIn; }
+
     bool operator==(const SpEndStep& o) const {
         return tick == o.tick && end_tick == o.end_tick && kind == o.kind;
     }
@@ -702,7 +726,7 @@ struct SpEndStep {
 template <class It>
 It nth_sqin_step(It first, It last, size_t n) {
     for (; first != last; ++first)
-        if (is_sqin_kind(first->kind) && n-- == 0) return first;
+        if (first->is_sqin() && n-- == 0) return first;
     return last;
 }
 

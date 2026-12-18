@@ -312,7 +312,7 @@ std::vector<int64_t> passed_fill_ticks(const Path& path) {
 std::vector<int64_t> sqin_phrase_ticks(const Activation& act) {
     std::vector<int64_t> out;
     for (const SpEndStep& s : act.sp_end_steps)
-        if (is_sqin_kind(s.kind)) out.push_back(s.tick);
+        if (s.is_sqin()) out.push_back(s.tick);
     return out;
 }
 
@@ -329,7 +329,7 @@ std::vector<ReplayWindow> windows_for_path(const Path& path) {
         // The squeeze-out's one stored form: its row's tick and offset.
         if (const BackendSqueeze* row = act.sqout_row()) {
             w.sqout_tick = row->timecode.ticks();
-            w.sqout_offset_ms = row->offset_ms;
+            if (row->has_offset()) w.sqout_offset_ms = row->offset();
         }
         w.sqin_ticks = sqin_phrase_ticks(act);
         w.from_record = true;

@@ -339,7 +339,7 @@ std::vector<BackendSqueeze> ScoreGraph::edge_backends(const ScoreGraphEdge& e) c
     out.reserve(static_cast<size_t>(e.backend_end - e.backend_begin));
     for (int32_t i = e.backend_begin; i < e.backend_end; ++i) {
         out.push_back(all_backends_[static_cast<size_t>(i)]);
-        out.back().offset_ms = edge_row_offset(e, out.back());
+        out.back().set_offset(edge_row_offset(e, out.back()));
     }
     return out;
 }

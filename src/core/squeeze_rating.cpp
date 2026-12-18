@@ -112,7 +112,7 @@ std::optional<PricedScale> squeeze_multiplier(const Activation& act, size_t k) {
 
 std::optional<PricedScale> row_multiplier(const Activation& act, const BackendSqueeze& row,
                                           double leeway_ms) {
-    if (!row.offset_ms) return std::nullopt;
+    if (!row.has_offset()) return std::nullopt;
     if (act.is_sqout_backend(row)) {
         // The squeezed-out row is its squeeze out's note: one route, so the
         // row and its badge read one side.
@@ -238,7 +238,7 @@ void mark_read(SidesRead& read, const PricedScale& priced) {
 
 bool is_frontend_decided(const BackendRating& row, double backend_leeway_ms) {
     return row.squeezed_out ||
-           (row.row.offset_ms &&
+           (row.row.has_offset() &&
             !core::counted_without_squeeze(row.row.offset(), backend_leeway_ms,
                                            row.row.forced_sp_points));
 }

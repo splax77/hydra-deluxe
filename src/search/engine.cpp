@@ -473,7 +473,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
             // activation's own SP end, not from the song's last note.
             if (!within_squeeze_window(off)) continue;
             BackendSqueeze copy = b;
-            copy.offset_ms = off;
+            copy.set_offset(off);
             act.backends.push_back(copy);
         }
     }
@@ -536,7 +536,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
     if (oa.deact_edge >= 0) {
         std::vector<int64_t> sqin_ticks;
         for (const SpEndStep& s : act.sp_end_steps)
-            if (is_sqin_kind(s.kind)) sqin_ticks.push_back(s.tick);
+            if (s.is_sqin()) sqin_ticks.push_back(s.tick);
         const std::vector<ForcedSpRow> forced = window_forced_sp(
             graph, sqin_ticks, en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
             act.sqout_tick);
@@ -746,8 +746,8 @@ private:
     // (extreme tempos only); the step stays SqIn. Never the Activation step, which stays
     // first in the window's history. The one statement of that rule:
     // relabel_sqin and close_folded_act both ask it.
-    static bool is_sqin_step(int64_t step_tick, SpEndKind step_kind, int64_t sqin_tick) {
-        return step_tick == sqin_tick && step_kind != SpEndKind::Activation;
+    static bool is_sqin_step(int64_t step_tick, bool step_is_activation, int64_t sqin_tick) {
+        return step_tick == sqin_tick && !step_is_activation;
     }
     // The chain without the steps a squeeze-out at `tick` gives back.
     int32_t trim_ends(int32_t tail, int64_t tick) const {
@@ -769,7 +769,8 @@ private:
             after.push_back(ends_[(size_t)t]);
             t = ends_[(size_t)t].prev;
         }
-        if (t < 0 || !is_sqin_step(ends_[(size_t)t].tick, ends_[(size_t)t].kind, tick))
+        if (t < 0 ||
+            !is_sqin_step(ends_[(size_t)t].tick, is_activation_kind(ends_[(size_t)t].kind), tick))
             return false;
         const EndNode found = ends_[(size_t)t];
         int32_t out = push_end(found.prev, found.tick, found.end, SpEndKind::SqIn, found.sqout_at);
@@ -2088,7 +2089,7 @@ void Engine::close_folded_act(int32_t own_i, int32_t lead_i, const Variant& var)
     const auto lead_last = out_ends_.begin() + lead.end_end;
     for (auto s = nth_sqin_step(out_ends_.begin() + lead.end_begin, lead_last, sqins_before_fold);
          s != lead_last; ++s)
-        if (is_sqin_kind(s->kind) && s->tick <= var.fold_tick) relabel_at.push_back(s->tick);
+        if (s->is_sqin() && s->tick <= var.fold_tick) relabel_at.push_back(s->tick);
 
     const int32_t end_begin = (int32_t)out_ends_.size();
     for (int32_t k = own.end_begin; k < own.end_end; ++k) {
@@ -2098,9 +2099,9 @@ void Engine::close_folded_act(int32_t own_i, int32_t lead_i, const Variant& var)
         if (give_back != NO_TIME && given_back(s.tick, give_back)) continue;
         const auto sqin =
             std::find_if(relabel_at.begin(), relabel_at.end(),
-                         [&s](int64_t t) { return is_sqin_step(s.tick, s.kind, t); });
+                         [&s](int64_t t) { return is_sqin_step(s.tick, s.is_activation(), t); });
         if (sqin != relabel_at.end()) {
-            s.kind = SpEndKind::SqIn;
+            s.relabel_sqin();
             relabel_at.erase(sqin);
         }
         out_ends_.push_back(s);
