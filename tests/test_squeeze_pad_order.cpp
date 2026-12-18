@@ -321,7 +321,7 @@ TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged
                 // A squeeze-in that was late where it was taken (its own
                 // moved end is before its chord) but that the final end
                 // reaches.
-                if (!is_sqin_kind(step.kind) || !core::after_sp_end(step.tick, step.end_tick) ||
+                if (!step.is_sqin() || !core::after_sp_end(step.tick, step.end_tick) ||
                     core::after_sp_end(step.tick, *end))
                     continue;
                 ++covered;

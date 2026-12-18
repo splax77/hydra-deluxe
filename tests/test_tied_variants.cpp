@@ -119,7 +119,7 @@ int check_each_prices_alone(const Song& song, const SearchSettings& settings,
 void check_takes_leaders_close(const Activation& mine, const Activation& lead) {
     REQUIRE(mine.sp_end_steps.size() >= 2);  // it folded with SP still running
     CHECK(mine.sp_end_steps.front().tick == mine.timecode.ticks());
-    CHECK(mine.sp_end_steps.front().kind == SpEndKind::Activation);
+    CHECK(mine.sp_end_steps.front().is_activation());
     const int64_t fold = mine.sp_end_steps[1].tick;
     CHECK(core::activation_can_squeeze(mine.timecode.ticks(), fold));
     std::vector<SpEndStep> leaders_after;
@@ -265,7 +265,7 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     // The phrase the leader squeezed in: its SqIn step.
     const SpEndStep* sqin = nullptr;
     for (const SpEndStep& s : lead.sp_end_steps)
-        if (is_sqin_kind(s.kind)) sqin = &s;
+        if (s.is_sqin()) sqin = &s;
     REQUIRE(sqin != nullptr);
 
     // The path that activates at 13824 ties the leader and hangs off it.
@@ -281,7 +281,7 @@ TEST_CASE("tied variants: a path that banked its leader's SqIn phrase folds into
     // and it folded where both SP ends fall, after SP.
     REQUIRE(a.sp_end_steps.size() == 1);
     CHECK(a.sp_end_steps.front().tick == a.timecode.ticks());
-    CHECK(a.sp_end_steps.front().kind == SpEndKind::Activation);
+    CHECK(a.sp_end_steps.front().is_activation());
     CHECK(a.sqinouts.empty());
     CHECK(a.deact_tick() == lead.deact_tick());
     check_each_prices_alone(song, cfg, {banked});
@@ -349,7 +349,7 @@ TEST_CASE("clamped_sqin charts: every squeeze-out ends SP at the end its record 
                 CHECK(a.deact_tick().has_value());
                 CHECK(a.sqout_row() != nullptr);
                 if (!a.deact_tick().has_value() || a.sqout_row() == nullptr) continue;
-                CHECK(*a.sqout_row()->offset_ms ==
+                CHECK(a.sqout_row()->offset() ==
                       offset_from_sp_end(song.timecode(*a.sqout_tick).ms(),
                                          song.timecode(*a.deact_tick()).ms()));
             }
