@@ -468,11 +468,11 @@ TEST_CASE("no activation keeps backends past its squeezed-out note") {
 
             // The engine stamps the squeezed-out chord's tick; everything is
             // compared by tick, never by ms.
-            if (!act.sqout_tick) return "squeeze-out activation missing sqout_tick";
+            if (!act.squeezed_out_tick()) return "squeeze-out activation missing sqout_tick";
             int on_sqout = 0;
             for (const BackendSqueeze& b : act.backends) {
                 const core::SqOutPosition pos =
-                    core::sqout_position(b.timecode.ticks(), act.sqout_tick);
+                    core::sqout_position(b.timecode.ticks(), act.squeezed_out_tick());
                 if (pos == core::SqOutPosition::After) return "backend past the sqout note";
                 if (pos == core::SqOutPosition::Exact) ++on_sqout;
             }

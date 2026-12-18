@@ -29,6 +29,7 @@
 #include "core/squeeze_rating.h"
 #include "core/timing.h"  // format_measure
 #include "analyzed_chart.h"
+#include "doors/activation_door.h"
 #include "overlap_chart.h"  // overlap_song
 #include "record_fixtures.h"
 #include "search/engine.h"  // run_search
@@ -633,12 +634,12 @@ TEST_CASE("build_activations: the backend limit hides far rows but never "
         row.set_offset(ms);
         act.backends.push_back(row);
     }
-    // sqout_tick names the +60 row (tick 300), so that row is the
+    // The squeezed-out tick names the +60 row (tick 300), so that row is the
     // squeezed-out one. It has to be the last row in chart order: nothing can
     // be a backend past the note squeezed out of SP, and display_backends
     // drops any row that claims to be.
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 60.0});
-    act.sqout_tick = 300;
+    ActivationTestDoor::set_sqout_tick(act, 300);
 
     Path p;
     p.activations.push_back(act);
@@ -754,7 +755,7 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     far_row.set_offset(479.999);
     past_leeway.backends.push_back(far_row);
     past_leeway.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
-    past_leeway.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_leeway, 3256);
 
     Path p;
     p.activations.push_back(past_leeway);
@@ -1386,7 +1387,7 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     row.set_offset(479.999);
     past_end.backends.push_back(row);
     past_end.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
-    past_end.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(past_end, 3256);
     Path p;
     p.activations.push_back(past_end);
     HydraRecord rec;
@@ -1494,7 +1495,7 @@ TEST_CASE("backend table: a costing squeezed-out row keeps its orange, its eff. 
     row.sqout_sp_points = 260;
     act.backends.push_back(row);
     act.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, -5.0});
-    act.sqout_tick = 3256;
+    ActivationTestDoor::set_sqout_tick(act, 3256);
     const ActivationRowView av = scale_row_of(act);
     REQUIRE(av.backends.size() == 1);
     const BackendRowView& out = av.backends[0];
@@ -1555,7 +1556,7 @@ Path near_one_path(const TransferScale& post) {
     BackendSqueeze row = backend_at(-187.5);
     row.timecode = Timecode::raw(5000);
     act.backends.push_back(row);
-    act.sqout_tick = 5000;
+    ActivationTestDoor::set_sqout_tick(act, 5000);
     Path p;
     p.activations.push_back(act);
     return p;

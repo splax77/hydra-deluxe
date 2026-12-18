@@ -775,7 +775,7 @@ TEST_CASE("score box: a path the replay can't reproduce says so") {
     // An activation with no deactivation node yields no window, so the replay
     // can't stand for the path. It reads the same words.
     Path old = best;
-    old.activations.front().sp_end_steps.clear();
+    old.activations.front().set_sp_end_steps({});
     const PreviewScene b = build_preview_scene(r.song, &old);
     CHECK(b.score.state == PreviewScore::State::Unavailable);
     const PreviewScoreBox old_box = score_box_at(b, mid_ms);
@@ -1047,10 +1047,10 @@ TEST_CASE("drain box: empties in reads the stored end, not a recount") {
     // still runs, and counts down to the last step's end.
     const PitchDarkScene pd = pitch_dark_scene();
     const Activation& rec = pd.path->walk_activations()[0];
-    REQUIRE(rec.sp_end_steps.size() >= 2);
+    REQUIRE(rec.sp_end_step_count() >= 2);
     const PreviewActivation& a = pd.scene.activations[0];
     REQUIRE(a.sp_end_tick == rec.window_end_tick());
-    const int64_t first_end_tick = rec.sp_end_steps.front().end_tick;
+    const int64_t first_end_tick = rec.sp_end_step(0).end_tick;
     REQUIRE(first_end_tick < a.sp_end_tick);
 
     const double first_end_ms = pd.song->timing().ms_index().at(first_end_tick);
@@ -1075,7 +1075,7 @@ TEST_CASE("drain box: an activation with no stored end stays idle") {
     REQUIRE(drain_box_at(with_end, inside).active);
 
     Path no_end = best;
-    no_end.activations[0].sp_end_steps.clear();
+    no_end.activations[0].set_sp_end_steps({});
     const PreviewScene scene = build_preview_scene(a.song, &no_end);
     REQUIRE_FALSE(scene.activations[0].has_sp_end);
 

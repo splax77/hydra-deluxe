@@ -110,13 +110,16 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
     });
     if (a.e_offset) v(*a.e_offset);
     h = fnv_scale(h, a.transfer_post);
-    h = fnv_opt(h, a.sqout_tick);
-    h = fnv_list(h, a.sp_end_steps, [](uint64_t g, const SpEndStep& s) {
-        g = fnv(g, &s.tick, sizeof s.tick);
-        g = fnv(g, &s.end_tick, sizeof s.end_tick);
+    h = fnv_opt(h, a.squeezed_out_tick());
+    // The steps hash as fnv_list would hash them: the count, then each step.
+    const uint64_t steps = a.sp_end_step_count();
+    h = fnv(h, &steps, sizeof steps);
+    for (const SpEndStep& s : a.sp_end_walk()) {
+        h = fnv(h, &s.tick, sizeof s.tick);
+        h = fnv(h, &s.end_tick, sizeof s.end_tick);
         const SpEndKind kind = SpEndStepTestDoor::kind(s);
-        return fnv(g, &kind, sizeof kind);
-    });
+        h = fnv(h, &kind, sizeof kind);
+    }
     auto ticks = [](uint64_t g, const int64_t& t) { return fnv(g, &t, sizeof t); };
     h = fnv_list(h, a.bank_rise_ticks, ticks);
     h = fnv_list(h, a.skipped_fill_ticks, ticks);

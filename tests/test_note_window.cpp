@@ -20,6 +20,7 @@
 #include "core/model.h"
 #include "core/note_window.h"
 #include "core/song.h"
+#include "doors/activation_door.h"
 #include "load_util.h"  // load_songbytes_chart
 #include "parse/chart_reading.h"
 #include "record_fixtures.h"  // test::build_fixture_song
@@ -101,7 +102,7 @@ TwoSqueezes two_squeezes() {
     Activation& a = t.act;
     a.timecode = t.song.timecode(768);
     a.bank_rise_ticks = {0, 768};  // two bars, so the ready point is known
-    a.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {2304, 3900, SpEndKind::SqIn}};
+    a.set_sp_end_steps({{768, 3000, SpEndKind::Activation}, {2304, 3900, SpEndKind::SqIn}});
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
     in.offset_ms = 20.0;
@@ -110,7 +111,7 @@ TwoSqueezes two_squeezes() {
     out.kind = SqueezeKind::SqOut;
     out.offset_ms = -100.0;
     a.sqinouts = {in, out};
-    a.sqout_tick = 3840;
+    ActivationTestDoor::set_sqout_tick(a, 3840);
     a.transfer_post = TransferScale{2.0, 4.0};
     return t;
 }
@@ -279,12 +280,12 @@ TEST_CASE("note window: a cap-clamped squeeze is anchored on the overfill chord"
     const ChordTimes chords = chord_times(song);
     Activation act;
     act.timecode = song.timecode(768);
-    act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}};
+    act.set_sp_end_steps({{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}});
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
     out.offset_ms = -26.04;
     act.sqinouts.push_back(out);
-    act.sqout_tick = 3072;
+    ActivationTestDoor::set_sqout_tick(act, 3072);
     act.transfer_post = TransferScale{1.0, 1.0};
 
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
@@ -313,18 +314,18 @@ TEST_CASE("note window: a row the record cannot name is left out") {
     }
     SUBCASE("a squeeze that names no chord") {
         TwoSqueezes t = two_squeezes();
-        t.act.sqout_tick.reset();
+        ActivationTestDoor::set_sqout_tick(t.act, std::nullopt);
         CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a squeeze with no end in the record") {
         TwoSqueezes t = two_squeezes();
-        t.act.sp_end_steps.clear();
+        t.act.set_sp_end_steps({});
         CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
         CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a tick with no chord on it") {
         TwoSqueezes t = two_squeezes();
-        t.act.sqout_tick = 3000;
+        ActivationTestDoor::set_sqout_tick(t.act, 3000);
         CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
         t.act.bank_rise_ticks = {0, 3000};  // the bar arrived where no chord sits
         CHECK_FALSE(early_fill_window_end(t.act, chords).has_value());
@@ -680,14 +681,14 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     act.timecode = song.timecode(kFastActivationTick);
     // The squeeze-in moves the end to the first kick after the fill, still
     // before its own chord.
-    act.sp_end_steps = {{kFastActivationTick, kFastAfterFillTick - 1536, SpEndKind::Activation},
-                        {kFastLoneKickTick, kFastAfterFillTick, SpEndKind::SqIn}};
+    act.set_sp_end_steps({{kFastActivationTick, kFastAfterFillTick - 1536, SpEndKind::Activation},
+                          {kFastLoneKickTick, kFastAfterFillTick, SpEndKind::SqIn}});
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
     in.offset_ms = -10.0;
     in.transfer = TransferScale{1.0, 1.0};
     act.sqinouts = {in};
-    act.sqout_tick = kFastDraggedTick;
+    ActivationTestDoor::set_sqout_tick(act, kFastDraggedTick);
     REQUIRE(act.sqinouts[0].needs_no_timing());
     REQUIRE(act.deact_tick() == std::optional<int64_t>(kFastAfterFillTick));
     REQUIRE(act.squeeze_chord_tick(0) == std::optional<int64_t>(kFastLoneKickTick));
@@ -699,7 +700,7 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     CHECK(forced->forces_sqout);
     CHECK(forced->is_short());
 
-    act.sqout_tick.reset();
+    ActivationTestDoor::set_sqout_tick(act, std::nullopt);
     const std::optional<WindowEnds> unforced = squeeze_window_ends(act, 0, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(unforced.has_value());
     CHECK_FALSE(unforced->forces_sqout);

@@ -5,8 +5,8 @@
 // The fixture helpers are where a test writes a single stored fact onto a
 // hand-built Activation or Path, so when that fact changes shape only the
 // helper's body changes. The exception is a multi-step SP-end history: a test
-// that needs one assigns `sp_end_steps` directly, writing the steps as literal
-// ticks. A few small test helpers several files share sit at the end.
+// that needs one passes the whole list to `set_sp_end_steps`, writing the steps
+// as literal ticks. A few small test helpers several files share sit at the end.
 #ifndef HYDRA_TESTS_RECORD_FIXTURES_H
 #define HYDRA_TESTS_RECORD_FIXTURES_H
 
@@ -321,12 +321,12 @@ inline std::string windows_text(const Path& p) {
     o.precision(17);
     for (const Activation& a : p.walk_activations()) {
         o << a.timecode.ticks() << " [steps";
-        for (const SpEndStep& s : a.sp_end_steps)
+        for (const SpEndStep& s : a.sp_end_walk())
             o << ' ' << s.tick << '>' << s.end_tick << ':'
               << static_cast<int>(SpEndStepTestDoor::kind(s));
         o << " | sq";
         for (const SPSqueeze& q : a.sqinouts) o << ' ' << q.symbol() << q.offset_ms;
-        o << " | out " << a.sqout_tick.value_or(-1) << " | backends";
+        o << " | out " << a.squeezed_out_tick().value_or(-1) << " | backends";
         for (const BackendSqueeze& b : a.backends)
             o << ' ' << b.timecode.ticks() << '/' << b.sp_points << '/' << b.sqout_sp_points << '/'
               << (b.has_offset() ? b.offset() : -1.0);
@@ -443,15 +443,15 @@ const Activation* find_act(const std::vector<Path>& paths, Pred pred) {
 
 // A window that collected nothing: SP ends where the banked bars put it.
 inline void set_plain_window(Activation& a, int64_t end_tick) {
-    a.sp_end_steps = {{a.timecode.ticks(), end_tick, SpEndKind::Activation}};
+    a.set_sp_end_steps({{a.timecode.ticks(), end_tick, SpEndKind::Activation}});
 }
 
 // A window the cap clamped at `clamp_tick`, ending at `end_tick`. A display
 // test that states only those two facts gets a plain end equal to the final
 // one; nothing it checks reads the plain end.
 inline void set_clamped_window(Activation& a, int64_t clamp_tick, int64_t end_tick) {
-    a.sp_end_steps = {{a.timecode.ticks(), end_tick, SpEndKind::Activation},
-                      {clamp_tick, end_tick, SpEndKind::Clamped}};
+    a.set_sp_end_steps({{a.timecode.ticks(), end_tick, SpEndKind::Activation},
+                        {clamp_tick, end_tick, SpEndKind::Clamped}});
 }
 
 // The bank an activation spends, for a test that needs only the count: one

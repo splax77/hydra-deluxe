@@ -46,7 +46,7 @@ inline void check_bank_list(const std::vector<int64_t>& ticks, const hydra::Acti
     const int64_t floor = end ? *end : std::numeric_limits<int64_t>::min();
     // A squeeze-out leaves one bar, banked by the player's hit on the
     // squeezed-out chord (SP-35 on docs/clone-hero/05-star-power.md).
-    const bool squeezed_out = prev && prev->sqout_tick.has_value();
+    const bool squeezed_out = prev && prev->squeezed_out_tick().has_value();
     if (squeezed_out) REQUIRE_FALSE(ticks.empty());
     for (size_t k = 0; k < ticks.size(); ++k) {
         CAPTURE(k);
@@ -54,7 +54,7 @@ inline void check_bank_list(const std::vector<int64_t>& ticks, const hydra::Acti
         CHECK(ticks[k] >= floor);
         CHECK(ticks[k] <= last_tick);
         if (k > 0) CHECK(ticks[k] > ticks[k - 1]);
-        const bool on_squeezed_chord = squeezed_out && k == 0 && ticks[k] == *prev->sqout_tick;
+        const bool on_squeezed_chord = squeezed_out && k == 0 && ticks[k] == *prev->squeezed_out_tick();
         CHECK((phrase_ends.count(ticks[k]) == 1 || on_squeezed_chord));
     }
 }
@@ -94,7 +94,8 @@ inline void check_one_step_per_sqin(const hydra::Activation& a) {
     const size_t sqins = static_cast<size_t>(
         std::count_if(a.sqinouts.begin(), a.sqinouts.end(), hydra::is_sqin_squeeze));
     CHECK(sqins == ticks.size());
-    if (a.sqout_tick) CHECK_FALSE(std::binary_search(ticks.begin(), ticks.end(), *a.sqout_tick));
+    if (a.squeezed_out_tick())
+        CHECK_FALSE(std::binary_search(ticks.begin(), ticks.end(), *a.squeezed_out_tick()));
 }
 
 // The same, on every window of one path.
