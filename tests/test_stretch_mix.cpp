@@ -93,7 +93,7 @@ TEST_CASE("StretchSource: 200% plays half the file's frames, 50% twice as many")
         // The Playhead counts the same played frames.
         Playhead p(std::make_unique<StretchSource>(impulse_source(kFile, -1), c.ratio));
         CHECK(p.length_frames() == c.played);
-        CHECK(p.length_ms() == doctest::Approx(c.played_ms));
+        CHECK(p.length_ms().ms() == doctest::Approx(c.played_ms));
     }
 }
 
@@ -119,7 +119,7 @@ TEST_CASE("StretchSource: a seek to played frame F plays file frame F x ratio fi
 TEST_CASE("StretchSource: through the Playhead, a seek in played ms lands at played ms x ratio in the file") {
     // At 200%, played 500 ms is file 1000 ms (48000 frames).
     Playhead p(std::make_unique<StretchSource>(impulse_source(4 * kRate, 48000 + kAfter), 2.0));
-    p.seek_ms(500.0);
+    p.seek_ms(PlayedMs{500.0});
     p.play();
     std::vector<float> got(static_cast<std::size_t>(kLook) * kChannels);
     CHECK(p.read_frames(got.data(), kLook) == kLook);
