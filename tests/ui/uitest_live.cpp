@@ -28,6 +28,7 @@
 #include <thread>
 #include <vector>
 
+#include "../doors/background_jobs_door.h"
 #include "../env_util.h"
 #include "../temp_util.h"
 #include "../testdata_dirs.h"  // root
@@ -739,7 +740,8 @@ void test_command_during_scan(ImGuiTestContext* ctx) {
     r = run_command(ctx, session, "wait-idle");
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
     IM_CHECK_NO_RET(r.ok);
-    IM_CHECK_NO_RET(h.app->scan_job == nullptr && h.app->last_scan.has_value());
+    IM_CHECK_NO_RET(!hydra::ui::BackgroundJobsTestDoor::jobs(*h.app).held(hydra::ui::JobKind::Scan) &&
+                    h.app->last_scan.has_value());
 }
 
 // The Song folders dialog blocks every click and key outside it until it is

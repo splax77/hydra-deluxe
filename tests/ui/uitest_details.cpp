@@ -13,6 +13,7 @@
 
 #include "uitest_harness.h"
 
+#include "../doors/background_jobs_door.h"
 #include "../scoped_hook.h"
 #include "../testdata_dirs.h"  // corpus::root
 #include "app/analysis.h"
@@ -41,6 +42,9 @@
 #include "ui/theme.h"  // kBestPathColor, kWarningColor
 
 namespace uitest {
+
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
 
 namespace {
 
@@ -312,7 +316,8 @@ void test_dynamics(ImGuiTestContext* ctx) {
     // Click the Dynamics tab and wait for the click's job to count them.
     ctx->ItemClick("##DetailsTabs/Dynamics");
     IM_CHECK(wait_until(ctx, [&] {
-        return !h.app->view_job && h.app->viewed.dynamics.has_value();
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::View) &&
+               h.app->viewed.dynamics.has_value();
     }, 60));
     if (ctx->IsError()) return;
 
@@ -420,7 +425,8 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
         if (ctx->IsError()) return std::nullopt;
         ctx->ItemClick("##DetailsTabs/Dynamics");
         IM_CHECK_RETV(wait_until(ctx, [&] {
-            return !h.app->view_job && h.app->viewed.dynamics.has_value();
+            return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::View) &&
+                   h.app->viewed.dynamics.has_value();
         }, 60), std::nullopt);
         const bool bass2x = h.app->settings.effective_bass2x();
         IM_CHECK_RETV(visible_text(h).find(ghosts_line(*h.app->viewed.dynamics, bass2x)) !=
@@ -471,7 +477,7 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
     ctx->ItemClick("##DetailsTabs/Dynamics");
     ctx->Yield(3);
     IM_CHECK(h.app->viewed.dynamics.has_value());
-    IM_CHECK(!h.app->view_job);
+    IM_CHECK(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::View));
     // The tab shows that count.
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(visible_text(h).find(ghosts_line(*h.app->viewed.dynamics, true)) !=
@@ -497,7 +503,8 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
 
     ctx->ItemClick("##DetailsTabs/Dynamics");
     IM_CHECK(wait_until(ctx, [&] {
-        return !h.app->view_job && h.app->viewed.dynamics.has_value();
+        return !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::View) &&
+               h.app->viewed.dynamics.has_value();
     }, 60));
     if (ctx->IsError()) return;
     const hydra::app::DynamicsBreakdown hard = *h.app->viewed.dynamics;
@@ -1395,7 +1402,7 @@ void test_view_cancel_try_again(ImGuiTestContext* ctx) {
 void test_view_rules_broken(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h, "max_tied_paths = 0\n");
-    IM_CHECK_NO_RET(h.app->analysis_blocked());
+    IM_CHECK_NO_RET(!h.app->analysis_off_lines().empty());
     if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -1613,7 +1620,7 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     BatchGate gate;
     h.app->start_batch(false);
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
-    IM_CHECK_NO_RET(h.app->batch_running());
+    IM_CHECK_NO_RET(h.app->settings_lock() == hydra::ui::AppState::SettingsLock::Batch);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, "(locked)"); }, 5));
     if (ctx->IsError()) return;
