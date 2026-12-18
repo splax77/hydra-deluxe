@@ -54,10 +54,11 @@ inline AudioTailChart audio_tail_chart() {
 // disagree (prepare_record refuses a mismatch).
 inline HydraRecord empty_analysis_under(const store::Profile& profile) {
     HydraRecord record;
-    record.sp_cap = profile.cap.exact;
-    if (profile.lens.ms_enabled) record.ms_limit = profile.lens.ms_value;
-    record.legacy_fills = profile.lens.legacy_fills != 0;
-    record.safe_paths = profile.lens.safe_paths != 0;
+    const store::Lens& lens = profile.lens_part();
+    record.sp_cap = profile.cap_query().exact;
+    if (lens.ms_limit_on()) record.ms_limit = lens.ms_limit_value();
+    record.legacy_fills = lens.legacy_fills_on() != 0;
+    record.safe_paths = lens.safe_paths_on() != 0;
     return record;
 }
 
