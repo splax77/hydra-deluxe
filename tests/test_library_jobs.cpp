@@ -49,6 +49,7 @@
 #include "scoped_game_mode.h"
 #include "scoped_hook.h"
 #include "record_lookup_same.h"  // same_answer
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "store_fixtures.h"  // save_as_old_build
@@ -77,7 +78,9 @@ std::vector<ChartLibraryEntry> fake_charts(int n) {
     std::vector<ChartLibraryEntry> charts;
     for (int i = 0; i < n; ++i) {
         ChartLibraryEntry e;
-        e.md5 = "fake" + std::to_string(i);
+        // A made-up id standing in for a chart file's hash, so it is made as
+        // the scan makes one: a digest.
+        e.md5 = hydra::store::ChartHash::from_digest_hex("fake" + std::to_string(i));
         e.title = "fake " + std::to_string(i);
         e.artist = "artist " + std::to_string(i);
         e.notespath = "fake_" + std::to_string(i) + ".chart";
@@ -804,7 +807,7 @@ hydra::app::ChartAnalyzer always(const AnalysisResult& real) {
 using lookuptest::same_answer;
 
 // How many of the tray's answers are for `md5`.
-size_t answers_for(const SavedRows& rows, const std::string& md5) {
+size_t answers_for(const SavedRows& rows, const hydra::store::ChartHash& md5) {
     return static_cast<size_t>(std::count_if(rows.answers.begin(), rows.answers.end(),
                                              [&md5](const auto& a) { return a.first == md5; }));
 }
@@ -812,7 +815,7 @@ size_t answers_for(const SavedRows& rows, const std::string& md5) {
 // Checks each tray answer equals the store's own answer, asked now.
 void check_answers_match_store(const SavedRows& rows, RecordStore& store, const BatchRun& run) {
     for (const auto& answer : rows.answers) {
-        INFO("chart " << answer.first);
+        INFO("chart " << answer.first.text());
         CHECK(same_answer(answer.second, store.lookup_one(answer.first, run.profile)));
     }
 }
@@ -940,7 +943,7 @@ TEST_CASE("jobs: a failed chart whose failure was stored reaches the tray as the
     // a save.
     const std::string trigger = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
                                 " WHEN NEW.song_id = '" +
-                                refused.md5 + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
+                                refused.md5.text() + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
     hydra::test::exec_on_file(db.path, trigger.c_str());
     {
         RecordStore store(db.path);
@@ -1116,7 +1119,7 @@ TEST_CASE("jobs: a frame's snapshot does not wait while the batch job waits on t
     wait_until([&] { return job.snapshot().finished; }, "the batch to finish");
     const SavedRows rows = job.take_saved_rows();
     REQUIRE(rows.answers.size() == 1);
-    CHECK(rows.answers[0].first == "fake0");
+    CHECK(rows.answers[0].first == hydra::store::ChartHash::from_digest_hex("fake0"));
     check_answers_match_store(rows, store, run);
 }
 
@@ -1172,7 +1175,7 @@ TEST_CASE("jobs: a save that fails moves its chart from analyzed to failed and l
     { RecordStore create(file.path); }
     const std::string trigger = "CREATE TRIGGER refuse_chart BEFORE INSERT ON records"
                                 " WHEN NEW.song_id = '" +
-                                charts[0].md5 + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
+                                charts[0].md5.text() + "' BEGIN SELECT RAISE(ABORT, 'boom'); END;";
     hydra::test::exec_on_file(file.path, trigger.c_str());
     {
         RecordStore store(file.path);
@@ -1709,7 +1712,7 @@ namespace {
 
 // Checks that row `got` is row `want` and shows the same saved result.
 void check_same_result(const hydra::ui::LibraryRow& got, const hydra::ui::LibraryRow& want) {
-    CAPTURE(want.entry.md5);
+    CAPTURE(want.entry.md5.text());
     CAPTURE(want.entry.notespath);
     CHECK(got.entry.md5 == want.entry.md5);
     CHECK(got.entry.notespath == want.entry.notespath);
@@ -1833,10 +1836,11 @@ TEST_CASE("jobs: results read in slices match one read") {
     REQUIRE(row_at_path(whole, ready.notespath).entry.md5 == ready.md5);
     REQUIRE(row_at_path(whole, copy.notespath).entry.md5 == ready.md5);
     // The one read shows each saved result as the store files it.
-    const auto row_of = [&whole](const std::string& md5) -> const hydra::ui::LibraryRow& {
+    const auto row_of = [&whole](const hydra::store::ChartHash& md5)
+        -> const hydra::ui::LibraryRow& {
         for (const hydra::ui::LibraryRow& r : whole.rows())
             if (r.entry.md5 == md5) return r;
-        throw std::runtime_error("the one read has no row for " + md5);
+        throw std::runtime_error("the one read has no row for " + md5.text());
     };
     REQUIRE(row_at_path(whole, ready.notespath).status == hydra::store::RecordStatus::Ready);
     REQUIRE(row_at_path(whole, copy.notespath).status == hydra::store::RecordStatus::Ready);

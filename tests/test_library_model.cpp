@@ -31,10 +31,12 @@
 #include "corpus_util.h"      // charts_with_paths, scanned_entry: corpus charts and their results
 #include "display_fixtures.h"  // kTagOnlyTitle, add_stale_records, empty_analysis_under
 #include "temp_util.h"         // temp_dir, remove_dir: the scan's scratch root
+#include "store/chart_hash.h"
 #include "store/record_store.h"
 #include "ui/library_model.h"
 
 using hydra::store::CapQuery;
+using hydra::store::ChartHash;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::Profile;
 using hydra::store::RecordLookup;
@@ -45,10 +47,12 @@ using hydra::ui::StatusChip;
 
 namespace {
 
+// A made-up library row. Its md5 stands in for a chart file's hash, so it is
+// made as the scan makes one: a digest.
 ChartLibraryEntry chart(const char* md5, const char* title, const char* artist,
                         const char* charter, const char* folder, const char* album = "") {
     ChartLibraryEntry e;
-    e.md5 = md5;
+    e.md5 = ChartHash::from_digest_hex(md5);
     e.title = title;
     e.artist = artist;
     e.album = album;
@@ -239,7 +243,7 @@ std::string unknown_word() {
 struct ScannedSample {
     LibraryModel model;
     std::vector<ChartLibraryEntry> entries;  // the charts the store listed, in row order
-    std::string burnout, yyz, chair;  // the three analysed charts' hashes
+    ChartHash burnout, yyz, chair;  // the three analysed charts' hashes
     RecordLookup burnout_ready;       // Burnout's answer, as the model holds it
     RecordLookup yyz_ready;           // YYZ's answer once its result is saved
     RecordLookup chair_ready;         // Chair's answer once it is analysed again
@@ -337,7 +341,7 @@ std::vector<ChartLibraryEntry> one_scanned_chart(const std::string& tag) {
 // back from the store the way the app reads it (lookup_one).
 struct CopiedChart {
     LibraryModel model;
-    std::string md5;     // the copied chart's hash, which both copies share
+    ChartHash md5;       // the copied chart's hash, which both copies share
     RecordLookup ready;  // its answer once its result is saved
 };
 
@@ -742,7 +746,7 @@ TEST_CASE("library model: every status has its own chip, and All counts them all
     std::vector<ChartLibraryEntry> entries;
     for (const corpus::ChartWithPaths& c : charts) entries.push_back(corpus::scanned_entry(c.chart));
     entries.push_back(corpus::scanned_entry(cant_path, "Cant"));
-    const std::string cant_md5 = entries[3].md5;
+    const ChartHash cant_md5 = entries[3].md5;
 
     hydra::store::RecordStore store(":memory:");
     store.save(hydra::store::prepare_record(entries[0].md5, run.profile, charts[0].result.record));
@@ -1108,7 +1112,7 @@ TEST_CASE("library model: a Ready row with no paths is Analyzed but has no facts
     const CopiedChart& lib = copied_chart();
     LibraryModel m = lib.model;
     const hydra::store::Profile profile = hydra::app::Settings{}.batch_run().profile;
-    const std::string empty_md5 = row_in(m, "first").entry.md5;
+    const ChartHash empty_md5 = row_in(m, "first").entry.md5;
     hydra::store::RecordStore store(":memory:");
     hydra::test::save_batch_record(store, empty_md5, profile);
     const RecordLookup no_paths = store.lookup_one(empty_md5, profile);
@@ -1199,7 +1203,7 @@ TEST_CASE("library model: one chart in two folders gets both rows updated") {
 
 namespace {
 
-using Answers = std::vector<std::pair<std::string, RecordLookup>>;
+using Answers = std::vector<std::pair<ChartHash, RecordLookup>>;
 
 }  // namespace
 
@@ -1534,7 +1538,7 @@ TEST_CASE("library model: rows built on threads match the one-thread rows, in th
     REQUIRE(m.rows().size() == given.size());
     for (size_t i = 0; i < given.size(); ++i) {
         // set_charts keeps its rows in the order it was given them.
-        INFO("row " << i << " " << given[i].md5);
+        INFO("row " << i << " " << given[i].md5.text());
         check_same_row(m.rows()[i], one_thread_row(given[i]));
     }
     // The default sort, Title ascending: a library of one copy's order (the
@@ -1569,7 +1573,7 @@ TEST_CASE("library model: a library of 0, 1 or 3 charts loads, fewer than the th
     three.set_charts({pinned[0], pinned[1], pinned[2]});
     REQUIRE(three.rows().size() == 3);
     for (size_t i = 0; i < 3; ++i) {
-        INFO("row " << pinned[i].md5);
+        INFO("row " << pinned[i].md5.text());
         check_same_row(three.rows()[i], one_thread_row(pinned[i]));
     }
     CHECK(titles(three) == std::vector<std::string>{"(unknown)", "Red Song", "Spaced Out"});
@@ -1620,7 +1624,8 @@ TEST_CASE("library model: filtering 20,000 charts gives each search the rows it 
     hydra::store::RecordStore store(":memory:");
     std::vector<RecordLookup> results;
     for (size_t k = 0; k < analysed.size(); ++k) {
-        const std::string md5 = "result" + std::to_string(k);
+        // A made-up id standing in for a chart file's hash: a digest.
+        const ChartHash md5 = ChartHash::from_digest_hex("result" + std::to_string(k));
         store.save(hydra::store::prepare_record(md5, run.profile, analysed[k].result.record));
         results.push_back(store.lookup_one(md5, run.profile));
         CHECK(results.back().status == RecordStatus::Ready);
