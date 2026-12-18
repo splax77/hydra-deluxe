@@ -16,6 +16,10 @@ namespace hydra {
 
 namespace {
 
+// The header before stream 1 (the layout in srb.h). Read only here: callers
+// outside this file ask srb_longer_than_header or srb_read_metadata.
+constexpr size_t kSrbHeaderSize = 16;
+
 // The compressed input, a piece at a time: the next piece's start and size,
 // or a size of 0 once the file has ended.
 using NextInput = std::function<std::pair<const uint8_t*, size_t>()>;
@@ -185,8 +189,13 @@ bool srb_parse_metadata(const std::vector<uint8_t>& meta, SrbMetadata& out) {
     return true;
 }
 
+bool srb_longer_than_header(uint64_t size) { return size > kSrbHeaderSize; }
+
+size_t SrbHeader::size() { return kSrbHeaderSize; }
+
 SrbMetadataRead srb_read_metadata(const ByteSource& src) {
-    if (src.size <= kSrbHeaderSize) throw KindedError(ErrorKind::ChartUnreadable, "Truncated SRB file.");
+    if (!srb_longer_than_header(src.size))
+        throw KindedError(ErrorKind::ChartUnreadable, "Truncated SRB file.");
     SrbMetadataRead out;
     const std::vector<uint8_t> meta =
         srb_inflate_stream_reading(src, kSrbHeaderSize, kSrbMaxMetadata, &out.notes_offset);

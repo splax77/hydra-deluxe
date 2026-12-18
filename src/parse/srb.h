@@ -40,7 +40,18 @@
 
 namespace hydra {
 
-constexpr size_t kSrbHeaderSize = 16;
+// Whether a file of `size` bytes holds anything past the header, so that
+// stream 1 can start. srb_read_metadata asks it before reading, and so does
+// the Preview's audio walk. The header's size is private to srb.cpp.
+bool srb_longer_than_header(uint64_t size);
+
+// The header's size, closed to everything but its one friend, the test door
+// in tests/doors/srb_header_door.h. Code outside srb.cpp asks
+// srb_longer_than_header or srb_read_metadata instead.
+class SrbHeader {
+    static size_t size();
+    friend struct SrbHeaderTestDoor;
+};
 
 // A metadata block is a few hundred bytes in practice; a megabyte is far
 // beyond any legitimate block and bounds hostile input.
@@ -105,11 +116,11 @@ struct SrbMetadataRead {
     uint64_t notes_offset = 0;  // the first byte of stream 2, the notes file
 };
 
-// The one reader of stream 1: inflates the metadata block at kSrbHeaderSize,
-// parses its string table and says where the notes stream starts. A caller
-// holding only the head bytes reads them through memory_byte_source.
+// The one reader of stream 1: inflates the metadata block just past the
+// header, parses its string table and says where the notes stream starts. A
+// caller holding only the head bytes reads them through memory_byte_source.
 // Throws std::runtime_error("Truncated SRB file.")
-// when the source holds no more than the header, and whatever
+// when srb_longer_than_header says no, and whatever
 // srb_inflate_stream_reading throws on a corrupt or truncated block.
 SrbMetadataRead srb_read_metadata(const ByteSource& src);
 
