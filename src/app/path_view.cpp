@@ -1,5 +1,5 @@
 #include "app/path_view.h"
-#include "app/config.h"  // Settings::search_depth_mode, bars_text, score_range_text
+#include "app/config.h"  // bars_text, score_range_text
 #include "app/display_format.h"
 #include "app/preview_view.h"  // song_fraction, has_song_length
 
@@ -653,13 +653,10 @@ std::string allzero_hint(const GameRules& game) {
            "and early fill on it is 0 ms or easier.";
 }
 
-PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, int depth_value) {
+PathButtonsView build_path_buttons(const HydraRecord& record, DepthMode depth_mode,
+                                   int depth_value) {
     PathButtonsView view;
-    // The callers hold the INI's int; Settings::search_depth_mode (SE1) owns
-    // what it means.
-    Settings settings;
-    settings.depth_mode = depth_mode;
-    view.within_label = within_label(settings.search_depth_mode(), depth_value);
+    view.within_label = within_label(depth_mode, depth_value);
     const PathListView list = build_path_list(record);
     const std::optional<int64_t> optimal = record.optimal_score();
     // A cap below kSpActivationBars can never activate (D51 call 16).
@@ -764,7 +761,7 @@ const PathsTabCache::Details& PathsTabCache::details(
 }
 
 const PathButtonsView& PathsTabCache::buttons(const HydraRecord& record, int record_generation,
-                                              int depth_mode, int depth_value) {
+                                              DepthMode depth_mode, int depth_value) {
     if (record_generation != buttons_generation_ || depth_mode != buttons_depth_mode_ ||
         depth_value != buttons_depth_value_) {
         buttons_ = build_path_buttons(record, depth_mode, depth_value);

@@ -92,11 +92,9 @@ std::string store_open_refusal(const std::string& db) {
 
 // hydra_batch's header line for the fill rule a run with or without
 // --legacy-fills runs under, in the app's long name for the rule.
-std::string fills_header_line(bool legacy_fills) {
+std::string fills_header_line(hydra::FillDeadlineRule rule) {
     return std::string("Fills      : ") +
-           hydra::fill_rule_name(hydra::fill_rule_for(legacy_fills),
-                                 hydra::FillRuleNameStyle::Long) +
-           "\r\n";
+           hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long) + "\r\n";
 }
 
 // What hydra_batch and hydra_fillcompare print for the bad hydra_rules.ini or
@@ -254,7 +252,7 @@ TEST_CASE("hydra_batch prints the app's setting words and counts, and fills a ne
         CHECK(contains(r.output, "Score range: " + described.depth + "\r\n"));
         CHECK(contains(r.output, "SP cap     : " + described.cap + "\r\n"));
         CHECK(contains(r.output, "Path limit : " + described.timing + "\r\n"));
-        CHECK(contains(r.output, fills_header_line(false)));
+        CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch11)));
         CHECK(contains(r.output, "Early fill : " + described.early_fill + "\r\n"));
         CHECK(contains(r.output, "Song speed : " + described.speed + "\r\n"));
     }
@@ -276,7 +274,7 @@ TEST_CASE("hydra_batch prints the app's setting words and counts, and fills a ne
     r = run_exe(box.batch, {"--legacy-fills", "--db", legacy, box.folder()});
     INFO(r.output);
     REQUIRE(r.exit_code == 0);
-    CHECK(contains(r.output, fills_header_line(true)));
+    CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch10)));
     CHECK(!contains(r.output, "(legacy)"));
     hydra::store::RecordStore store(legacy);
     CHECK(store.record_count() == 1);
@@ -316,7 +314,7 @@ TEST_CASE("hydra_batch --legacy-fills writes the tool's own hydra.db under the 1
     REQUIRE(r.exit_code == 0);
     const std::string own_db = (box.dir / "hydra.db").u8string();
     CHECK(contains(r.output, "Database   : " + own_db));
-    CHECK(contains(r.output, fills_header_line(true)));
+    CHECK(contains(r.output, fills_header_line(hydra::FillDeadlineRule::Ch10)));
 
     const std::string md5 =
         hydra::app::hash_chart_file((box.songs / "fixture" / "notes.chart").u8string());
@@ -834,9 +832,10 @@ TEST_CASE("hydra_fillcompare compares both rules out of one database") {
         const std::string md5 = hydra::app::hash_chart_file(chart);
         hydra::store::RecordStore store(db);
         hydra::test::name_chart(store, md5, "CLI Fixture", "Tester", "Nobody");
-        for (bool legacy : {false, true}) {
+        for (const hydra::FillDeadlineRule rule :
+             {hydra::FillDeadlineRule::Ch11, hydra::FillDeadlineRule::Ch10}) {
             hydra::app::Settings settings{};  // the defaults the sandboxed exe reads
-            settings.legacy_fills = legacy;
+            settings.fill_rule = rule;
             hydra::app::AnalysisResult ar =
                 hydra::app::analyze_chart_file(chart, settings.to_analysis_settings());
             store.save(hydra::store::prepare_record(md5, settings.profile(), ar.record));
@@ -866,7 +865,7 @@ TEST_CASE("hydra_fillcompare compares both rules out of one database") {
             hydra::app::analyze_chart_file(chart, settings.to_analysis_settings());
         hydra::test::name_chart(store, one_sided, "One Sided", "Tester", "Nobody");
         store.save(hydra::store::prepare_record(one_sided, settings.profile(), ar.record));
-        settings.legacy_fills = true;
+        settings.fill_rule = hydra::FillDeadlineRule::Ch10;
         // A Ready record under 1.0: no paths, so no score.
         hydra::test::save_batch_record(store, one_sided, settings.profile());
     }
@@ -1202,7 +1201,7 @@ TEST_CASE("hydra_replay dump and score write the engine's values") {
 
         // The owners, at the settings the score run built.
         const hydra::Song song =
-            hydra::load_songpath(chart, s.reading(), s.rules, hydra::fill_rule_for(s.legacy_fills));
+            hydra::load_songpath(chart, s.reading(), s.rules, s.fill_rule);
         const hydra::ReplayResult r =
             hydra::replay_path(song, hydra::windows_from_json(dumped_paths[0]), s.rules);
         const hydra::app::DynamicsCounts played =
