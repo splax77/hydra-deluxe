@@ -2,7 +2,7 @@ Hydra Deluxe 3.7.0 scans your library by itself every time it opens, in the back
 
 **Update from the app.** If you run 2.12.0 or later, the bar at the top of the window offers this release the next time Hydra Deluxe starts; click `Update`. If you run 2.11.0 or 2.11.1 with its update check on, a line under the toolbar offers it once its daily check runs. From 2.10.2 or earlier, download the `-setup.exe` file below and run it.
 
-**The first scan after updating reads every chart once.** This release keeps two more facts from each song's `song.ini`, so the first scan reads all your charts again instead of skipping the unchanged ones. It takes longer than a usual scan. After that, scans are fast again.
+**The first scan after updating reads every chart once.** This release keeps more of each song's `song.ini` in the library file, so the first scan reads all your charts again instead of skipping the unchanged ones. It takes longer than a usual scan. After that, scans are fast again.
 
 **The library scans itself every time Hydra Deluxe opens.** Songs you added, removed or edited while Hydra Deluxe was closed are picked up without a click. Switching between Clone Hero and Stage Tour doesn't start a scan. If you change songs while Hydra Deluxe is open, click `Scan library` as before.
 
@@ -16,7 +16,7 @@ Hydra Deluxe 3.7.0 scans your library by itself every time it opens, in the back
 
 **Earned stars are white in both games.** Until now, the Preview filled earned stars in gold. Now they are white, so gold means Stage Tour's gold stars only.
 
-**The Preview counts down long breaks.** During a gap of more than 10 seconds between notes, a countdown on the highway shows the seconds left until the next note, and its ring empties as the gap runs out, as in Clone Hero.
+**The Preview counts down long breaks.** During a gap of more than 10 seconds between notes, a countdown on the highway shows the seconds left until the next note, and its ring empties as the gap runs out, as in Clone Hero. The countdown fades out over the last second of that and is gone 2 seconds before the note.
 
 **The Preview shows Stage Tour's sections.** The time box in the Preview now names the section you're in for Stage Tour songs too, like `Section Verse 1A`.
 
