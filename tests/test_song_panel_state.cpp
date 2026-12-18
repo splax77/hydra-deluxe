@@ -39,7 +39,7 @@ namespace {
 std::unique_ptr<AppState> app_with_corpus(const ScratchPaths& paths) {
     auto [items, errors] = hydra::app::discover_charts({corpus::root()});
     REQUIRE(errors.empty());
-    auto store = std::make_unique<RecordStore>(paths.db);
+    auto store = RecordStoreTestDoor::open_unique(paths.db);
     RecordStoreTestDoor::rebuild_chart_library(*store, items);
     auto app = std::make_unique<AppState>(Settings{}, std::move(store));
     REQUIRE(app->view_row_count() >= 3);

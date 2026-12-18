@@ -32,6 +32,7 @@
 #include "core/strutil.h"         // starts_with
 #include "corpus_util.h"
 #include "dm_fixture.h"           // testdm::settings, profile, save, make_score, kHash
+#include "doors/record_store_door.h"  // RecordStoreTestDoor
 #include "headless_imgui_fixture.h"
 #include "imgui.h"
 #include "net/dmbot_client.h"     // DmScore, kBaseSpeedPercent, is_base_speed
@@ -66,7 +67,7 @@ namespace {
 // report and the leaderboard comparison both read it.
 store::RecordStore& corpus_store() {
     static const std::unique_ptr<store::RecordStore> db = [] {
-        auto out = std::make_unique<store::RecordStore>(":memory:");
+        auto out = store::RecordStoreTestDoor::open_unique(":memory:");
         auto [items, errors] = discover_charts({corpus::root()});
         if (!errors.empty()) throw std::runtime_error("corpus discovery error: " + errors.front());
         if (const std::optional<std::string> problem = save_scan_as_library(*out, items))
