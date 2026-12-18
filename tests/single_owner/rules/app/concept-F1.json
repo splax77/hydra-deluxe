@@ -19,10 +19,10 @@
         "return r.posted.empty() ? SortKey{} : SortKey{r.posted};",
         "c.sort_key = [](const ReportRow& r) { return optional_key(r.ms); };"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report_view.h",
-          "line_text": "return v ? SortKey{static_cast<double>(*v)} : SortKey{};",
+          "name": "optional_key",
           "why": "the one conversion every report view's optional columns call"
         }
       ],

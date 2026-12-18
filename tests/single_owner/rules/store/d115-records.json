@@ -22,10 +22,10 @@
         "\"DELETE FROM profiles WHERE NOT EXISTS\"",
         "\"SELECT r.song_id FROM records r JOIN profiles p ON p.id = r.profile_id\""
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "\"SELECT id FROM profiles WHERE chartmode=? AND \" + cap_match(\"\") + \" AND \" +",
+          "name": "RecordStore::profile_id_for",
           "why": "profile_id_for, the owner"
         }
       ],
@@ -49,10 +49,10 @@
         "bind_text(s, 1, item.md5);",
         "const ChartIndex index = store.chart_index();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "return std::string(\"NOT EXISTS (SELECT 1 FROM charts WHERE charts.md5 = \") + hash + \")\";",
+          "name": "not_in_library",
           "why": "not_in_library, the owner"
         }
       ],
@@ -76,10 +76,10 @@
         "std::vector<const Path*> HydraRecord::all_allzero_paths() const {",
         "const Path& best_path() const { return paths.at(0); }"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "const std::vector<const Path*> paths = analysis.all_paths();",
+          "name": "record_of",
           "why": "record_of, the owner's walk"
         }
       ],
@@ -129,20 +129,20 @@
         "\"DELETE FROM profiles WHERE NOT EXISTS\"",
         "\"profile_id IN (SELECT id FROM profiles WHERE rules_fp = ?)\","
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "\"song_id=? AND profile_id IN (\" + unreadable_profiles_sql(results_) + \")\",",
+          "name": "RecordStore::file_record",
           "why": "file_record's purge of the chart's unreadable records"
         },
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "\"song_id=? AND profile_id=?\",",
+          "name": "RecordStore::write_record",
           "why": "write_record, the replace of the chart's record under its profile"
         },
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "\" WHERE song_id=? AND profile_id=? AND rank=? AND hardest_ms IS NULL\");",
+          "name": "RecordStore::set_hardest",
           "why": "set_hardest fills in one empty figure on a path row; it replaces and purges no record, so it is not this question"
         }
       ],

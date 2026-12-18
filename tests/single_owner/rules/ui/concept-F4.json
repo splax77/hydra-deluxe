@@ -20,10 +20,10 @@
         "if (slot.last == ReportBuild::Cancelled) return;",
         "case ReportBuild::Cancelled:"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/app_state.h",
-          "line_text": "last = ReportBuild::Cancelled;",
+          "name": "ReportSlot::mark_cancelled",
           "why": "ReportSlot::mark_cancelled, the owner"
         }
       ],

@@ -17,10 +17,10 @@
         "<< static_cast<int>(settings.difficulty) << '|' << settings_key(settings);",
         "<< rules.fingerprint();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "tests/corpus_util.h",
-          "line_text": "k << s.legacy_fills << '|' << s.early_fill_window_ms << '|' << s.rules.fingerprint() << '|';",
+          "name": "settings_key",
           "why": "corpus::settings_key, the owner"
         }
       ],

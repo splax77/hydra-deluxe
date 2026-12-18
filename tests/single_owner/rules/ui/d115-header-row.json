@@ -17,10 +17,10 @@
         "draw_table_headers(specs, [&](size_t c) {",
         "ImGui::TableHeadersRow();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/ui/column_widths.cpp",
-          "line_text": "ImGui::TableNextRow(ImGuiTableRowFlags_Headers);",
+          "name": "draw_table_headers",
           "why": "the header row, in the owner"
         }
       ],

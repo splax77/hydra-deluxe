@@ -9,10 +9,10 @@
       "decision": "concept audit M28 (code-only, 2026-10-11)",
       "added_by": "concept-G2",
       "pattern": "exec\\(\"BEGIN\"\\)",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "exec(\"BEGIN\");",
+          "name": "RecordStore::in_transaction",
           "why": "the owner's own BEGIN, inside in_transaction"
         }
       ],

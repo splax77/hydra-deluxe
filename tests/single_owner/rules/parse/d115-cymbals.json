@@ -22,10 +22,10 @@
         "pad && allows_cymbals(*pad)) {",
         "return c == NoteColor::Kick || allows_cymbals(c);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/song.cpp",
-          "line_text": "return pro && allows_cymbals(pad);",
+          "name": "cymbal_counts",
           "why": "cymbal_counts, the owner"
         }
       ],

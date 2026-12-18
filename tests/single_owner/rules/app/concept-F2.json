@@ -40,10 +40,10 @@
       "must_not_match": [
         "return group_thousands(shown) + \" of \" + counted(total, one, many);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/html_page.cpp",
-          "line_text": "document.getElementById('count').textContent = fmt(countOf(rows)) + ' of ' + PAGE.total;",
+          "name": "kReportJs",
           "why": "the one count line; counted words its total in C++"
         }
       ],

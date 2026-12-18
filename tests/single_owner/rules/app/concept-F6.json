@@ -84,15 +84,15 @@
         "std::string cap_label = \"SP cap \" + bars_text(options.cap.exact);",
         "return \"Within \" + score_range_text(depth_mode, depth_value);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/dm_report.cpp",
-          "line_text": "const std::string scores_count = hydra::counted(out.stats.total, \"score\", \"scores\");",
+          "name": "generate_dm_report",
           "why": "counts a player's leaderboard scores, not a score range"
         },
         {
           "file": "src/ui/library_dialogs.cpp",
-          "line_text": "const std::string scores = counted(u.total_scores, \"score\", \"scores\");",
+          "name": "render_dm_picker_modal",
           "why": "counts a player's leaderboard scores in the player picker, not a score range"
         }
       ],

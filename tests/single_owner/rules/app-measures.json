@@ -23,10 +23,10 @@
         "for (const SongSection& s : song.practice_sections)",
         "const auto tempo_past = std::upper_bound(scene.tempos.begin(), scene.tempos.end(), now_tick,"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_view.cpp",
-          "line_text": "const auto section = last_at_or_before(sections.begin(), sections.end(), now_tick,",
+          "name": "build_time_box",
           "why": "build_time_box, the owner: the time box's section line, through the one in-force search"
         }
       ],

@@ -17,10 +17,10 @@
       "must_not_match": [
         "exec((std::string(\"DELETE FROM meta WHERE key = '\") + kRetiredFillLabelKey + \"'\").c_str());"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "constexpr const char* kRetiredFillLabelKey = \"engine_mode\";",
+          "name": "kRetiredFillLabelKey",
           "why": "kRetiredFillLabelKey, the owner"
         }
       ],
@@ -66,10 +66,10 @@
         "b.notation = p->pathstring();",
         "{\"bestpath\", store::record_of(std::string(), rec).best_path_text()}};"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "return paths.empty() ? std::string() : paths.front().path;",
+          "name": "RecordRow::best_path_text",
           "why": "RecordRow::best_path_text, the owner"
         }
       ],
@@ -169,10 +169,10 @@
         "sql += \" AND \" + cap_match(a);",
         "sql += \" AND \" + cap_match(\"\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "return std::string(a) + \"sp_cap=?\";",
+          "name": "cap_match",
           "why": "cap_match, the owner"
         }
       ],
@@ -248,15 +248,15 @@
         "while (step_row(s)) out.insert(column_text(s, 0));",
         "step_done(s, \"meta_set\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "const int rc = sqlite3_step(s);",
+          "name": "step_row",
           "why": "step_row"
         },
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "if (sqlite3_step(s) != SQLITE_DONE)",
+          "name": "step_done",
           "why": "step_done"
         }
       ],
@@ -284,10 +284,10 @@
       "must_not_match": [
         "Stmt s = prepare_read(db_, \"SELECT value FROM meta WHERE key=?\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "if (sqlite3_prepare_v2(db, sql, -1, &s.p, nullptr) != SQLITE_OK)",
+          "name": "prepare_as",
           "why": "prepare_as"
         }
       ],
@@ -406,10 +406,10 @@
         "purge(\"hyhash=? AND chartmode=? AND NOT \" + row_readable_sql(),",
         "if (found[i].status == RecordStatus::Ready) out.insert(candidates[i]);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "return rules_fp_bytes(stamp.fixed);",
+          "name": "ready_rules_fp",
           "why": "ready_rules_fp: this process's fingerprint as rank_row takes it; rank_row alone compares it"
         }
       ],
@@ -513,10 +513,10 @@
         "if (transaction_open(db_)) {",
         "} else if (transaction_open(db_)) {"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.cpp",
-          "line_text": "bool transaction_open(sqlite3* db) { return !sqlite3_get_autocommit(db); }",
+          "name": "transaction_open",
           "why": "transaction_open, the owner: rollback_if_open and the save frame call it"
         }
       ],
@@ -543,10 +543,10 @@
         "return store::sig_can_show_unchanged(stored) && stored == now;",
         "if (sig_of(notes, ini).size() > 3) return;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/store/record_store.h",
-          "line_text": "inline bool sig_can_show_unchanged(const std::string& sig) { return !sig.empty(); }",
+          "name": "sig_can_show_unchanged",
           "why": "sig_can_show_unchanged, the owner: chart_library_cache, sig_unchanged and ViewJob::run call it"
         }
       ],
