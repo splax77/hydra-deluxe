@@ -19,10 +19,10 @@
         "add_sp_points(c, e.frontend_sp_points);",
         "add_sp_points(c, sp_delta);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/engine.cpp",
-          "line_text": "p.sc[kSlotSp] += points;",
+          "name": "add_sp_points",
           "why": "add_sp_points, the owner: the SP category and the running score move together"
         }
       ],

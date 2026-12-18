@@ -18,10 +18,10 @@
         "ImGui::TextUnformatted(kDynamicHitWindowLabel);",
         "// One Dynamic Hit Window row's text from the owner's ends, in the owner's"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/path_view.h",
-          "line_text": "inline constexpr const char* kDynamicHitWindowLabel = \"Dynamic Hit Window:\";",
+          "name": "kDynamicHitWindowLabel",
           "why": "the constant, the owner"
         }
       ],

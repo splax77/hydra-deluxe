@@ -33,10 +33,10 @@
         "const store::Profile ch10 = s.profile_with_fills(FillDeadlineRule::Ch10);",
         "return store::CapQuery::at(sp_cap);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return {chartmode_key(mode), cap_query(), lens()};",
+          "name": "Settings::profile",
           "why": "Settings::profile, the owner: the one place the three parts are put together"
         }
       ],

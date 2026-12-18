@@ -519,6 +519,49 @@ TEST_CASE("single-owner: a named place its file no longer holds fails") {
     }
 }
 
+// A one-line definition pasted again outside the original is a copy, not a
+// second place of the owner's name; a real overload (another signature) is
+// still the owner's.
+TEST_CASE("single-owner: a pasted copy of a one-line owner definition fails, a real overload passes") {
+    const OwnerRule rule = named_row(kOwnerFile, "compute");
+    const std::string one_line = "int compute(int x) { return made_up_answer(x); }\n";
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line}}).empty());
+
+    const std::vector<std::string> copied = scan_made_up(rule, {{kOwnerFile, one_line + one_line}});
+    REQUIRE(copied.size() == 1);
+    CHECK(names_all(copied[0], {std::string(kOwnerFile) + ":2:", rule.question, rule.rules_file}));
+
+    CHECK(scan_made_up(rule, {{kOwnerFile, one_line + "int compute(long x) { return made_up_answer(x); }\n"}})
+              .empty());
+}
+
+// An owner name covers the line that declares it (precheck::declarations): a
+// variable, a member function or a #define. A second declaration of the name
+// in the file is a copy and fails, and a line inside a function that only
+// uses the name is no declaration of it.
+TEST_CASE("single-owner: an owner name covers the line that declares it, and only its first declaration") {
+    const OwnerRule variable = named_row(kOwnerFile, "g_answer");
+    const std::string declared = "int g_answer = made_up_answer(1);\n";
+    CHECK(scan_made_up(variable, {{kOwnerFile, declared}}).empty());
+
+    const OwnerRule member = named_row(kOwnerFile, "Box::answer");
+    CHECK(scan_made_up(member, {{kOwnerFile, "struct Box {\n    int answer(int x = made_up_answer(1));\n};\n"}})
+              .empty());
+
+    const OwnerRule macro = named_row(kOwnerFile, "MADE_UP");
+    CHECK(scan_made_up(macro, {{kOwnerFile, "#define MADE_UP made_up_answer(1)\n"}}).empty());
+
+    const std::vector<std::string> copied =
+        scan_made_up(variable, {{kOwnerFile, declared + "int g_answer = made_up_answer(2);\n"}});
+    REQUIRE(copied.size() == 1);
+    CHECK(names_all(copied[0], {std::string(kOwnerFile) + ":2:", variable.question, variable.rules_file}));
+
+    const std::vector<std::string> used = scan_made_up(
+        variable, {{kOwnerFile, "int g_answer = 0;\nvoid f() {\n    g_answer = made_up_answer(1);\n}\n"}});
+    REQUIRE(used.size() == 1);
+    CHECK(names_all(used[0], {std::string(kOwnerFile) + ":3:", variable.question, variable.rules_file}));
+}
+
 // Promise M4: the old field is refused, not read.
 TEST_CASE("single-owner: parse_rule refuses a row that still lists owner lines") {
     json row = {{"question", "Which made-up answer is computed?"}, {"owner", kOwnerFile},

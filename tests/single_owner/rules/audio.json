@@ -21,15 +21,15 @@
         "front_pad = audio::frames_of_ms(-offset_ms, kOutRate);",
         "const double seconds = ms / 1000.0;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/frames.h",
-          "line_text": "return sample_rate > 0 ? static_cast<double>(frames) * 1000.0 / sample_rate : 0.0;",
+          "name": "ms_of_frames",
           "why": "ms_of_frames, the owner"
         },
         {
           "file": "src/audio/frames.h",
-          "line_text": "return static_cast<int64_t>(std::llround(ms * sample_rate / 1000.0));",
+          "name": "frames_of_ms",
           "why": "frames_of_ms, the owner"
         }
       ],
@@ -55,15 +55,15 @@
         "playhead_->seek_ms(audio_ms_of_chart_ms(ms, audio_offset_ms_));",
         "front_pad = frames_of_ms(-offset_ms, kOutRate);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/preview_source.h",
-          "line_text": "return chart_ms * speed_ratio + audio_offset_ms;",
+          "name": "audio_ms_of_chart_ms",
           "why": "audio_ms_of_chart_ms, the owner"
         },
         {
           "file": "src/app/preview_source.h",
-          "line_text": "return (audio_ms - audio_offset_ms) / speed_ratio;",
+          "name": "chart_ms_of_audio_ms",
           "why": "chart_ms_of_audio_ms, the owner"
         }
       ],
@@ -85,10 +85,10 @@
       "must_not_match": [
         "float gain() const { return gain_; }"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/player.h",
-          "line_text": "void set_gain(float gain) { gain_ = gain < 0.0f ? 0.0f : gain; }",
+          "name": "Playhead::set_gain",
           "why": "Playhead::set_gain, the owner"
         }
       ],
@@ -111,10 +111,10 @@
       "must_not_match": [
         "s->init_converter(sc.config);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/mixer.cpp",
-          "line_text": "c.config = ma_data_converter_config_init(",
+          "name": "stem_converter_config",
           "why": "stem_converter_config, the owner"
         }
       ]
@@ -157,10 +157,10 @@
       "must_not_match": [
         "reserv = reservoir_after(reserv, back, s.own[j]);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "return std::min(kMaxReservoir, std::min(reserv, back) + own);",
+          "name": "reservoir_after",
           "why": "reservoir_after, the owner"
         }
       ],
@@ -184,15 +184,15 @@
       "must_not_match": [
         "constexpr int kMaxReservoir = MA_DR_MP3_MAX_BITRESERVOIR_BYTES;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "#define MA_DR_MP3_MAX_BITRESERVOIR_BYTES      511",
+          "name": "MA_DR_MP3_MAX_BITRESERVOIR_BYTES",
           "why": "the macro, in the verbatim dr_mp3 copy"
         },
         {
           "file": "src/audio/ma_reader.cpp",
-          "line_text": "ma_uint8 header[4], reserv_buf[511];",
+          "name": "ma_dr_mp3dec::reserv_buf",
           "why": "dr_mp3's own struct field, in the verbatim copy (kept byte for byte)"
         }
       ],
@@ -239,10 +239,10 @@
         "if (seek_clamp_or_end(frame, length_, pos_, at_end_)) return;",
         "pos_ = std::clamp<int64_t>(frame, 0, length_);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/audio/stem_reader.h",
-          "line_text": "frame = std::clamp<int64_t>(frame, 0, length);",
+          "name": "seek_clamp_or_end",
           "why": "seek_clamp_or_end, the owner"
         }
       ],

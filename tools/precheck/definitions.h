@@ -4,7 +4,8 @@
 // it; check 5 takes the free-function names. The one function-definition
 // finder in tools/precheck/, and the home of its one brace-head reader
 // (classify below). named_places, built on classify, answers which named
-// place (function, lambda, constant or test case) holds a line.
+// place (function, lambda, constant or test case) holds a line, and
+// declarations which named thing a line declares.
 #pragma once
 
 #include <string>
@@ -118,6 +119,34 @@ const NamedPlace* place_at(const std::vector<NamedPlace>& places, int line, Plac
 // another kind (a lambda inside the function) holds it too; the single-owner
 // scan reads each owner name's place with it.
 const NamedPlace* place_named_at(const std::vector<NamedPlace>& places, const std::string& name, int line);
+
+// The names a file declares and the lines each declaration spans: the answer
+// to "which named thing does this line declare", beside named_places, which
+// answers "which named place holds it". A declaration ends at a ";" in a
+// block whose direct contents are declarations (the file's top level, a
+// namespace, a class or a test suite), or is a #define line.
+//  - a function or member declared but not defined there, named as its
+//    definition is in named_places (name, or Class::name);
+//  - a plain variable or data member, named the same way, one name for each
+//    declarator of a line such as "int a, b;"; the fields of an unnamed
+//    "typedef struct { ... } T;" are named T::field;
+//  - a #define, named by its macro, over its line and any lines its trailing
+//    backslashes join to it.
+// Types, enums, using and typedef lines are not read; constants are places
+// (named_places). In file order of the declaration's first line.
+struct Declaration {
+    std::string name;
+    int line = 0;       // the line its declaration starts on
+    int last_line = 0;  // the line of its ";", or a #define's last line
+};
+std::vector<Declaration> declarations(const View& view, const Braces& braces);
+std::vector<Declaration> declarations(const View& view);
+
+// The first declaration of `name` in the file, when its lines hold line
+// `line`; otherwise nullptr. Only the first counts: a later declaration of a
+// name the file already declares is a copy, as the single-owner scan's
+// copied-line case reads it (tests/single_owner/scan.cpp).
+const Declaration* declaration_named_at(const std::vector<Declaration>& decls, const std::string& name, int line);
 
 // The doctest assertion macros (CHECK, REQUIRE or WARN, with or without
 // FAST_, with any of doctest.h's suffixes), as an ECMAScript pattern with no

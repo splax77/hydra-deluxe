@@ -10,10 +10,10 @@
       "added_by": "concept-G4",
       "pattern": "sp_end_steps\\.back\\(\\)",
       "anchor": "sp_end_steps.back()",
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return sp_end_steps.back().end_tick;",
+          "name": "Activation::deact_tick",
           "why": "Activation::deact_tick, the owner"
         }
       ],

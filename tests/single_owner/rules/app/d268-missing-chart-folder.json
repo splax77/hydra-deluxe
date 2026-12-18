@@ -40,15 +40,15 @@
           "why": "checks that the pointer check's --memory, --gates and repo arguments are folders, and tells a page from a folder; it reads no chart folder"
         }
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "if (!is_directory_utf8(folder)) return folder;",
+          "name": "first_missing_chart_folder",
           "why": "the one loop over the chart folders that names the first unreadable one"
         },
         {
           "file": "src/app/analysis.cpp",
-          "line_text": "if (!repeat && is_directory_utf8(root)) {",
+          "name": "walk_folders",
           "why": "the scan walk skips a root that is not a folder; that decides what to walk, not whether to refuse"
         }
       ],

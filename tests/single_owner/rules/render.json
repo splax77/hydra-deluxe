@@ -22,10 +22,10 @@
         "// ends in \"…\" rather than vanish",
         "label = \"a\";  // ends in … when cut"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/overlay_layout.cpp",
-          "line_text": "static const std::string kEllipsis = \"\\xE2\\x80\\xA6\";",
+          "name": "ellipsize",
           "why": "ellipsize, the owner: the one ellipsis a cut ends in"
         }
       ],
@@ -49,10 +49,10 @@
         "bool on = first == Toggle::End || first == Toggle::Restart || first == Toggle::On;",
         "on = toggle_on_after(inst.*field);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.h",
-          "line_text": "return t == Toggle::Start || t == Toggle::Restart || t == Toggle::On;",
+          "name": "toggle_on_after",
           "why": "toggle_on_after, the owner"
         }
       ],
@@ -79,10 +79,10 @@
       "must_not_match": [
         "for (const std::vector<TrackState::Interval>* ivs : {&st.overdrive_, &st.solo_})"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.cpp",
-          "line_text": "sorted_edges({&fill_, &fill_taken_, &fill_ghost_, &sp_active_, &fill_lane_ivs_});",
+          "name": "TrackState::merge_overlay_edges",
           "why": "merge_overlay_edges, the one merge build_track_state and rebuild_overlay_fields use"
         }
       ]
@@ -105,15 +105,10 @@
         "const std::optional<Pad> pad = opened ? opened->fill_lane_pad : entering;",
         "for (const LaneSpan& s : state.make_lane_bounds(win, near_t, far_t)) {"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.cpp",
-          "line_text": "inst.fill_lane_pad.reset();",
-          "why": "TrackState::set_span_fields, which asks LaneSweep"
-        },
-        {
-          "file": "src/render/track_state.cpp",
-          "line_text": "if (std::optional<size_t> w = sweep_.lane_pad.at(t)) inst.fill_lane_pad = fill_lane_[*w].pad;",
+          "name": "TrackState::set_span_fields",
           "why": "TrackState::set_span_fields, which asks LaneSweep"
         }
       ],
@@ -141,10 +136,10 @@
         "const double far_t = far_time(cfg, now_s, speed);",
         "CHECK(c.track.secs_future == doctest::Approx(1.35));"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/highway_draw.cpp",
-          "line_text": "return now_s + speed * cfg.track.secs_future;",
+          "name": "far_time",
           "why": "far_time, the owner"
         }
       ],
@@ -176,25 +171,10 @@
         "const HighwayCamera cam = make_camera(cfg, r.aspect);",
         "r.track_height = std::max(1, t);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/highway_draw.cpp",
-          "line_text": "r.width = std::max(1, width);",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.height = std::max(1, height);",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.top = r.height - r.track_height;",
-          "why": "track_rect, the owner"
-        },
-        {
-          "file": "src/render/highway_draw.cpp",
-          "line_text": "r.aspect = static_cast<float>(r.width) / static_cast<float>(r.track_height);",
+          "name": "track_rect",
           "why": "track_rect, the owner"
         }
       ],
@@ -223,20 +203,10 @@
         "for (int k = 0; k < 3; ++k) sorted.push_back(mesh.vertices[tri * 3 + k]);",
         "push_fan(m, {a, b, c, d});"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[0]);",
-          "why": "push_fan, the owner"
-        },
-        {
-          "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[i]);",
-          "why": "push_fan, the owner"
-        },
-        {
-          "file": "src/render/obj_loader.cpp",
-          "line_text": "mesh.vertices.push_back(corners[i + 1]);",
+          "name": "push_fan",
           "why": "push_fan, the owner"
         }
       ],
@@ -262,10 +232,10 @@
         "railing_x(cfg, right, rail.lo[0], rail.hi[0]);",
         "const float outer = railing_outer_x(cfg, right);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/highway_draw.cpp",
-          "line_text": "return right ? x2 : x1;",
+          "name": "railing_outer_x",
           "why": "railing_outer_x, the owner"
         }
       ],
@@ -287,10 +257,10 @@
       "must_not_match": [
         "while (start < text.size() && text[start] == ' ') ++start;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/overlay_layout.cpp",
-          "line_text": "size_t next = text.find(' ', end);",
+          "name": "wrap_words",
           "why": "wrap_words, the owner"
         }
       ],
@@ -388,10 +358,10 @@
         "for (Pad p : kPads) {",
         "case Pad::Red:    return TextureId::LaneRed;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/render/track_state.h",
-          "line_text": "constexpr std::array<Pad, 4> kPads = {Pad::Red, Pad::Yellow, Pad::Blue, Pad::Green};",
+          "name": "kPads",
           "why": "kPads, the owner"
         }
       ],

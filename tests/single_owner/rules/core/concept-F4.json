@@ -20,10 +20,10 @@
         "if (e.kind() == ErrorKind::Cancelled) throw;",
         "case ErrorKind::Cancelled: return kStopped;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/platform/core/error_kind.h",
-          "line_text": ": KindedError(ErrorKind::Cancelled, what) {}",
+          "name": "Cancelled::Cancelled",
           "why": "Cancelled, the owner"
         }
       ],

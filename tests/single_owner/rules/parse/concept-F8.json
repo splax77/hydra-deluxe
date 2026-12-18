@@ -17,10 +17,10 @@
         "is_mid = is_midi_header(notebytes.data(), notebytes.size());",
         "throw MidiError(\"not a MIDI file: missing MThd header\");"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/parse/midi.cpp",
-          "line_text": "return size >= 4 && data[0] == 'M' && data[1] == 'T' && data[2] == 'h' && data[3] == 'd';",
+          "name": "is_midi_header",
           "why": "is_midi_header, the owner"
         }
       ],

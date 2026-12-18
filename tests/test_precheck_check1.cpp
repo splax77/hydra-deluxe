@@ -387,6 +387,108 @@ TEST_CASE("precheck named places: a lone closing brace inside a function does no
     CHECK(fn->last_line == places_line("    return a - 1;") + 1);
 }
 
+namespace {
+
+// A file with one of each kind of declaration, a declaration repeated at its
+// end, and a function body holding a local variable and a call.
+const char* const kDeclText =
+    "#define kLimitMacro 511\n"
+    "#define kJoined(a) \\\n"
+    "    ((a) + 1)\n"
+    "namespace {\n"
+    "int free_fn(int a);\n"
+    "std::atomic<int> g_mode{0};\n"
+    "}  // namespace\n"
+    "struct Box {\n"
+    "    int outside(int a) const;\n"
+    "    int count = 0;\n"
+    "    int a_field, b_field[4];\n"
+    "private:\n"
+    "    void hidden();\n"
+    "};\n"
+    "typedef struct\n"
+    "{\n"
+    "    int reserv, reserv_buf[511];\n"
+    "} Plain;\n"
+    "int free_fn(int a) {\n"
+    "    int local = 2;\n"
+    "    return free_fn(a - local);\n"
+    "}\n"
+    "int free_fn(int a);\n";
+
+// The line (1-based) of kDeclText that starts with `start`, the `nth` such
+// line counting from 1.
+int decl_line(const std::string& start, int nth = 1) {
+    const std::string text = kDeclText;
+    int n = 1;
+    for (size_t at = 0; at < text.size(); ++n) {
+        if (text.compare(at, start.size(), start) == 0 && --nth == 0) return n;
+        const size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) break;
+        at = nl + 1;
+    }
+    CHECK_MESSAGE(false, "no such line of kDeclText starts with " << start);
+    return 0;
+}
+
+// Does the first declaration of `name` span the line of kDeclText starting
+// with `start` (its `nth` such line)?
+bool declares(const std::vector<Declaration>& decls, const std::string& name, const std::string& start,
+              int nth = 1) {
+    return declaration_named_at(decls, name, decl_line(start, nth)) != nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("precheck declarations: a line is reported under each name it declares") {
+    const std::vector<Declaration> decls = declarations(make_view(kDeclText, codelex::Lang::Cpp));
+    // A #define, over the line a trailing backslash joins to it.
+    CHECK(declares(decls, "kLimitMacro", "#define kLimitMacro"));
+    CHECK(declares(decls, "kJoined", "    ((a) + 1)"));
+    // A free function declared, not defined, and a variable with a braced
+    // initialiser, inside a namespace (not part of the name).
+    CHECK(declares(decls, "free_fn", "int free_fn(int a);"));
+    CHECK(declares(decls, "g_mode", "std::atomic<int> g_mode{0};"));
+    // Members, named Class::name: a function, a data member with a default,
+    // each declarator of a two-name line, and a declaration after an access
+    // label.
+    CHECK(declares(decls, "Box::outside", "    int outside(int a) const;"));
+    CHECK(declares(decls, "Box::count", "    int count = 0;"));
+    CHECK(declares(decls, "Box::a_field", "    int a_field, b_field[4];"));
+    CHECK(declares(decls, "Box::b_field", "    int a_field, b_field[4];"));
+    CHECK(declares(decls, "Box::hidden", "    void hidden();"));
+    // A field of an unnamed struct a typedef names.
+    CHECK(declares(decls, "Plain::reserv_buf", "    int reserv, reserv_buf[511];"));
+    // A name is asked on its own: the line declares no other name.
+    CHECK_FALSE(declares(decls, "Box::count", "    int outside(int a) const;"));
+}
+
+TEST_CASE("precheck declarations: nothing inside a function body is a declaration, and only a name's first declaration counts") {
+    const std::vector<Declaration> decls = declarations(make_view(kDeclText, codelex::Lang::Cpp));
+    // A local variable and a call inside free_fn's body declare nothing.
+    const int local = decl_line("    int local = 2;");
+    const int call = decl_line("    return free_fn(a - local);");
+    for (const Declaration& d : decls) {
+        INFO(d.name << " at " << d.line << "-" << d.last_line);
+        CHECK_FALSE((d.line <= local && local <= d.last_line));
+        CHECK_FALSE((d.line <= call && call <= d.last_line));
+    }
+    // free_fn is declared again on the file's last line: that copy is not
+    // the name's declaration.
+    CHECK(declares(decls, "free_fn", "int free_fn(int a);", 1));
+    CHECK_FALSE(declares(decls, "free_fn", "int free_fn(int a);", 2));
+}
+
+TEST_CASE("precheck declarations: named_places still finds no place on a declared line") {
+    // declarations() sits beside named_places: the member declared but not
+    // defined is a declaration, and still in no place.
+    const View view = make_view(kDeclText, codelex::Lang::Cpp);
+    const std::vector<NamedPlace> places = named_places(view);
+    const int line = decl_line("    int outside(int a) const;");
+    CHECK(place_at(places, line) == nullptr);
+    CHECK(declaration_named_at(declarations(view), "Box::outside", line) != nullptr);
+}
+
 TEST_CASE("precheck named places: definitions() still lists only free functions and named lambdas") {
     // named_places finds members, constants and test cases too; definitions()
     // reads none of them.

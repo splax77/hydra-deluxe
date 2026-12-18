@@ -43,10 +43,10 @@
         "out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);",
         "const ScoreGraph graph = search_graph(song, settings);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/search/pather.cpp",
-          "line_text": "fill_rule_for(settings.legacy_fills), settings.rules,",
+          "name": "search_graph",
           "why": "search_graph, the owner: the graph's fill rule and rules from the settings"
         }
       ],

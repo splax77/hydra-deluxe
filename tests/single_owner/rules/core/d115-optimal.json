@@ -21,10 +21,10 @@
         "ImGui::TextUnformatted(group_thousands(optimal).c_str());",
         "const int64_t shortfall = *optimal - p->totalscore();"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "return best_path().totalscore();",
+          "name": "HydraRecord::optimal_score",
           "why": "HydraRecord::optimal_score, the owner"
         }
       ],

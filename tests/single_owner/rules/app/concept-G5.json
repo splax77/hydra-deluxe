@@ -15,10 +15,10 @@
       "must_not_match": [
         "std::ofstream f(os_path(path), std::ios::binary);"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/report_files.cpp",
-          "line_text": "std::ios::openmode mode = std::ios::out | std::ios::trunc;",
+          "name": "write_file_replacing",
           "why": "write_file_replacing, the owner"
         }
       ],
@@ -43,10 +43,10 @@
         "if (search_depth_mode() == DepthMode::Points) return score + depth_value < best;",
         "options.depth_mode = DepthMode::Points;"
       ],
-      "owner_lines": [
+      "owner_names": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return depth_mode == 1 ? DepthMode::Points : DepthMode::Scores;",
+          "name": "Settings::search_depth_mode",
           "why": "Settings::search_depth_mode, the owner"
         }
       ],
