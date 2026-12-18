@@ -55,7 +55,6 @@
 #include "warp_util.h"
 
 using hydra::Difficulty;
-using hydra::fill_rule_for;
 using hydra::kTestFillRule;
 using hydra::store::ChartLibraryEntry;
 using hydra::ui::ViewJob;
@@ -1431,7 +1430,7 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     bass.bass2x = !reading.bass2x;
     ChartReading shuffled = reading;
     shuffled.noteshuffle = !reading.noteshuffle;
-    const FillDeadlineRule other_fills = fill_rule_for(true);
+    const FillDeadlineRule other_fills = FillDeadlineRule::Ch10;
     REQUIRE(other_fills != kTestFillRule);
     const Part parts[] = {
         {"difficulty", hard, kTestFillRule},   {"Pro Drums", plain, kTestFillRule},
@@ -1460,16 +1459,17 @@ TEST_CASE("the Preview's song key: every part changed alone makes a different so
     CHECK_FALSE(pc.has_error());
 }
 
-// The Preview tab builds its key's fill rule from the "1.0 rules" setting
-// (fill_rule_for), so ticking it reloads the notes under the other game
+// The Preview tab takes its key's fill rule from the "1.0 rules" setting
+// (Settings::fill_rule), so ticking it reloads the notes under the other game
 // version's fills, as another mode does.
 TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song") {
+    using hydra::FillDeadlineRule;
     using hydra::ui::PreviewSongKey;
     hydra::app::Settings s;
-    s.legacy_fills = false;
-    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
-    s.legacy_fills = true;
-    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
+    s.fill_rule = FillDeadlineRule::Ch11;
+    const PreviewSongKey off{"prevctl", s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
+    s.fill_rule = FillDeadlineRule::Ch10;
+    const PreviewSongKey on{"prevctl", s.reading(), s.fill_rule, hydra::app::GameMode::CloneHero};
     CHECK(off.reading == on.reading);
     CHECK(off != on);
     CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone

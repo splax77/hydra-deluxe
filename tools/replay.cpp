@@ -100,7 +100,7 @@ struct Args {
     int index = 0;      // which entry of that file's "paths" array
     std::string ticks;
     bool pretty = false;
-    bool legacy_fills = false;
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11;
     std::optional<std::string> rules_path;  // --rules; unset = app::default_rules_path()
     core::Rules rules;       // loaded once in main, before any command runs
     // The game the run reads (app::kGameFlag). A Stage Tour run names its
@@ -262,7 +262,8 @@ app::Settings settings_from(const Args& a) {
         else { s.mslimit_enabled = true; s.mslimit_value = setting_flag_number("--ms", *a.ms); }
     }
 
-    if (a.depth_mode) s.depth_mode = *a.depth_mode == "points" ? 1 : 0;
+    if (a.depth_mode)
+        s.depth_mode = *a.depth_mode == "points" ? DepthMode::Points : DepthMode::Scores;
     if (a.depth) s.depth_value = *a.depth;
     if (a.efill) s.early_fill_window_ms = setting_flag_number("--efill", *a.efill);
 
@@ -281,13 +282,13 @@ app::Settings settings_from(const Args& a) {
 
     // The 1.0 fill rule goes through Settings, so the search and the record
     // key carry it together, as the app's 1.0 setting does.
-    s.legacy_fills = a.legacy_fills;
+    s.fill_rule = a.fill_rule;
 
     // Every number lands in its range the way the app's own settings do
     // (--depth -1 reads as 0, --ms 900 as 500). Settings::clamp owns the ranges.
     for (int Settings::* field : {&Settings::sp_cap, &Settings::mslimit_value,
-                                  &Settings::depth_mode, &Settings::depth_value,
-                                  &Settings::early_fill_window_ms, &Settings::speed_percent})
+                                  &Settings::depth_value, &Settings::early_fill_window_ms,
+                                  &Settings::speed_percent})
         s.*field = Settings::clamp(field, s.*field);
     return s;
 }
@@ -466,7 +467,7 @@ const std::string& named_chart(const Args& a) { return is_stage_tour(a) ? a.song
 // folder, which has no build id of its own here, opens under an empty one.
 Song load_run_song(const Args& a, const app::Settings& s) {
     if (!is_stage_tour(a))
-        return load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+        return load_songpath(a.chart, s.reading(), s.rules, s.fill_rule);
     stagetour::InstallSearch install;
     if (a.install.empty())
         install = app::require_stage_tour_install();
@@ -513,7 +514,7 @@ int cmd_score(const Args& a, const app::Settings& s) {
     // Say so when a window could be hiding a squeeze-out. The score is left
     // exactly as it is: only the player knows whether they squeezed.
     const std::vector<std::string> warnings = ambiguous_window_warnings(
-        song, r, windows, s.rules, scored.passed_fills, fill_rule_for(cfg.legacy_fills));
+        song, r, windows, s.rules, scored.passed_fills, cfg.fill_rule);
     for (const std::string& w : warnings)
         std::fprintf(stderr, "warning: %s\n", w.c_str());
 
@@ -694,7 +695,7 @@ int cmd_target(const Args& a, const app::Settings& s) {
     const std::string hyhash = app::hash_chart_file(a.chart);
     const std::vector<int64_t> ticks = parse_ticks(a.ticks);
 
-    Song song = load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+    Song song = load_songpath(a.chart, s.reading(), s.rules, s.fill_rule);
     if (song.is_empty()) {
         std::fprintf(stderr, "chart has no notes: %s\n", a.chart.c_str());
         return 1;
@@ -766,19 +767,18 @@ struct Tally {
 
 bool g_verbose = false;
 
-void check_chart(const std::string& path, const core::Rules& rules, bool legacy_fills,
+void check_chart(const std::string& path, const core::Rules& rules, FillDeadlineRule fill_rule,
                  Tally* tally) {
     // The GUI's defaults, straight from app::Settings, under the rules this
     // run loaded and the fill rule --legacy-fills names.
     app::Settings defaults;
     defaults.rules = rules;
-    defaults.legacy_fills = legacy_fills;
+    defaults.fill_rule = fill_rule;
     const app::AnalysisSettings cfg = defaults.to_analysis_settings();
 
     std::optional<Song> song_opt;
     try {
-        song_opt.emplace(
-            load_songpath(path, cfg.reading(), cfg.rules, fill_rule_for(cfg.legacy_fills)));
+        song_opt.emplace(load_songpath(path, cfg.reading(), cfg.rules, cfg.fill_rule));
     } catch (const std::exception& e) {
         std::printf("SKIP %s (%s)\n", path.c_str(), e.what());
         ++tally->skipped;
@@ -823,7 +823,7 @@ void check_chart(const std::string& path, const core::Rules& rules, bool legacy_
         // passed-over fills cost what the search charged.
         ReplayOptions full;
         const PathReplay pr =
-            replay_stored_path(song, *p, rules, full, fill_rule_for(cfg.legacy_fills));
+            replay_stored_path(song, *p, rules, full, cfg.fill_rule);
         const std::vector<ReplayWindow>& windows = pr.windows;
         const ReplayResult& r = pr.result;
         const ReplayScore& want = pr.stored;
@@ -896,10 +896,10 @@ void check_chart(const std::string& path, const core::Rules& rules, bool legacy_
 int cmd_selfcheck(const Args& a) {
     Tally tally;
     if (!a.chart.empty()) {
-        check_chart(a.chart, a.rules, a.legacy_fills, &tally);
+        check_chart(a.chart, a.rules, a.fill_rule, &tally);
     } else {
         for (const std::string& p : corpus::chart_paths())
-            check_chart(p, a.rules, a.legacy_fills, &tally);
+            check_chart(p, a.rules, a.fill_rule, &tally);
     }
     std::printf(
         "\nselfcheck: %d chart(s), %d path(s) — PASS %d, FAIL %d (%d chart(s) "
@@ -983,7 +983,7 @@ int main() {
             else if (k == "--noteshuffle") a.noteshuffle = next_on_off();
             else if (k == "--difficulty") a.difficulty = next();
             else if (k == "--pretty") a.pretty = true;
-            else if (k == app::kLegacyFillsFlag) a.legacy_fills = true;
+            else if (k == app::kLegacyFillsFlag) a.fill_rule = FillDeadlineRule::Ch10;
             else { std::fprintf(stderr, "%s\n", hydra::unknown_option_line(k).c_str()); usage(); return 2; }
         } catch (const std::exception& e) {
             std::fprintf(stderr, "%s\n", e.what());

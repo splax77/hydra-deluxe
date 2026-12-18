@@ -473,18 +473,18 @@ TEST_CASE("path buttons: the listed paths in their score folds, then the all-0 p
         }
     });
 
-    // The INI's int reaches the heading through Settings::search_depth_mode.
+    // The score range's mode names the heading's unit.
     const HydraRecord& rec = burnout().record;
-    CHECK(build_path_buttons(rec, /*depth_mode=*/0, 2).within_label == "Within 2 scores");
-    CHECK(build_path_buttons(rec, /*depth_mode=*/0, 1).within_label == "Within 1 score");
-    CHECK(build_path_buttons(rec, /*depth_mode=*/1, 5000).within_label ==
+    CHECK(build_path_buttons(rec, hydra::DepthMode::Scores, 2).within_label == "Within 2 scores");
+    CHECK(build_path_buttons(rec, hydra::DepthMode::Scores, 1).within_label == "Within 1 score");
+    CHECK(build_path_buttons(rec, hydra::DepthMode::Points, 5000).within_label ==
           "Within 5,000 points");
-    CHECK(build_path_buttons(rec, /*depth_mode=*/1, 1).within_label == "Within 1 point");
+    CHECK(build_path_buttons(rec, hydra::DepthMode::Points, 1).within_label == "Within 1 point");
 
     // A top score tied between a root and its variant: both tied paths sit in
     // the Optimal group, and the lower root does not.
     const HydraRecord tied = test::tied_variant_record();
-    PathButtonsView tv = build_path_buttons(tied, /*depth_mode=*/0, /*depth_value=*/2);
+    PathButtonsView tv = build_path_buttons(tied, hydra::DepthMode::Scores, /*depth_value=*/2);
     REQUIRE(tv.buttons.size() == 3);
     CHECK(tv.buttons[0].path == &tied.paths.at(0));
     CHECK(tv.buttons[0].group == PathButtonView::Group::Optimal);

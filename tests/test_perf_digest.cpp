@@ -34,7 +34,7 @@ namespace {
 app::Settings digest_run_settings(const char* difficulty, bool pro, bool bass2x) {
     app::Settings s = digest::digest_settings(difficulty, pro, bass2x);
     s.sp_cap = kCloneHeroSpCap;
-    s.depth_mode = 0;  // scores
+    s.depth_mode = hydra::DepthMode::Scores;
     s.depth_value = 4;
     s.mslimit_enabled = true;
     s.mslimit_value = 10;
@@ -132,7 +132,7 @@ TEST_CASE("every corpus chart's prepared row is the same on a second analysis at
 
 TEST_CASE("every corpus chart's prepared row is the same on a second analysis with the CH 1.0 fill rule") {
     app::Settings s = digest_run_settings("Expert", true, true);
-    s.legacy_fills = true;
+    s.fill_rule = FillDeadlineRule::Ch10;
     check_engine_digest(s);
 }
 

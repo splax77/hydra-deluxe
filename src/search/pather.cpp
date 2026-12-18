@@ -271,7 +271,7 @@ std::vector<Path> keep_prefix_paths(std::vector<Path> paths,
 ScoreGraph search_graph(const Song& song, const SearchSettings& settings) {
     return ScoreGraph(song,
                       std::optional<int>(graph_build_cap(settings.sp_cap, song.sp_phrase_count())),
-                      fill_rule_for(settings.legacy_fills), settings.rules,
+                      settings.fill_rule, settings.rules,
                       settings.early_fill_window_ms);
 }
 
@@ -585,7 +585,7 @@ HydraRecord analyze_chart(const Song& song, const SearchSettings& settings,
     attach_allzero(graph, record,
                    split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
     record.rules_fingerprint = settings.rules.fingerprint();
-    record.legacy_fills = settings.legacy_fills;
+    record.fill_rule = settings.fill_rule;
     record.early_fill_window_ms = settings.early_fill_window_ms;
     // The speed the chart's times were read at, from the song itself: the
     // search settings carry no speed, and the song is what was searched.
