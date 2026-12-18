@@ -28,6 +28,8 @@
 #include "core/error_kind.h"  // Cancelled
 #include "corpus_util.h"
 #include "display_fixtures.h"  // save_batch_record
+#include "doors/background_jobs_door.h"
+#include "doors/parked_jobs_door.h"
 #include "library_fixtures.h"  // library_entry
 #include "net/dmbot_client.h"   // set_fetcher
 #include "scoped_hook.h"
@@ -41,8 +43,18 @@
 using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::ui::AppState;
+using hydra::ui::BackgroundJobsTestDoor;
+using hydra::ui::JobKind;
+using hydra::ui::ParkedJobsTestDoor;
 using testwait::wait_until;
 using testwait::wait_until_or_gone;
+
+namespace {
+
+// The app's background jobs, reached through the tests' door.
+hydra::ui::BackgroundJobs& jobs(AppState& app) { return BackgroundJobsTestDoor::jobs(app); }
+
+}  // namespace
 
 // ---- the two reports in memory (D103) ---------------------------------------
 
@@ -84,11 +96,11 @@ TEST_CASE("a path report request builds it in memory, one build at a time") {
                               held_report(release));
         app->request_path_report();
     }
-    REQUIRE(app->report_job != nullptr);
-    const hydra::ui::ReportJob* first = app->report_job.get();
+    REQUIRE(jobs(*app).held(JobKind::Report));
+    const hydra::ui::ReportJob* first = BackgroundJobsTestDoor::report_job(*app).get();
     CHECK(app->path_report_build() == ReportBuild::Building);
     app->request_path_report();  // one is running: nothing new starts
-    CHECK(app->report_job.get() == first);
+    CHECK(BackgroundJobsTestDoor::report_job(*app).get() == first);
     release = true;
     finish_path_report(*app);
 
@@ -109,7 +121,7 @@ TEST_CASE("showing the path report opens its window and builds it only the first
     REQUIRE(app->path_report.result != nullptr);
     app->show_path_report();  // shown again while open
     CHECK(app->path_report.window_open);
-    CHECK(app->report_job == nullptr);  // the rows in memory show; nothing rebuilds
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));  // the rows in memory show; nothing rebuilds
 }
 
 // Hydra.exe --open-report: the window opens at the first tick the toolbar's
@@ -125,7 +137,7 @@ TEST_CASE("--open-report opens the path report once the button shows, and only o
     REQUIRE_FALSE(app->path_report_button_shown());
     app->tick(0.0);
     CHECK_FALSE(app->path_report.window_open);
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
 
     app->store = std::move(held);
     REQUIRE(app->path_report_button_shown());
@@ -147,7 +159,7 @@ TEST_CASE("the path report stays shut at a tick without --open-report") {
     REQUIRE(app->path_report_button_shown());
     app->tick(0.0);
     CHECK_FALSE(app->path_report.window_open);
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
 }
 
 // D271 item 7: closing the window (its X, Esc or Ctrl+W) only hides it, as
@@ -164,11 +176,11 @@ TEST_CASE("closing the path report keeps its rows, and reopening shows them with
     CHECK_FALSE(app->path_report.window_open);
     CHECK(app->path_report.result.get() == rows);
     CHECK(app->path_report_build() == ReportBuild::Ready);
-    CHECK(app->parked_reports.empty());
+    CHECK(BackgroundJobsTestDoor::parked_reports(*app).empty());
 
     app->show_path_report();
     CHECK(app->path_report.window_open);
-    CHECK(app->report_job == nullptr);  // nothing rebuilds
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));  // nothing rebuilds
     CHECK(app->path_report_build() == ReportBuild::Ready);
     CHECK(app->path_report.result.get() == rows);
 }
@@ -193,7 +205,7 @@ TEST_CASE("a path report built on opening its window says so; Refresh's does not
     // Closed and opened again: the Refresh's rows show, nothing rebuilds.
     app->close_path_report();
     app->show_path_report();
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK_FALSE(app->path_report.built_on_open);
 }
 
@@ -213,19 +225,19 @@ TEST_CASE("closing the path report mid-build lets the build finish and land") {
     app->close_path_report();
     CHECK_FALSE(app->path_report.window_open);
     CHECK(app->path_report_build() == ReportBuild::Building);
-    REQUIRE(app->report_job != nullptr);
-    CHECK_FALSE(app->report_job->is_cancelled());
-    CHECK(app->parked_reports.empty());
+    REQUIRE(jobs(*app).held(JobKind::Report));
+    CHECK_FALSE(BackgroundJobsTestDoor::report_job(*app)->is_cancelled());
+    CHECK(BackgroundJobsTestDoor::parked_reports(*app).empty());
 
     release = true;
     finish_path_report(*app);
-    CHECK(app->parked_reports.empty());
+    CHECK(BackgroundJobsTestDoor::parked_reports(*app).empty());
     CHECK(app->path_report_build() == ReportBuild::Ready);
     CHECK(app->path_report.result != nullptr);
     CHECK_FALSE(app->path_report.window_open);  // it lands with the window shut
 
     app->show_path_report();
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK(app->path_report_build() == ReportBuild::Ready);
 }
 
@@ -248,7 +260,7 @@ TEST_CASE("reopening the path report after a cancelled build shows it cancelled"
 
     app->close_path_report();
     app->show_path_report();
-    CHECK(app->report_job == nullptr);  // no new build starts
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));  // no new build starts
     CHECK(app->path_report_build() == ReportBuild::Cancelled);
     CHECK(hydra::ui::path_report_input(*app).state == ReportBuild::Cancelled);
 
@@ -308,7 +320,7 @@ TEST_CASE("the path report goes out of date on a batch or a setting it was built
     CHECK_FALSE(app->path_report.window_open);           // Open automatically is off
 
     // With Open automatically on, the batch's report opens its window.
-    app->batch_job.reset();  // the finished strip's X
+    jobs(*app).drop(JobKind::Batch);  // the finished strip's X
     app->settings.auto_open_report = true;
     app->commit_settings();
     run_redo_batch_over(*app, title);
@@ -491,21 +503,21 @@ TEST_CASE("opening the path report runs a batch over the charts with no result, 
                               held_analyzer(release), 1);
         app->show_path_report();
     }
-    REQUIRE(app->batch_job != nullptr);
-    CHECK(app->report_job == nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Batch));
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK(app->path_report.window_open);
     CHECK(app->path_report_build() == ReportBuild::Building);
-    CHECK(app->path_report_batch() == app->batch_job.get());
+    CHECK(app->path_report_waits_on_batch() == jobs(*app).held(JobKind::Batch));
     CHECK_FALSE(app->report_started);
 
     // The window's numbers are the batch snapshot's, the strip's numbers. A
     // batch that has finished counts no more charts, so the wait fails then.
-    wait_until_or_gone([&] { return app->batch_job->snapshot().total == kUnanalyzed; },
-                       [&] { return app->batch_job->snapshot().finished; }, "the batch's count",
+    wait_until_or_gone([&] { return jobs(*app).batch_snapshot()->total == kUnanalyzed; },
+                       [&] { return jobs(*app).batch_snapshot()->finished; }, "the batch's count",
                        "the batch finished before its total reached the expected count, and a "
                        "finished batch counts no more charts");
     hydra::ui::PathReportInput held = hydra::ui::path_report_input(*app);
-    const hydra::ui::BatchJob::Snapshot s = app->batch_job->snapshot();
+    const hydra::ui::BatchJob::Snapshot s = *jobs(*app).batch_snapshot();
     REQUIRE(held.batch.has_value());
     CHECK(held.state == ReportBuild::Building);
     CHECK(held.batch->completed == s.completed);
@@ -514,7 +526,7 @@ TEST_CASE("opening the path report runs a batch over the charts with no result, 
 
     release = true;
     wait_batch_finished(*app);
-    const hydra::ui::BatchJob::Snapshot done = app->batch_job->snapshot();
+    const hydra::ui::BatchJob::Snapshot done = *jobs(*app).batch_snapshot();
     const hydra::ui::PathReportInput finished = hydra::ui::path_report_input(*app);
     REQUIRE(finished.batch.has_value());
     CHECK(finished.batch->completed == done.completed);
@@ -526,7 +538,7 @@ TEST_CASE("opening the path report runs a batch over the charts with no result, 
 
     // The batch's finish starts the report, with the window's cause.
     app->update_background_jobs();
-    CHECK(app->path_report_batch() == nullptr);
+    CHECK(!app->path_report_waits_on_batch());
     CHECK(app->report_started);
     finish_path_report(*app);
     CHECK(app->path_report_build() == ReportBuild::Ready);
@@ -542,14 +554,14 @@ TEST_CASE("the window's Cancel stops the report's own batch, and no report follo
                               held_analyzer(release), 1);
         app->show_path_report();
     }
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Batch));
     app->cancel_path_report();  // the window's Cancel
-    CHECK(app->batch_job->is_cancelled());
+    CHECK(jobs(*app).batch_cancelled());
     CHECK(app->path_report_build() == ReportBuild::Cancelled);
     release = true;
     wait_batch_finished(*app);
     app->update_background_jobs();
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK(app->path_report_build() == ReportBuild::Cancelled);
 }
 
@@ -566,12 +578,12 @@ TEST_CASE("at the threshold the path report runs its batch without asking") {
                               held_analyzer(release), 1);
         app->show_path_report();
     }
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Batch));
     CHECK_FALSE(app->batch_confirm_pending);
     CHECK_FALSE(app->path_report_awaits_confirm());
     release = true;
     wait_batch_finished(*app);
-    CHECK(app->batch_job->snapshot().failed == 0);
+    CHECK(jobs(*app).batch_snapshot()->failed == 0);
     app->update_background_jobs();
     finish_path_report(*app);
     CHECK(app->path_report_build() == ReportBuild::Ready);
@@ -589,7 +601,7 @@ TEST_CASE("more rows to run than the threshold open the batch confirm first") {
     // popup stays shut.
     app->report_confirm_above = kUnanalyzed - 1;
     app->show_path_report();
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
     CHECK(app->batch_plan.todo_rows() == kUnanalyzed);
     CHECK(app->path_report_awaits_confirm());
     CHECK_FALSE(app->batch_confirm_in_main_window());
@@ -608,9 +620,9 @@ TEST_CASE("more rows to run than the threshold open the batch confirm first") {
     hydra::ui::path_report_input(*app).callbacks.cancel();
     CHECK_FALSE(app->batch_confirm_pending);
     CHECK_FALSE(app->path_report_awaits_confirm());
-    CHECK(app->report_job != nullptr);
+    CHECK(jobs(*app).held(JobKind::Report));
     app->update_background_jobs();
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
     finish_path_report(*app);
     CHECK(app->path_report_build() == ReportBuild::Ready);
 
@@ -626,8 +638,8 @@ TEST_CASE("more rows to run than the threshold open the batch confirm first") {
     CHECK_FALSE(app->path_report_awaits_confirm());
     CHECK_FALSE(app->batch_confirm_pending);
     CHECK_FALSE(app->batch_confirm_in_main_window());
-    CHECK(app->batch_job == nullptr);
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK(app->path_report_build() == ReportBuild::Ready);
     app->show_path_report();
     CHECK_FALSE(app->path_report_awaits_confirm());
@@ -641,8 +653,8 @@ TEST_CASE("more rows to run than the threshold open the batch confirm first") {
     app->open_batch_confirm();
     CHECK_FALSE(app->path_report_awaits_confirm());
     CHECK(app->batch_confirm_in_main_window());
-    CHECK(app->report_job != nullptr);
-    CHECK(app->batch_job == nullptr);
+    CHECK(jobs(*app).held(JobKind::Report));
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
     app->close_batch_confirm();
     finish_path_report(*app);
     CHECK(app->path_report_build() == ReportBuild::Ready);
@@ -655,10 +667,10 @@ TEST_CASE("more rows to run than the threshold open the batch confirm first") {
                               held_analyzer(release), 1);
         hydra::ui::path_report_input(*app).callbacks.analyze();
     }
-    REQUIRE(app->batch_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Batch));
     CHECK_FALSE(app->path_report_awaits_confirm());
     CHECK_FALSE(app->batch_confirm_pending);
-    CHECK(app->path_report_batch() == app->batch_job.get());
+    CHECK(app->path_report_waits_on_batch() == jobs(*app).held(JobKind::Batch));
     CHECK(hydra::ui::path_report_input(*app).confirm_question.empty());
     release = true;
     wait_batch_finished(*app);
@@ -684,14 +696,14 @@ TEST_CASE("closing the path report while it asks ends the question, and reopenin
     CHECK_FALSE(app->path_report_awaits_confirm());
     CHECK_FALSE(app->batch_confirm_pending);
     CHECK_FALSE(app->batch_confirm_in_main_window());
-    CHECK(app->batch_job == nullptr);
-    CHECK(app->report_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
     CHECK(app->path_report_build() == ReportBuild::None);
 
     app->show_path_report();
     CHECK(app->path_report_awaits_confirm());
     CHECK(hydra::ui::path_report_input(*app).confirm_question == question);
-    CHECK(app->batch_job == nullptr);
+    CHECK_FALSE(jobs(*app).held(JobKind::Batch));
 }
 
 TEST_CASE("a batch already running is waited on, and its finish builds the report") {
@@ -700,8 +712,8 @@ TEST_CASE("a batch already running is waited on, and its finish builds the repor
     std::unique_ptr<AppState> app = app_with_unanalyzed(paths, "pathopenwait");
     start_redo_batch(*app, held_analyzer(release));
     app->show_path_report();
-    CHECK(app->report_job == nullptr);
-    CHECK(app->path_report_batch() == app->batch_job.get());
+    CHECK_FALSE(jobs(*app).held(JobKind::Report));
+    CHECK(app->path_report_waits_on_batch() == jobs(*app).held(JobKind::Batch));
     CHECK(app->path_report_build() == ReportBuild::Building);
     release = true;
     wait_batch_finished(*app);
@@ -725,7 +737,7 @@ TEST_CASE("the post-batch report lists the batch's cap and lens, not the live se
     ScratchPaths paths("appstate_reportrun");
     std::unique_ptr<AppState> app = app_with_result(paths, "reportrun");
     run_redo_batch_over(*app, app->library_row_at(0).title);
-    const hydra::store::Profile batch_profile = app->batch_job->batch_run().profile;
+    const hydra::store::Profile batch_profile = jobs(*app).batch_run().profile;
 
     app->settings.sp_cap += 1;  // edited, not committed
     app->settings.mslimit_enabled = !app->settings.mslimit_enabled;
@@ -734,10 +746,11 @@ TEST_CASE("the post-batch report lists the batch's cap and lens, not the live se
     REQUIRE_FALSE(app->settings.lens() == batch_profile.lens);
     app->update_background_jobs();
 
-    REQUIRE(app->report_job != nullptr);
-    CHECK(app->report_job->profile().cap == batch_profile.cap);
-    CHECK(app->report_job->profile().lens == batch_profile.lens);
-    wait_until([&] { return app->report_job->finished(); }, "the batch's report job to finish");
+    REQUIRE(jobs(*app).held(JobKind::Report));
+    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().cap == batch_profile.cap);
+    CHECK(BackgroundJobsTestDoor::report_job(*app)->profile().lens == batch_profile.lens);
+    wait_until([&] { return jobs(*app).finished(JobKind::Report); },
+               "the batch's report job to finish");
 }
 
 // The finished strip (render_batch_done) shows its report line and "Open
@@ -761,7 +774,7 @@ TEST_CASE("report_started stays set through a cancel, a refresh and a close, and
                               held_report(release));
         app->update_background_jobs();  // starts the batch's own report, held
     }
-    REQUIRE(app->report_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Report));
     app->cancel_path_report();
     release = true;
     finish_path_report(*app);
@@ -776,7 +789,7 @@ TEST_CASE("report_started stays set through a cancel, a refresh and a close, and
     CHECK(app->path_report_build() == ReportBuild::Ready);
     CHECK(app->report_started);
 
-    app->batch_job.reset();  // the finished strip's X
+    jobs(*app).drop(JobKind::Batch);  // the finished strip's X
     run_redo_batch_over(*app, title);
     CHECK_FALSE(app->report_started);  // the new run's report has not started
 }
@@ -810,8 +823,9 @@ void check_same_path_report(const GeneratedReport& got, const GeneratedReport& w
 // Waits for the path report's job to finish without collecting it, so a test
 // can look at what else is still going on first.
 void wait_path_report_job(AppState& app) {
-    REQUIRE(app.report_job != nullptr);
-    wait_until([&] { return app.report_job->finished(); }, "the path report's job to finish");
+    REQUIRE(jobs(app).held(JobKind::Report));
+    wait_until([&] { return jobs(app).finished(JobKind::Report); },
+               "the path report's job to finish");
 }
 
 // Arms the store so that, between the two reads inside the first lookup a
@@ -941,7 +955,7 @@ TEST_CASE("a path report's separate store calls read one moment") {
     save_during_report_lookup(*app, saved, analyzed.record);
     app->request_path_report();
     REQUIRE(app->path_report_awaits_confirm());
-    REQUIRE(app->batch_job == nullptr);
+    REQUIRE_FALSE(jobs(*app).held(JobKind::Batch));
     app->cancel_path_report();  // the window's Cancel: list what is stored
     // The report reads chart_index, then lookup, inside which the writer
     // saves a result. It finds no rows, so it then asks a separate question,
@@ -1033,16 +1047,20 @@ TEST_CASE("a parked path report holds the store but is no running job") {
         const ScopedHook hold(hydra::ui::set_report_hold_for_test, held_report(release));
         app->request_path_report();
     }
-    REQUIRE(app->report_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::Report));
     check_job_answers(*app, true, true, "While the report builds,");
 
-    app->report_job->cancel();
-    app->parked_reports.push_back(std::move(app->report_job));
+    jobs(*app).cancel(JobKind::Report);
+    BackgroundJobsTestDoor::parked_reports(*app).park(BackgroundJobsTestDoor::take_report(*app));
     check_job_answers(*app, false, true, "While the cancelled report waits parked,");
 
     release = true;
-    wait_until([&] { return app->parked_reports.front()->finished(); },
-               "the parked report to end");
+    wait_until(
+        [&] {
+            return ParkedJobsTestDoor::first(BackgroundJobsTestDoor::parked_reports(*app))
+                .finished();
+        },
+        "the parked report to end");
     check_job_answers(*app, false, false, "After the parked report ends,");
 }
 
@@ -1065,28 +1083,32 @@ TEST_CASE("the leaderboard jobs count as running, and only the comparison holds 
     check_job_answers(*app, false, false, "Before any leaderboard job,");
 
     app->start_dm_fetch();
-    REQUIRE(app->dm_fetch_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::DmFetch));
     check_job_answers(*app, true, false, "While the user list loads,");
     release = true;
-    wait_until([&] { return app->dm_fetch_job->finished(); }, "the user list fetch to end");
+    wait_until([&] { return jobs(*app).finished(JobKind::DmFetch); },
+               "the user list fetch to end");
     check_job_answers(*app, false, false, "After the user list fetch ends,");
     release = false;
 
     app->start_dm_report("1", "first");
-    REQUIRE(app->dm_report_job != nullptr);
+    REQUIRE(jobs(*app).held(JobKind::DmReport));
     check_job_answers(*app, true, true, "While the comparison builds,");
     app->start_dm_report("2", "second");  // replaces the first, which waits parked
-    REQUIRE(app->parked_dm_reports.size() == 1);
+    REQUIRE(BackgroundJobsTestDoor::parked_dm_reports(*app).size() == 1);
     check_job_answers(*app, true, true, "While the second comparison builds,");
 
-    std::unique_ptr<hydra::ui::DmReportJob> current = std::move(app->dm_report_job);
+    std::unique_ptr<hydra::ui::DmReportJob> current =
+        std::move(BackgroundJobsTestDoor::dm_report_job(*app));
     check_job_answers(*app, false, true, "While only the parked comparison works,");
-    app->dm_report_job = std::move(current);
+    BackgroundJobsTestDoor::set_dm_report(*app, std::move(current));
 
     release = true;
     wait_until(
         [&] {
-            return app->dm_report_job->finished() && app->parked_dm_reports.front()->finished();
+            return jobs(*app).finished(JobKind::DmReport) &&
+                   ParkedJobsTestDoor::first(BackgroundJobsTestDoor::parked_dm_reports(*app))
+                       .finished();
         },
         "both comparisons to end");
     check_job_answers(*app, false, false, "After both comparisons end,");
