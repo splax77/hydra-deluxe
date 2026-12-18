@@ -31,6 +31,7 @@
 #include "db_file_util.h"  // exec_on_file, write_junk_db
 #include "display_fixtures.h"  // save_batch_record
 #include "doors/background_jobs_door.h"
+#include "held_scan.h"
 #include "library_fixtures.h"  // library_entry
 #include "scoped_hook.h"
 #include "scratch_paths.h"
@@ -104,19 +105,6 @@ size_t seed_scanned_corpus(const ScratchPaths& paths) {
     save_engine_result(*app, scratch_chart_with_paths());
     return app->library_shown_count();
 }
-
-// Holds every scan started while it lives at its start, before it reads
-// anything, until release(). Declare it after the AppState, as ViewLatch is:
-// its destructor lets a held scan go, and the app's destructor joins it.
-struct HeldScan {
-    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
-    const ScopedHook seam{hydra::ui::set_scan_hold_for_test, [open = open] {
-                              wait_until([&open] { return open->load(); },
-                                         "the test to let the scan go on");
-                          }};
-    ~HeldScan() { release(); }
-    void release() { open->store(true); }
-};
 
 // Starts the scan the open asked for, as the main window's next frame does.
 void run_requested_scan(AppState& app) {
