@@ -121,7 +121,7 @@ TEST_CASE("far-squeezes: a squeeze-in for every phrase past the deactivation nod
             const Song& song = c.analysis.song;
             const double d_ms = song.timing().timecode(*d).ms();
             for (const SongTimestamp& ts : song.sequence) {
-                if (!ts.ends_sp_phrase() ||!core::after_sp_end(ts.timecode.ticks(), *d)) continue;
+                if (!ts.ends_sp_phrase() || !core::after_sp_end(ts.timecode.ticks(), *d)) continue;
                 if (offset_from_sp_end(ts.timecode.ms(), d_ms) > reach) continue;
                 CHECK(std::find(listed.begin(), listed.end(), ts.timecode.ticks()) != listed.end());
             }
