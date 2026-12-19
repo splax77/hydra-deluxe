@@ -723,7 +723,7 @@ void test_command_during_scan(ImGuiTestContext* ctx) {
     // Lets the held scan go on every way out of this test.
     const std::shared_ptr<void> at_end(nullptr, [let_go](void*) { *let_go = true; });
     const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [let_go] {
-        testwait::wait_until([&] { return let_go->load(); }, "the test to release the held scan");
+        job_wait_until([&] { return let_go->load(); }, "the test to release the held scan");
     });
     CommandResult r = run_command(ctx, session, "click Scan library");
     IM_CHECK_STR_EQ_NO_RET(r.text.c_str(), "");
