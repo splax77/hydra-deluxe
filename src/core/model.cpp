@@ -124,16 +124,6 @@ uint32_t lane_bit(const ChordNote& note) {
 
 bool has_pad(const ChordNote& note) { return note.colortype != NoteColor::NoPad; }
 
-namespace {
-
-// Whether two notes sit on one pad: same_pad, asked only of two notes that
-// have a pad, since a note on no pad has no lane_bit to compare.
-bool on_one_pad(const ChordNote& a, const ChordNote& b) {
-    return has_pad(a) && has_pad(b) && same_pad(a, b);
-}
-
-}  // namespace
-
 // One note's character in Chord::code.
 static char code_char(const ChordNote& note) {
     // A flag this lane cannot carry (a red cymbal, a 2x pad, a kick
@@ -307,7 +297,7 @@ Chord::NoteList Chord::note_list(bool basesorted) const {
         const int bx = x.basescore(*game_rules_);
         size_t j = i;
         while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_) &&
-               !(may_share_pads && on_one_pad(x, out.notes_[j - 1]))) {
+               !(may_share_pads && same_pad(x, out.notes_[j - 1]))) {
             out.notes_[j] = out.notes_[j - 1];
             --j;
         }
