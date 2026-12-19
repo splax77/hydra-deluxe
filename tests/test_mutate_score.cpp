@@ -510,6 +510,19 @@ TEST_CASE("mutate score: a bug's later part credits the tests it catches, and te
     CHECK_THROWS_AS(mutate::bug_result(kPartsBug, m, files, misplaced_run), mutate::ScoreError);
 }
 
+TEST_CASE("mutate score: a later part scored incomplete counts none of its tests as run") {
+    const mutate::TestMap& m = parts_map();
+    const mutate::TestFiles files = parts_files();
+    const std::vector<std::string> expected = parts_expected();
+    // Its exit code is not doctest's own, so the part is incomplete.
+    const mutate::PartRun rest = part_of(
+        2, start_record(1) + test_record(1, false) + start_record(2) + test_record(2, true), 7, false);
+    const mutate::BugResult r = mutate::bug_result(kPartsBug, m, files, {crashed_in_first(), rest});
+    REQUIRE(r.later_parts.size() == 1);
+    CHECK(r.later_parts[0].state == "incomplete");
+    CHECK(r.never_ran == std::vector<std::string>{expected[1], expected[2]});
+}
+
 TEST_CASE("mutate score: a part's clean time sums the clean times of its tests from its starting place on") {
     mutate::TestMap m = parts_map();
     const std::vector<std::string> expected = parts_expected();

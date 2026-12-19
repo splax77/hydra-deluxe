@@ -170,7 +170,7 @@ TEST_CASE("mutate gate: a bug no part of whose run started a test is not counted
     CHECK(unrun.refused.empty());
     CHECK(unrun.not_judged == 1);
     CHECK(unrun.test_lines.front().find(std::to_string(run.size()) +
-                                        " more left out, because no part of their run started it") !=
+                                        " more left out, because no counted part of their run started it") !=
           std::string::npos);
 
     // One bug ran it: only that one is counted.

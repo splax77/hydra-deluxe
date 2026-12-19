@@ -13,8 +13,7 @@ namespace {
 
 // The bugs a test reaches whose run counted for it: one with a stored result
 // that is not "incomplete", the one state score.h says is not counted, and
-// with the test not among the tests no part of its run started
-// (BugResult::never_ran). `unrun` counts the bugs left out for that alone.
+// with the test not in BugResult::never_ran. `unrun` counts the bugs left out for that alone.
 std::vector<int> counted_bugs(const Report& r, const ReportTest& t, const std::string& id, size_t& unrun) {
     std::vector<int> out;
     unrun = 0;
@@ -31,11 +30,11 @@ std::vector<int> counted_bugs(const Report& r, const ReportTest& t, const std::s
     return out;
 }
 
-// The gate's words for bugs left out because no part of their run started
-// the test, or nothing when there were none.
+// The gate's words for bugs left out because the test is in their never_ran,
+// or nothing when there were none.
 std::string unrun_words(size_t unrun) {
     if (unrun == 0) return std::string();
-    return "; " + std::to_string(unrun) + " more left out, because no part of their run started it";
+    return "; " + std::to_string(unrun) + " more left out, because no counted part of their run started it";
 }
 
 std::string test_words(const TestRecord& t) {
