@@ -1,9 +1,10 @@
 // The settings helper's wait (open_settings_panel) under frames made slow on
 // purpose (FrameStall). A wait on the helper's condition that counts real
 // seconds runs out before the panel's slide has ended; the helper, which
-// counts frames, still opens the panel. Headless only, like uitest_waits.cpp:
-// it needs the headless runner's frame clock, which moves by a fixed step per
-// frame however long the frame really took.
+// counts frames, still opens the panel. Headless only, like wait-slow-frames in
+// uitest_waits.cpp: it needs the headless runner's frame clock, which moves
+// by a fixed step per frame however long the frame really took, so it logs a
+// skip and returns in the window run (Engine::attached).
 
 #include <chrono>
 #include <vector>
@@ -29,6 +30,13 @@ const std::chrono::milliseconds kSettingsStall =
 
 void test_settings_open_slow_frames(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
+    if (h.attached) {
+        // The window run's frame clock is the real clock, so no frame can be
+        // slow in real time and short in frame time there: the case this test
+        // forces does not exist in that run.
+        ctx->LogInfo("skipped: needs the headless runner's fixed frame step");
+        return;
+    }
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;

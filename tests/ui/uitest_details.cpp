@@ -1944,9 +1944,7 @@ void test_settings_column_launch(ImGuiTestContext* ctx) {
 
     restart_keeping_layout(ctx, h);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(wait_until(ctx, [&] {
-        return column_open_and_drawn(ctx) && h.app->library_ui.settings_column_slide >= 1.0f;
-    }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [ctx] { return settings_panel_opened(ctx); }, 5));
     if (ctx->IsError()) return;
 
     close_settings_panel(ctx);
