@@ -106,7 +106,8 @@ struct ChordNote;
 // What a drum note is called on screen, in the Dynamics tab's words: "Kick",
 // "2x kick", "Red snare", "Yellow tom", "Yellow cymbal". With Pro Drums off
 // a pad has no tom or snare, so the type word goes ("Red", "Yellow"); a
-// cymbal still says "cymbal". Ghost and accent are not part of the name.
+// cymbal still says "cymbal". A note on no pad (has_pad) is "No pad".
+// Ghost and accent are not part of the name.
 std::string note_label(const ChordNote& note, bool pro);
 
 // ---- squeeze thresholds -------------------------------------------------
@@ -275,7 +276,13 @@ public:
     // ".nN.N". Every chord a chart can express has one; nothing is looked up.
     // A chord holding a pad and its cymbal as two notes (add_note) adds a
     // "+" and its second notes spelled the same way, so a yellow pad with a
-    // yellow cymbal is "..n..+..N..".
+    // yellow cymbal is "..n..+..N..". A chord with odd notes
+    // (place_shuffled_note) then adds, for its further notes on a held pad,
+    // "=" groups five slots wide, the k-th holding each lane's k-th such note
+    // in the order placed, and for its notes on no pad one "-" group of one
+    // n/g/a per note in the order placed: two yellow cymbals are
+    // "..N..=..N..", and a note on no pad beside a blue cymbal is
+    // "...N.-n". A chord with no odd note spells as above.
     std::string code() const;
 
     bool operator==(const Chord& o) const;
@@ -343,8 +350,19 @@ public:
     int hands_count() const;
 
     // "[Kick - Red snare - Green cymbal]": each note's str(pro), where `pro`
-    // is the Pro Drums setting the chart was read with.
+    // is the Pro Drums setting the chart was read with, in note_list's order,
+    // so every note of a chord with odd notes is named.
     std::string rowstr(bool pro = true) const;
+    // The short form: five slots in KRYBG order, each the colour's letter
+    // (color_notationstr) when its lane holds a note and a space when not,
+    // so red with a yellow cymbal is "[ RY  ]". A chord with odd notes
+    // (place_shuffled_note) writes a colour's letter once per note of that
+    // colour in its slot, and a "-" for each note on no pad in front of the
+    // slots: two yellow cymbals are "[  YY  ]", and a note on no pad beside
+    // a blue cymbal is "[-   B ]". A pad and its cymbal held as two notes
+    // write the letter twice too, except under a game whose
+    // GameRules::same_colour_notes keeps them apart, where the pair is the
+    // chart's own and keeps one letter.
     std::string notationstr() const;
 
     // Throws std::logic_error on a chord whose red or yellow holds more than
