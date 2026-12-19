@@ -463,12 +463,16 @@ BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const std:
         out.red.caught_by.insert(out.red.caught_by.end(), scored.red.caught_by.begin(), scored.red.caught_by.end());
         append(out.red.caught_through_shared_state, scored.red.caught_through_shared_state);
         append(out.red.red_unexplained, scored.red.red_unexplained);
-        const std::set<std::string> here = started_tests(part);
-        started.insert(here.begin(), here.end());
+        // A part scored incomplete is not counted, as a bug whose first part is
+        // incomplete is not (state_words in report.cpp), so its tests count as
+        // not run.
+        if (scored.state != "incomplete") {
+            const std::set<std::string> here = started_tests(part);
+            started.insert(here.begin(), here.end());
+        }
     }
     for (const std::string& t : expected)
-        if (started.count(t) == 0) out.never_ran.push_back(t);
-    return out;
+        if (started.count(t) == 0) out.never_ran.push_back(t);    return out;
 }
 
 BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const ListenerFile* parsed,

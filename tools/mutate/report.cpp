@@ -446,7 +446,7 @@ std::string bugs_text(const Report& r) {
                 out.push_back("    running at the time limit: " + *p.running_at_limit);
         }
         if (!bug.never_ran.empty())
-            out.push_back("  tests no part of its run started, not counted for it: " +
+            out.push_back("  tests no counted part of its run started, not counted for it: " +
                           std::to_string(bug.never_ran.size()) + ", first " + bug.never_ran.front());
         out.push_back("");
     }

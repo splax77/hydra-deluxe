@@ -198,8 +198,9 @@ struct BugResult {
     std::optional<double> time_limit_seconds;
     // The parts after the first, in order.
     std::vector<LaterPart> later_parts;
-    // The bug's expected tests that no part started, in order. The gate does
-    // not count the bug for them.
+    // The bug's expected tests that no part started, in order, and the tests
+    // only a later part scored "incomplete" started. The gate does not count
+    // the bug for them.
     std::vector<std::string> never_ran;
 };
 
