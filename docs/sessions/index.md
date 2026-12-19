@@ -1,6 +1,6 @@
 # Session index
 
-21 sessions are kept locally and have no line here.
+23 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -672,8 +672,8 @@
 - 2026-12-05 e905fee9 File path display only on search (2026-12-05) | library-row, library-search, selection-scroll, review, tests, agents | The session ended with both fixes merged on main and the Selection scroll entry in CONTEXT.md rewritten, at 15:42 UTC. [stale]
 - 2026-12-05 39308264 CI run failure (2026-12-05) | ci, tests, performance, agents, review | The session ended at 22:18 UTC with its fixes pushed to GitHub's main, after the user approved each push. [stale]
 - 2026-12-06 2ceb2847 Release 3.5.1 (2026-12-06) | release, installer, review, memory | Hydra Deluxe 3.5.1 was published as the latest GitHub release, with its tag on main's tip. [stale]
-- 2026-12-09 6ffe6366 Clone Hero guitar vs drum hit window (2026-12-09) | clone-hero, timing-step, squeeze, docs | The session ended after the exact-math answer, with the guitar findings and the page 03 corrections committed on main and not pushed.
-- 2026-12-09 3154dc23 Dynamic drum hit window graphs (2026-12-09) | clone-hero, timing-step | The session ended after both graphs were drawn in chat, with no files edited and nothing committed.
+- 2026-12-09 6ffe6366 Clone Hero guitar vs drum hit window (2026-12-09) | clone-hero, timing-step, squeeze, docs | The session ended after the exact-math answer, with the guitar findings and the page 03 corrections committed on main and not pushed. [stale]
+- 2026-12-09 3154dc23 Dynamic drum hit window graphs (2026-12-09) | clone-hero, timing-step | The session ended after both graphs were drawn in chat, with no files edited and nothing committed. [stale]
 - 2026-12-11 0a8e0b16 Chaotropic entry in songs folder (2026-12-11) | library, scan, library-row, chart | The session ended with the fix merged into main as 82b4bd75f, after the whole test suite passed. [stale]
 - 2026-12-11 279f1780 STAGE TOUR reverse engineering (2026-12-11) | analysis-settings, authored-fill, sp-phrase, hooks, docs, agents | Ended with the solo bonus and Judgements answers written into docs/stage-tour/README.md and committed on main, not pushed. [stale]
 - 2026-12-11 0a6e5b4f Match Clone Hero's drum fills and hit window rules (2026-12-11) | fill-rule, score-categories, planning, review, agents | Ended with the change merged into main (f13c64cf9) and main pushed to GitHub, with the whole unit suite passing on the final build.
@@ -721,8 +721,13 @@
 - 2026-12-18 4bca4342 Combined single-owner join handoff (2026-12-18) | agents, tests, review, docs | The join went into main as 216d355ec without a push, and the session then cleaned up the branches, worktrees and scratch folders.
 - 2026-12-18 a505b79b Auto scan triggering on game switch (2026-12-18) | scan, library, agents, review | Ended with the change merged into main as eaf389955: the automatic scan now runs only when the window first opens, and a switch between modes never starts one.
 - 2026-12-18 5166132d Cymbal flams in stage tour charts (2026-12-18) | chart, lane, tests, review | Ended with the count fixed and merged into main as d13d749bb. Only one Stage Tour chart, the song Identify by Ando San, has cymbal flams: 12 of them, all on the yellow cymbal, on Expert.
-- 2026-12-18 99ff015e 3.7.0 release (2026-12-18) | release, installer, docs, review | Ended with release 3.7.0 published on GitHub as the latest release, so the app's update bar now offers it to players.
+- 2026-12-18 99ff015e 3.7.0 release (2026-12-18) | release, installer, docs, review | Ended with release 3.7.0 published on GitHub as the latest release, so the app's update bar now offers it to players. [stale]
+- 2026-12-18 e9d7e7c6 Preview text regression (2026-12-18) | preview, scan, song-length, rescan-cache, tests, agents | The session ended with the three changes merged into Hydra main (merge 4ef1cb842, then the window-harness fix e4ad938d5). Nothing was pushed.
 - 2026-12-19 efc72dd3 Precheck tool purpose (2026-12-19) | tests, planning, agents, performance | Ended with nothing built or changed: the planner stopped before writing a plan, and the user said the session's estimates read as checked results when they were guesses.
+- 2026-12-19 6222b442 CI run failure (2026-12-19) | ci, tests, review | Ended with the CI cause fixed and merged into local main as 54ef2f002. The main push was not done, so CI on GitHub stayed red.
+- 2026-12-19 696de249 Mutation runner: one crash hides later tests (2026-12-19) | tests, agents, review, planning | Ended with the runner fix merged into local main as a9a547f19, after the whole hydra_tests suite passed (3021 test cases, 0 failed) and the mutation gate refused none of its 15 changed tests. Nothing was pushed.
+- 2026-12-19 376da613 Preview and stamp fixes merge status (2026-12-19) | preview, scan, release | Ended with release 3.7.1 published as the latest GitHub release, the stale Preview message fixed and merged, and main pushed to GitHub.
+- 2026-12-19 ddec1ec7 Side chat (2026-12-19) | analysis-settings, settings-in-words, planning | Ended with the settings side column planned and reviewed, the user's answers written into the plan, and three build executors launched. No build or test ran in this session.
 
 ## Proposed tags
 
