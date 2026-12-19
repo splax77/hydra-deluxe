@@ -196,15 +196,20 @@ inline constexpr const char* kNoteShuffleFreezeDetail =
 // `chart_id` is the chart's id as app::hash_chart_file gives it (song_id_read
 // in app/analysis.cpp is the one reader). Clone Hero 1.0 seeds its Note
 // Shuffle from it (NL-85 in docs/clone-hero/02-note-list.md), so a caller
-// that loads a chart for scoring passes the id the file gives. An empty id is
-// no id. Which loads need one is require_chart_id_for_shuffle's question
-// (song.cpp); a load that needs one and has none throws
+// that loads a chart for scoring passes the id the file gives (app's
+// loader_chart_id finds it). An empty id is no id. Which loads need one is
+// load_needs_chart_id's question; a load that needs one and has none throws
 // KindedError(ErrorKind::HashFailed, kNoteShuffleNoIdDetail), because there
 // is no other seed. No loader has a default for the id.
 
 // The raw detail a load that needs the chart's id and has none carries.
 inline constexpr const char* kNoteShuffleNoIdDetail =
     "Note Shuffle under Clone Hero 1.0's rules needs the chart's id, and the load has none";
+
+// Whether a load under `reading` and `fills` needs the chart's id. Every
+// loader asks it before it parses, and a caller asks it to skip reading the
+// id from the file when the load has no use for it.
+bool load_needs_chart_id(const ChartReading& reading, FillDeadlineRule fills);
 
 // One authored activation fill, as the chart wrote it, in ticks.
 struct AuthoredFill {

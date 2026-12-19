@@ -351,7 +351,7 @@ SharedBytes read_preview_container(const FileBytesReader& read_bytes,
 PreviewSong resolve_preview_song(const std::string& notespath, const SharedBytes& container,
                                  const ChartReading& reading, const core::Rules& rules,
                                  FillDeadlineRule fills) {
-    const store::ChartHash id = hash_chart_file(notespath);
+    const store::ChartHash id = loader_chart_id(notespath, reading, fills);
     PreviewSong out{container ? load_songpath_from_bytes(notespath, *container, reading, rules,
                                                          fills, id.text())
                               : load_songpath(notespath, reading, rules, fills, id.text())};

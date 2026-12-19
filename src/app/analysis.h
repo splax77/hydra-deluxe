@@ -107,6 +107,14 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
 // cannot be read or holds none.
 store::ChartHash hash_chart_file(const std::string& path);
 
+// The chart id a load of the chart at `notespath` passes the loader, given the
+// reading and fill rule that load uses: the file's id (hash_chart_file) when
+// the load needs one (load_needs_chart_id in parse/song.h), and no id
+// otherwise, so those loads read no extra file. Every app load that takes its
+// id from the file asks here.
+store::ChartHash loader_chart_id(const std::string& notespath, const ChartReading& reading,
+                                 FillDeadlineRule fills);
+
 // The fingerprint a chart's files give now, as the scan would store it in
 // `sig` (ChartLibraryEntry::sig); pending_chart_of in
 // analysis.cpp decides which files that covers. Empty when the file is gone or
