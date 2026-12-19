@@ -39,13 +39,6 @@ ChordTimes drum_chords(const std::string& lines, int speed_percent = kNormalSpee
     return chord_times(load_songbytes_chart(data, reading));
 }
 
-double opens_ms(const ChordTimes& chords, size_t place) {
-    return first_judge_ms(chords.ms[place], chords.sides_ms[place]);
-}
-double closes_ms(const ChordTimes& chords, size_t place) {
-    return last_judge_ms(chords.ms[place], chords.sides_ms[place]);
-}
-
 // The place in `chord`'s Chord::note_list(true) of its first note on no pad.
 size_t no_pad_place(const Chord& chord) {
     const Chord::NoteList notes = chord.note_list(true);
@@ -89,8 +82,9 @@ TEST_CASE("pad_press_order_failure: two presses of one doubled chord at its char
     REQUIRE(reds.chords[0].count() == 2);
     const double a_ms = reds.ms[0];
     const double s_ms = reds.ms[1];
-    REQUIRE(closes_ms(reds, 0) >= s_ms);
-    REQUIRE(opens_ms(reds, 1) <= a_ms);
+    const double a_opens = first_judge_ms(reds.ms[0], reds.sides_ms[0]);
+    REQUIRE(last_judge_ms(reds.ms[0], reds.sides_ms[0]) >= s_ms);
+    REQUIRE(first_judge_ms(reds.ms[1], reds.sides_ms[1]) <= a_ms);
 
     // Both notes of the doubled chord pressed at its chart time, then the next
     // chord at its own: no failure, in either list order.
@@ -110,7 +104,7 @@ TEST_CASE("pad_press_order_failure: two presses of one doubled chord at its char
     CHECK(pad_press_order_failure(reds, {PlacedHit{0, a_ms, {}}, PlacedHit{0, a_ms, {}}, PlacedHit{1, a_ms, {}}}) ==
           std::optional<int>(1));
     // Each press of the doubled chord is still held to its own window.
-    CHECK(pad_press_order_failure(reds, {PlacedHit{0, a_ms, {}}, PlacedHit{0, opens_ms(reds, 0) - 1.0, {}}}) ==
+    CHECK(pad_press_order_failure(reds, {PlacedHit{0, a_ms, {}}, PlacedHit{0, a_opens - 1.0, {}}}) ==
           std::optional<int>(0));
 }
 
@@ -171,8 +165,10 @@ TEST_CASE("same_pad_walk: a hit's note on no pad walks no pad, and the walk does
     REQUIRE(chords.chords.size() == 3);
     chords.chords[0] = placed({pad(NoteColor::Red), no_pad()});
     const Chord& moved = chords.chords[0];
-    REQUIRE(closes_ms(chords, 1) < closes_ms(chords, 0));
-    const double t = (closes_ms(chords, 1) + closes_ms(chords, 0)) / 2.0;
+    const double first_closes = last_judge_ms(chords.ms[0], chords.sides_ms[0]);
+    const double middle_closes = last_judge_ms(chords.ms[1], chords.sides_ms[1]);
+    REQUIRE(middle_closes < first_closes);
+    const double t = (middle_closes + first_closes) / 2.0;
     REQUIRE(t > chords.ms[0]);
 
     // Only the note on no pad hit late: it holds no chord, so nothing fails.
