@@ -86,6 +86,16 @@ Hydra: `Chord::add_note` in src/core/model.cpp throws on a second note on a lane
 Ruling: open split: see questions page Q-14.
 Found: 2026-11-12, session c61c1986; the live run the same day, same session.
 
+### NL-100 In build 1.0, the fifth-pad rewrite has one branch, runs on any fifth-pad note, and merges nothing
+
+Rule: 1.0 rewrites a drum chart's five lanes when song.ini's five_lane_drums is set or when any note sits on the fifth pad. The controller type does not decide it, and a chart's tom and cymbal marks do not either. The rewrite first folds every cymbal onto its tom. Then red stays red, yellow becomes the yellow cymbal, blue stays the blue tom and the fourth pad becomes the green cymbal. The fifth pad becomes the green tom, or the blue tom when a note on its tick sits on the fourth pad or, already rewritten, on the green cymbal. It has no test for a blue note already on the tick, and nothing in the track build merges two notes of one lane. So a tick with blue, the fourth pad and the fifth pad keeps two blue toms. 1.1 has two branches, picked by the track's flags or five_lane_drums (NL-74), and merges the two blue toms into one (NL-77).
+Label: Proven in the game's code
+Evidence: line numbers of the build 4045 ilspycmd output that `code/4045/disco_flip.md` names (`Assembly-CSharp.decompiled.cs`), not copied into a listing. The rewrite is lines 108973 to 109017. Its third argument is the force flag (line 108975), and any note whose lane is 512, the fifth pad, sets it too (lines 108976 to 108983); with neither it returns (lines 108984 to 108987). The fold is the call at line 108988, lines 108843 to 108852: a lane with a cymbal bit (`& 0x70`) moves down three bits onto its tom. The switch is lines 108991 to 109015: 512 becomes 4 when the note's tick holds 8 or 0x40, else 8 (lines 108993 to 109002); 8 becomes 64, 4 stays 4, 2 becomes 16 and 1 stays 1 (lines 109003 to 109014). The tick's pads are read live from its notes as they stand (lines 90234 to 90247), so a fourth-pad note rewritten earlier in the walk counts as 0x40. The caller is line 57617, inside `if (IsDrumsInstrument)` at line 57615, passing `forceFiveLane`; song.ini's five_lane_drums sets it (line 41031). The play-note builder that runs before it (lines 57390 to 57480) adds one play note per chart note and calls no removal; the lines from there to 57710 were searched for a removal call (`Remove`, `RemoveAt`, `RemoveAll`) and none was found. Not run in the game.
+Game code (4045): the five-lane rewrite and the cymbal fold, decompile lines 108843 to 108852 and 108973 to 109017; the track builder's call, line 57617.
+Hydra: `convert_drum_pads` in src/parse/song.cpp (line 804) takes no game version: under the `1.0 rules` setting it still picks 1.1's two branches from `DrumChartFlags` (NL-74) and keeps one blue note where 1.0 keeps two (NL-77's Hydra line). This is a known difference that the 1.0 Note Shuffle work does not change.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
+
 ### NL-05 The .chart modifiers: accents, ghosts and cymbals
 
 Rule: N 34 to 38 make an accent and N 40 to 44 a ghost on red, yellow, blue, the fourth and the fifth pad; N 66, 67 and 68 make a cymbal on yellow, blue and the fourth pad and raise track flag +0xA2; N 39, N 45 to 65 and N 69 up give nothing. Each modifier starts and ends at its own tick, and no tag gates it.
@@ -433,6 +443,16 @@ Game code (6142): the N handler, RVA `0x213D620`, and the two loaders, RVAs 0x21
 Hydra: no owner: Hydra's drum chart keeps no note length this feeds.
 Ruling: none found.
 Found: 2026-10-30, session b02ab3e6 (the reference build); the song field read 2026-11-08, session 77057df2.
+
+### NL-99 In build 1.0, a drum note keeps its length from a .chart in full, and from a .mid only above int(resolution / 3) ticks
+
+Rule: 1.0's play-note builder gives each note the length its chart note carries. From a .chart it keeps the length in full. From a .mid it keeps it only when the length in ticks is above int(resolution / 3), and otherwise the note has no length. The .mid reader takes a note's length as its note-off tick less its note-on tick; the .chart reader takes the N line's length. Drum notes go through the same builder as every other part, so a drum note can have a length. That length decides whether a chord's last note carries the sustain-extension mark, which the Star Power phrase strip reads (SP-57 on docs/clone-hero/05-star-power.md).
+Label: Proven in the game's code
+Evidence: `code/4045/missed_note.cs` line 501 (the cutoff, the resolution as an int divided by 3), lines 504 to 506 (a .chart note keeps its length; a .mid note only above the cutoff), line 508 (the play note is built with that length), line 510 (the .mid length, note-off less note-on) and line 512 (the .mid note is stored with it), and line 514 (the .chart length). The same lines in the ilspycmd output `code/4045/disco_flip.md` names: 57397, 57415 to 57417 and 57473 (the builder), 98772 and 98884 (the .mid reader) and 45037 to 45066 (the .chart reader). Not run in the game.
+Game code (4045): the play-note builder, decompile lines 57390 to 57480; the .mid and .chart readers, lines 98768 to 98884 and 45037 to 45066.
+Hydra: no owner: `ChordNote` (src/core/model.h) holds a colour, a dynamic and a cymbal type and no length, so no drum note in Hydra has one.
+Ruling: none needed: Hydra models no note length on drums.
+Found: 2026-12-19, session e6604113.
 
 ## Flams
 
