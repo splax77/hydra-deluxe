@@ -1346,13 +1346,12 @@ TEST_CASE("the scan after the set-aside box says the library needs a scan when a
     remove_aside();
 }
 
-// Every open scans, a current library's too. Its scan is not marked as an
-// older version's, so nothing says the library needs one.
-TEST_CASE("an AppState on a current library leaves no notice and asks for a scan") {
-    ScratchPaths paths("appstate_nosetaside");
-    REQUIRE(scratch_settings().save());  // chart folders that a scan could read
-    seeded_store(paths.db).reset();
-    AppState app;
+namespace {
+
+// Waits for `app`'s store to open, then checks the open asked for the startup
+// scan with no notice and no status line, and did not mark it as an older
+// version's scan.
+void check_open_asked_startup_scan(AppState& app) {
     app.wait_store_open();
     REQUIRE(app.store_ready());
     CHECK(app.startup_notice().empty());
@@ -1360,6 +1359,18 @@ TEST_CASE("an AppState on a current library leaves no notice and asks for a scan
     CHECK(app.scan_started_by_open);
     CHECK_FALSE(app.scan_for_older_version);
     CHECK(app.status_message.empty());
+}
+
+}  // namespace
+
+// Every open scans, a current library's too. Its scan is not marked as an
+// older version's, so nothing says the library needs one.
+TEST_CASE("an AppState on a current library leaves no notice and asks for a scan") {
+    ScratchPaths paths("appstate_nosetaside");
+    REQUIRE(scratch_settings().save());  // chart folders that a scan could read
+    seeded_store(paths.db).reset();
+    AppState app;
+    check_open_asked_startup_scan(app);
     // No box was up, so its close asks for nothing more.
     app.request_scan = false;
     app.startup_notice_closed();
@@ -1444,13 +1455,7 @@ TEST_CASE("an AppState on a library an older Hydra scanned asks for the startup 
     ScratchPaths paths("appstate_rescanopen");
     seed_library_with_leftover_stamp(paths);
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    CHECK(app.startup_notice().empty());
-    CHECK(app.request_scan);
-    CHECK(app.scan_started_by_open);
-    CHECK_FALSE(app.scan_for_older_version);
-    CHECK(app.status_message.empty());
+    check_open_asked_startup_scan(app);
     const std::vector<hydra::store::ChartLibraryEntry> stored = app.store->list_chart_library(0, -1);
     REQUIRE_FALSE(stored.empty());
     for (const hydra::store::ChartLibraryEntry& e : stored) {

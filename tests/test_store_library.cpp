@@ -1,6 +1,6 @@
 // Tests for the library table in store/record_store.{h,cpp}: a scan rebuilds
-// it whole or not at all, a result takes its names from it, its rescan cache
-// is read only under a current stamp, a chart the scan no longer lists
+// it whole or not at all, a result takes its names from it, a song-list stamp
+// left in the file changes none of its reads, a chart the scan no longer lists
 // loses its stored rows, a chart list read reports its rows and can be
 // stopped, and both read orders (LibraryOrder) give the rows they promise.
 
@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1245,6 +1246,33 @@ std::vector<ChartLibraryEntry> cache_entries(RecordStore& store) {
     return out;
 }
 
+// Opens the store at `path` and reads its library three ways: the writer's
+// list, the reader's list and the rescan cache. Each read must hold exactly
+// `rows`'s count, and `check` gets each of `rows` beside the read's entry at
+// that row's notespath.
+void check_each_library_read(
+    const std::string& path, const std::vector<ChartLibraryEntry>& rows,
+    const std::function<void(const ChartLibraryEntry& e, const ChartLibraryEntry& want)>& check) {
+    RecordStore store = RecordStoreTestDoor::open(path);
+    const std::vector<std::vector<ChartLibraryEntry>> reads = {
+        store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
+        cache_entries(store)};
+    for (const std::vector<ChartLibraryEntry>& got : reads) {
+        REQUIRE(got.size() == rows.size());
+        for (const ChartLibraryEntry& want : rows) {
+            CAPTURE(want.notespath);
+            check(entry_at(got, want.notespath), want);
+        }
+    }
+}
+
+// The entry `e` holds `want`'s drum keys and song.ini path.
+void check_song_ini_facts(const ChartLibraryEntry& e, const ChartLibraryEntry& want) {
+    CHECK(e.drum_keys.has_value() == want.drum_keys.has_value());
+    CHECK(keys_of(e) == keys_of(want));
+    CHECK(e.ini_path == want.ini_path);
+}
+
 }  // namespace
 
 TEST_CASE("the library keeps each chart's drum keys and song.ini path") {
@@ -1256,20 +1284,7 @@ TEST_CASE("the library keeps each chart's drum keys and song.ini path") {
     }
     // Read back from the file by a new open: the writer's list, the
     // reader's list and the rescan cache each give every row its own values.
-    RecordStore store = RecordStoreTestDoor::open(file.path);
-    const std::vector<std::vector<ChartLibraryEntry>> reads = {
-        store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
-        cache_entries(store)};
-    for (const std::vector<ChartLibraryEntry>& got : reads) {
-        REQUIRE(got.size() == rows.size());
-        for (const ChartLibraryEntry& want : rows) {
-            CAPTURE(want.notespath);
-            const ChartLibraryEntry& e = entry_at(got, want.notespath);
-            CHECK(e.drum_keys.has_value() == want.drum_keys.has_value());
-            CHECK(keys_of(e) == keys_of(want));
-            CHECK(e.ini_path == want.ini_path);
-        }
-    }
+    check_each_library_read(file.path, rows, check_song_ini_facts);
 }
 
 TEST_CASE("a leftover song-list stamp changes no library row and no rescan cache entry") {
@@ -1284,21 +1299,11 @@ TEST_CASE("a leftover song-list stamp changes no library row and no rescan cache
     for (const std::string& value : leftover_chart_stamps()) {
         CAPTURE(value);
         write_leftover_chart_stamp(file.path, value);
-        RecordStore store = RecordStoreTestDoor::open(file.path);
-        const std::vector<std::vector<ChartLibraryEntry>> reads = {
-            store.list_chart_library(0, -1), store.reader().list_chart_library(0, -1),
-            cache_entries(store)};
-        for (const std::vector<ChartLibraryEntry>& got : reads) {
-            REQUIRE(got.size() == rows.size());
-            for (const ChartLibraryEntry& want : rows) {
-                CAPTURE(want.notespath);
-                const ChartLibraryEntry& e = entry_at(got, want.notespath);
-                CHECK(e.timing == want.timing);
-                CHECK(e.drum_keys.has_value() == want.drum_keys.has_value());
-                CHECK(keys_of(e) == keys_of(want));
-                CHECK(e.ini_path == want.ini_path);
-            }
-        }
+        check_each_library_read(file.path, rows,
+                                [](const ChartLibraryEntry& e, const ChartLibraryEntry& want) {
+                                    CHECK(e.timing == want.timing);
+                                    check_song_ini_facts(e, want);
+                                });
     }
 }
 
