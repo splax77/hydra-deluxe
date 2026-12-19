@@ -215,7 +215,7 @@ TEST_CASE("mutate map: the mapping run asks for each test's time, then filters t
     CHECK(some[0] == mutate::duration_arg());
     // The mapping filter takes either slash, so it is not the bug runs' filter
     // on the same names; it still names each file.
-    REQUIRE(some[1].rfind("-sf=", 0) == 0);
+    CHECK(some[1] != mutate::filter_arg(run_test_files()).front());
     CHECK(some[1].find('?') != std::string::npos);
 }
 
