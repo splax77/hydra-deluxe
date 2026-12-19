@@ -35,7 +35,7 @@
 #include "app/user_messages.h"  // old_library_set_aside_notice, library_scan_blocked_notice
 #include "core/error_kind.h"
 #include "imgui_internal.h"
-#include "parse/song.h"  // strip_rich_tags
+#include "parse/song.h"  // strip_rich_tags, difficulty_name
 #include "render/overlay_layout.h"  // ellipsize, the one cutting rule
 #include "ui/app_shell.h"  // remember_library_share
 #include "ui/app_state.h"
@@ -328,7 +328,7 @@ void test_note_shuffle_switch(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
     IM_CHECK_NO_RET(!hydra::app::Settings::load_file(h.ini_path).view_noteshuffle);
     IM_CHECK_EQ_NO_RET(h.app->settings.chartmode_key(), plain_key);
-    // The open popup outlives the test, so the next test could hover nothing.
+    // The column folds again, as the test found it.
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -375,11 +375,11 @@ void test_settings_button(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->settings.view_noteshuffle && button_reads(h, shuffled);
     }, 5));
-    // Ticking a box leaves the panel open, still the window with focus.
+    // Ticking a box leaves the column open and drawn.
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
-    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    IM_CHECK_NO_RET(h.app->library_ui.settings_column_open);
+    IM_CHECK_NO_RET(settings_column(ctx) == panel);
     if (ctx->IsError()) return;
     ctx->ItemUncheck("**/##noteshuffle");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, at_defaults); }, 5));
@@ -390,17 +390,32 @@ void test_settings_button(ImGuiTestContext* ctx) {
 // Two of the vendored test engine's Hydra patches (THIRD_PARTY_NOTICES.txt
 // lists them): a "//$FOCUSED/**/" ref finds an item in the focused popup, and
 // a wildcard check that finds nothing leaves later wildcard refs able to find
-// items that cannot be ticked, such as a button.
+// items that cannot be ticked, such as a button. The focused popup is the
+// column's Difficulty list; its item is the one settings_combo_pick reaches
+// by the list window's own name.
 void test_engine_wildcard_patches(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app_at_default_settings(ctx, h);
     if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    const ImGuiID bass2x = ctx->ItemInfo("**/##bass2x").ID;  // under the panel, open_settings_panel's SetRef
-    IM_CHECK_NO_RET(bass2x != 0);
+    ctx->ItemClick(settings_control(ctx, "##prodrums", "##difficulty"));
+    ImGuiWindow* list = ctx->GetWindowByRef("//$FOCUSED");
+    IM_CHECK_NO_RET(list != nullptr && (list->Flags & ImGuiWindowFlags_Popup) != 0);
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(ctx->ItemInfo("//$FOCUSED/**/##bass2x", ImGuiTestOpFlags_NoError).ID == bass2x);
+    const ImGuiID hard = ctx->ItemInfo((std::string("//") + list->Name + "/**/Hard").c_str()).ID;
+    IM_CHECK_NO_RET(hard != 0);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemInfo("//$FOCUSED/**/Hard", ImGuiTestOpFlags_NoError).ID == hard);
+    if (ctx->IsError()) return;
+    // Picking the setting it already has closes the list and changes nothing.
+    ctx->ItemClick((std::string("//") + list->Name + "/**/" +
+                    hydra::difficulty_name(h.app->settings.difficulty()))
+                       .c_str());
+    IM_CHECK_NO_RET(wait_until(ctx, [] {
+        return !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    }, 5));
+    ctx->SetRef(settings_column(ctx));
 
     if (ctx->IsError()) return;
     ctx->ItemCheck("**/###nosuchitem", ImGuiTestOpFlags_NoError);
@@ -412,7 +427,7 @@ void test_engine_wildcard_patches(ImGuiTestContext* ctx) {
 // "Reset to defaults" in the settings panel: greyed out at the defaults; after
 // three changes one click puts all three back, saves the INI, keeps the folders, and
 // leaves the panel open with the button greyed again. The button cuts a label
-// longer than the room beside "Open path report" (render_settings_button), so
+// longer than the room the action row leaves it (render_settings_button), so
 // the window is as wide as a full HD screen, where all three changes fit.
 void test_settings_reset(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
@@ -456,7 +471,7 @@ void test_settings_reset(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(saved.early_fill_window_ms == defaults.early_fill_window_ms);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    IM_CHECK_NO_RET(h.app->library_ui.settings_column_open && settings_column(ctx) == panel);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(reset_off());
     if (ctx->IsError()) return;
@@ -519,7 +534,7 @@ void test_settings_safe_paths(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).safe_paths);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_NO_RET(ctx->GetWindowByRef("//$FOCUSED") == panel);
+    IM_CHECK_NO_RET(h.app->library_ui.settings_column_open && settings_column(ctx) == panel);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((ctx->ItemInfo("**/##safepaths").StatusFlags & ImGuiItemStatusFlags_Checked) != 0);
     if (ctx->IsError()) return;

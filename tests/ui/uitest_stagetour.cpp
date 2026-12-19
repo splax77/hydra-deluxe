@@ -1112,11 +1112,15 @@ void test_mode_switch_locks_the_window(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     ctx->SetRef("//Hydra");
+    const bool column_was_open = h.app->library_ui.settings_column_open;
     ctx->ItemClick("###analysissettings");
-    ctx->Yield();
-    // Had the panel opened, a box on it is what an edit would click.
-    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-        ctx->SetRef(ctx->GetWindowByRef("//$FOCUSED"));
+    ctx->Yield(2);
+    // The click neither opens nor folds the settings column.
+    if (h.app->library_ui.settings_column_open != column_was_open)
+        IM_ERRORF("the lock let a control through: %s", "the analysis settings button");
+    // Had the column opened, a box on it is what an edit would click.
+    if (ImGuiWindow* column = settings_column(ctx)) {
+        ctx->SetRef(column);
         ctx->ItemClick("**/##prodrums");
     }
     nothing_got_through("a box on the analysis settings");

@@ -74,8 +74,8 @@ std::string ghosts_line(const hydra::app::DynamicsBreakdown& bd, bool bass2x) {
     return "Ghosts: " + hydra::group_thousands(bd.played_total(bass2x).ghost);
 }
 
-// Sets the SP cap in the settings panel, then closes the panel (with Esc,
-// which must leave the song panel open) so the song panel can be clicked.
+// Sets the SP cap in the settings column, then folds the column with its
+// button, which leaves the song panel open.
 void set_sp_cap(ImGuiTestContext* ctx, int cap) {
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
@@ -840,7 +840,10 @@ void test_panel_open_close(ImGuiTestContext* ctx) {
     IM_CHECK_FLOAT_NEAR_EQ(library_w(),
                            hydra::ui::library_split_width(room, hydra::ui::library_share()), 1.0f);
     IM_CHECK_NO_RET(library_w() < closed_w);
-    IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // the panel is not a modal
+    // The song panel is not a modal. The settings column is folded here, as
+    // reset_app leaves it, so the width above is the song panel's split alone.
+    IM_CHECK_NO_RET(!h.app->library_ui.settings_column_open && settings_column(ctx) == nullptr);
+    IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));
     if (ctx->IsError()) return;
 
     // The X closes it and the library gets back the width it had closed.
