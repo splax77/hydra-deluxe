@@ -1,8 +1,8 @@
 # Star Power [SP]
 
 This page covers Star Power phrases, the meter, activation, drain, the Star Power end and squeezes.
-It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-27.
+It describes build 1.1 (v1.1.0.6142), except SP-56 and SP-57, which describe build 1.0 (v1.0.0.4045).
+Last write-back: 2026-12-19.
 
 The live-run files named below are the `run1_cal0_*` files under tools/ch_probe/experiments/results/overlay-spike/. "Run 1" is the key-press auto-player run on the probe chart Trippin SP Spike (resolution 192), stamped 2026-10-29 00:39 UTC. The engine fields are those of the base engine class #8288, which the drum engine #8255 inherits. `ghidra_decompile_all.txt` and "the decompile" mean Ghidra's full decompile of build 6142, which `code/README.md` describes; it is not in the repo.
 
@@ -437,6 +437,28 @@ Game code (6142): not found: the credit and strip code is SP-35 and SP-48; what 
 Hydra: no owner: Hydra's paths assume every note is hit (SP-48).
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-27, session 1facfd36
+
+## Build 1.0.0.4045: a missed note in a phrase
+
+### SP-56 In 1.0, a missed note inside a phrase means the phrase gives no Star Power
+
+Rule: In 1.0 a miss copies the missed note's own Star Power mark into the player's phrase tracking flag, then ends the streak. When that flag is set, ending the streak runs the phrase strip (SP-57), which takes the phrase-end mark off every note of the phrase's last chord. A phrase is awarded only on a hit of a note that still carries the phrase-end mark, while the tracking flag is set, and only once every note of that note's chord is hit. So one missed note anywhere in a phrase, its last chord included, means the phrase gives no Star Power, even when the rest of its chord is hit. A missed note outside any phrase clears the tracking flag, so its streak end strips nothing, and the next hit of a phrase note sets the flag again. Under Note Shuffle a note left on no pad (NL-95) is never hit and is missed when its window passes (NL-96), so a phrase holding one gives no Star Power. This is SP-48's rule for 1.1, read in 1.0's code. Not read: which other 1.0 code ends the streak, such as an overhit. No game run has shown it.
+Label: Proven in the game's code
+Evidence: `code/4045/missed_note.md` explains each line. The miss, `code/4045/drum_hits.cs` lines 169 to 190: line 176 copies the missed note's Star Power mark into the tracking flag and line 177 ends the streak; the early return at lines 172 to 175 is for a SLAVE note, and no drum note is one (`code/4045/drum_hits.md`). The streak's end, `code/4045/drum_hits.cs` lines 135 to 167: lines 145 to 149 run the strip and clear the flag when the flag is set. The hit, `code/4045/drum_hits.cs` lines 227 to 249 and `code/4045/missed_note.cs` lines 49 to 77: drum_hits.cs lines 231 to 239 set `flag` false when a note of the hit note's chord is not yet hit; missed_note.cs lines 62 to 65 set the tracking flag from the hit note's own mark when it is clear; lines 66 to 75 award the phrase only when the note carries STAR_POWER_END (the getter at line 211), the tracking flag is set and `flag` is true. The chord walk that both use covers the note's whole chord (`code/4045/missed_note.cs` lines 126 to 192). The strip, lines 79 to 111, is SP-57. The marks: every note inside a phrase gets STAR_POWER and every note of its last chord STAR_POWER_END (lines 219 to 250).
+Game code (4045): BasePlayer.MissNote and BasePlayer.EndStreak, `code/4045/drum_hits.cs` lines 135 to 190; the hit routine, `code/4045/drum_hits.cs` lines 227 to 249 and `code/4045/missed_note.cs` lines 49 to 77; the phrase strip, `code/4045/missed_note.cs` lines 79 to 111; the phrase marking, `code/4045/missed_note.cs` lines 219 to 250
+Hydra: no owner: Hydra's paths never model a miss (SP-48). `close_sp_phrase` in src/parse/song.cpp line 711 marks a phrase's last chord, and `ends_sp_phrase` in src/core/song.h line 47 reads that chord's hit as the award, whatever the player missed.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
+
+### SP-57 In 1.0, the phrase strip unmarks the phrase from the note cursor to its last chord
+
+Rule: In 1.0 the phrase strip starts at the note cursor. The cursor is where the last window walk left it: the first note of the earliest chord that walk did not find fully hit or missed. So it sits on the missed note's chord, or on an earlier chord whose last notes were hit since. From there the strip takes the Star Power mark off every note up to the phrase's last chord, takes both the Star Power and the phrase-end marks off every note of that last chord, and stops, so a later phrase keeps its marks. It also has a backward part. That part runs only when the note at the cursor carries the sustain-extension mark, and clears the Star Power mark on the notes before the cursor, walking back while each carries both marks. It never reaches the missed note's own chord, because the cursor sits on a chord's first note. On drums the last note of every tick lacks the sustain-extension mark, so the backward part stops at once, unless a drum note keeps a length. The sustain marker gives the mark to a note with a length and to each note that starts inside it, for every instrument. Whether a 1.0 drum note can keep a length was not read. So for drum notes with no length, the chords of the phrase before the cursor keep their Star Power mark and every later chord of the phrase loses it. Whether the highway draws a note from this mark was not read.
+Label: Proven in the game's code
+Evidence: `code/4045/missed_note.md` explains each line. The strip, `code/4045/missed_note.cs` lines 79 to 111: the backward part at lines 81 to 92 tests the cursor note for EXTENDED_SUSTAIN (line 81, the getter at line 213) and clears STAR_POWER while a note carries both EXTENDED_SUSTAIN and STAR_POWER (lines 86 to 90); the forward part at lines 93 to 110 clears STAR_POWER and STAR_POWER_END on the chord of the first STAR_POWER_END note (lines 95 to 104) and STAR_POWER on every note before it (lines 106 to 109). The cursor, lines 9 to 29: it moves on only past a chord whose notes are all hit or missed, by that chord's note count (lines 13 to 24, the count at lines 194 to 207), and the window walk's misses come before that step (`code/4045/drum_hits.cs` lines 61 to 113). The sustain-extension mark on drums: the play-note builder gives it to a note only when the next note is on its tick (`code/4045/drum_hits.cs` lines 16 and 22); the flam step gives it to the flammed note and clears it on the copy it inserts after it (`code/4045/note_order.cs` lines 124, 126 and 163 to 165); the sustain marker gives it to a note with a length and to each note starting inside it (`code/4045/missed_note.cs` lines 254 to 276), and it is called for every instrument (line 252).
+Game code (4045): the phrase strip in `BasePlayer`, `code/4045/missed_note.cs` lines 79 to 111; the cursor step, lines 9 to 29; the sustain marker in `TrackBuilder`, lines 252 to 276; the play-note builder, `code/4045/drum_hits.cs` lines 15 to 33; the flam step, `code/4045/note_order.cs` lines 116 to 167
+Hydra: no owner: Hydra's Preview draws a phrase from its award flag only (`ends_sp_phrase` and `sp_phrase_start`, src/app/preview_view.cpp line 378) and never unmarks one, since Hydra's paths never model a miss (SP-48).
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
 
 ## Squeezes
 

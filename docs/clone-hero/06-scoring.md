@@ -1,8 +1,8 @@
 # Scoring [SC]
 
 This page covers note values, the multiplier and combo, accents and ghosts, the solo bonus, star cutoffs and the score breakdown.
-It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-12-11.
+It describes build 1.1 (v1.1.0.6142), except SC-44 and SC-45, which describe build 1.0 (v1.0.0.4045).
+Last write-back: 2026-12-19.
 
 The run files named below are of three kinds. The three bot runs of 2026-10-28 are in C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\l1\bot\ (outside the repo): Window Map, and Trippin SP Spike on Drums and on ProDrums. "Run 1" is the key-press auto-player run on Trippin SP Spike, `run1_cal0_scorestats.json` under tools/ch_probe/experiments/results/overlay-spike/. The virtual kit runs of 2026-11-06 to 2026-11-08 each have a folder under C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\<date>\, named by its run (such as ls-o3-run1), holding the run's scorestats file. With the bot files that makes 16 scorestats files under that folder. Engine fields belong to the base engine class #8288; the drum engine is #8255. `ghidra_decompile_all.txt` is Ghidra's full decompile of build 6142, which `code/README.md` describes; it is not in the repo.
 
@@ -293,6 +293,26 @@ Game code (6142): the coroutine MoveNext of class #122, RVA `0x2A1810`, `code/61
 Hydra: `kSoloResultMs` in src/app/preview_view.h line 445 (1.5 s for "Perfect Solo!", then 1.5 s for the bonus), used by `solo_box_of` in src/app/preview_view.cpp line 699
 Ruling: D251: "Game's look + count" and "Like the game"
 Found: 2026-10-16, sessions 1aaf0ac4 and 5b35957b (the times, listing lost); the coroutine read 2026-11-26, session 246b2b4c (the open-blocks code read)
+
+### SC-44 In 1.0, a drum solo's size counts every note from its first chord to its last
+
+Rule: In 1.0 a solo's size N is the number of notes from its first chord to the last note of its last chord. A note marked SLAVE is left out, and no drum note is SLAVE, so on drums every note counts. The count never looks at a note's pad, so a note that Note Shuffle leaves on no pad (NL-95) counts as one of the solo's notes. The track builder puts the solo-start mark on every note of the solo's first chord and the solo-end mark on every note of its last chord. This is SC-21's rule for 1.1, read in 1.0's code. No game run has shown it.
+Label: Proven in the game's code
+Evidence: `code/4045/missed_note.md` explains each line. The solo marking, `code/4045/missed_note.cs` lines 278 to 320: it counts the notes from the solo's start tick up to its end tick, leaving out a SLAVE note except on drums (lines 281 and 290), stores the count (line 308), and marks SOLO_BEGIN on every note of the first counted note's chord (lines 309 to 313) and SOLO_END on every note of the last note's chord (lines 314 to 318). The solo list the solo counter reads, lines 322 to 385 (its call at line 389), counts again from the first SOLO_BEGIN note: every note that is not SLAVE (lines 356 to 359), closing at a SOLO_END note that on drums is alone on its tick or the last of its chord (line 360). Its count is the N the solo's start reads (line 491). No drum note is SLAVE (`code/4045/drum_hits.md`).
+Game code (4045): the solo marking in `TrackBuilder`, `code/4045/missed_note.cs` lines 278 to 320; the solo list, lines 322 to 391; `SoloCounter` start, lines 484 to 499
+Hydra: `solo_note_count` in src/core/scoring.cpp line 147 counts every note of a solo chord. Hydra's chords cannot yet hold a note with no pad (NL-95).
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra follows it for every note it can hold; a note with no pad has no Hydra form yet.
+Found: 2026-12-19, session e6604113.
+
+### SC-45 In 1.0, a solo pays from the notes hit while it runs, so a missed note lowers the bonus
+
+Rule: In 1.0 a solo starts on a hit of a note of its first chord, which counts, or on a miss of one, which does not. While it runs, each hit adds one to its hit count h, kept between 0 and N (SC-44), and the percent is int(h / N times 100). It ends on a hit of a note of its last chord once every note of that chord is hit, or on a miss of a note of its last chord. At the end it pays int(h times ((h / N) minus 0.5) times 2 times 10) times 10, in float, when the percent is 50 or more, and 0 below. The int cuts off the fraction. The amount goes into the player's solo score, which the score adds. A missed note counts in N and never in h. So a solo holding k notes nobody can hit, such as notes Note Shuffle leaves on no pad, has h at most N minus k and never pays the full 100 per note. SC-20 reads 1.1's pay from runs; this block is 1.0's code. No game run has shown it.
+Label: Proven in the game's code
+Evidence: `code/4045/missed_note.md` explains each line. The start: a hit on a SOLO_BEGIN note starts the solo when none runs (`code/4045/missed_note.cs` lines 49 to 52), and a missed SOLO_BEGIN note starts it otherwise (`code/4045/drum_hits.cs` lines 184 to 186); `SoloCounter`'s start sets h to -1 and counts once, so h starts at 0 (`code/4045/missed_note.cs` lines 484 to 499). The count: a hit while the solo runs calls it (lines 53 to 55); it adds one, clamped to 0 and N, and works out the percent (lines 460 to 482). The end: a hit on a SOLO_END note with every note of its chord hit (lines 56 to 59, `flag` from `code/4045/drum_hits.cs` lines 231 to 239), or a missed SOLO_END note while the solo runs (drum_hits.cs lines 180 to 182). The pay: `code/4045/missed_note.cs` lines 411 to 418 and 445; line 452 adds it to the solo score (line 5), and the score is the notes' score plus the solo score (line 7).
+Game code (4045): `SoloCounter` start, hit count and end, `code/4045/missed_note.cs` lines 393 to 499; the hit routine's solo part, lines 49 to 59; BasePlayer.MissNote, `code/4045/drum_hits.cs` lines 169 to 190
+Hydra: `solo_bonus` in src/core/scoring.cpp line 151 pays `kSoloBonusPerNote` (line 153) for every note of a solo chord, a full solo only; Hydra keeps no hit count, since its paths hit every note.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
 
 ## Star cutoffs
 
