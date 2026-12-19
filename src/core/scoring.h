@@ -59,8 +59,10 @@ struct CategoryScores {
     // same as `multiplier`.
     int multiplier_after = 1;
     // The combo once the chord is hit: the combo passed in plus the chord's
-    // note count. Per note, the combo once that note is hit, so the last
-    // note's equals the chord's.
+    // note count, and 0 when the chord holds a note on no pad (has_pad), whose
+    // miss ends the streak after the chord's other notes are paid. Per note,
+    // the combo once that note is hit; a note on no pad, never hit, keeps the
+    // combo it found.
     int combo_after = 0;
     // Per note only (left 0 on the chord total): the points this note's
     // ghost or accent earns, multiplier included -- its paid value less a
@@ -76,7 +78,9 @@ struct CategoryScores {
 };
 
 // Notes are read base-sorted (Chord::notes(true)); the tie order is
-// observable through the SqOut calculation, which reads note 0.
+// observable through the SqOut calculation, which reads the first note hit.
+// A note on no pad (has_pad) is never hit: it pays nothing, does not step
+// the combo, and its per-note entry holds no points.
 //
 // If per_note is given, it is filled with one CategoryScores per note, in
 // that same order, holding each note's own share of the six totals below.
@@ -89,38 +93,51 @@ CategoryScores category_scores(const Chord& chord, int combo,
                                 std::vector<CategoryScores>* per_note = nullptr,
                                 core::SqOutRule sqout_rule = core::SqOutRule::FirstNote);
 
-// Whether the note at `place` in a chord's Chord::note_list(true) order is
+// Whether the note at `hit_place` among a chord's hit notes, taken in
+// Chord::note_list(true) order and leaving out notes on no pad (has_pad), is
 // paid outside Star Power when the chord is squeezed out under `sqout_rule`:
 // the squeeze-out rule's one body. category_scores asks it per note.
-bool sqout_pays_outside(size_t place, core::SqOutRule sqout_rule);
+bool sqout_pays_outside(size_t hit_place, core::SqOutRule sqout_rule);
 
-// Every place in `chord`'s Chord::note_list(true) order that
+// Every place in `chord`'s Chord::note_list(true) order whose note
 // sqout_pays_outside names, in order: the gems a squeeze-out's late press
-// holds (hydra_replay schedule).
+// holds (hydra_replay schedule). A note on no pad is never one.
 std::vector<size_t> sqout_late_notes(const Chord& chord, core::SqOutRule sqout_rule);
 
-// How many of a chord's notes count toward a solo: all of them when the chord
-// is in a solo section (flag_solo), else none. solo_bonus pays for these.
+// How many of a chord's notes count toward a solo's size: all of them when
+// the chord is in a solo section (flag_solo), else none. A note on no pad
+// counts too (SC-44 on docs/clone-hero/06-scoring.md).
 int solo_note_count(const Chord& chord, bool flag_solo);
 
+// How many of those notes a player can hit: solo_note_count's, less the
+// notes on no pad (has_pad).
+int solo_hit_count(const Chord& chord, bool flag_solo);
+
 // The solo bonus a chord earns: kSoloBonusPerNote for each of its notes when
-// the chord is in a solo section (flag_solo), else 0.
+// the chord is in a solo section (flag_solo), else 0. A solo section with a
+// note on no pad does not pay by chord: it pays Clone Hero 1.0's bonus from
+// its notes hit and its size, on its last chord (SC-45); chord_score_table
+// and solo_figures put it there.
 int solo_bonus(const Chord& chord, bool flag_solo);
 
 // One solo section's figures (Song::solo_sections), the one walk over a
 // solo's chords. The Preview's solo box shows them and the replay withholds
 // the running bonus until the section's last chord; each chord's share is
-// solo_note_count's and solo_bonus's.
+// solo_note_count's, solo_hit_count's and solo_bonus's, except in a solo
+// with a note on no pad, which earns its whole bonus on its last step.
 struct SoloFigures {
     // One of the section's chords, at Song::sequence position `chord`: the
-    // section's notes and bonus once this chord is hit, this chord's included.
+    // section's notes hit and bonus once this chord is hit, this chord's
+    // included.
     struct AtChord {
         size_t chord = 0;
         int notes_hit = 0;
         int64_t bonus_so_far = 0;
     };
     std::vector<AtChord> steps;  // one per chord, first to last; never empty
-    int notes = 0;            // the solo's note total: the last step's notes_hit
+    // The solo's size: every note of its chords (solo_note_count). The last
+    // step's notes_hit is less only when the solo holds a note on no pad.
+    int notes = 0;
     int64_t bonus = 0;        // the solo's bonus: the last step's bonus_so_far
 };
 
@@ -140,7 +157,7 @@ struct ChordScoreRow {
     int sqout_sp = 0;  // CategoryScores::sqout_sp
     int accent = 0;
     int ghost = 0;
-    int solo = 0;      // solo_bonus
+    int solo = 0;      // solo_bonus, or a missed-note solo's whole bonus on its last chord
     int multiplier = 1;        // CategoryScores::multiplier
     int multiplier_after = 1;  // CategoryScores::multiplier_after
     int combo_before = 0;
@@ -168,8 +185,9 @@ struct ChordScoreTable {
 };
 
 // The chart's chord-score table: one walk over the chart, one combo counter.
-// ScoreGraph::build sums its edges from it and replay_path prices chords from
-// it, so the two never walk the chart apart.
+// The counter goes to 0 after a chord holding a note on no pad
+// (CategoryScores::combo_after). ScoreGraph::build sums its edges from it and
+// replay_path prices chords from it, so the two never walk the chart apart.
 ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
                                   ChordScoreDetail detail = ChordScoreDetail::ChordsOnly);
 
