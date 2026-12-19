@@ -7,10 +7,12 @@
 //                                      <name> (uitest_live.cpp) until the
 //                                      client leaves
 //   hydra_uitest --list                list the tests
-//   options: --keep-temp  --shots <dir>  --jobs <n>  --db <file>  --ini <file>
+//   options: --keep-temp  --shots <dir>  --jobs <n>  and the seeds:
+//            --db <file>  --ini <file>  --stagetour-db <file>  --stagetour-ini <file>
 //
-// --db and --ini start each test from a copy of that database or settings
-// file (reset_app makes the copy; the app never opens the original).
+// A seed starts each test from a copy of that database or settings file
+// (reset_app makes the copy; the app never opens the original). The seed
+// flags are uitest::kSeedFlags.
 //
 // --all, or more than one --test, runs each chosen test in its own
 // hydra_uitest process (run_in_processes in uitest_engine.h, which
@@ -86,7 +88,8 @@ int usage() {
     std::fprintf(stderr,
                  "usage: hydra_uitest (--all | --test <name> | --script <file> | --live --pipe <name>"
                  " | --list)"
-                 " [--keep-temp] [--shots <dir>] [--jobs <n>] [--db <file>] [--ini <file>]\n");
+                 " [--keep-temp] [--shots <dir>] [--jobs <n>] [--db <file>] [--ini <file>]"
+                 " [--stagetour-db <file>] [--stagetour-ini <file>]\n");
     return 2;
 }
 
@@ -114,8 +117,8 @@ int main() {
             if (!args.value(h.shots_dir)) return usage();
             passthrough.push_back(a);
             passthrough.push_back(h.shots_dir);
-        } else if (a == "--db" || a == "--ini") {
-            std::string& seed = a == "--db" ? h.seed_db : h.seed_ini;
+        } else if (const uitest::SeedFlag* seed_flag = uitest::find_seed_flag(a)) {
+            std::string& seed = h.*seed_flag->field;
             if (!args.value(seed)) return usage();
             // A mistyped path must not quietly run every test on an empty
             // database, where a "reads Stale" check could still pass, or on

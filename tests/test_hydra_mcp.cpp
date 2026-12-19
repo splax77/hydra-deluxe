@@ -22,6 +22,8 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 #include <utility>
 #include <mutex>
 #include <stdexcept>
@@ -523,6 +525,93 @@ TEST_CASE("hydra_mcp --realapp-record fails with a message and prints no commit 
     const std::string common =
         precheck::run_git(repo.dir, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
     CHECK_FALSE(fs::exists(hydra::os_path(hydra::join_folder(common, "realapp.jsonl"))));
+}
+
+// One --snapshot run of the built helper.
+hydra::app::ProgramOutput mcp_snapshot_run(const std::string& library, const std::string& dest) {
+    return hydra::app::run_program(fs::path(HYDRA_MCP_EXE).wstring(),
+                                   {L"--snapshot", hydra_mcp::widen(library), hydra_mcp::widen(dest)});
+}
+
+// The bytes of a file, or "" when it cannot be read.
+std::string mcp_snapshot_bytes(const std::string& path) {
+    std::ifstream f(hydra::os_path(path), std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+// A window session's snapshot copies Stage Tour's library and settings beside
+// Clone Hero's, and names each copy to Hydra.exe with its seed flag, so the
+// window reads copies of both libraries and never the user's files. Each file
+// is written with its own bytes, so a copy of the wrong file shows. It fails if
+// a Stage Tour file is left out of the snapshot, if its copy differs from the
+// file, or if its flag is missing or names another path.
+TEST_CASE("hydra_mcp --snapshot copies both libraries and names each copy with its seed flag") {
+    const std::string lib = testtemp::temp_dir("hydra_mcp_snapshot_lib");
+    const std::string dest = testtemp::temp_dir("hydra_mcp_snapshot_dest");
+    fs::create_directories(hydra::os_path(lib));
+    // No -wal beside a database, so each is copied as a plain file
+    // (copy_database) and any bytes stand for it.
+    const std::vector<std::pair<std::string, std::string>> files{
+        {"hydra.db", "clone hero library"},
+        {"hydra_settings.ini", "clone hero settings"},
+        {"hydra_stagetour.db", "stage tour library"},
+        {"hydra_stagetour_settings.ini", "stage tour settings"},
+    };
+    for (const auto& [name, bytes] : files) {
+        std::ofstream f(hydra::os_path(hydra::join_folder(lib, name)), std::ios::binary);
+        f << bytes;
+    }
+
+    const hydra::app::ProgramOutput out = mcp_snapshot_run(lib, dest);
+    INFO("stderr: " << out.err);
+    REQUIRE(out.exit_code == 0);
+    std::vector<std::string> args;
+    std::istringstream lines(out.out);
+    for (std::string line; std::getline(lines, line);) args.push_back(line);
+    // The flag Hydra.exe reads each file with (uitest::kSeedFlags).
+    const std::vector<std::pair<std::string, std::string>> flags{
+        {"--db", "hydra.db"},
+        {"--ini", "hydra_settings.ini"},
+        {"--stagetour-db", "hydra_stagetour.db"},
+        {"--stagetour-ini", "hydra_stagetour_settings.ini"},
+    };
+    for (const auto& [flag, name] : flags) {
+        CAPTURE(flag);
+        const auto at = std::find(args.begin(), args.end(), flag);
+        REQUIRE(at != args.end());
+        REQUIRE(at + 1 != args.end());
+        const std::string copy = *(at + 1);
+        // The copy in dest, never the library's own file.
+        std::error_code ec;
+        CHECK(fs::equivalent(hydra::os_path(copy), hydra::os_path(hydra::join_folder(dest, name)), ec));
+        CHECK(mcp_snapshot_bytes(copy) == mcp_snapshot_bytes(hydra::join_folder(lib, name)));
+    }
+    // No layout file in the library, so no --ui-ini.
+    CHECK(std::find(args.begin(), args.end(), "--ui-ini") == args.end());
+    testtemp::remove_dir(lib);
+    testtemp::remove_dir(dest);
+}
+
+// A library with no Stage Tour files still takes a snapshot, and names no
+// Stage Tour seed, so a machine with no Stage Tour library still starts a
+// window session. It fails if a missing Stage Tour file refuses the snapshot
+// or is named to Hydra.exe anyway.
+TEST_CASE("hydra_mcp --snapshot of a library with no Stage Tour files names no Stage Tour seed") {
+    const std::string lib = testtemp::temp_dir("hydra_mcp_snapshot_ch_only");
+    const std::string dest = testtemp::temp_dir("hydra_mcp_snapshot_ch_only_dest");
+    fs::create_directories(hydra::os_path(lib));
+    {
+        std::ofstream f(hydra::os_path(hydra::join_folder(lib, "hydra.db")), std::ios::binary);
+        f << "clone hero library";
+    }
+    const hydra::app::ProgramOutput out = mcp_snapshot_run(lib, dest);
+    INFO("stderr: " << out.err);
+    REQUIRE(out.exit_code == 0);
+    CHECK(out.out.find("--db\n") != std::string::npos);
+    CHECK(out.out.find("--stagetour-") == std::string::npos);
+    CHECK_FALSE(fs::exists(hydra::os_path(hydra::join_folder(dest, "hydra_stagetour.db"))));
+    testtemp::remove_dir(lib);
+    testtemp::remove_dir(dest);
 }
 
 TEST_CASE("hydra_audio_level with no session started measures nothing and says to start one") {

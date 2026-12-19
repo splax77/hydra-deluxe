@@ -243,12 +243,14 @@ std::string answer(ImGuiTestContext* ctx, CommandSession& session, const std::st
     return live::fail_line(r.text, log_since(ctx, log_start), session.timeout);
 }
 
-// A seed (--db, --ini) that is not a copy under the temp folder. Live mode
-// is how the user's real library reaches the app, so the guard sits here,
-// where hydra_uitest --live and Hydra.exe --live both pass.
+// A seed (each of kSeedFlags) that is not a copy under the temp folder. Live
+// mode is how the user's real library reaches the app, so the guard sits
+// here, where hydra_uitest --live and Hydra.exe --live both pass.
 bool seed_refused(const Harness& h) {
-    for (const std::string* seed : {&h.seed_db, &h.seed_ini})
-        if (!seed->empty() && !testtemp::is_under_temp(*seed)) return true;
+    for (const SeedFlag& s : kSeedFlags) {
+        const std::string& seed = h.*s.field;
+        if (!seed.empty() && !testtemp::is_under_temp(seed)) return true;
+    }
     return false;
 }
 
@@ -969,6 +971,9 @@ const std::vector<TestEntry>& command_tests() {
     return entries;
 }
 
-void register_live_test(Harness& h) { register_test(h, "live", run_live); }
+void register_live_test(Harness& h) {
+    h.live = true;
+    register_test(h, "live", run_live);
+}
 
 }  // namespace uitest

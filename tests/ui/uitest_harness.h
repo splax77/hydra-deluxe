@@ -70,6 +70,14 @@ struct Harness : Engine {
     // --ini: each test starts from a copy of this settings file instead of
     // scratch_settings(). Copied the same way as seed_db.
     std::string seed_ini;
+    // --stagetour-db and --stagetour-ini: Stage Tour's own database and
+    // settings start from a copy of these, at stagetour_db_path and
+    // stagetour_ini_path, instead of absent. Copied the same way as seed_db.
+    std::string seed_stagetour_db;
+    std::string seed_stagetour_ini;
+    // This process runs the live test (register_live_test sets it), in either
+    // exe. searches_real_install reads it.
+    bool live = false;
 
     std::unique_ptr<hydra::ui::AppState> app;
     // Set by reset_app for the one frame that runs with the old app undrawn,
@@ -104,12 +112,39 @@ struct Harness : Engine {
     void stop() override;
 };
 
-// Why a seed the command line gave (`flag` is "--db" or "--ini") cannot be
+// A seed the command line may give: its flag, what kind of file it names (for
+// seed_problem's message), and the Harness field it fills. kSeedFlags is the
+// one list of them: hydra_uitest's main and Hydra.exe read their seeds through
+// it, seed_problem checks each, and the live test's seed_refused guards each.
+struct SeedFlag {
+    const char* flag;
+    const char* kind;
+    std::string Harness::*field;
+};
+inline constexpr SeedFlag kSeedFlags[] = {
+    {"--db", "database", &Harness::seed_db},
+    {"--ini", "settings", &Harness::seed_ini},
+    {"--stagetour-db", "database", &Harness::seed_stagetour_db},
+    {"--stagetour-ini", "settings", &Harness::seed_stagetour_ini},
+};
+// The kSeedFlags entry for `flag`, or null when it is no seed's flag.
+const SeedFlag* find_seed_flag(const std::string& flag);
+
+// Why a seed the command line gave (`flag` is a kSeedFlags flag) cannot be
 // used: it is not an existing file. Empty when it can. A mistyped seed would
 // otherwise start every test on an empty library or the default settings.
 // The one place that decides; hydra_uitest's main and Hydra.exe --uitest/--live
 // both ask it.
 std::string seed_problem(const std::string& flag, const std::string& path);
+
+// Whether a new start of the app searches this machine's real Stage Tour
+// install, as Hydra does: only in the real window's live session (Hydra.exe
+// --live, which hydra_start('window') runs), so that session scans the user's
+// Stage Tour library at startup like the app. Every other run, headless or a
+// checked-in test in the real window (Hydra.exe --uitest), searches a folder
+// that never exists, so no test reads this machine's install. reset_app asks
+// it; it is the one place that decides.
+bool searches_real_install(const Harness& h);
 
 // Why the --live and --pipe flags the command line gave cannot be used
 // together: --live needs a pipe name and a pipe name needs --live. Empty when
@@ -119,8 +154,10 @@ std::string pipe_problem(bool live, const std::string& pipe_name);
 
 // Fresh app state for a test: rewrite the scratch INI from
 // scratch_settings() (tests/scratch_settings.h) or copy --ini's seed over it,
-// delete the DB or copy --db's seed over it, rebuild AppState on those
-// paths, and (re)install the headless seams. Call at the start of TestFunc —
+// delete the DB or copy --db's seed over it, delete Stage Tour's DB and
+// settings or copy their seeds over them, rebuild AppState on those paths
+// (start_app, searching the install as searches_real_install says), and
+// (re)install the headless seams. Call at the start of TestFunc —
 // the GUI thread is parked between frames while TestFunc runs, so swapping
 // the AppState here is safe.
 // rules_text: the scratch hydra_rules.ini's contents. Empty (the default)
@@ -142,7 +179,8 @@ void reset_app(Harness& h, const std::string& rules_text = "", bool wait_store =
 // this machine's real install. A test's own Steam seam
 // (set_steam_folder_for_test) answers every search after the start. With
 // `search_installs`, the start searches too, so a test that set that seam first
-// starts with the install it wrote (the other library's startup scan finds it).
+// starts with the install it wrote (the other library's startup scan finds it),
+// and a window session (searches_real_install) starts with the user's own.
 void start_app(Harness& h, bool search_installs = false);
 
 // Why the app's store did not open, in the words the startup message box
@@ -167,7 +205,8 @@ DrawnStart reset_app_drawing(ImGuiTestContext* ctx, Harness& h, double seconds);
 void register_tests(Harness& h);
 // Register the "live" test (uitest_live.cpp), which --live queues: it takes
 // command lines from a named pipe. What ends it is run_live's loop
-// (uitest_live.cpp).
+// (uitest_live.cpp). It sets h.live: both exes call it exactly when --live
+// was given.
 void register_live_test(Harness& h);
 // Register the "process-report" test (uitest_processes.cpp), the test of
 // report_processes (uitest_engine.h). hydra_uitest's main registers it; the

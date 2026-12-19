@@ -144,12 +144,21 @@ bool Harness::init_attached(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISw
     return true;
 }
 
+const SeedFlag* find_seed_flag(const std::string& flag) {
+    for (const SeedFlag& s : kSeedFlags)
+        if (flag == s.flag) return &s;
+    return nullptr;
+}
+
 std::string seed_problem(const std::string& flag, const std::string& path) {
+    const SeedFlag* seed = find_seed_flag(flag);
+    if (!seed) return flag + " is not a seed flag";
     std::error_code ec;
     if (fs::is_regular_file(hydra::os_path(path), ec)) return "";
-    return flag + " \"" + path + "\" is not a " + (flag == "--db" ? "database" : "settings") +
-           " file";
+    return flag + " \"" + path + "\" is not a " + seed->kind + " file";
 }
+
+bool searches_real_install(const Harness& h) { return h.attached && h.live; }
 
 std::string pipe_problem(bool live, const std::string& pipe_name) {
     if (live == !pipe_name.empty()) return "";
@@ -280,6 +289,11 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
         }
     };
     if (!h.seed_db.empty()) copy_seed(h.seed_db, h.db_path, {"", "-wal", "-shm"}, "--db");
+    // Stage Tour's: with no seed they stay absent, as above.
+    if (!h.seed_stagetour_db.empty())
+        copy_seed(h.seed_stagetour_db, h.stagetour_db_path, {"", "-wal", "-shm"}, "--stagetour-db");
+    if (!h.seed_stagetour_ini.empty())
+        copy_seed(h.seed_stagetour_ini, h.stagetour_ini_path, {""}, "--stagetour-ini");
     // The settings: the test's own bytes, else --ini's copy, else the GUI
     // tests' settings (tests/scratch_settings.h), written the way the app
     // writes its own ini.
@@ -318,7 +332,7 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     hydra::app::set_sibling_launch_for_test({});
     fs::remove_all(fs::u8path(h.stagetour_dir), ec);
 
-    start_app(h);
+    start_app(h, searches_real_install(h));
     h.app->set_render_device(h.device.Get(), h.context.Get());
     if (!wait_store) return;
     // A deliberate block, in the harness only: the tests click at once.
@@ -328,10 +342,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
 
 void start_app(Harness& h, bool search_installs) {
     // The startup searches for Stage Tour's install while the app is built
-    // (AppState::start_other_library_scan scans that library too). Here it
-    // searches a scratch folder that never exists. The folder is put back to
-    // none right after, because the app's Steam seam is read only while no
-    // install folder is set.
+    // (AppState::start_other_library_scan scans that library too). Unless
+    // `search_installs`, it searches a scratch folder that never exists. The
+    // folder is put back to none right after, because the app's Steam seam is
+    // read only while no install folder is set.
     hydra::app::PathOverrides po = hydra::app::path_overrides();
     if (!search_installs) po.stagetour_install_folder = hydra::join_folder(h.temp_dir, "no stagetour install");
     hydra::app::set_path_overrides(po);
