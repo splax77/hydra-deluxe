@@ -124,16 +124,6 @@ uint32_t lane_bit(const ChordNote& note) {
 
 bool has_pad(const ChordNote& note) { return note.colortype != NoteColor::NoPad; }
 
-namespace {
-
-// Whether two notes sit on one pad: same_pad, asked only of two notes that
-// have a pad, since a note on no pad has no lane_bit to compare.
-bool on_one_pad(const ChordNote& a, const ChordNote& b) {
-    return has_pad(a) && has_pad(b) && same_pad(a, b);
-}
-
-}  // namespace
-
 // One note's character in Chord::code.
 static char code_char(const ChordNote& note) {
     // A flag this lane cannot carry (a red cymbal, a 2x pad, a kick
@@ -307,7 +297,7 @@ Chord::NoteList Chord::note_list(bool basesorted) const {
         const int bx = x.basescore(*game_rules_);
         size_t j = i;
         while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_) &&
-               !(may_share_pads && on_one_pad(x, out.notes_[j - 1]))) {
+               !(may_share_pads && same_pad(x, out.notes_[j - 1]))) {
             out.notes_[j] = out.notes_[j - 1];
             --j;
         }
@@ -642,15 +632,23 @@ MultSqueeze::MultSqueeze(Chord chord, int combo)
 // Every chord of any size whose notes straddle a multiplier step
 // (crosses_multiplier_step) counts (D51 call 3, with the user's note that 4-
 // and 5-note chords are valid in Clone Hero, so Hydra must get them right).
+// A note on no pad (has_pad) is never hit: it adds nothing to the streak and
+// pays nothing (NL-96), so only the notes on a pad are counted and compared.
 bool MultSqueeze::applies(const Chord& chord, int combo) {
-    if (!crosses_multiplier_step(combo, chord.count())) return false;
-
-    // A chord whose notes are all worth the same has nothing to squeeze.
     const GameRules& game = chord.game_rules();
-    const std::vector<ChordNote> notes = chord.notes();
-    for (const ChordNote& n : notes)
-        if (n.basescore(game) != notes[0].basescore(game)) return true;
-    return false;
+    const Chord::NoteList notes = chord.note_list();
+    int hit = 0;
+    const ChordNote* first = nullptr;
+    bool differ = false;
+    for (const ChordNote& n : notes) {
+        if (!has_pad(n)) continue;
+        ++hit;
+        if (!first) first = &n;
+        else if (n.basescore(game) != first->basescore(game)) differ = true;
+    }
+    if (!crosses_multiplier_step(combo, hit)) return false;
+    // A chord whose notes are all worth the same has nothing to squeeze.
+    return differ;
 }
 
 void MultSqueeze::validate() const {
@@ -677,9 +675,22 @@ SqueezeAdvice squeeze_advice(const Chord& chord, int combo) {
     std::vector<CategoryScores> per_note;
     category_scores(chord, combo, &per_note);
     const GameRules& game = chord.game_rules();
-    const std::vector<ChordNote> best = chord.notes(true);
+    const std::vector<ChordNote> listed = chord.notes(true);
+    if (per_note.size() != listed.size())
+        throw std::logic_error("squeeze_advice: category_scores priced a different number of notes than the chord lists");
+    // A note on no pad (has_pad) is never hit, so the player has no press to
+    // place for it: only the notes on a pad are read, each beside its payout.
+    std::vector<ChordNote> best;
+    std::vector<int> multipliers;
+    for (size_t i = 0; i < listed.size(); ++i) {
+        if (!has_pad(listed[i])) continue;
+        best.push_back(listed[i]);
+        multipliers.push_back(per_note[i].multiplier);
+    }
     size_t step = 1;
-    while (per_note[step].multiplier == per_note[0].multiplier) ++step;
+    while (step < best.size() && multipliers[step] == multipliers[0]) ++step;
+    if (step >= best.size())
+        throw std::logic_error("squeeze_advice: no note on a pad is paid past the multiplier step");
     const int dearest_before = best[step - 1].basescore(game);
     const int cheapest_past = best[step].basescore(game);
 

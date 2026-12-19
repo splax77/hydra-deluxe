@@ -8,7 +8,11 @@
 
 namespace hydra {
 
-bool same_pad(const ChordNote& a, const ChordNote& b) { return lane_bit(a) == lane_bit(b); }
+// A note on no pad (has_pad) shares a pad with nothing, not even another
+// such note, so it never reaches lane_bit.
+bool same_pad(const ChordNote& a, const ChordNote& b) {
+    return has_pad(a) && has_pad(b) && lane_bit(a) == lane_bit(b);
+}
 
 std::vector<PadOrderNote> hit_before(const ChordTimes& chords, int chord_place, int64_t after_tick) {
     if (chord_place < 0 || static_cast<size_t>(chord_place) >= chords.chords.size() ||
@@ -35,8 +39,8 @@ std::vector<PadOrderNote> hit_before(const ChordTimes& chords, int chord_place, 
 
 namespace {
 
-// Whether the chord at `place` has a note on the pad of `pad_note`.
-bool has_pad(const ChordTimes& chords, size_t place, const ChordNote& pad_note) {
+// Whether the chord at `place` has a note on the pad of `pad_note` (same_pad).
+bool chord_holds_pad(const ChordTimes& chords, size_t place, const ChordNote& pad_note) {
     for (const ChordNote& n : chords.chords[place].note_list(true))
         if (same_pad(n, pad_note)) return true;
     return false;
@@ -46,7 +50,7 @@ bool has_pad(const ChordTimes& chords, size_t place, const ChordNote& pad_note) 
 
 bool chords_share_pad(const ChordTimes& chords, size_t a, size_t b) {
     for (const ChordNote& x : chords.chords[a].note_list(true))
-        if (has_pad(chords, b, x)) return true;
+        if (chord_holds_pad(chords, b, x)) return true;
     return false;
 }
 
@@ -105,13 +109,16 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& move
     for (size_t w = 0; w < walked; ++w) {
         const size_t pad_note = moved.notes.empty() ? w : moved.notes[w];
         const ChordNote& pad = own_notes[pad_note];
+        // A note on no pad is never pressed, so it holds no other chord to
+        // its window.
+        if (!has_pad(pad)) continue;
         if (early) {
             // The earliest chord in reach, then a walk forward in chart order.
             size_t first = own;
             while (first > 0 && t - chords.ms[first - 1] <= widest_side) --first;
             std::optional<double> latest_start;
             for (size_t p = first; p < own; ++p) {
-                if (!has_pad(chords, p, pad)) continue;
+                if (!chord_holds_pad(chords, p, pad)) continue;
                 if (!is_other(p) && latest_at(p) < t) continue;  // its window closed before the hit
                 if (latest_start && !(*latest_start < latest_at(p))) return static_cast<int>(p);
                 // The start is an earlier walked chord's when it is at least
@@ -125,7 +132,7 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& move
             double latest_start = t;
             for (size_t p = own + 1; p < n; ++p) {
                 if (chords.ms[p] - t > widest_side) break;
-                if (!has_pad(chords, p, pad)) continue;
+                if (!chord_holds_pad(chords, p, pad)) continue;
                 if (!is_other(p) && earliest(p) > t) continue;  // its window opens after the hit
                 if (!(latest_start < latest_at(p))) return static_cast<int>(p);
                 // The start is the moved hit's time or an earlier walked
@@ -147,13 +154,24 @@ std::optional<int> pad_press_order_failure(const ChordTimes& chords, std::vector
                                     " is not in the chord list");
     std::stable_sort(presses.begin(), presses.end(),
                      [](const PlacedHit& a, const PlacedHit& b) { return a.chord_place < b.chord_place; });
+    // `before` is the latest press of the chords already read; `own_latest`
+    // is the latest press so far of the chord being read. Presses of one
+    // chord (two of its notes on this pad) are held to the chords before it,
+    // not to each other.
     std::optional<double> before;
+    std::optional<double> own_latest;
+    int own_place = -1;
     for (const PlacedHit& h : presses) {
+        if (h.chord_place != own_place) {
+            if (own_latest) before = own_latest;
+            own_place = h.chord_place;
+            own_latest.reset();
+        }
         const size_t p = static_cast<size_t>(h.chord_place);
         const bool inside = h.judge_ms >= first_judge_ms(chords.ms[p], chords.sides_ms[p]) &&
                             h.judge_ms <= last_judge_ms(chords.ms[p], chords.sides_ms[p]);
         if (!inside || (before && !(*before < h.judge_ms))) return h.chord_place;
-        before = h.judge_ms;
+        own_latest = own_latest ? std::max(*own_latest, h.judge_ms) : h.judge_ms;
     }
     return std::nullopt;
 }

@@ -7,7 +7,7 @@
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
 #include "core/fill_rule.h"       // FillDeadlineRule
-#include "core/model.h"           // color_str, dynamic_str
+#include "core/model.h"           // color_str, dynamic_str, has_pad, note_label
 #include "core/squeeze_rating.h"  // steady_spans
 #include "core/timing.h"  // SongTiming
 #include "store/record_store.h"  // record_of, RecordRow::best_path_text
@@ -228,7 +228,10 @@ nlohmann::json result_json(const HydraRecord& rec) {
 }
 
 nlohmann::json replay_note_json(const ReplayNote& n) {
-    return nlohmann::json{{"color", color_str(n.color)},
+    // A note on no pad (has_pad) has no colour, so it is written by its
+    // name, note_label's.
+    const ChordNote own{n.color};
+    return nlohmann::json{{"color", has_pad(own) ? color_str(n.color) : note_label(own, true)},
                           {"cymbal", n.cymbal},
                           {"sp_points", n.sp_points},
                           {"multiplier", n.multiplier},
