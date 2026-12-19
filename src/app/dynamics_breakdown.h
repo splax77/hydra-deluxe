@@ -53,26 +53,31 @@ enum class DynamicsRow {
     GreenTom,
     Kick,
     Kick2x,
+    // The notes on no pad (NoteColor::NoPad), which only Clone Hero 1.0's
+    // Note Shuffle leaves (core/model.h). It sits in the Pads table, last.
+    NoPad,
     Count
 };
 
 // What one Dynamics row holds: the notes of one lane, cymbal or not, 2x kick
-// or not. One table in dynamics_breakdown.cpp lists all nine rows, and every
-// question about a row reads it: which row a note counts in, the row's name,
-// its dot colour and whether it hides with Pro Drums off.
+// or not, or the notes on no pad. One table in dynamics_breakdown.cpp lists
+// every row, and every question about a row reads it: which row a note counts
+// in, the row's name, its dot colour, whether it hides with Pro Drums off and
+// whether it hides while it holds no note.
 struct DynamicsRowInfo {
     DynamicsRow row;
     NoteColor color;
-    bool cymbal;  // a cymbal row: hidden when Pro Drums is off
-    bool is2x;    // the 2x kick row
+    bool cymbal;             // a cymbal row: hidden when Pro Drums is off
+    bool is2x;               // the 2x kick row
+    bool hidden_when_empty;  // shown only on a chart that has such notes
 };
 
 // The table entry for row `r`. `r` must be a real row, not Count.
 const DynamicsRowInfo& dynamics_row_info(DynamicsRow r);
 
 // Whether row `r` is a pad row, read from its table entry: the one answer to
-// which rows the pad table shows and pads_total() sums. `r` must be a real
-// row, not Count.
+// which rows the Pads table may list and pads_total() sums. The no-pad row is
+// one, so the Totals count its notes. `r` must be a real row, not Count.
 bool is_pad_row(DynamicsRow r);
 
 // The row a note is counted in.
@@ -116,6 +121,12 @@ struct DynamicsBreakdown {
 // the one answer kicks_total sums and the Kicks table fades by. `r` must be
 // a kick row (not is_pad_row, not Count).
 bool kick_row_counts(DynamicsRow r, bool bass2x);
+
+// The rows the Dynamics tab's Pads table lists, in DynamicsRow order: every
+// pad row (is_pad_row), less a cymbal row with Pro Drums off (`pro` false)
+// and a row its table entry hides while `bd` holds no note in it. The one
+// answer to which pad rows show.
+std::vector<DynamicsRow> dynamics_pad_rows_shown(const DynamicsBreakdown& bd, bool pro);
 
 // A line drawn in two parts, so the UI can colour each: `lead`, then `tail`
 // one space after it. whole() is the line as it reads, the one place the two
@@ -179,7 +190,8 @@ constexpr bool kDynamicsParseBass2x = true;
 // so a difficulty with no charting counts as all zero. The reading's 2x Bass
 // is overridden: the parse always uses kDynamicsParseBass2x. Its Note Shuffle
 // switch is the same one the analysis reads (D104 item 1): a shuffled note
-// keeps its ghost or accent but can land on another pad. `fills` is the run's
+// keeps its ghost or accent but can land on another pad, or on no pad under
+// Clone Hero 1.0's shuffle (the no-pad row). `fills` is the run's
 // fill rule, the one its analysis parses under (search/graph.h's
 // fill_rule_for), because the chart reader's chords can depend on it.
 Song load_dynamics_song(const std::string& notespath, const ChartReading& reading,
