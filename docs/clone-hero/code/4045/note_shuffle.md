@@ -46,8 +46,8 @@ The pads. Line 130: drums means Drums or Pro Drums. Lines 148 to 153: the range 
 to 284), each `1 << Random.Range(0, range)`. The lane bits are TomRed 1, TomYellow 2, TomBlue 4, TomGreen 8,
 CymbalYellow 0x10, CymbalBlue 0x20, CymbalGreen 0x40, KickOrange 0x80 and DoubleKickOrange 0x100 (`disco_flip.cs` lines
 107 to 120). So Pro Drums draws from red, the three toms and the three cymbals, and Drums from red and the three toms.
-Unity's `Random.Range(int, int)` never returns its upper bound (Unity's scripting reference); that is the library's
-documented behaviour, not something read here.
+Unity's `Random.Range(int, int)` is its xorshift128 step taken modulo the range, so it never returns its upper bound;
+`unity_random.md` reads it from the engine's own code.
 
 The skip. Line 156 takes the skip mask, 384 (0x180, both kicks) for Drums and Pro Drums (lines 102 to 104). Lines 159
 to 162: a note holding a kick bit is skipped; a part that is not drums also skips a note with an extended sustain or one
