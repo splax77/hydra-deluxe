@@ -480,6 +480,10 @@ bool wait_best_path_shown(ImGuiTestContext* ctx, std::string& best);
 void start_preview(ImGuiTestContext* ctx);
 // start_preview, then wait for the load and check it has no error. False on error.
 bool open_preview(ImGuiTestContext* ctx);
+// The narrowest song panel: the library as wide as it goes, which leaves the
+// panel kMinSongPanelW wide (details_view.h) on any frame with room for both.
+// False, with the check failed, when the panel is not that wide.
+bool narrowest_panel(ImGuiTestContext* ctx);
 
 // ---- the Analysis settings panel (settings_bar.cpp) ------------------------
 // The panel is a column inside //Hydra, //Hydra/##settingscolumn, that the

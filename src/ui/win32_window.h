@@ -24,6 +24,23 @@ namespace hydra::ui {
 // ui_scale_for_dpi turns into the unscaled 1.0.
 unsigned monitor_dpi(HMONITOR monitor);
 
+// The window style every GUI program gives its main window, for CreateWindowW.
+inline constexpr DWORD kMainWindowStyle = WS_OVERLAPPEDWINDOW;
+
+// A width and a height, in pixels.
+struct PixelSize {
+    int width = 0, height = 0;
+};
+
+// The area a main window draws in (its client area: inside the title bar and
+// the frame) when it is maximized on the primary monitor of the computer this
+// runs on. Windows sizes it, not this code: a hidden window of
+// kMainWindowStyle is made maximized, measured and destroyed, so the taskbar
+// and the title bar count as they do for the real window. The size is in the
+// calling process's pixels; a process that has not declared itself DPI aware
+// gets them at 100% scale. nullopt when Windows made no such window.
+std::optional<PixelSize> maximized_client_size();
+
 // The Direct3D 11 device behind a program's main window, its swap chain and
 // render target, and the changes the window procedure leaves for the frame
 // loop to apply between frames.

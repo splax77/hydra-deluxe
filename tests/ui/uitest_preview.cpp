@@ -790,9 +790,9 @@ void test_preview_squeeze_out_gauge(ImGuiTestContext* ctx) {
 
 // The Preview's text boxes shrink to sit beside the highway in a narrow
 // panel and keep their size in a wide one. The song panel shares the window
-// with the library, so at the harness's 1280 px the default split already
-// shrinks them a little; with the library dragged to its narrowest they are
-// full size, and a 640 px display shrinks them more.
+// with the library, so at the default split they may already be shrunk a
+// little, depending on the frame's width; with the library dragged to its
+// narrowest they are full size, and a 640 px display shrinks them.
 void test_preview_overlay_fit(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;
@@ -1172,10 +1172,13 @@ void test_preview_path_list_height(ImGuiTestContext* ctx) {
 }
 
 // "Preview failed: …" wraps inside the panel. On one line, a long error would
-// run past the panel's edge, cut off with no way to read it.
+// run past the panel's edge, cut off with no way to read it. The panel is at
+// its narrowest (narrowest_panel), so the room the sentence has does not
+// follow the frame's width.
 void test_preview_error_wraps(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;
+    if (!narrowest_panel(ctx)) return;
     auto& pc = *h.app->preview;
     // The selection now names a chart whose resolution is 0, so the Preview
     // reloads and fails. The panel prints the plain sentence for it, which

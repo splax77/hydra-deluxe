@@ -1029,19 +1029,6 @@ float figure_w(const std::string& s) {
     return hydra::ui::text_size(hydra::ui::TextRole::Figure, s.c_str()).x;
 }
 
-// The narrowest song panel: the library as wide as it goes.
-bool narrowest_panel(ImGuiTestContext* ctx) {
-    Harness& h = harness(ctx);
-    hydra::ui::remember_library_share(0.99f);
-    h.app->library_ui.panel_was_open = false;  // the split sets its width next frame
-    ctx->Yield(3);
-    ImGuiWindow* panel = ctx->WindowInfo("//Hydra/##songpanel").Window;
-    IM_CHECK_RETV(panel != nullptr, false);
-    IM_CHECK_RETV(std::fabs(panel->Size.x - hydra::ui::px(hydra::ui::kMinSongPanelW)) <= 1.0f,
-                  false);
-    return true;
-}
-
 // The one backend table drawn this frame: the only four-column table in the
 // details column. Null when there is none, or more than one (more than one
 // activation row is open).
@@ -1248,7 +1235,11 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_burnout(ctx)) return;
     if (!narrowest_panel(ctx)) return;
-    const float row_w = ctx->ItemInfo("**/##act1").RectFull.GetWidth();
+    // The width the row is laid out at (render_activation_row's
+    // GetContentRegionAvail): the Selectable's rect reaches half the item
+    // spacing past it on each side, the same as its height below.
+    const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
+    const float row_w = ctx->ItemInfo("**/##act1").RectFull.GetWidth() - spacing_x;
     IM_CHECK_GT_NO_RET(row_w, 0.0f);
     const float scale = hydra::ui::px(1.0f);
     const float gap = hydra::ui::px(hydra::ui::kRowBarsGap);
@@ -1362,12 +1353,13 @@ void test_paths_row_layout(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     const ImRect grown_rect = ctx->ItemInfo("**/##act1").RectFull;
     // The taller row can bring in the list's scroll bar, which narrows every
-    // row, so the expected layout is the one at the width the row now has.
+    // row, so the expected layout is the one at the width the row now has,
+    // its rect less the item spacing as for row_w.
     std::vector<float> three_ws;
     for (const std::string& b : texts(row1)) three_ws.push_back(figure_w(b));
     const hydra::ui::ActivationRowLayout three = hydra::ui::activation_row_layout(
-        figure_w(widest), figure_w(row1.bars), three_ws, pill_text_w, grown_rect.GetWidth(), line,
-        scale);
+        figure_w(widest), figure_w(row1.bars), three_ws, pill_text_w,
+        grown_rect.GetWidth() - spacing_x, line, scale);
     const std::vector<ImRect> pills = drawn_pills(grown_rect);
     ctx->LogInfo("row 1 height %.1f with its own badge, %.1f with three (%d lines under the "
                  "measure, %d pills drawn, row %.1f wide, %.1f before)",

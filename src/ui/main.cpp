@@ -227,7 +227,7 @@ int main()
     // and Hydra closes.
     hydra::ui::WindowStartup startup{ &g_window, &wc, show_startup_error };
     startup.hwnd = ::CreateWindowW(
-        wc.lpszClassName, hydra::kWindowTitleW, WS_OVERLAPPEDWINDOW, rect.left, rect.top,
+        wc.lpszClassName, hydra::kWindowTitleW, hydra::ui::kMainWindowStyle, rect.left, rect.top,
         rect.width(), rect.height(), nullptr, nullptr, wc.hInstance, nullptr);
     const HWND hwnd = startup.hwnd;
     if (!startup.create_device())
