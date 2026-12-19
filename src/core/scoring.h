@@ -56,7 +56,8 @@ struct CategoryScores {
     int multiplier = 1;
     // The multiplier applied to the chord's last note: what the game's disc
     // shows once the whole chord is hit, MultiplierStep::last. Per note, the
-    // same as `multiplier`.
+    // same as `multiplier`. A chord holding a note on no pad leaves a streak of
+    // 0, so its multiplier_after is the 1x a streak of 0 gives.
     int multiplier_after = 1;
     // The combo once the chord is hit: the combo passed in plus the chord's
     // note count, and 0 when the chord holds a note on no pad (has_pad), whose

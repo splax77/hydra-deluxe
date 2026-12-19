@@ -1,6 +1,9 @@
 #include "core/scoring.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -217,7 +220,11 @@ CategoryScores category_scores(const Chord& chord, int combo,
     }
     // A note on no pad ends the streak once its window passes, after the
     // chord's other notes are paid (NL-96), so the chord leaves a streak of 0.
-    out.combo_after = hits == static_cast<int>(ordering.size()) ? combo : 0;
+    const bool streak_ends = hits != static_cast<int>(ordering.size());
+    out.combo_after = streak_ends ? 0 : combo;
+    // The multiplier the next chord starts at is the one a streak of 0 gives,
+    // which is what the Preview's disc and MultSqueeze::multiplier read.
+    if (streak_ends) out.multiplier_after = to_multiplier(0);
     return out;
 }
 
@@ -414,11 +421,21 @@ int multsqueeze_gain(const Chord& chord, int combo) {
         best.push_back(listed[i]);
         multipliers.push_back(per_note[i].multiplier);
     }
+    // The worst order is the best one reversed, except that two notes on one
+    // pad keep their placed order, which Clone Hero 1.0 never swaps (O34).
+    std::vector<ChordNote> worst(best.rbegin(), best.rend());
+    for (size_t i = 0; i < worst.size();) {
+        size_t j = i + 1;
+        while (j < worst.size() && same_pad(worst[i], worst[j])) ++j;
+        std::reverse(worst.begin() + static_cast<std::ptrdiff_t>(i),
+                     worst.begin() + static_cast<std::ptrdiff_t>(j));
+        i = j;
+    }
     const size_t n = best.size();
     int best_total = 0, worst_total = 0;
     for (size_t i = 0; i < n; ++i) {
         best_total += note_value(best[i], multipliers[i], game).paid;
-        worst_total += note_value(best[n - 1 - i], multipliers[i], game).paid;
+        worst_total += note_value(worst[i], multipliers[i], game).paid;
     }
     return best_total - worst_total;
 }

@@ -128,6 +128,8 @@ TEST_CASE("scoring ch10 odd: a note on no pad pays nothing and ends the streak a
     // Then the miss ends the streak.
     CHECK(row.combo_after == 0);
     CHECK(table.rows[p + 1].combo_before == 0);
+    // The disc after the chord reads 1x, not the 4x of the last note paid.
+    CHECK(row.multiplier_after == 1);
     // So the next chord's first note pays at 1x.
     CHECK(table.rows[p + 1].multiplier == 1);
 
