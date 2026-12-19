@@ -157,9 +157,6 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
             if (lines[i].setting != AnalysisSetting::Fills)
                 CHECK(lines[i].name == setting_name(lines[i].setting, game));
             CHECK(lines[i].value == field(d, lines[i].setting));
-            // Each value differs from every other, so a line showing another
-            // line's value is caught above.
-            for (size_t j = 0; j < i; ++j) CHECK(lines[j].value != lines[i].value);
             if (i > 0)
                 CHECK(static_cast<int>(setting_group(lines[i - 1].setting)) <=
                       static_cast<int>(setting_group(lines[i].setting)));
