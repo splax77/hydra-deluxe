@@ -89,7 +89,7 @@ uint32_t copied_pad(uint32_t pattern, uint32_t lane, uint32_t source) {
 
 UnityRandom::UnityRandom(int32_t seed) {
     // unity_random.asm lines 7 to 16 (NL-90).
-    constexpr uint32_t kSeeding = 1812433253u;
+    constexpr uint32_t kSeeding = 1812433253;
     state_[0] = static_cast<uint32_t>(seed);
     for (size_t i = 1; i < state_.size(); ++i) state_[i] = state_[i - 1] * kSeeding + 1u;
 }
