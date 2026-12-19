@@ -13,7 +13,7 @@
 // Two small forms stay outside the rule on purpose (the user's answer 2 in
 // docs/superpowers/plans/2026-10-14-column-shares-scroll-left-align.md (removed; git show d6666440:docs/superpowers/plans/2026-10-14-column-shares-scroll-left-align.md)):
 // the batch confirm box's settings table and the Analysis settings panel's
-// form. Each lets ImGui fit its columns to their cells and never cuts. The
+// form. Each sizes its columns to what they hold and never cuts. The
 // grey bars a building report draws hold no text.
 //
 // The rule has three steps, and only the last one touches ImGui:

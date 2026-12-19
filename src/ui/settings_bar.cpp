@@ -89,29 +89,79 @@ constexpr const char* kColumnId = "##settingscolumn";
 // the side column's "transition: width .15s").
 constexpr float kSlideSeconds = 0.15f;
 
-// A group of the panel: its dimmed heading, then a two-column form. The
-// three groups' tables share one ID, so Dear ImGui keeps their label columns
-// one width (synced tables).
-bool begin_group(const char* title) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::SeparatorText(title);
-    ImGui::PopStyleColor();
-    return ImGui::BeginTable("##settingsform", 2, ImGuiTableFlags_SizingFixedFit);
+// The form's five columns, left to right. Every row puts each of its parts in
+// its own column, so each kind of part starts on one edge down the whole form.
+// A row with no part for a column leaves that cell empty.
+enum FormColumn : int {
+    kOnOffColumn,    // the checkbox
+    kNameColumn,     // the setting's name
+    kHelpColumn,     // its (?)
+    kControlColumn,  // a number box, or the Difficulty list
+    kUnitColumn,     // "bars", "ms", "%", or Score range's scores/points list
+    kFormColumns
+};
+
+// The name column's width: the widest name of any panel setting in any game
+// (setting_name), so the column, and every box after it, sits in the same
+// place whichever game is open.
+float name_column_width() {
+    float widest = 0.0f;
+    for (const app::GameMode game : {app::GameMode::CloneHero, app::GameMode::StageTour})
+        for (const app::AnalysisField& field : app::kAnalysisFields)
+            widest = std::max(widest, ImGui::CalcTextSize(setting_name(field.setting, game).c_str()).x);
+    return widest;
 }
 
-// A new form row. Every row reads the same way: the setting's name and its
-// (?) in the left column, and only the control in the right one, where this
-// leaves the cursor.
-void begin_row(const char* name, const char* help) {
+// The width of every number box and of the Difficulty list: room for six
+// digits beside an InputInt's two step buttons (each a frame-height square
+// after an inner gap), never less than 90 px.
+float control_width() {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float six_digits = ImGui::CalcTextSize(widest_digits(6).c_str()).x +
+                             style.FramePadding.x * 2.0f +
+                             (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x) * 2.0f;
+    return std::max(px(90), six_digits);
+}
+
+// A group of the panel: its heading (group_heading), then the five-column
+// form. The three groups' tables share one ID, so Dear ImGui keeps their
+// columns one width (synced tables).
+bool begin_group(SettingGroup group, app::GameMode game) {
+    group_heading(setting_group_title(group, game).c_str());
+    if (!ImGui::BeginTable("##settingsform", kFormColumns, ImGuiTableFlags_SizingFixedFit)) return false;
+    for (int column = 0; column < kFormColumns; ++column)
+        ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthFixed,
+                                column == kNameColumn ? name_column_width() : 0.0f);
+    return true;
+}
+
+// A new form row, with the cursor in its on/off cell. A row with a checkbox
+// draws it there (setting_checkbox) before its name_cells.
+void begin_row() {
     ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(name);
-    help_marker(help);
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableSetColumnIndex(kOnOffColumn);
 }
 
-// A bare checkbox (its name sits in the left column), greyed out while the
+// The row's name and its (?), each in its own column.
+void name_cells(app::AnalysisSetting setting, app::GameMode game, const std::string& help) {
+    ImGui::TableSetColumnIndex(kNameColumn);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(setting_name(setting, game).c_str());
+    ImGui::TableSetColumnIndex(kHelpColumn);
+    ImGui::AlignTextToFramePadding();
+    help_marker(help.c_str());
+}
+
+// Moves to the row's control cell and gives the next item every box's width.
+void begin_control_cell() {
+    ImGui::TableSetColumnIndex(kControlColumn);
+    ImGui::SetNextItemWidth(control_width());
+}
+
+// Moves to the row's unit cell.
+void begin_unit_cell() { ImGui::TableSetColumnIndex(kUnitColumn); }
+
+// A bare checkbox (its name sits in the name column), greyed out while the
 // settings are locked. True when the user changed it.
 bool setting_checkbox(const char* id, bool* value, bool locked) {
     begin_disabled_checkbox(locked);
@@ -120,11 +170,11 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-// The Difficulty and Pro Drums rows, the two every mode's Chart group starts
-// with. The list is the open mode's offered_difficulties.
-void render_difficulty_rows(AppState& app, bool locked) {
-    begin_row("Difficulty", difficulty_help_text(app.game_mode()).c_str());
-    ImGui::SetNextItemWidth(px(90));
+// The Difficulty row. The list is the open mode's offered_difficulties.
+void render_difficulty_row(AppState& app, bool locked) {
+    begin_row();
+    name_cells(app::AnalysisSetting::Difficulty, app.game_mode(), difficulty_help_text(app.game_mode()));
+    begin_control_cell();
     const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
     std::vector<const char*> names;
     for (Difficulty d : offered) names.push_back(difficulty_name(d));
@@ -138,65 +188,61 @@ void render_difficulty_rows(AppState& app, bool locked) {
         app.commit_settings();
     }
     end_disabled_input(locked);
-
-    begin_row("Pro Drums", (std::string("Analyze with cymbals and toms as separate notes, the way ") +
-                            app::game_name(app.game_mode()) + " scores Pro Drums.")
-                               .c_str());
-    if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
 }
 
-// The 2x Bass and Note Shuffle rows, drawn where the open game's table says
-// it has them (GameRules::chart_modifier_rows).
-void render_chart_modifier_rows(AppState& app, bool locked) {
+void render_pro_drums_row(AppState& app, bool locked) {
+    begin_row();
+    if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
+    name_cells(app::AnalysisSetting::ProDrums, app.game_mode(),
+               std::string("Analyze with cymbals and toms as separate notes, the way ") +
+                   app::game_name(app.game_mode()) + " scores Pro Drums.");
+}
+
+void render_bass2x_row(AppState& app, bool locked) {
     // 2x Bass works at every difficulty, like Clone Hero's Double Kick (D20):
     // each difficulty has its own 2x kicks.
-    begin_row("2x Bass", "Include the chart's 2x kicks, like Clone Hero's Double Kick.");
+    begin_row();
     bool bass2x_shown = app.settings.effective_bass2x();
     if (setting_checkbox("##bass2x", &bass2x_shown, locked)) {
         app.settings.view_bass2x = bass2x_shown;
         app.commit_settings();
     }
+    name_cells(app::AnalysisSetting::Bass2x, app.game_mode(),
+               "Include the chart's 2x kicks, like Clone Hero's Double Kick.");
+}
 
-    // Part of a result's key, like the two before it (D104 item 1).
-    begin_row(kNoteShuffleName, note_shuffle_help_text().c_str());
+// Part of a result's key, like the two before it (D104 item 1).
+void render_note_shuffle_row(AppState& app, bool locked) {
+    begin_row();
     if (setting_checkbox("##noteshuffle", &app.settings.view_noteshuffle, locked))
         app.commit_settings();
+    name_cells(app::AnalysisSetting::NoteShuffle, app.game_mode(), note_shuffle_help_text());
 }
 
-// The Chart group: Difficulty and Pro Drums, then the rows the open game's
-// table asks for.
-void render_chart_group(AppState& app, bool locked) {
-    if (!begin_group("Chart")) return;
-    const GameRules& rules = app::game_rules(app.game_mode());
-    render_difficulty_rows(app, locked);
-    if (rules.chart_modifier_rows) render_chart_modifier_rows(app, locked);
-    ImGui::EndTable();
-}
-
-// The "Song speed" row, the last row of every mode's rules group.
 void render_song_speed_row(AppState& app, bool locked) {
-    begin_row(kSongSpeedName, song_speed_help_text(app.game_mode()).c_str());
-    ImGui::SetNextItemWidth(px(100));
+    begin_row();
+    name_cells(app::AnalysisSetting::SongSpeed, app.game_mode(), song_speed_help_text(app.game_mode()));
     begin_disabled_input(locked);
+    begin_control_cell();
     int speed = app.settings.speed_percent;
     if (ImGui::InputInt("##songspeed", &speed)) {
         app.settings.speed_percent = app::Settings::clamp(&app::Settings::speed_percent, speed);
         app.edit_settings();
     }
-    ImGui::SameLine();
+    begin_unit_cell();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("%");
     end_disabled_input(locked);
 }
 
-// The SP cap row, drawn where the open game's table offers the cap as a
-// setting (GameRules::sp_cap_row).
 void render_sp_cap_row(AppState& app, bool locked) {
-    begin_row("SP cap", (std::to_string(kCloneHeroSpCap) +
-                         " bars is Clone Hero's rule. Any other cap is a what-if: its scores "
-                         "can't be reached in the game.")
-                            .c_str());
-    ImGui::SetNextItemWidth(px(90));
+    begin_row();
+    name_cells(app::AnalysisSetting::SpCap, app.game_mode(),
+               std::to_string(kCloneHeroSpCap) +
+                   " bars is Clone Hero's rule. Any other cap is a what-if: its scores "
+                   "can't be reached in the game.");
     begin_disabled_input(locked);
+    begin_control_cell();
     // Number boxes apply every step live but save the INI once the edit ends
     // (AppState::edit_settings, flushed by run_frame).
     int cap = app.settings.sp_cap;
@@ -204,15 +250,14 @@ void render_sp_cap_row(AppState& app, bool locked) {
         app.settings.sp_cap = app::Settings::clamp(&app::Settings::sp_cap, cap);
         app.edit_settings();
     }
-    ImGui::SameLine();
+    begin_unit_cell();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("bars");
     end_disabled_input(locked);
 }
 
-// The legacy-fills and early fill window rows, drawn for a game with early
-// fills (has_early_fill).
-void render_fill_rows(AppState& app, bool locked) {
-    begin_row(kLegacyFillsName, legacy_fills_help_text().c_str());
+void render_legacy_fills_row(AppState& app, bool locked) {
+    begin_row();
     // The checkbox draws a true/false; legacy_fills_for and fill_rule_for
     // (core/fill_rule.h) are the crossings between it and the rule.
     bool on = legacy_fills_for(app.settings.fill_rule);
@@ -220,30 +265,24 @@ void render_fill_rows(AppState& app, bool locked) {
         app.settings.fill_rule = fill_rule_for(on);
         app.commit_settings();
     }
+    name_cells(app::AnalysisSetting::Fills, app.game_mode(), legacy_fills_help_text());
+}
 
-    begin_row(kEarlyFillWindowName, early_fill_window_help_text().c_str());
-    ImGui::SetNextItemWidth(px(100));
+void render_early_fill_window_row(AppState& app, bool locked) {
+    begin_row();
+    name_cells(app::AnalysisSetting::EarlyFillWindow, app.game_mode(), early_fill_window_help_text());
     begin_disabled_input(locked);
+    begin_control_cell();
     int window = app.settings.early_fill_window_ms;
     if (ImGui::InputInt("##earlyfillwindow", &window)) {
         app.settings.early_fill_window_ms =
             app::Settings::clamp(&app::Settings::early_fill_window_ms, window);
         app.edit_settings();
     }
-    ImGui::SameLine();
+    begin_unit_cell();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ms");
     end_disabled_input(locked);
-}
-
-// The rules a result is keyed by, under the open game's name: the rows its
-// table asks for, then the song speed.
-void render_rules_group(AppState& app, bool locked) {
-    const GameRules& rules = app::game_rules(app.game_mode());
-    if (!begin_group((std::string(app::game_name(app.game_mode())) + " rules").c_str())) return;
-    if (rules.sp_cap_row) render_sp_cap_row(app, locked);
-    if (has_early_fill(rules)) render_fill_rows(app, locked);
-    render_song_speed_row(app, locked);
-    ImGui::EndTable();
 }
 
 // The help beside "Path limit". A game with no early fills (has_early_fill)
@@ -270,25 +309,19 @@ std::string safe_paths_help_text(const AppState& app) {
            ", even the best path. Separate from the Path limit.";
 }
 
-void render_paths_group(AppState& app, bool locked) {
-    if (!begin_group("Paths kept")) return;
-    begin_row("Score range",
-              "How many extra paths below optimal to keep: a number of scores, or of "
-              "points. More paths take longer to analyze.");
-    // Room for six digits beside the two step buttons (each a frame-height
-    // square after an inner gap), never less than 90 px.
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float six_digits = ImGui::CalcTextSize(widest_digits(6).c_str()).x +
-                             style.FramePadding.x * 2.0f +
-                             (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x) * 2.0f;
-    ImGui::SetNextItemWidth(std::max(px(90), six_digits));
+void render_score_range_row(AppState& app, bool locked) {
+    begin_row();
+    name_cells(app::AnalysisSetting::ScoreRange, app.game_mode(),
+               "How many extra paths below optimal to keep: a number of scores, or of "
+               "points. More paths take longer to analyze.");
     begin_disabled_input(locked);
+    begin_control_cell();
     if (ImGui::InputInt("##depthvalue", &app.settings.depth_value)) {
         app.settings.depth_value =
             app::Settings::clamp(&app::Settings::depth_value, app.settings.depth_value);
         app.edit_settings();
     }
-    ImGui::SameLine();
+    begin_unit_cell();
     ImGui::SetNextItemWidth(px(80));
     int mode_idx = depth_mode_int(app.settings.depth_mode);
     const char* modes[] = {"scores", "points"};
@@ -297,27 +330,69 @@ void render_paths_group(AppState& app, bool locked) {
         app.commit_settings();
     }
     end_disabled_input(locked);
+}
 
-    begin_row("Path limit", path_limit_help_text(app).c_str());
+// The ms box is greyed while the checkbox is off, as well as while locked.
+void render_path_limit_row(AppState& app, bool locked) {
+    begin_row();
     if (setting_checkbox("##mslimit", &app.settings.mslimit_enabled, locked))
         app.commit_settings();
-    ImGui::SameLine();
+    name_cells(app::AnalysisSetting::PathLimit, app.game_mode(), path_limit_help_text(app));
     const bool off = locked || !app.settings.mslimit_enabled;
     begin_disabled_input(off);
-    ImGui::SetNextItemWidth(px(100));
+    begin_control_cell();
     if (ImGui::InputInt("##mslimitvalue", &app.settings.mslimit_value)) {
         app.settings.mslimit_value =
             app::Settings::clamp(&app::Settings::mslimit_value, app.settings.mslimit_value);
         app.edit_settings();
     }
-    ImGui::SameLine();
+    begin_unit_cell();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("ms");
     end_disabled_input(off);
+}
 
-    // Its own switch: the Path limit above neither reads it nor is read by it.
-    begin_row(kSafePathsName, safe_paths_help_text(app).c_str());
+// Its own switch: the Path limit neither reads it nor is read by it.
+void render_safe_paths_row(AppState& app, bool locked) {
+    begin_row();
     if (setting_checkbox("##safepaths", &app.settings.safe_paths, locked)) app.commit_settings();
-    ImGui::EndTable();
+    name_cells(app::AnalysisSetting::SafePaths, app.game_mode(), safe_paths_help_text(app));
+}
+
+// A setting's row in the form.
+void render_setting_row(AppState& app, app::AnalysisSetting setting, bool locked) {
+    using app::AnalysisSetting;
+    switch (setting) {
+    case AnalysisSetting::Difficulty: render_difficulty_row(app, locked); return;
+    case AnalysisSetting::ProDrums: render_pro_drums_row(app, locked); return;
+    case AnalysisSetting::Bass2x: render_bass2x_row(app, locked); return;
+    case AnalysisSetting::NoteShuffle: render_note_shuffle_row(app, locked); return;
+    case AnalysisSetting::SpCap: render_sp_cap_row(app, locked); return;
+    case AnalysisSetting::Fills: render_legacy_fills_row(app, locked); return;
+    case AnalysisSetting::EarlyFillWindow: render_early_fill_window_row(app, locked); return;
+    case AnalysisSetting::SongSpeed: render_song_speed_row(app, locked); return;
+    case AnalysisSetting::ScoreRange: render_score_range_row(app, locked); return;
+    case AnalysisSetting::PathLimit: render_path_limit_row(app, locked); return;
+    case AnalysisSetting::SafePaths: render_safe_paths_row(app, locked); return;
+    }
+}
+
+// The form: each group (setting_group) under its heading, in SettingGroup's
+// order, holding each setting of that group the open game offers
+// (game_offers_setting), once, in app::kAnalysisFields' order.
+void render_form(AppState& app, bool locked) {
+    const app::GameMode game = app.game_mode();
+    for (const SettingGroup group : {SettingGroup::Chart, SettingGroup::Rules, SettingGroup::PathsKept}) {
+        std::vector<app::AnalysisSetting> rows;
+        for (const app::AnalysisField& field : app::kAnalysisFields) {
+            if (setting_group(field.setting) != group || !game_offers_setting(field.setting, game)) continue;
+            if (std::find(rows.begin(), rows.end(), field.setting) != rows.end()) continue;
+            rows.push_back(field.setting);
+        }
+        if (rows.empty() || !begin_group(group, game)) continue;
+        for (const app::AnalysisSetting setting : rows) render_setting_row(app, setting, locked);
+        ImGui::EndTable();
+    }
 }
 
 // "Reset to defaults": puts every panel setting (app::kAnalysisFields) back
@@ -338,9 +413,7 @@ void render_reset_button(AppState& app, bool locked) {
 // the lock line while a batch holds the settings (only a batch locks them,
 // D90 item 2).
 void render_panel(AppState& app, bool locked) {
-    render_chart_group(app, locked);
-    render_rules_group(app, locked);
-    render_paths_group(app, locked);
+    render_form(app, locked);
     ImGui::Separator();
     render_reset_button(app, locked);
     if (locked) {

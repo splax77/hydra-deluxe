@@ -66,10 +66,10 @@ inline void wrapped_tooltip(const char* text) {
     }
 }
 
-// The "(?)" marker after a setting's label: dimmed, with the explanation on
-// hover. Hovers even inside a disabled (locked) group.
+// A setting's "(?)" marker, drawn where the cursor is (the settings form
+// gives it a column of its own): dimmed, with the explanation on hover.
+// Hovers even inside a disabled (locked) group.
 inline void help_marker(const char* text) {
-    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
         wrapped_tooltip(text);

@@ -5,6 +5,7 @@
 
 #include "app/html_page.h"  // kChipRgb*
 #include "app/report.h"  // ChipToken
+#include "ui/fonts.h"  // px
 
 namespace hydra::ui {
 
@@ -45,13 +46,12 @@ void apply_theme() {
     // meaningfully bluer and darker.
     ImVec4 dpg_surface(51 / 255.0f, 51 / 255.0f, 55 / 255.0f, 1.0f);
     const ImVec4 dpg_window = kWindowBgColor;
-    ImVec4 dpg_border(78 / 255.0f, 78 / 255.0f, 78 / 255.0f, 1.0f);
     colors[ImGuiCol_WindowBg] = dpg_window;
     colors[ImGuiCol_ChildBg] = dpg_window;
     colors[ImGuiCol_PopupBg] = dpg_window;
     colors[ImGuiCol_FrameBg] = dpg_surface;
-    colors[ImGuiCol_Border] = dpg_border;
-    colors[ImGuiCol_Separator] = dpg_border;
+    colors[ImGuiCol_Border] = kBorderColor;
+    colors[ImGuiCol_Separator] = kBorderColor;
     colors[ImGuiCol_ScrollbarBg] = dpg_surface;
     colors[ImGuiCol_ScrollbarGrab] = ImVec4(82 / 255.0f, 82 / 255.0f, 85 / 255.0f, 1.0f);
     colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(90 / 255.0f, 90 / 255.0f, 95 / 255.0f, 1.0f);
@@ -94,6 +94,20 @@ void apply_theme() {
     // in one place.
     style.ButtonTextAlign = ImVec2(0.5f, 0.5f);
     style.SelectableTextAlign = ImVec2(0.0f, 0.0f);
+
+    // Spacing, written here and nowhere else: a window's edge padding, the gap
+    // between items, a table cell's padding and a frame's padding. Each is
+    // ImGui's own default (ImGuiStyle's constructor in imgui.cpp), written out
+    // so every form reads it from one place; the user kept today's values.
+    // These are the unscaled sizes: set_ui_scale scales a copy of this style.
+    style.WindowPadding = ImVec2(8.0f, 8.0f);
+    style.ItemSpacing = ImVec2(8.0f, 4.0f);
+    style.CellPadding = ImVec2(4.0f, 2.0f);
+    style.FramePadding = ImVec2(4.0f, 3.0f);
+    // A group heading (SeparatorText) starts on the same edge as its rows, with
+    // no short line before it: no side padding. The other axis keeps ImGui's
+    // default.
+    style.SeparatorTextPadding = ImVec2(0.0f, 3.0f);
 }
 
 void begin_disabled_button(bool disabled) {
@@ -138,11 +152,17 @@ void begin_disabled_checkbox(bool disabled) {
         ImGui::PushStyleColor(ImGuiCol_FrameBg, kDisabledInputBgColor);
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, kDisabledInputBgColor);
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, kDisabledInputBgColor);
+        // The face is close to the colour behind it, so a thin border in the
+        // theme's border colour (ImGuiCol_Border) shows where the box is.
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, px(1.0f));
     }
 }
 
 void end_disabled_checkbox(bool disabled) {
-    if (disabled) ImGui::PopStyleColor(5);
+    if (disabled) {
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(5);
+    }
     ImGui::EndDisabled();
 }
 

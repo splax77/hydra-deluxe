@@ -58,6 +58,8 @@ inline const ImVec4 kDimTextColor{160 / 255.0f, 160 / 255.0f, 160 / 255.0f, 1.0f
 // The byline under the song title: brighter than dimmed, quieter than text.
 inline const ImVec4 kSubtleTextColor{200 / 255.0f, 200 / 255.0f, 200 / 255.0f, 1.0f};
 inline const ImVec4 kFolderListBg{50 / 255.0f, 50 / 255.0f, 50 / 255.0f, 1.0f};
+// Borders and separator lines: the baseline gray from the top of this file.
+inline const ImVec4 kBorderColor{78 / 255.0f, 78 / 255.0f, 78 / 255.0f, 1.0f};
 
 // Disabled controls. A disabled control is a flat, fully-opaque gray -- not
 // ImGui's default DisabledAlpha fade -- so apply_theme() sets
@@ -112,9 +114,10 @@ void end_disabled_button(bool disabled);
 void begin_disabled_input(bool disabled);
 void end_disabled_input(bool disabled);
 
-// Same, for a Checkbox: the box takes the disabled input's flat dark face and
-// the label goes dim. The label uses kDimTextColor because a dimmed label
-// still has to be legible enough to say what is switched off.
+// Same, for a Checkbox: the box takes the disabled input's flat dark face, a
+// thin border in kBorderColor, and the label goes dim. The label uses
+// kDimTextColor because a dimmed label still has to be legible enough to say
+// what is switched off.
 void begin_disabled_checkbox(bool disabled);
 void end_disabled_checkbox(bool disabled);
 
