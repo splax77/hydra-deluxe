@@ -2063,6 +2063,11 @@ void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
                     stage_tour_names.end());
     IM_CHECK_NO_RET(std::find(clone_hero_names.begin(), clone_hero_names.end(), kEarlyFillWindowName) !=
                     clone_hero_names.end());
+    // Every name Stage Tour's own box shows is narrower than that one, so a
+    // column wide enough for it can only come from the other game's names.
+    const float early_fill_width = ImGui::CalcTextSize(kEarlyFillWindowName).x;
+    for (const std::string& name : stage_tour_names)
+        IM_CHECK_LT_NO_RET(ImGui::CalcTextSize(name.c_str()).x, early_fill_width);
     if (ctx->IsError()) return;
 
     switch_mode(ctx, "Stage Tour", GameMode::StageTour);
