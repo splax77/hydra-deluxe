@@ -437,8 +437,15 @@ void render_settings_button(AppState& app, float room_after) {
     const float chrome = style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x + arrow_w;
     // Folded, the button gets the room the rest of the row leaves, and never
     // less than the default label needs; a longer label is cut to that room.
+    // When even the default label leaves the rest no room, the rest starts a
+    // line of its own and the button has this whole line.
     const float least = ImGui::CalcTextSize(default_settings_button_label().c_str()).x + chrome;
-    const float room = std::max(ImGui::GetContentRegionAvail().x - room_after - style.ItemSpacing.x, least);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const bool rest_beside = fits_in_row(ImGui::GetCursorScreenPos().x,
+                                         least + style.ItemSpacing.x + room_after,
+                                         ImGui::GetCurrentWindow()->WorkRect.Max.x);
+    const float room =
+        std::max(rest_beside ? avail - room_after - style.ItemSpacing.x : avail, least);
     const float folded_w = std::min(ImGui::CalcTextSize(label.c_str()).x, room - chrome) + chrome;
     // Open, it is as wide as the column; on the way it follows the slide.
     // Before the column has drawn once its width is unknown, so the button
