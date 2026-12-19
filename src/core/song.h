@@ -6,6 +6,7 @@
 #ifndef HYDRA_CORE_SONG_H
 #define HYDRA_CORE_SONG_H
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -107,6 +108,29 @@ struct DrumLane {
     std::vector<NoteColor> pads;
 };
 
+// The order one chord's notes were read from the chart file in, each named by
+// the lane it sits on in the finished chord. Clone Hero 1.0's Note Shuffle
+// walks a chord's notes in this order, where 1.1 walks note_list's (NL-91 on
+// docs/clone-hero/02-note-list.md). A chord the Clone Hero readers build holds
+// one note per lane, so a lane names one note. Which note goes where is
+// emit_chord_timestamp's, in parse/song.cpp.
+class ChordReadOrder {
+public:
+    size_t size() const { return count_; }
+    const NoteColor* begin() const { return lanes_.data(); }
+    const NoteColor* end() const { return lanes_.data() + count_; }
+    // Adds `lane` after the lanes already held. Throws std::logic_error when
+    // the order is full, since a chord holds at most one note per lane.
+    void push_back(NoteColor lane) {
+        if (count_ == lanes_.size()) throw std::logic_error("ChordReadOrder: more notes than lanes");
+        lanes_[count_++] = lane;
+    }
+
+private:
+    std::array<NoteColor, Chord::kLanes> lanes_{};
+    uint8_t count_ = 0;
+};
+
 // How a refused-timing message starts. check_timing_maps and apply_timesig in
 // core/song.cpp and the .chart Resolution reader in parse/song.cpp build their
 // messages from these; the error's kind, ChartTimingRefused, is what picks its
@@ -193,6 +217,12 @@ public:
     std::map<int64_t, double> bpm_changes;
 
     std::vector<SongTimestamp> sequence;
+    // The order each chord's notes were read in, one entry per chord of
+    // `sequence`, in step with it. The .mid and .chart readers keep it only
+    // when the chart is read under FillDeadlineRule::Ch10, the rules whose
+    // Note Shuffle walks this order (ChordReadOrder); under Ch11, and from
+    // the Stage Tour reader, it is empty.
+    std::vector<ChordReadOrder> chord_file_order;
     std::vector<std::string> features;
     bool dynamics_enabled = false;
     // .mid only (finding 64, D24). When the drum track's dynamics tag came
