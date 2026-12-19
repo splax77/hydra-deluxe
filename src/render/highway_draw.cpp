@@ -408,14 +408,15 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
                            tex_mat(target_tex(p, false)), 1.0f, DepthMode::Always));
     }
     {
-        // Each lane glows from its most recent hit only; a kick lights nothing.
+        // Each lane glows from its most recent hit only; a kick lights
+        // nothing, and a note on no pad is never hit.
         bool lit[kPads.size()] = {};
         for (auto it = win.rbegin(); it != win.rend(); ++it) {
             if (!struck(it->t) || it->t <= near_t) continue;
             const float alpha = static_cast<float>(1.0 - (now_s - it->t) / T.targets_secs_light);
             if (alpha <= 0.0f) continue;
             for (const TrackGem& g : it->notes) {
-                if (g.kick || lit[static_cast<int>(g.pad)]) continue;
+                if (g.kick || g.no_pad || lit[static_cast<int>(g.pad)]) continue;
                 lit[static_cast<int>(g.pad)] = true;
                 float x1, x2;
                 pad_x(cfg, g.pad, x1, x2);
@@ -427,21 +428,34 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
     }
 
     // 6. Gems, latest (farthest) first. A struck note (on or past the strike
-    //    line) flashes white there and fades over secs_fade.
+    //    line) flashes white there and fades over secs_fade. A note on no pad
+    //    is never hit: it goes on past the strike line as an uncoloured
+    //    cymbal one lane wide, just left of the left railing, as Clone Hero
+    //    1.0 draws it (NL-96 on docs/clone-hero/02-note-list.md). It takes
+    //    the railing's grey.
     for (auto it = win.rbegin(); it != win.rend(); ++it) {
         const bool od = toggle_on_after(it->overdrive);
         std::optional<float> fade;
+        bool faded_out = false;
         if (struck(it->t)) {
             const double age = now_s - it->t;
-            if (age >= cfg.gems.secs_fade) continue;
+            faded_out = age >= cfg.gems.secs_fade;
             fade = static_cast<float>(1.0 - age / cfg.gems.secs_fade);
         }
-        const float z = fade ? z_of(now_s) : z_of(it->t);
         for (const TrackGem& g : it->notes) {
+            // The gem's hit flash: none for a note on no pad.
+            const std::optional<float> hit = g.no_pad ? std::nullopt : fade;
+            if (!g.no_pad && faded_out) continue;
+            const float z = hit ? z_of(now_s) : z_of(it->t);
             float x1, x2;
             if (g.kick) {
                 x1 = T.x_left;
                 x2 = T.x_right;
+            } else if (g.no_pad) {
+                pad_x(cfg, kPads.front(), x1, x2);
+                const float lane_w = x2 - x1;
+                x2 = railing_outer_x(cfg, false);
+                x1 = x2 - lane_w;
             } else {
                 pad_x(cfg, g.pad, x1, x2);
             }
@@ -458,12 +472,15 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
             // it is wide; a pad gem's is fixed.
             const float ref = g.kick ? (x2 - x1) * 0.5f : kPadGemHalfSize;
             DrawCommand c;
-            c.mesh = g.kick ? MeshId::Kick : g.cymbal ? MeshId::Cymbal : MeshId::Tom;
+            c.mesh = g.kick ? MeshId::Kick : (g.cymbal || g.no_pad) ? MeshId::Cymbal : MeshId::Tom;
             c.lo[0] = x1; c.lo[1] = T.y - ref; c.lo[2] = z - ref;
             c.hi[0] = x2; c.hi[1] = T.y + ref; c.hi[2] = z + ref;
-            if (fade) {
+            if (hit) {
                 c.material = color_mat(cfg.gems.color_hit);
-                c.alpha = *fade;
+                c.alpha = *hit;
+            } else if (g.no_pad) {
+                c.material = color_mat(T.railing_color);
+                c.alpha = 1.0f;
             } else {
                 TextureId base = gem_tex(g, od);
                 c.material = g.velocity == Velocity::Ghost    ? overlay_mat(base, TextureId::OverlayGhost)
@@ -473,7 +490,7 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
             }
             c.light = LightKind::GemOffset;
             c.depth = DepthMode::Less;
-            if (g.flam) flam_mark(g, fade.has_value(), c);
+            if (g.flam) flam_mark(g, hit.has_value(), c);
             out.push_back(c);
         }
     }

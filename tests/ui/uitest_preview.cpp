@@ -26,6 +26,7 @@
 #include "app/preview_view.h"
 #include "audio/device.h"  // PreviewAudioDevice, set_start_fails
 #include "core/model.h"  // kNormalSpeedPercent
+#include "core/scoring.h"  // solo_percent
 #include "core/stars.h"   // path_stars
 #include "core/strutil.h"  // ends_with
 #include "core/winstr.h"  // fopen_utf8
@@ -455,7 +456,7 @@ void test_preview_solo_box(ImGuiTestContext* ctx) {
     const hydra::app::PreviewSoloBox first = pc.solo_box();
     IM_CHECK_NO_RET(first.shown);
     const std::string first_percent =
-        std::to_string(hydra::app::solo_percent(solo.steps.front().notes_hit, solo.notes)) + "%";
+        std::to_string(hydra::solo_percent(solo.steps.front().notes_hit, solo.notes)) + "%";
     IM_CHECK_STR_EQ_NO_RET(first.headline.c_str(), first_percent.c_str());
     IM_CHECK_NO_RET(first.detail.find(hydra::group_thousands(solo.notes)) != std::string::npos);
     std::fprintf(stderr, "first solo at %.0f ms: %s, %s\n", start_ms, first.headline.c_str(),

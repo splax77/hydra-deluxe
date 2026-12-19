@@ -145,6 +145,21 @@ struct SoloFigures {
 // The figures of every solo section in `song`, in Song::solo_sections order.
 std::vector<SoloFigures> solo_figures(const Song& song);
 
+// The percent of a solo's notes the game's box shows with `hit` of `total`
+// notes hit: the game's own sum, done in 32-bit float and truncated, so it
+// can read one below the exact percent (53 of 100 shows 52). 0 when `total`
+// is 0. The one place a solo's percent is worked out: the bonus of a solo
+// with a missed note and the Preview's solo box both call it.
+int solo_percent(int hit, int total);
+
+// The percent a Clone Hero 1.0 solo must reach to pay anything. The game
+// works its bonus out at 50 percent or more, then its message ladder sets the
+// bonus to 0 below 60 (SC-45 on docs/clone-hero/06-scoring.md,
+// code/4045/missed_note.cs lines 411 to 418 and 439 to 446), so 60 is where
+// pay starts. The ladder's own message steps are the Preview's
+// (app::solo_end_message), which also reads this one for its 60 step.
+inline constexpr int kCh10SoloPaysFromPercent = 60;
+
 // One chord's points, the same on every path: category_scores at the chart's
 // running combo, plus solo_bonus. Two things depend on the path, and the row
 // holds the price of each. The Star Power doubling: core::backend_row_value

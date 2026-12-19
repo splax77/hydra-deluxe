@@ -31,6 +31,7 @@
 #include "parse/song.h"
 #include "song_equal.h"
 #include "testdata_dirs.h"
+#include "yyz_load.h"
 
 using namespace hydra;
 
@@ -38,22 +39,7 @@ using namespace hydra;
 // meet another test file's in a unity batch.
 namespace ch10_shuffle_load_test {
 
-std::string yyz_path() {
-    return corpus::root() + "/common/Summer Blast _25 Setlist/Tier 4/Rush - YYZ/notes.mid";
-}
-
-ChartReading reading_with_shuffle(bool noteshuffle) {
-    ChartReading reading;
-    reading.noteshuffle = noteshuffle;
-    return reading;
-}
-
-// YYZ under `fills`, with its id as the app reads it (hash_chart_file).
-Song load_yyz(FillDeadlineRule fills, bool noteshuffle) {
-    const std::string path = yyz_path();
-    const std::string id = app::hash_chart_file(path).text();
-    return load_songpath(path, reading_with_shuffle(noteshuffle), core::default_rules(), fills, id);
-}
+using testyyz::load_yyz;
 
 // The chord at `tick`; the case stops when the song has none there.
 const SongTimestamp& timestamp_at_tick(const Song& song, int64_t tick) {
