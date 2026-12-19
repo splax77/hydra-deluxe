@@ -801,6 +801,35 @@ void test_other_library_scan_strip(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->other_library_scan()->result.has_value());
 }
 
+// Only the real window's live session searches the real install at start
+// (searches_real_install). A headless live session (hydra_uitest --live, the
+// MCP server's headless mode) and a checked-in test keep the folder that never
+// exists, so the startup's Stage Tour scan finds no install even with a Steam
+// tree the test wrote in reach. test_other_library_scan_strip shows the same
+// tree is found when the start searches. It fails if a headless live start
+// searches for the install.
+void test_headless_live_start_searches_no_install(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"headless_live_song", "Headless Live Song"};
+    // Not in h.stagetour_dir: the reset below removes that folder, and the
+    // tree must still be there for a search to find it.
+    const std::string steam = write_steam_with_install(hydra::join_folder(h.temp_dir, "headless live steam"),
+                                                       song_with_fill(), {song});
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    const bool live_before = h.live;
+    h.live = true;
+    IM_CHECK_NO_RET(!searches_real_install(h));
+    reset_app(h);
+    h.live = live_before;
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->other_library_scan().has_value(); },
+                             kSwitchWaitSeconds), );
+    IM_CHECK_NO_RET(h.app->other_library_scan()->mode == GameMode::StageTour);
+    IM_CHECK_NO_RET(h.app->other_library_scan()->skip ==
+                    hydra::ui::AppState::OtherLibraryScanSkip::NoStageTourInstall);
+    IM_CHECK_NO_RET(!h.app->other_library_scan_held());
+}
+
 // ---- The library's Album and Charter columns ----
 
 // Stage Tour's library table draws Album and Charter, filled from the game's
@@ -1946,6 +1975,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-scan-fills-store", test_stage_tour_scan_fills_store},
         {"stage-tour-scan-strip", test_stage_tour_scan_strip},
         {"other-library-scan-strip", test_other_library_scan_strip},
+        {"headless-live-start-searches-no-install", test_headless_live_start_searches_no_install},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},

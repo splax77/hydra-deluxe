@@ -21,6 +21,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,6 +34,7 @@
 #include "../temp_util.h"
 #include "../testdata_dirs.h"  // root
 #include "../wait_util.h"
+#include "app/config.h"  // db_path, ini_path, exe_dir, Settings
 #include "core/winstr.h"
 #include "live_protocol.h"
 #include "store/record_store.h"  // list_chart_library_copies
@@ -919,6 +921,90 @@ void test_live_reset_open_failed(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(script_log.find(sentence) != std::string::npos);
 }
 
+// A file's bytes, or none when it cannot be opened.
+std::optional<std::string> bytes_of_file(const std::string& path) {
+    std::ifstream f(hydra::os_path(path), std::ios::binary);
+    if (!f) return std::nullopt;
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+// Stage Tour's seeds reach the app as Clone Hero's do: reset_app copies the
+// database (with its -wal) and the settings into the scratch paths the app
+// reads, and leaves each seed as it was. A window session hands Hydra.exe its
+// snapshot's Stage Tour files this way. It fails if a Stage Tour seed is not
+// copied, is copied somewhere the app does not read, or is changed.
+void test_stagetour_seeds_copied(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    const std::string db = hydra::join_folder(h.temp_dir, "seed_stagetour.db");
+    const std::string ini = hydra::join_folder(h.temp_dir, "seed_stagetour_settings.ini");
+    {
+        std::ofstream f(hydra::os_path(db), std::ios::binary | std::ios::trunc);
+        f << "stage tour library";
+        std::ofstream w(hydra::os_path(db + "-wal"), std::ios::binary | std::ios::trunc);
+        w << "stage tour log";
+    }
+    IM_CHECK_RETV(hydra::app::Settings{}.save_file(ini, hydra::app::GameMode::StageTour), );
+    const std::optional<std::string> db_bytes = bytes_of_file(db);
+    const std::optional<std::string> wal_bytes = bytes_of_file(db + "-wal");
+    const std::optional<std::string> ini_bytes = bytes_of_file(ini);
+    IM_CHECK_RETV(db_bytes && wal_bytes && ini_bytes && !ini_bytes->empty(), );
+
+    h.seed_stagetour_db = db;
+    h.seed_stagetour_ini = ini;
+    reset_app(h);
+    h.seed_stagetour_db.clear();
+    h.seed_stagetour_ini.clear();
+
+    // The app reads Stage Tour's files at the harness's scratch paths.
+    IM_CHECK_STR_EQ_NO_RET(hydra::app::db_path(hydra::app::GameMode::StageTour).c_str(),
+                           h.stagetour_db_path.c_str());
+    IM_CHECK_STR_EQ_NO_RET(hydra::app::ini_path(hydra::app::GameMode::StageTour).c_str(),
+                           h.stagetour_ini_path.c_str());
+    IM_CHECK_NO_RET(bytes_of_file(h.stagetour_db_path) == db_bytes);
+    IM_CHECK_NO_RET(bytes_of_file(h.stagetour_db_path + "-wal") == wal_bytes);
+    IM_CHECK_NO_RET(bytes_of_file(h.stagetour_ini_path) == ini_bytes);
+    // Each seed is only read.
+    IM_CHECK_NO_RET(bytes_of_file(db) == db_bytes);
+    IM_CHECK_NO_RET(bytes_of_file(ini) == ini_bytes);
+
+    // With no seed, the next reset starts them absent again.
+    reset_app(h);
+    IM_CHECK_NO_RET(!bytes_of_file(h.stagetour_db_path).has_value());
+    IM_CHECK_NO_RET(!bytes_of_file(h.stagetour_ini_path).has_value());
+}
+
+// The live test's guard covers every seed flag: a Stage Tour seed that is not
+// a copy under the temp folder is refused like a Clone Hero one, and
+// seed_problem names a missing Stage Tour seed by its kind. The path outside
+// temp is the exe's own folder, where the user's Hydra keeps its files. It
+// fails if a Stage Tour seed outside temp gets through, or one under temp is
+// refused.
+void test_live_refuses_stagetour_seed_outside_temp(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    const std::string outside_db = hydra::join_folder(hydra::app::exe_dir(), "hydra_stagetour.db");
+    const std::string outside_ini =
+        hydra::join_folder(hydra::app::exe_dir(), "hydra_stagetour_settings.ini");
+    const std::string inside = hydra::join_folder(h.temp_dir, "seed_stagetour.db");
+    IM_CHECK_RETV(!testtemp::is_under_temp(outside_db), );
+    IM_CHECK_RETV(testtemp::is_under_temp(inside), );
+
+    IM_CHECK_NO_RET(!seed_refused(h));
+    h.seed_stagetour_db = outside_db;
+    IM_CHECK_NO_RET(seed_refused(h));
+    h.seed_stagetour_db = inside;
+    IM_CHECK_NO_RET(!seed_refused(h));
+    h.seed_stagetour_db.clear();
+    h.seed_stagetour_ini = outside_ini;
+    IM_CHECK_NO_RET(seed_refused(h));
+    h.seed_stagetour_ini.clear();
+
+    const std::string missing = hydra::join_folder(h.temp_dir, "no such seed");
+    IM_CHECK_NO_RET(seed_problem("--stagetour-db", missing).find("is not a database file") !=
+                    std::string::npos);
+    IM_CHECK_NO_RET(seed_problem("--stagetour-ini", missing).find("is not a settings file") !=
+                    std::string::npos);
+}
+
 // The checked-in tests' reset still blocks: when it returns the store is open
 // and no frame of the new app has been drawn, so a test can set a gate before
 // the app's first frame. The first reset drops any Preview a test before left
@@ -966,6 +1052,8 @@ const std::vector<TestEntry>& command_tests() {
         {"live-reset-open-outlasts-timeout", test_live_reset_open_outlasts_timeout},
         {"live-reset-open-failed", test_live_reset_open_failed},
         {"reset-app-blocks", test_reset_app_blocks},
+        {"stagetour-seeds-copied", test_stagetour_seeds_copied},
+        {"live-refuses-stagetour-seed-outside-temp", test_live_refuses_stagetour_seed_outside_temp},
         {"live-start-gives-up-at-cap", test_live_start_gives_up_at_cap},
     };
     return entries;
