@@ -93,16 +93,18 @@ WindowPlacement observed_placement(void* hwnd, const WindowPlacement& last, Wind
 // open, until the user drags the edge between them.
 inline constexpr float kDefaultLibraryShare = 0.4f;
 
-// The [Hydra][Layout] section: the split, and whether the song panel's "Hide
-// library" button has the library hidden.
+// The [Hydra][Layout] section: the split, whether the song panel's "Hide
+// library" button has the library hidden, and whether the Analysis settings
+// column was open.
 struct Layout {
     float library_share = kDefaultLibraryShare;
     bool library_hidden = false;
+    bool settings_column_open = false;
 };
 
-// The section's body: "LibraryShare=<0..1>" and "LibraryHidden=<0|1>".
-// Parsing takes one line and ignores lines it doesn't know, shares outside
-// (0, 1) and hidden values other than 0 and 1.
+// The section's body: "LibraryShare=<0..1>", "LibraryHidden=<0|1>" and
+// "SettingsColumnOpen=<0|1>". Parsing takes one line and ignores lines it
+// doesn't know, shares outside (0, 1) and flag values other than 0 and 1.
 std::string format_layout(const Layout& layout);
 void parse_layout_line(std::string_view line, Layout& layout);
 
@@ -122,6 +124,12 @@ void remember_library_share(float share);
 // library beside an open song; with no song open the library always shows.
 bool library_hidden();
 void remember_library_hidden(bool hidden);
+
+// Whether the Analysis settings column was open, as hydra_ui.ini said and the
+// column's button set since. AppState reads it once, when it is made, into
+// LibraryViewState::settings_column_open, the flag the screen draws from.
+bool settings_column_open_saved();
+void remember_settings_column_open(bool open);
 
 // ---- Report windows: their own OS windows (D103) -----------------------
 
