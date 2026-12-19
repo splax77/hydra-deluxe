@@ -47,7 +47,7 @@ std::optional<PixelSize> maximized_client_size()
                                          nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (!probe) return std::nullopt;
     RECT client{};
-    const bool measured = ::IsZoomed(probe) && ::GetClientRect(probe, &client);
+    const bool measured = ::GetClientRect(probe, &client) != FALSE;
     ::DestroyWindow(probe);
     if (!measured || client.right <= 0 || client.bottom <= 0) return std::nullopt;
     return PixelSize{ static_cast<int>(client.right), static_cast<int>(client.bottom) };
