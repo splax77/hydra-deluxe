@@ -88,6 +88,7 @@ const ChartHash kAfterChart = ChartHash::from_digest_hex("after");
 const ChartHash kChart = ChartHash::from_digest_hex("chart");
 const ChartHash kOld = ChartHash::from_digest_hex("old");
 const ChartHash kBeforeDisco = ChartHash::from_digest_hex("before_disco");
+const ChartHash kBeforeCh10Shuffle = ChartHash::from_digest_hex("before_ch10_shuffle");
 
 // The fixture's chart analyzed under other_rules(), the rules a user's
 // hydra_rules.ini might set: the record a store running the defaults reads
@@ -1769,6 +1770,18 @@ TEST_CASE("store: every stamp this build accepts reads Ready and a retired stamp
                                     before_disco_rules);
     CHECK(store.lookup_one(kBeforeDisco, at4()).status == RecordStatus::Stale);
     CHECK(store.settled_song_ids(at4()).count(kBeforeDisco) == 0u);
+
+    // "3.6.2+discorules" is the stamp on every result saved by a build that
+    // shuffled a chart the Clone Hero 1.1 way under the "1.0 rules" setting and
+    // flammed its blue toms the 1.1 way. Such results read Stale through
+    // results_stamp_is_current, the store's own check, until re-analysed.
+    const std::string before_ch10_shuffle = "3.6.2+discorules";
+    REQUIRE_FALSE(results_stamp_is_current(StoreResults{}, before_ch10_shuffle));
+    REQUIRE_FALSE(kResultsStamp.is_current(before_ch10_shuffle));
+    store.save_under_build_for_test(prepare_record(kBeforeCh10Shuffle, at4(), fixture().record),
+                                    before_ch10_shuffle);
+    CHECK(store.lookup_one(kBeforeCh10Shuffle, at4()).status == RecordStatus::Stale);
+    CHECK(store.settled_song_ids(at4()).count(kBeforeCh10Shuffle) == 0u);
 
     // A real release's stamp: the v2.12.1 library's profile carries none
     // this build accepts, so its records read Stale and none is on the skip

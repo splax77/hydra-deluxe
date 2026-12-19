@@ -8,17 +8,17 @@ lines 91 to 119 are lines 106395 to 106423 (the drums miss), lines 121 to 135 ar
 join), lines 137 to 145 are lines 106506 to 106514 (the lane reset), line 147 is line 90304 (the activation flag test)
 and lines 149 to 159 are lines 77201 to 77211 (whether Star Power can start). Lines 13 to 89 sit in `TrackBuilder`,
 lines 91 to 145 in `DrumsPlayer`, line 147 in `Chord` and lines 149 to 159 in `BasePlayer`. Build 4045 has no
-addresses. The scrambled names are as the dump writes them; the readable names below are our own, and those not
-yet in `../names-4045.tsv` are given here with their scrambled name.
+addresses. The scrambled names are as the dump writes them; the readable names below are our own, and
+`../names-4045.tsv` maps each one to its scrambled name.
 
-Name key for names not yet in `../names-4045.tsv`: the lane object `DrumLane` (`ʴˁʵʽʽʷʺʻʴˀʸ`) and its pads
+Name key (every name here is in `../names-4045.tsv`): the lane object `DrumLane` (`ʴˁʵʽʽʷʺʻʴˀʸ`) and its pads
 `DrumLane.Pads` (`ʿˀʸʻʺʸʳʺʴʻʿ`, line 11); the lane builder `TrackBuilder.BuildLanes` (`ʼʴʲʿʾˁʽʻʹʵʸ`, line 29); the
 first-pad picker `TrackBuilder.LanePadNote` (`ʶʺʺʵʻʵʹʾˁʷʾ`, line 13); the drums miss `DrumsPlayer.MissNote`
 (`ʳʶˀˁʶʶʽʽʷʼʼ`, line 91), which overrides `BasePlayer.MissNote`; the lane join `DrumsPlayer.JoinLane`
 (`ʼʶʵˀʳʳʾʳʹʺʹ`, line 121); the lane reset `DrumsPlayer.ResetLane` (`ʷʷʵʻʹʻʼʻʺʾʼ`, line 137); the open lane's pads
 `DrumsPlayer.lanePads` (`ʼʶʻʻʵʷʽˁˁˁʺ`); the activation test `Chord.IsActivation` (`ˁʾʹʾʹʸʸʳʷʹʹ`, line 147); and
 `BasePlayer.CanStartStarPower` (`ʿˀʺʶʷˀʲʾʼʺʲ`, line 149). `ActivationNoteFor` (line 82) and `PickActivationNote`
-(the method line 88 calls) are in `../names-4045.tsv` already, and `PickActivationNote` is copied as F3 in
+(the method line 88 calls) are in `../names-4045.tsv` too, and `PickActivationNote` is copied as F3 in
 `fill_generator.cs` lines 119 to 143.
 
 ## Plain version

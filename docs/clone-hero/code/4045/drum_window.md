@@ -8,12 +8,12 @@ at line 77912), lines 18 to 26 are lines 106496 to 106504 (the drums window form
 107269 to 107282 (the drums Awake, which starts at line 107254). Lines 1 to 16 sit in `BasePlayer`, lines 18 to 41 in
 `DrumsPlayer`. Build 4045 has no addresses.
 
-Name key for names not yet in `../names-4045.tsv`: the per-note whole window `BasePlayer.NoteWindow`
+Name key (every name here is in `../names-4045.tsv`): the per-note whole window `BasePlayer.NoteWindow`
 (`ˀʼʵʾʾˀʸˀʽˀʺ`, line 6); the window formula `BasePlayer.WindowFormula` (`ʹʹʴˁʹʶʲʺʲʲʿ`), overridden by
 `DrumsPlayer.WindowFormula` (line 18); the precision flag `BasePlayer.precisionMode` (`ʴʿʽʸʳʿʹˁʹˁʸ`, line 16); the
 neighbour-gap flag `BasePlayer.useNoteWindow` (`ʲʳʶʹʶʸʳʾʾʳʶ`, line 29); the back clamp `BasePlayer.windowBack`
 (`ʲʾʾʸʶʾʺʺʵʳʼ`) and the front clamp `BasePlayer.windowFront` (`ʿʾʸˁʾˁˀˀʻʻʼ`). `CheckWindow` (`ʹˀʲʺʹʿʾʾʽʴʷ`) is in
-`../names-4045.tsv` already and copied in `drum_hits.cs` lines 61 to 113.
+`../names-4045.tsv` too and copied in `drum_hits.cs` lines 61 to 113.
 
 ## Plain version
 
