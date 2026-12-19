@@ -192,7 +192,7 @@ constexpr bool kDynamicsParseBass2x = true;
 // switch is the same one the analysis reads (D104 item 1): a shuffled note
 // keeps its ghost or accent but can land on another pad, or on no pad under
 // Clone Hero 1.0's shuffle (the no-pad row). `fills` is the run's
-// fill rule, the one its analysis parses under (search/graph.h's
+// fill rule, the one its analysis parses under (core/fill_rule.h's
 // fill_rule_for), because the chart reader's chords can depend on it.
 Song load_dynamics_song(const std::string& notespath, const ChartReading& reading,
                         FillDeadlineRule fills);

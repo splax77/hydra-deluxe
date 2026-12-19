@@ -7,12 +7,13 @@
 #include "app/config.h"     // Settings::clamp, the one range each box asks
 #include "app/depth_mode_int.h"  // the combo's index for the score range's mode
 #include "app/report.h"     // timing_step_text
+#include "core/fill_rule.h"  // fill_rule_for, legacy_fills_for
 #include "core/game_rules.h"
 #include "core/model.h"     // has_early_fill
 #include "imgui.h"
 #include "imgui_internal.h"  // the open popups, a window's laid-out size, SetKeyOwner
 #include "parse/song.h"    // display_title
-#include "search/graph.h"  // fill_rule_name, fill_rule_for, legacy_fills_for
+#include "search/graph.h"  // fill_rule_name
 #include "ui/app_state.h"
 #include "ui/fonts.h"
 #include "ui/library_parts.h"
@@ -213,7 +214,7 @@ void render_sp_cap_row(AppState& app, bool locked) {
 void render_fill_rows(AppState& app, bool locked) {
     begin_row(kLegacyFillsName, legacy_fills_help_text().c_str());
     // The checkbox draws a true/false; legacy_fills_for and fill_rule_for
-    // (search/graph.h) are the crossings between it and the rule.
+    // (core/fill_rule.h) are the crossings between it and the rule.
     bool on = legacy_fills_for(app.settings.fill_rule);
     if (setting_checkbox("##legacyfills", &on, locked)) {
         app.settings.fill_rule = fill_rule_for(on);

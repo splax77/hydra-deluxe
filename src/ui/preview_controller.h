@@ -84,7 +84,7 @@ public:
     // error. Another chart, or the same chart while its first load runs or
     // after it failed: a fresh load from the start. `fills` is the fill rule
     // the notes are read under
-    // (search/graph.h's fill_rule_for turns the setting into it).
+    // (core/fill_rule.h's fill_rule_for turns the setting into it).
     // The open game (app::game_mode) says what `entry` is. Under Stage Tour
     // its md5 is the song id, read from the install set_stage_tour_finder
     // names; it has no chart file, so the "chart changed" check is skipped.

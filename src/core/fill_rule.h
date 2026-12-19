@@ -1,6 +1,7 @@
 // The fill version: which Clone Hero version's rules a run follows, as one
 // type everywhere (the settings, the search options, a record, the store's
-// key and the engine), and its one reading from and writing to 0/1 text.
+// key and the engine), its one reading from and writing to 0/1 text, and its
+// one reading from and writing to an on/off flag.
 
 #ifndef HYDRA_CORE_FILL_RULE_H
 #define HYDRA_CORE_FILL_RULE_H
@@ -31,6 +32,18 @@ inline std::optional<FillDeadlineRule> fill_rule_from_text(std::string_view text
 // `rule`.
 inline const char* fill_rule_text(FillDeadlineRule rule) {
     return rule == FillDeadlineRule::Ch10 ? "1" : "0";
+}
+
+// The one reading of an on/off fill choice (the settings checkbox or a
+// command-line switch): on is the Clone Hero 1.0 rule, off the normal 1.1 rule.
+inline FillDeadlineRule fill_rule_for(bool legacy_fills) {
+    return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;
+}
+
+// fill_rule_for read backwards: the on/off state that names `rule`. The
+// two are the only crossings between a true/false and the rule.
+inline bool legacy_fills_for(FillDeadlineRule rule) {
+    return fill_rule_for(true) == rule;
 }
 
 }  // namespace hydra

@@ -642,7 +642,7 @@ double sp_meter_bars_at(const SpMeterCurve& curve, double ms);
 // Without one, all three stay empty.
 //
 // `fill_rule` is the game version the path was analysed under (the
-// kLegacyFillsName setting, through fill_rule_for in search/graph.h). The running score's
+// kLegacyFillsName setting, through fill_rule_for in core/fill_rule.h). The running score's
 // replay reads it (replay_stored_path); nothing else in the scene does.
 PreviewScene build_preview_scene(const Song& song, const Path* path,
                                  int sp_cap = kCloneHeroSpCap,

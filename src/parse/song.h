@@ -189,7 +189,7 @@ inline constexpr const char* kNoteShuffleFreezeDetail =
 // `fills` is the fill rule the song will be scored under: a chart with no
 // fills of its own gets the fills that game version generates
 // (Song::check_activations). A caller holding a setting converts it with
-// search/graph.h's fill_rule_for. No loader has a default for either, so a
+// core/fill_rule.h's fill_rule_for. No loader has a default for either, so a
 // caller can't leave the rule out by accident. Tests name theirs once, in
 // tests/load_util.h.
 //

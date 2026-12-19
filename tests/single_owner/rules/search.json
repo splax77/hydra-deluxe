@@ -171,8 +171,8 @@
     },
     {
       "question": "Which legacy_fills flag names a fill rule?",
-      "owner": "legacy_fills_for in src/search/graph.h",
-      "owner_file": "src/search/graph.h",
+      "owner": "legacy_fills_for in src/core/fill_rule.h",
+      "owner_file": "src/core/fill_rule.h",
       "owner_symbol": "legacy_fills_for",
       "date": "2026-10-14",
       "decision": "D115 task F1 (user, 2026-10-14: an old version is derived once)",

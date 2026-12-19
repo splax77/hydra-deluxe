@@ -641,7 +641,7 @@ mix-marker rule the chart reader follows. It picks both the fill spawn deadline
 (`activation_fill_deadline_ms`) and the generated-fill generator
 (`Song::check_activations`). A flag that says "1.0 rules" (the setting, a
 `store::Lens`, or `hydra_batch --legacy-fills`) becomes a rule only through
-`fill_rule_for` in src/search/graph.h, and `legacy_fills_for` reads a rule back
+`fill_rule_for` in src/core/fill_rule.h, and `legacy_fills_for` reads a rule back
 into the flag. The two are the only crossings. `fill_rule_name` names a rule
 wherever it is shown. A record carries its rule in its profile's lens, so one
 database holds both rules' records, and no label on the whole file names a

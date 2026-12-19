@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/fill_rule.h"  // FillDeadlineRule, fill_rule_for, legacy_fills_for
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
@@ -51,18 +52,8 @@ struct SamePadInputs {
 // and the version whose mix-marker rule the chart readers in parse/ follow
 // (docs/clone-hero/02-note-list.md, NL-18 to NL-21, NL-83, NL-84), so the
 // enum itself is declared in core/fill_rule.h, which core/song.h includes.
-
-// The one reading of an on/off fill choice (the settings checkbox or a
-// command-line switch): on is the Clone Hero 1.0 rule, off the normal 1.1 rule.
-inline FillDeadlineRule fill_rule_for(bool legacy_fills) {
-    return legacy_fills ? FillDeadlineRule::Ch10 : FillDeadlineRule::Ch11;
-}
-
-// fill_rule_for read backwards: the on/off state that names `rule`. The
-// two are the only crossings between a true/false and the rule.
-inline bool legacy_fills_for(FillDeadlineRule rule) {
-    return fill_rule_for(true) == rule;
-}
+// The rule's crossings to and from an on/off flag (fill_rule_for and
+// legacy_fills_for) live there too, so parse/ can call them.
 
 // How a fill rule's name is written: Long in sentences and labels, Short in
 // narrow table columns (D48, Q13).

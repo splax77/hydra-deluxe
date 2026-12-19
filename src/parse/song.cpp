@@ -2870,7 +2870,7 @@ void finish_loaded_song(Song& song, const ChartReading& reading, FillDeadlineRul
 // Only Clone Hero 1.0's Note Shuffle reads the chart's id (NL-85): 1.1's
 // shuffle seeds from the notes, and no other step reads the id.
 bool load_needs_chart_id(const ChartReading& reading, FillDeadlineRule fills) {
-    return reading.noteshuffle && fills == FillDeadlineRule::Ch10;
+    return reading.noteshuffle && legacy_fills_for(fills);
 }
 
 // The whole file's bytes become text through decode_chart_text

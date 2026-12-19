@@ -3,10 +3,11 @@
 #include "app/analysis.h"        // batch_cant_analyze_text
 #include "app/display_format.h"  // kFactSeparator, format_duration, time_left_text
 #include "app/user_messages.h"
+#include "core/fill_rule.h"  // legacy_fills_for
 #include "core/model.h"
 #include "core/strutil.h"
 #include "imgui.h"
-#include "search/graph.h"  // fill_rule_name, legacy_fills_for
+#include "search/graph.h"  // fill_rule_name
 #include "store/record_store.h"
 #include "ui/fonts.h"
 #include "ui/text_role.h"

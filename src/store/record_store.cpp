@@ -18,10 +18,11 @@
 #include <thread>
 
 #include "core/error_kind.h"
+#include "core/fill_rule.h"  // legacy_fills_for
 #include "core/little_endian.h"
 #include "core/stars.h"
 #include "core/winstr.h"
-#include "search/graph.h"  // fill_rule_name, legacy_fills_for
+#include "search/graph.h"  // fill_rule_name
 #include "store/chart_index.h"
 #include "store/stored_versions.h"
 #include "store/upgrade_files.h"
