@@ -11,6 +11,7 @@
 #ifndef HYDRA_PARSE_NOTE_SHUFFLE_H
 #define HYDRA_PARSE_NOTE_SHUFFLE_H
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -30,6 +31,21 @@ enum class NoteShuffleResult { Shuffled, GameFreezes };
 // notes of one chord the same colour; neither can happen, so either means a
 // bug here.
 NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool pro);
+
+// The lane arithmetic both Clone Hero shuffles share (parse/note_shuffle_ch10.h
+// is 1.0's). Lanes are lane_bit's values (core/model.h), pads only.
+
+// The lanes a shuffle may not draw next to the lanes in `m`: every pad of each
+// colour `m` uses, in both its tom and its cymbal form.
+uint32_t colour_pads(uint32_t m);
+
+// The idx-th set bit of `x`, counting from the lowest, or 0 when `x` has fewer.
+uint32_t nth_bit_low_to_high(uint32_t x, size_t idx);
+
+// Where `bit` sits among the set bits of `x`, counting from the lowest;
+// kNoIndex when `x` lacks it.
+constexpr size_t kNoIndex = static_cast<size_t>(-1);
+size_t index_low_to_high(uint32_t x, uint32_t bit);
 
 }  // namespace hydra
 

@@ -44,7 +44,8 @@ private:
 int32_t ch10_shuffle_seed(std::string_view checksum);
 
 // One note as 1.0's shuffle walks it. `lane` is lane_bit's value for the
-// note (core/model.h); the function converts it to 1.0's lane bits and back.
+// note (core/model.h), and so is every lane the function returns. 1.0's own
+// bits sit one lower (NL-86); the .cpp's header says how it works with that.
 struct Ch10ShuffleNote {
     int64_t tick = 0;
     uint32_t lane = 0;
