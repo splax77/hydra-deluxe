@@ -9,3 +9,5 @@ Hydra Deluxe 3.7.1 fixes Stage Tour's Preview, whose time, measure and score box
 **Both libraries are scanned when Hydra Deluxe opens.** Until now, the scan at startup covered only the library you opened. Now, once that scan is done, Hydra Deluxe also scans the other game's library. Each scan shows its own progress strip under the toolbar, with its own `Cancel`. The second scan is skipped when it can't run, such as when no Stage Tour install was found or no Clone Hero chart folder is set.
 
 **The Preview says when it can't play a song.** When the Preview can't find a song's length, it now says so and gives the reason, instead of opening with every box stuck at zero.
+
+**The Preview says why a score or sound is missing.** When the score box reads `Score unavailable`, it now shows the reason under it. When Hydra Deluxe finds no audio for a chart, the Preview says so on its own line: `Hydra found no audio for this chart, so the preview is silent.` A `song.ini` the Preview can't read now stops it with the reason. Until now, the Preview took that as no audio delay and could play the song out of step with the notes.
