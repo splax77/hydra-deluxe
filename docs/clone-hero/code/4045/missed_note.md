@@ -15,8 +15,11 @@ lines 209 to 213 are lines 90272 to 90276 and lines 215 to 217 are lines 90300 t
 lines 57142 to 57205 (the solo list the solo counter reads), lines 387 to 391 are lines 60521 to 60525 (its call),
 lines 393 to 405 are lines 60358 to 60370 (`SoloCounter` fields), lines 407 to 458 are lines 60440 to 60491 (the solo's
 end and pay), lines 460 to 482 are lines 60678 to 60700 (the solo's hit count) and lines 484 to 499 are lines 60772 to
-60787 (the solo's start). Lines 1 to 111 sit in `BasePlayer`, lines 113 to 217 in the play note class, lines 219 to 391
-in `TrackBuilder` and the solo counter's caller, and lines 393 to 499 in `SoloCounter`. The miss, the streak's end and
+60787 (the solo's start), lines 501 and 502 are lines 57397 and 57398 (the cutoff), lines 504 to 506 are lines 57415 to
+57417 (a note's length, in seconds), line 508 is line 57473 (the note built with it), line 510 is line 98772 (a .mid
+note's length), line 512 is line 98884 (the .mid drum note built with it), line 514 is line 45037 and line 516 is line
+45066 (the same for a .chart note). Lines 1 to 111 sit in `BasePlayer`, lines 113 to 217 in the play note class, lines 219
+to 391 and 501 to 508 in `TrackBuilder` and the solo counter's caller, and lines 393 to 499 in `SoloCounter`. The miss, the streak's end and
 the start of the hit routine are in `drum_hits.cs` lines 135 to 249. Build 4045 has no addresses; the names here are
 our own.
 
@@ -30,8 +33,8 @@ is awarded only on a hit of a note that still carries the phrase-end flag, while
 every note of that note's chord is hit. So a missed note inside a phrase means that phrase gives no Star Power.
 
 A solo's size N is the number of notes from its first chord to its last; on drums every note counts. A hit inside a
-running solo adds one to the solo's hit count h. At the solo's end, a solo with h / N at 50% or more pays
-int(h * ((h / N - 0.5) * 2) * 10) * 10, and below 50% pays 0. That amount goes into the player's solo score, which the
+running solo adds one to the solo's hit count h. At the solo's end, a solo with h / N at 60% or more pays
+int(h * ((h / N - 0.5) * 2) * 10) * 10, and below 60% pays 0. That amount goes into the player's solo score, which the
 score adds.
 
 ## The lines
@@ -56,7 +59,8 @@ tracking flag is cleared (line 74).
 
 Lines 79 to 111: the phrase strip. The backward part (lines 81 to 92) runs only when the note at the cursor carries
 EXTENDED_SUSTAIN (the getter at line 213, the flag at line 120). It walks back from the note before the cursor and clears
-STAR_POWER on each note while that note carries both EXTENDED_SUSTAIN and STAR_POWER (lines 86 to 90). The forward part
+STAR_POWER on each note while that note carries both EXTENDED_SUSTAIN and STAR_POWER (lines 86 to 90). Its loop runs
+while the index is above 0 (line 83), so the chart's first note is never reached. The forward part
 (lines 93 to 110) walks from the cursor to the end. On the first note with STAR_POWER_END (line 95) it clears STAR_POWER
 and STAR_POWER_END on every note of that note's chord (lines 97 to 103) and stops (line 104). Every note before that
 one loses STAR_POWER (lines 106 to 109).
@@ -65,8 +69,16 @@ Which drum notes carry EXTENDED_SUSTAIN: the play-note builder gives it to a not
 the same tick (`drum_hits.cs` line 22, under the tick test at line 16), so every note of a chord but the last. The flam
 step gives it to the flammed note and clears it on the copy it inserts straight after (`note_order.cs` lines 124, 126
 and 163 to 165). The sustain marker, lines 254 to 276, called for every instrument at line 252, gives it to a note with
-a length (line 259) and to each later note that starts inside that length (lines 271 to 275). Whether a 1.0 drum note
-can keep a length was not read.
+a length (line 259) and a later note that starts inside that length, or that has no length and starts no later than the
+length's end (the test at line 271, the flags at lines 273 and 274); the note with the length gets it only when such a
+later note exists. The test at line 259 reads the note's length in seconds, which the note builder sets from the
+chart: a .chart note keeps its whole length (line 504 passes its first test, `!isMIDIChart`, line 514 is the length and
+line 516 builds the note), and a .mid note keeps one only when its length in ticks is above int(resolution / 3) (line 501
+is the cutoff, line 504's second test; the .mid length is line 510, and line 512 builds the note), else its length is 0.
+The note's length in ticks (the last argument at line 508) is always the whole length, and the marker uses it for the
+end of the length (line 263) and for the "has no length" test (line 271). So the backward part usually stops at once:
+the previous chord's last note has no length, so it lacks EXTENDED_SUSTAIN. It goes further back only when drum notes
+before the cursor keep a length.
 
 Lines 219 to 250: the phrase marking. Every note inside a phrase gets STAR_POWER (line 240), and when the next note is
 past the phrase's end (line 241) every note of this note's chord gets STAR_POWER_END (lines 243 to 247).
@@ -84,8 +96,8 @@ Lines 484 to 499: the solo's start clears the solo's ended flag (line 487), sets
 nothing once the solo has ended (lines 463 to 466); otherwise it adds one, clamped to 0 and N (line 469), and works out
 the percent as int(h / N * 100) (line 470). The player's solo start and end (lines 40 to 47 and 31 to 38) call these and
 keep the player's own solo-running flag. Lines 407 to 458: the solo's end sets the ended flag (line 409), and pays
-int(h * ((h / N - 0.5) * 2) * 10) * 10 when the percent is 50 or more (lines 411 to 414), else 0 (lines 415 to 418 and
-445). The end-message ladder is lines 419 to 447. Line 452 adds the amount to the player's solo score (line 5), and the
+int(h * ((h / N - 0.5) * 2) * 10) * 10 when the percent is 50 or more (lines 411 to 414), else 0 (lines 415 to 418). The ladder then sets it to 0 again
+for a percent under 60 (lines 443 to 446). The end-message ladder is lines 419 to 447. Line 452 adds the amount to the player's solo score (line 5), and the
 score is the notes' score plus the solo score (line 7).
 
 The miss side, in `drum_hits.cs`: lines 169 to 190 mark the note missed, return at once for a SLAVE note (lines 172 to
