@@ -32,7 +32,8 @@
 #include "core/winstr.h"  // join_folder, os_path
 #include "ui/details_parts.h"  // kOpenInPathBuilderLabel and its hints
 #include "imgui_internal.h"
-#include "ui/app_state.h"
+#include "ui/app_shell.h"  // settings_column_open_saved, remember_settings_column_open
+#include "ui/app_state.h"  // set_steam_folder_for_test
 #include "ui/column_widths.h"
 #include "ui/details_view.h"
 #include "ui/library_jobs.h"  // set_view_analyzer_for_test
@@ -1673,6 +1674,367 @@ void test_settings_lock(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
 }
 
+// ---- The settings column (docs/plans/2026-12-18-settings-side-column.md) ----
+
+// The settings button's rectangle on the action row.
+ImRect settings_button_rect(ImGuiTestContext* ctx) {
+    return ctx->ItemInfo("//Hydra/###analysissettings").RectFull;
+}
+
+// Whether the column is open by its owner (settings_column_open) and drawn.
+bool column_open_and_drawn(ImGuiTestContext* ctx) {
+    return harness(ctx).app->library_ui.settings_column_open && settings_column(ctx) != nullptr;
+}
+
+// A1: with the column folded, the button is the first thing on the action
+// row: its left edge is the library pane's left edge, so nothing (a divider's
+// gap included) is drawn before it, and it ends left of the mode switch.
+void check_button_first(ImGuiTestContext* ctx, const char* mode) {
+    ctx->LogInfo("the settings button's place in %s", mode);
+    ctx->Yield(2);
+    IM_CHECK_RETV(!harness(ctx).app->library_ui.settings_column_open && settings_column(ctx) == nullptr, );
+    ImGuiWindow* library = ctx->WindowInfo("//Hydra/##library").Window;
+    IM_CHECK_RETV(library != nullptr, );
+    const ImRect button = settings_button_rect(ctx);
+    const ImRect segment = ctx->ItemInfo("//Hydra/Clone Hero").RectFull;
+    if (ctx->IsError()) return;
+    IM_CHECK_FLOAT_NEAR_EQ(button.Min.x, library->Pos.x, 0.5f);
+    IM_CHECK_LE_NO_RET(button.Max.x, segment.Min.x);
+}
+
+// A1, in Clone Hero and in Stage Tour. Stage Tour is opened with no install
+// (its Steam seam is an empty folder), because only its toolbar is read.
+void test_settings_column_place(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    check_button_first(ctx, "Clone Hero");
+    if (ctx->IsError()) return;
+
+    const std::string no_install =
+        hydra::join_folder(hydra::join_folder(h.stagetour_dir, "no install"), "Steam");
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(no_install), ec);
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, no_install);
+    IM_CHECK_RETV(wait_until(ctx, [&] { return !jobs_busy(h) && h.app->can_switch_mode(); }, 60), );
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+        return h.app->game_mode() == hydra::app::GameMode::StageTour && !h.app->mode_switch_pending() &&
+               h.app->stage_tour_without_install();
+    }, 60), );
+    check_button_first(ctx, "Stage Tour");
+}
+
+// A2, A3, A4, A6 and A7, with a song open. The checks of the open column, at
+// the display width in use (`where` names it in the log).
+void check_open_column_room(ImGuiTestContext* ctx, const char* where) {
+    ctx->LogInfo("the open settings column at %s", where);
+    ImGuiWindow* column = settings_column(ctx);
+    ImGuiWindow* library = ctx->WindowInfo("//Hydra/##library").Window;
+    ImGuiWindow* song = ctx->WindowInfo("//Hydra/##songpanel").Window;
+    IM_CHECK_RETV(column != nullptr && library != nullptr && song != nullptr, );
+    const ImRect button = settings_button_rect(ctx);
+    if (ctx->IsError()) return;
+    // A2: the column starts at the button's left edge and covers neither pane.
+    IM_CHECK_FLOAT_NEAR_EQ(column->Pos.x, button.Min.x, 0.5f);
+    IM_CHECK_LE_NO_RET(column->Pos.x + column->Size.x, library->Pos.x + 0.5f);
+    IM_CHECK_LE_NO_RET(library->Pos.x + library->Size.x, song->Pos.x + 0.5f);
+    // A3: the library and the song panel split the room the column leaves by
+    // the one split rule, as test_panel_open_close checks it with the column
+    // folded.
+    IM_CHECK_FLOAT_NEAR_EQ(library->Size.x,
+                           hydra::ui::library_split_width(library->Size.x + song->Size.x,
+                                                          hydra::ui::library_share()),
+                           1.0f);
+    // A6: the open button is as wide as the column.
+    IM_CHECK_FLOAT_NEAR_EQ(button.GetWidth(), column->Size.x, 1.0f);
+    // A7: the column is as wide as Dear ImGui's own measure of what it holds
+    // (its widest table, the Reset button, the lock line), plus its padding and
+    // a scrollbar if it shows one. The form table's rectangle is not that
+    // measure: a table with no width of its own spans its window, so it would
+    // match any width.
+    IM_CHECK_FLOAT_NEAR_EQ(column->Size.x,
+                           column->ContentSizeIdeal.x + column->WindowPadding.x * 2.0f +
+                               column->ScrollbarSizes.x,
+                           1.0f);
+}
+
+// A2, A3, A4, A6 and A7: the column opens at the left edge beside the library
+// and the song panel, covering neither; they split the room left by the one
+// split rule; the open button is the column's width; the column is as wide as
+// what it holds; folding it gives the library its width and share back. At
+// the harness's width and at 1920 (P18).
+void test_settings_column_room(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    auto library_w = [&] { return ctx->WindowInfo("//Hydra/##library").Window->Size.x; };
+    const float share = hydra::ui::library_share();
+    const float folded_w = library_w();
+
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    check_open_column_room(ctx, "the harness's width");
+    if (ctx->IsError()) return;
+
+    // A4: the button folds it, and the library gets back its width and share.
+    close_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    IM_CHECK_EQ_NO_RET(library_w(), folded_w);
+    IM_CHECK_EQ_NO_RET(hydra::ui::library_share(), share);
+    IM_CHECK_NO_RET(h.app->details_open());
+    if (ctx->IsError()) return;
+
+    const DisplayWidth full_hd(h, 1920);
+    IM_CHECK_RETV(wait_until(ctx, [] { return ImGui::GetMainViewport()->Size.x == 1920.0f; }, 5), );
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    check_open_column_room(ctx, "1920");
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
+// A5: clicks elsewhere leave the column open, as a popup would not: a song
+// opening, the song panel's tab, a tick and an untick in the column, and the
+// song closing with its X.
+void test_settings_column_stays(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    const auto still_open = [&](const char* after) {
+        ctx->Yield(2);
+        if (!column_open_and_drawn(ctx)) IM_ERRORF("the settings column folded after %s", after);
+    };
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+    still_open("a song opened");
+    if (ctx->IsError()) return;
+    ctx->ItemClick("##DetailsTabs/Dynamics");  // open_details left the ref on the song panel
+    still_open("the song panel's tab changed");
+    if (ctx->IsError()) return;
+
+    open_settings_panel(ctx);  // open already: no click, the ref on the column
+    if (ctx->IsError()) return;
+    ctx->ItemCheck("**/##noteshuffle");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.view_noteshuffle; }, 5));
+    still_open("a tick");
+    if (ctx->IsError()) return;
+    ctx->ItemUncheck("**/##noteshuffle");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.view_noteshuffle; }, 5));
+    still_open("an untick");
+    if (ctx->IsError()) return;
+
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("**/X##closepanel");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->details_open(); }, 5));
+    still_open("the song closed");
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
+// A9 and A10 under answer A of question 1 ("1 - option a", session
+// dc76922a-392c-4180-a20a-b6f6f87302e1): an Esc that closes one of the
+// column's lists closes only that list; with a song open the next Esc closes
+// the song and leaves the column open; with no song Esc leaves it open.
+void test_settings_column_esc(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    const auto any_popup = [] {
+        return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    };
+
+    // A9: the Difficulty list, closed by Esc.
+    ctx->ItemClick(settings_control(ctx, "##prodrums", "##difficulty"));
+    IM_CHECK_RETV(any_popup(), );
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield(3);
+    IM_CHECK_NO_RET(!any_popup());
+    IM_CHECK_NO_RET(h.app->details_open());
+    IM_CHECK_NO_RET(column_open_and_drawn(ctx));
+    if (ctx->IsError()) return;
+
+    // A10: Esc closes the song, not the column.
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield(3);
+    IM_CHECK_NO_RET(!h.app->details_open());
+    IM_CHECK_NO_RET(column_open_and_drawn(ctx));
+    if (ctx->IsError()) return;
+    // With no song open, Esc leaves the column open.
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield(3);
+    IM_CHECK_NO_RET(column_open_and_drawn(ctx));
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
+// hydra_ui.ini's [Hydra][Layout] section as the app would save it now, or ""
+// when it has none.
+std::string saved_layout_section() {
+    size_t size = 0;
+    const char* ini = ImGui::SaveIniSettingsToMemory(&size);
+    const std::string all(ini, size);
+    const std::string head = "[Hydra][Layout]\n";
+    const size_t at = all.find(head);
+    if (at == std::string::npos) return "";
+    const size_t next = all.find("\n[", at + head.size());
+    return all.substr(at, next == std::string::npos ? std::string::npos : next + 1 - at);
+}
+
+// A new start of Hydra on the same files, as closing and opening it again
+// would be. The [Hydra][Layout] values outlive it, as they outlive a real
+// restart in hydra_ui.ini.
+void restart_keeping_layout(ImGuiTestContext* ctx, Harness& h) {
+    h.app.reset();
+    start_app(h);
+    h.app->set_render_device(h.device.Get(), h.context.Get());
+    h.app->wait_store_open();
+    IM_CHECK_NO_RET(!h.app->store_open_failed());
+    ctx->Yield(2);
+}
+
+// A11 under answer B of question 2 ("2 - option b", session
+// dc76922a-392c-4180-a20a-b6f6f87302e1): the column's open state is saved in
+// hydra_ui.ini's [Hydra][Layout] section, and a restart opens the column when
+// it was open and leaves it folded after a fold.
+void test_settings_column_launch(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    IM_CHECK_RETV(!hydra::ui::settings_column_open_saved(), );
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_RETV(hydra::ui::settings_column_open_saved(), );
+
+    // The saved text carries it: the section read back over a folded value
+    // brings the open one back.
+    const std::string section = saved_layout_section();
+    IM_CHECK_RETV(!section.empty(), );
+    hydra::ui::remember_settings_column_open(false);
+    ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
+    IM_CHECK_RETV(hydra::ui::settings_column_open_saved(), );
+
+    restart_keeping_layout(ctx, h);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+        return column_open_and_drawn(ctx) && h.app->library_ui.settings_column_slide >= 1.0f;
+    }, 5));
+    if (ctx->IsError()) return;
+
+    close_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_RETV(!hydra::ui::settings_column_open_saved(), );
+    restart_keeping_layout(ctx, h);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!h.app->library_ui.settings_column_open);
+    IM_CHECK_NO_RET(settings_column(ctx) == nullptr);
+}
+
+// Question 4, answer B ("4 - b", session dc76922a-392c-4180-a20a-b6f6f87302e1):
+// with the column open, a strip under the toolbar (here the status line's
+// problem, found by its X) starts right of the column, and nothing sits
+// between the button and the column's top. Folded, the strip starts at the
+// window's left edge as before.
+void test_settings_column_strips(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    IM_CHECK_RETV(wait_until(ctx, [&] { return !jobs_busy(h); }, 60), );
+    h.app->set_problem("The thing broke.");
+    ctx->Yield(2);
+    auto library_x = [&] { return ctx->WindowInfo("//Hydra/##library").Window->Pos.x; };
+    auto strip = [&] { return ctx->ItemInfo("//Hydra/**/X##dismissstatus").RectFull; };
+    IM_CHECK_FLOAT_NEAR_EQ(strip().Min.x, library_x(), 0.5f);
+    if (ctx->IsError()) return;
+
+    ImGuiWindow* column = open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    const ImRect button = settings_button_rect(ctx);
+    const ImRect x = strip();
+    if (ctx->IsError()) return;
+    IM_CHECK_GE_NO_RET(x.Min.x, column->Pos.x + column->Size.x - 0.5f);
+    IM_CHECK_GE_NO_RET(column->Pos.y, button.Max.y - 0.5f);
+    IM_CHECK_LE_NO_RET(column->Pos.y, x.Min.y + 0.5f);
+    if (ctx->IsError()) return;
+
+    close_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+    IM_CHECK_FLOAT_NEAR_EQ(strip().Min.x, library_x(), 0.5f);
+    if (ctx->IsError()) return;
+    ctx->ItemClick("**/X##dismissstatus");
+}
+
+// A slide's frames: the column's drawn width on each frame after a click on
+// the button (0 while it is not drawn), until the slide has reached `end` and
+// the width has stopped changing. The cap is many times the slide's 0.15 s at
+// the harness's frame time, so a slide that never ends fails here.
+std::vector<float> slide_widths(ImGuiTestContext* ctx, float end) {
+    constexpr int kFrameCap = 600;
+    const hydra::ui::LibraryViewState& ui = harness(ctx).app->library_ui;
+    std::vector<float> widths;
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("###analysissettings");
+    for (int frame = 0; frame < kFrameCap && !ctx->IsError(); ++frame) {
+        ImGuiWindow* column = settings_column(ctx);
+        widths.push_back(column != nullptr ? column->Size.x : 0.0f);
+        const size_t n = widths.size();
+        if (ui.settings_column_slide == end && n >= 2 && widths[n - 1] == widths[n - 2]) return widths;
+        ctx->Yield();
+    }
+    IM_ERRORF("the slide had not ended after %d frames", kFrameCap);
+    return widths;
+}
+
+// Whether some frame of `widths` drew the column partly open: wider than
+// nothing and narrower than `full`.
+bool has_partial_width(const std::vector<float>& widths, float full) {
+    for (float w : widths)
+        if (w > 0.5f && w < full - 0.5f) return true;
+    return false;
+}
+
+// A13: the column slides open to its full width and back to nothing, through
+// at least one frame partway each time, never stepping back.
+void test_settings_column_slide(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    IM_CHECK_RETV(settings_column(ctx) == nullptr, );
+
+    const std::vector<float> opening = slide_widths(ctx, 1.0f);
+    if (ctx->IsError()) return;
+    ImGuiWindow* column = settings_column(ctx);
+    IM_CHECK_RETV(column != nullptr && h.app->library_ui.settings_column_open, );
+    const float full = column->Size.x;
+    IM_CHECK_EQ_NO_RET(opening.back(), full);
+    IM_CHECK_NO_RET(has_partial_width(opening, full));
+    for (size_t i = 1; i < opening.size(); ++i) IM_CHECK_GE_NO_RET(opening[i], opening[i - 1]);
+    if (ctx->IsError()) return;
+
+    const std::vector<float> folding = slide_widths(ctx, 0.0f);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!h.app->library_ui.settings_column_open);
+    IM_CHECK_NO_RET(settings_column(ctx) == nullptr);
+    IM_CHECK_EQ_NO_RET(folding.back(), 0.0f);
+    IM_CHECK_NO_RET(has_partial_width(folding, full));
+    for (size_t i = 1; i < folding.size(); ++i) IM_CHECK_LE_NO_RET(folding[i], folding[i - 1]);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& details_tests() {
@@ -1698,6 +2060,13 @@ const std::vector<TestEntry>& details_tests() {
         {"panel-close-cancels", test_panel_close_cancels},
         {"panel-follows-rescan", test_panel_follows_rescan},
         {"settings-lock", test_settings_lock},
+        {"settings-column-place", test_settings_column_place},
+        {"settings-column-room", test_settings_column_room},
+        {"settings-column-stays", test_settings_column_stays},
+        {"settings-column-esc", test_settings_column_esc},
+        {"settings-column-launch", test_settings_column_launch},
+        {"settings-column-strips", test_settings_column_strips},
+        {"settings-column-slide", test_settings_column_slide},
         {"view-cancel-try-again", test_view_cancel_try_again},
         {"view-rules-broken", test_view_rules_broken},
         {"no-analyze-button", test_no_analyze_button},
