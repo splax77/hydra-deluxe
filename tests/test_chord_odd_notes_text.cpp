@@ -16,6 +16,7 @@
 
 #include "core/game_rules.h"
 #include "core/model.h"
+#include "odd_note_chords.h"
 #include "stage_tour_songs.h"  // the Stage Tour chord builders
 
 using namespace hydra;
@@ -24,29 +25,12 @@ using namespace hydra;
 // meet another test file's in a unity batch.
 namespace chord_odd_notes_text_test {
 
-ChordNote pad(NoteColor colour, NoteDynamicType mark = NoteDynamicType::Normal) {
-    ChordNote note{colour};
-    note.dynamictype = mark;
-    return note;
-}
+using test::odd_notes::cymbal;
+using test::odd_notes::no_pad;
+using test::odd_notes::pad;
+using test::odd_notes::placed;
 
-ChordNote cymbal(NoteColor colour, NoteDynamicType mark = NoteDynamicType::Normal) {
-    ChordNote note = pad(colour, mark);
-    set_lane_flag(note);
-    return note;
-}
-
-ChordNote no_pad(NoteDynamicType mark = NoteDynamicType::Normal) {
-    return pad(NoteColor::NoPad, mark);
-}
-
-Chord placed(std::initializer_list<ChordNote> notes) {
-    Chord chord;
-    for (const ChordNote& note : notes) chord.place_shuffled_note(note);
-    return chord;
-}
-
-size_t occurrences(const std::string& text, const std::string& part) {
+size_t times_found(const std::string& text, const std::string& part) {
     size_t n = 0;
     for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
     return n;
@@ -96,8 +80,8 @@ TEST_CASE("chord odd notes text: every note is named, a note on no pad as \"No p
             CAPTURE(pro);
             const std::string row = chord.rowstr(pro);
             // One name per note, joined by " - ".
-            CHECK(occurrences(row, " - ") + 1 == static_cast<size_t>(chord.count()));
-            CHECK(occurrences(row, "No pad") == no_pads);
+            CHECK(times_found(row, " - ") + 1 == static_cast<size_t>(chord.count()));
+            CHECK(times_found(row, "No pad") == no_pads);
         }
     }
     // A ghost note on no pad keeps its mark beside its name.
@@ -117,13 +101,13 @@ TEST_CASE("chord odd notes text: the short form writes a letter per note of each
             if (!has_pad(note)) ++no_pads;
         // The dashes stand in front of the slots, one per note on no pad.
         CHECK(text.substr(1, no_pads) == std::string(no_pads, '-'));
-        CHECK(occurrences(text, "-") == no_pads);
+        CHECK(times_found(text, "-") == no_pads);
         for (NoteColor c : lanes) {
             size_t notes = 0;
             for (const ChordNote& note : chord.note_list())
                 if (note.colortype == c) ++notes;
             CAPTURE(color_notationstr(c));
-            CHECK(occurrences(text, color_notationstr(c)) == notes);
+            CHECK(times_found(text, color_notationstr(c)) == notes);
         }
     }
     // A tom and a cymbal of one colour also write the letter twice.
@@ -168,7 +152,7 @@ TEST_CASE("chord odd notes text: Stage Tour's pad and cymbal keep one letter in 
     // The same two notes left by Clone Hero 1.0's shuffle write it twice.
     const Chord shuffled = placed({pad(NoteColor::Yellow), cymbal(NoteColor::Yellow)});
     CHECK(shuffled.notationstr() != yellow_pad(kCloneHeroRules).notationstr());
-    CHECK(occurrences(shuffled.notationstr(), color_notationstr(NoteColor::Yellow)) == 2);
+    CHECK(times_found(shuffled.notationstr(), color_notationstr(NoteColor::Yellow)) == 2);
 }
 
 TEST_CASE("chord odd notes text: two chords that differ in an odd note have different codes") {
@@ -187,6 +171,32 @@ TEST_CASE("chord odd notes text: two chords that differ in an odd note have diff
             CHECK(chords[i].code() != chords[j].code());
         }
     }
+}
+
+TEST_CASE("chord odd notes text: equal chords share a code, and the order that matters is note_list's") {
+    const NoteDynamicType ghost = NoteDynamicType::Ghost;
+    const NoteDynamicType accent = NoteDynamicType::Accent;
+    const ChordNote yc = cymbal(NoteColor::Yellow), bc = cymbal(NoteColor::Blue);
+    // Odd notes on different pads, or one on no pad, were placed in another
+    // order, but note_list lists them the same way: the chords are equal.
+    const Chord a = placed({yc, bc, cymbal(NoteColor::Yellow, ghost), cymbal(NoteColor::Blue, ghost)});
+    const Chord b = placed({yc, bc, cymbal(NoteColor::Blue, ghost), cymbal(NoteColor::Yellow, ghost)});
+    CHECK(a == b);
+    CHECK(a.code() == b.code());
+    const Chord c = placed({yc, no_pad(ghost), cymbal(NoteColor::Yellow, ghost)});
+    const Chord d = placed({yc, cymbal(NoteColor::Yellow, ghost), no_pad(ghost)});
+    CHECK(c == d);
+    CHECK(c.code() == d.code());
+    // Two odd notes on one pad, or on no pad, are listed in the order placed,
+    // so the other order is another chord, and its code differs.
+    const Chord e = placed({yc, cymbal(NoteColor::Yellow, ghost), cymbal(NoteColor::Yellow, accent)});
+    const Chord f = placed({yc, cymbal(NoteColor::Yellow, accent), cymbal(NoteColor::Yellow, ghost)});
+    CHECK(e != f);
+    CHECK(e.code() != f.code());
+    const Chord g = placed({no_pad(ghost), no_pad(accent)});
+    const Chord h = placed({no_pad(accent), no_pad(ghost)});
+    CHECK(g != h);
+    CHECK(g.code() != h.code());
 }
 
 }  // namespace chord_odd_notes_text_test

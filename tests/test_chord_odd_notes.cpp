@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 #include "core/model.h"
+#include "odd_note_chords.h"
 
 using namespace hydra;
 
@@ -21,27 +22,10 @@ using namespace hydra;
 // meet another test file's in a unity batch.
 namespace chord_odd_notes_test {
 
-ChordNote pad(NoteColor colour, NoteDynamicType mark = NoteDynamicType::Normal) {
-    ChordNote note{colour};
-    note.dynamictype = mark;
-    return note;
-}
-
-ChordNote cymbal(NoteColor colour, NoteDynamicType mark = NoteDynamicType::Normal) {
-    ChordNote note = pad(colour, mark);
-    set_lane_flag(note);
-    return note;
-}
-
-ChordNote no_pad(NoteDynamicType mark = NoteDynamicType::Normal) {
-    return pad(NoteColor::NoPad, mark);
-}
-
-Chord placed(std::initializer_list<ChordNote> notes) {
-    Chord chord;
-    for (const ChordNote& note : notes) chord.place_shuffled_note(note);
-    return chord;
-}
+using test::odd_notes::cymbal;
+using test::odd_notes::no_pad;
+using test::odd_notes::pad;
+using test::odd_notes::placed;
 
 // How many notes of `list` equal `note`.
 int copies(const Chord::NoteList& list, const ChordNote& note) {

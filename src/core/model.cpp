@@ -210,11 +210,24 @@ bool Chord::operator==(const Chord& o) const {
     }
     if (second_count_ != o.second_count_) return false;
     if (second_count_ != 0 && second_notes_ != o.second_notes_) return false;
-    // Odd notes are compared in the order they were placed, which is the
-    // order two notes on one pad are paid in (note_list).
+    // Odd notes are compared in the order note_list lists them (and code
+    // spells them): the notes on no pad in the order placed, then each pad's
+    // own notes in the order placed. Two odd notes on different pads keep no
+    // order between them.
     if (odd_count_ != o.odd_count_) return false;
-    for (size_t i = 0; i < odd_count_; ++i)
-        if (odd_notes_[i] != o.odd_notes_[i]) return false;
+    const NoteColor groups[] = {NoteColor::NoPad, NoteColor::Kick, NoteColor::Red,
+                                NoteColor::Yellow, NoteColor::Blue, NoteColor::Green};
+    for (NoteColor group : groups) {
+        size_t mine = 0;
+        size_t theirs = 0;
+        for (;;) {
+            while (mine < odd_count_ && odd_notes_[mine].colortype != group) ++mine;
+            while (theirs < o.odd_count_ && o.odd_notes_[theirs].colortype != group) ++theirs;
+            if ((mine == odd_count_) != (theirs == o.odd_count_)) return false;
+            if (mine == odd_count_) break;
+            if (odd_notes_[mine++] != o.odd_notes_[theirs++]) return false;
+        }
+    }
     return true;
 }
 
@@ -329,16 +342,12 @@ std::string Chord::rowstr(bool pro) const {
     return "[" + inner + "]";
 }
 
+static bool keeps_second_note(const GameRules& game, const ChordNote& held, const ChordNote& fresh);
+
 std::string Chord::notationstr() const {
     std::string krybg = "[";
     for (size_t k = 0; k < odd_count_; ++k)
         if (!has_pad(odd_notes_[k])) krybg += "-";
-    // Under a game that keeps a pad and its cymbal apart, the pair is the
-    // chart's own chord and its slot keeps one letter. Under a game that
-    // refuses it, a second note of a colour comes only from
-    // place_shuffled_note, and it is written as one more letter.
-    const bool pair_is_one_letter =
-        game_rules_->same_colour_notes == SameColourNotes::PadAndCymbalApart;
     const NoteColor order[kLanes] = {NoteColor::Kick, NoteColor::Red,
                                 NoteColor::Yellow, NoteColor::Blue,
                                 NoteColor::Green};
@@ -348,8 +357,12 @@ std::string Chord::notationstr() const {
             continue;
         }
         size_t letters = 1;
-        if (!pair_is_one_letter && second_count_ != 0 && allows_cymbals(c) &&
-            second_note(c).has_value())
+        // A pad and its cymbal held as two notes: the game that keeps them
+        // apart (keeps_second_note) gets them from the chart, and its slot
+        // keeps one letter. A game that refuses them gets them only from
+        // place_shuffled_note, and they are written as one more letter.
+        if (second_count_ != 0 && allows_cymbals(c) && second_note(c).has_value() &&
+            !keeps_second_note(*game_rules_, *at(c), *second_note(c)))
             ++letters;
         for (size_t k = 0; k < odd_count_; ++k)
             if (odd_notes_[k].colortype == c) ++letters;
