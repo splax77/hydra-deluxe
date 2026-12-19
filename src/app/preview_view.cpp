@@ -25,6 +25,7 @@ PreviewLane lane_of(NoteColor color) {
         case NoteColor::Yellow: return PreviewLane::Yellow;
         case NoteColor::Blue:   return PreviewLane::Blue;
         case NoteColor::Green:  return PreviewLane::Green;
+        case NoteColor::NoPad:  return PreviewLane::NoPad;
     }
     return PreviewLane::Kick;  // unreachable; NoteColor is a closed set
 }
@@ -32,7 +33,7 @@ PreviewLane lane_of(NoteColor color) {
 // Searches lane_of rather than keeping a second table that could drift.
 NoteColor color_of(PreviewLane lane) {
     for (NoteColor c : {NoteColor::Kick, NoteColor::Red, NoteColor::Yellow, NoteColor::Blue,
-                        NoteColor::Green})
+                        NoteColor::Green, NoteColor::NoPad})
         if (lane_of(c) == lane) return c;
     return NoteColor::Kick;  // unreachable; every lane comes from a colour
 }
@@ -378,6 +379,16 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
         if (ts.ends_sp_phrase() && ts.sp_phrase_start.has_value())
             scene.sp_phrases.push_back(
                 span_from_ticks(song, *ts.sp_phrase_start, ts.timecode.ticks()));
+    }
+    // A phrase that gives no Star Power keeps its star look on the chords
+    // before the first one the strip takes it off (CancelledSpPhrase). The
+    // phrase's chords start at its start tick, so the chord before that one
+    // is the phrase's only when it sits at or after the start.
+    for (const CancelledSpPhrase& c : song.cancelled_sp_phrases) {
+        if (c.first_stripped == 0) continue;
+        const int64_t last_star = song.sequence.at(c.first_stripped - 1).timecode.ticks();
+        if (last_star < c.start_tick) continue;
+        scene.cancelled_sp_star_spans.push_back(span_from_ticks(song, c.start_tick, last_star));
     }
     // Activation fills, drawn from the chart alone: no path, no meter.
     for (const SongTimestamp* ts : fill_chords(song)) {
@@ -818,6 +829,23 @@ int solo_percent(int hit, int total) {
     return static_cast<int>(percent);
 }
 
+// The ladder's steps are 1.0's (code/4045/missed_note.cs lines 419 to 447),
+// and its texts are slots 0 to 7 of the message array 1.0's SoloCounter
+// fills. One note short of the whole solo replaces the message (lines 448 to
+// 451). Below 60 the game also pays 0, which the engine's solo figures
+// already hold (missed_solo_bonus in core/scoring.cpp).
+std::string solo_end_message(int hit, int total) {
+    if (hit == total - 1) return "Awesome Choke!";
+    const int percent = solo_percent(hit, total);
+    if (percent == 100) return "Perfect Solo!";
+    if (percent >= 95) return "Awesome Solo!";
+    if (percent >= 90) return "Great Solo!";
+    if (percent >= 80) return "Good Solo!";
+    if (percent >= 70) return "Solid Solo!";
+    if (percent >= 60) return "Okay Solo...";
+    return "Messy Solo...";
+}
+
 namespace {
 
 // One solo's box with the playhead at `now`, which is at or after the solo's
@@ -830,7 +858,8 @@ PreviewSoloBox solo_box_of(const PreviewSoloNotes& solo, double now) {
         const double since = now - last_ms;
         if (since >= kSoloTailMs) return box;
         box.shown = true;
-        box.headline = since < kSoloResultMs ? "Perfect Solo!" : "+" + group_thousands(solo.bonus);
+        box.headline = since < kSoloResultMs ? solo_end_message(solo.steps.back().notes_hit, solo.notes)
+                                             : "+" + group_thousands(solo.bonus);
         return box;
     }
     // The last chord struck at the playhead.

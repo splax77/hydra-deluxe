@@ -32,14 +32,18 @@ std::optional<Pad> pad_of(PreviewLane lane) {
         case PreviewLane::Blue:   return Pad::Blue;
         case PreviewLane::Green:  return Pad::Green;
         case PreviewLane::Kick:   break;
+        case PreviewLane::NoPad:  break;
     }
     return std::nullopt;
 }
 
 TrackGem gem_of(const PreviewNote& n, bool pro) {
     TrackGem g;
-    // A lane with no pad (pad_of) is the kick.
-    if (const std::optional<Pad> pad = pad_of(n.lane)) {
+    // Of the lanes with no pad (pad_of), NoPad is a note on no pad and the
+    // other is the kick.
+    if (n.lane == PreviewLane::NoPad) {
+        g.no_pad = true;
+    } else if (const std::optional<Pad> pad = pad_of(n.lane)) {
         g.pad = *pad;
         g.cymbal = n.cymbal && cymbal_counts(app::color_of(n.lane), pro);
     } else {
@@ -283,6 +287,10 @@ TrackState build_track_state(const PreviewScene& scene, const TrackStateOptions&
     // SP phrases, solos and drum lanes are path-free; the overlay's spans
     // come from the fill states and activations (set_overlay_intervals).
     for (const PreviewSpan& s : scene.sp_phrases) st.overdrive_.push_back(span_interval(scene, s));
+    // The star-note part of a phrase that gives no Star Power draws as a
+    // phrase does (PreviewScene::cancelled_sp_star_spans).
+    for (const PreviewSpan& s : scene.cancelled_sp_star_spans)
+        st.overdrive_.push_back(span_interval(scene, s));
     for (const PreviewSpan& s : scene.solos) st.solo_.push_back(span_interval(scene, s));
     // A lane lights each of its pads over the same span; a kick is never a lane.
     for (const app::PreviewDrumLane& l : scene.drum_lanes)

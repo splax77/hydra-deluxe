@@ -34,9 +34,12 @@
 
 namespace hydra::app {
 
-// The five drum lanes, in KRYBG order, matching core NoteColor. A dedicated
-// enum keeps the renderer off the parser's NoteColor (whose values start at 1).
-enum class PreviewLane { Kick = 0, Red = 1, Yellow = 2, Blue = 3, Green = 4 };
+// The five drum lanes, in KRYBG order, matching core NoteColor, and NoPad for
+// a note on no pad (has_pad in core/model.h), which Clone Hero 1.0's Note
+// Shuffle can leave. NoPad is no lane of the highway: the renderer draws such
+// a note beside it and never hits it. A dedicated enum keeps the renderer off
+// the parser's NoteColor (whose values start at 1).
+enum class PreviewLane { Kick = 0, Red = 1, Yellow = 2, Blue = 3, Green = 4, NoPad = 5 };
 
 PreviewLane lane_of(NoteColor color);
 
@@ -45,7 +48,8 @@ PreviewLane lane_of(NoteColor color);
 // (allows_cymbals).
 NoteColor color_of(PreviewLane lane);
 
-// One drawn note. A chord at a tick expands to one PreviewNote per struck lane.
+// One drawn note. A chord at a tick expands to one PreviewNote per note of
+// Chord::note_list, so two notes on one pad are two PreviewNotes on one spot.
 struct PreviewNote {
     int64_t tick = 0;
     double ms = 0.0;       // onset, from the song's ms index
@@ -303,6 +307,12 @@ struct PreviewSoloNotes {
 struct PreviewScene {
     std::vector<PreviewNote> notes;
     std::vector<PreviewSpan> sp_phrases;    // from the song's SP-phrase flags
+    // The part of each phrase that gives no Star Power (Song::
+    // cancelled_sp_phrases) still drawn as star notes: from the phrase's start
+    // to the chord before its first stripped chord (CancelledSpPhrase::
+    // first_stripped). A phrase stripped from its first chord has none. Drawn
+    // like sp_phrases, but it gives no bar, so the SP meter never reads it.
+    std::vector<PreviewSpan> cancelled_sp_star_spans;
     std::vector<PreviewSpan> solos;         // from the song's solo sections
     // The same solo sections' notes, for the solo box: one entry per entry
     // of `solos`, in the same order.
@@ -521,14 +531,23 @@ inline constexpr double kSoloTailMs = 2.0 * kSoloResultMs;
 // is 0.
 int solo_percent(int hit, int total);
 
+// The message the game's solo box shows at a solo's end, with `hit` of
+// `total` notes hit. A Hydra path hits every note it can, so `hit` is below
+// `total` only for a solo holding a note on no pad, which only Clone Hero
+// 1.0's Note Shuffle leaves (NL-95 on docs/clone-hero/02-note-list.md). So
+// this is 1.0's ladder on solo_percent (SC-45 on docs/clone-hero/
+// 06-scoring.md, code/4045/missed_note.cs lines 411 to 450): "Perfect Solo!"
+// when every note is hit.
+std::string solo_end_message(int hit, int total);
+
 // The solo box the Preview draws right of the highway, at the moment the
 // time box shows for `now_ms` and `length_ms` (shown_ms). It follows the
 // solo whose first chord was struck last (struck_at), so a solo that starts
 // while the one before still shows its result takes over. From its first
 // chord until its last, `headline` is solo_percent of the notes hit so far
 // ("85%") and `detail` is "102 / 120 notes". Once the last chord is struck
-// the solo is over: `headline` is "Perfect Solo!" for kSoloResultMs, since a
-// Hydra path hits every note, then the bonus ("+12,000") for kSoloResultMs,
+// the solo is over: `headline` is solo_end_message of the solo's notes hit
+// and size for kSoloResultMs, then the bonus ("+12,000") for kSoloResultMs,
 // with `detail` empty. Then the box hides until the next solo. Every moment
 // is timed off the chords' onsets, so scrubbing shows what playback shows.
 // Works with or without a path.
@@ -656,7 +675,7 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // apply_preview_overlay(build_preview_base(song), song, path, cap, rules).
 //
 // The base reads the song alone. It owns these fields: notes, sp_phrases,
-// solos, solo_notes, drum_lanes, beats, breaks, strong_beat_ms, tempos,
+// cancelled_sp_star_spans, solos, solo_notes, drum_lanes, beats, breaks, strong_beat_ms, tempos,
 // sections, measure_spans, timing, song_length_ms and has_notes. It also places the fills, each
 // fills[i].span drawn from the chart alone. Every fill in a base reads
 // Hidden, the field's default.

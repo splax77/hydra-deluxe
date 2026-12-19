@@ -56,7 +56,10 @@ enum class Velocity { Ghost, Normal, Accent };
 
 struct TrackGem {
     bool kick = false;
-    Pad pad = Pad::Red;    // meaningless when kick
+    // A note on no pad (app::PreviewLane::NoPad): build_highway_draws draws
+    // it beside the highway and never hits it.
+    bool no_pad = false;
+    Pad pad = Pad::Red;    // meaningless when kick or no_pad
     bool cymbal = false;   // pro-drums cymbal (never for Red or kick)
     Velocity velocity = Velocity::Normal;
     // A Stage Tour flam gem (app::PreviewNote::flam). build_highway_draws
@@ -67,7 +70,9 @@ struct TrackGem {
 struct TrackInstant {
     double t = 0.0;  // seconds
     std::vector<TrackGem> notes;
-    Toggle overdrive = Toggle::Empty;  // SP phrase (Onyx: overdrive)
+    // SP phrase (Onyx: overdrive), or the star-note part of a phrase that
+    // gives none (app::PreviewScene::cancelled_sp_star_spans)
+    Toggle overdrive = Toggle::Empty;
     Toggle solo = Toggle::Empty;
     // Clone Hero's drum lanes, one span field per pad (a lane is on in every
     // pad it lights at once). drum_lane_field names each pad's field.
