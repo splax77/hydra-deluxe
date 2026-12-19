@@ -891,8 +891,12 @@ bool open_preview(ImGuiTestContext* ctx) {
 
 ImGuiWindow* settings_column(ImGuiTestContext* ctx) {
     ImGuiWindow* column = ctx->WindowInfo("//Hydra/##settingscolumn", ImGuiTestOpFlags_NoError).Window;
-    // Dear ImGui keeps a child's window after the frames stop drawing it.
-    return column != nullptr && column->WasActive ? column : nullptr;
+    // Dear ImGui keeps a child's window after the frames stop drawing it. The
+    // test function runs at the end of each frame, after Hydra has drawn it
+    // (the engine's PreEndFrame hook), so Active says whether this frame drew
+    // the column, the frame whose slide and width the test reads beside it.
+    // WasActive would say it of the frame before.
+    return column != nullptr && column->Active ? column : nullptr;
 }
 
 ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx) {

@@ -486,7 +486,7 @@ bool open_preview(ImGuiTestContext* ctx);
 // button opens and folds; whether it is open is
 // LibraryViewState::settings_column_open. Its controls sit in tables, so refs
 // to them start with **/. Its lists (a combo's) are still popups.
-// The column's window when the last frame drew it, else null.
+// The column's window when the frame the test is at drew it, else null.
 ImGuiWindow* settings_column(ImGuiTestContext* ctx);
 // Open the column from its button, wait until its slide has ended, and leave
 // the ref on it. Called while the column is open, it does not click.

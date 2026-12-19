@@ -1078,6 +1078,13 @@
           "why": "Layout's copy is what hydra_ui.ini holds between launches; AppState reads it once, when it is made, and the button writes each flip back"
         }
       ],
+      "owner_names": [
+        {
+          "file": "src/ui/app_state.h",
+          "name": "LibraryViewState::settings_column_open",
+          "why": "LibraryViewState::settings_column_open, the owner"
+        }
+      ],
       "scope": [
         "src"
       ],

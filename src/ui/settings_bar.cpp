@@ -377,14 +377,21 @@ bool column_list_open(const ImGuiWindow* column) {
 
 void render_settings_column(AppState& app) {
     LibraryViewState& ui = app.library_ui;
-    if (ui.settings_column_slide <= 0.0f) {
-        ui.settings_list_was_open = false;
-        return;
-    }
     // At the slide's fraction of the full width, read from an earlier frame.
     // Before the column has drawn once that width is unknown, so it is drawn
     // 1 px wide for a frame, which lays the form out to be read.
-    const float w = std::max(1.0f, ui.settings_column_w * ui.settings_column_slide);
+    const bool measured = ui.settings_column_w > 0.0f;
+    const float slid_w = ui.settings_column_w * ui.settings_column_slide;
+    // A slide that leaves less than a pixel of the column draws none of it.
+    // Dear ImGui would widen so narrow a child to its smallest window width
+    // (IMGUI_WINDOW_HARD_MIN_SIZE), a strip left of the library on a frame
+    // when the column is all but folded: step_slide's float steps can stop a
+    // hair above 0 on the frame before they reach it.
+    if (ui.settings_column_slide <= 0.0f || (measured && slid_w < 1.0f)) {
+        ui.settings_list_was_open = false;
+        return;
+    }
+    const float w = measured ? slid_w : 1.0f;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanelBg);
     const bool shown = ImGui::BeginChild(kColumnId, ImVec2(w, 0.0f),
                                          ImGuiChildFlags_AlwaysUseWindowPadding,

@@ -426,12 +426,12 @@ void test_engine_wildcard_patches(ImGuiTestContext* ctx) {
 
 // "Reset to defaults" in the settings panel: greyed out at the defaults; after
 // three changes one click puts all three back, saves the INI, keeps the folders, and
-// leaves the panel open with the button greyed again. The button cuts a label
-// longer than the room the action row leaves it (render_settings_button), so
-// the window is as wide as a full HD screen, where all three changes fit.
+// leaves the panel open with the button greyed again. While the column is
+// open the button is as wide as the column and cuts a longer label, with the
+// whole label in its tooltip (render_settings_button), so the changed label
+// is read with the mouse on the button.
 void test_settings_reset(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    const DisplayWidth full_hd(h, 1920);
     reset_app_at_default_settings(ctx, h);
     auto reset_off = [&] {
         return (ctx->ItemInfo("**/Reset to defaults").ItemFlags & ImGuiItemFlags_Disabled) != 0;
@@ -453,6 +453,7 @@ void test_settings_reset(ImGuiTestContext* ctx) {
     ctx->ItemUncheck("**/##prodrums");
     ctx->ItemInputValue("**/##spcap", changed.sp_cap);
     ctx->ItemInputValue("**/##earlyfillwindow", changed.early_fill_window_ms);
+    ctx->MouseMove("//Hydra/###analysissettings");
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return button_reads(h, changed); }, 5));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(!reset_off());
