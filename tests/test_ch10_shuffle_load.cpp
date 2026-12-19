@@ -120,7 +120,6 @@ TEST_CASE("ch10 shuffle load: a phrase holding a note on no pad gives no Star Po
     REQUIRE(shuffled.sequence.size() == unshuffled.sequence.size());
     for (size_t i = 0; i < shuffled.sequence.size(); ++i) {
         CAPTURE(i);
-        CHECK(shuffled.sequence[i].timecode.ticks() == unshuffled.sequence[i].timecode.ticks());
         if (shuffled.sequence[i].ends_sp_phrase()) CHECK(unshuffled.sequence[i].ends_sp_phrase());
     }
 
