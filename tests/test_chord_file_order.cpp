@@ -67,8 +67,6 @@ std::vector<uint8_t> green_red_yellow_mid() {
                       note_off(expert_pitch(NoteColor::Yellow))});
 }
 
-std::string flam_chart() { return corpus::root() + "/test_flammarker/flammarker_authored.mid"; }
-
 }  // namespace
 
 TEST_CASE("file order: a .mid chord keeps its note-on order under 1.0 rules") {
@@ -149,6 +147,7 @@ TEST_CASE("file order: a flam's two notes take the flammed note's place") {
 TEST_CASE("file order: every chord of the flam test chart keeps each of its notes once") {
     // The chart puts a flam marker over every chord and holds a disco section,
     // so the order is carried through the flam step and the disco flip.
+    const std::string flam_chart = corpus::root() + "/test_flammarker/flammarker_authored.mid";
     for (const bool prodrums : {false, true}) {
         for (const bool bass2x : {false, true}) {
             CAPTURE(prodrums);
@@ -157,7 +156,7 @@ TEST_CASE("file order: every chord of the flam test chart keeps each of its note
             reading.prodrums = prodrums;
             reading.bass2x = bass2x;
             reading.noteshuffle = false;
-            const Song ch10 = load_songpath_mid(flam_chart(), reading, core::default_rules(),
+            const Song ch10 = load_songpath_mid(flam_chart, reading, core::default_rules(),
                                                 FillDeadlineRule::Ch10);
             REQUIRE_FALSE(ch10.sequence.empty());
             REQUIRE(ch10.chord_file_order.size() == ch10.sequence.size());
@@ -172,7 +171,7 @@ TEST_CASE("file order: every chord of the flam test chart keeps each of its note
                 std::sort(kept.begin(), kept.end());
                 CHECK(kept == held);
             }
-            const Song ch11 = load_songpath_mid(flam_chart(), reading, core::default_rules(),
+            const Song ch11 = load_songpath_mid(flam_chart, reading, core::default_rules(),
                                                 FillDeadlineRule::Ch11);
             CHECK(ch11.chord_file_order.empty());
         }

@@ -733,16 +733,16 @@ namespace {
 // through the conversion, the flam and the disco flip.
 struct TickPads {
     // One read note: its lane in `four`, or the fifth pad's lane in `fifth`.
-    struct ReadNote {
+    struct LaneRead {
         NoteColor lane = NoteColor::Kick;
         bool fifth_pad = false;
     };
 
     Chord four;
     Chord fifth;
-    // A kick, the four lanes of `four` and the fifth pad: the most notes one
-    // tick's pads can hold.
-    std::array<ReadNote, Chord::kLanes + 1> read{};
+    // The kick and the four pad lanes of `four`, and the fifth pad: the most
+    // notes one tick's pads can hold.
+    std::array<LaneRead, Chord::kLanes + 1> read{};
     uint8_t read_count = 0;
 
     Chord& pads(bool fifth_pad) { return fifth_pad ? fifth : four; }
@@ -754,7 +754,7 @@ struct TickPads {
     void note_read(NoteColor lane, bool fifth_pad) {
         for (uint8_t i = 0; i < read_count; ++i)
             if (read[i].lane == lane && read[i].fifth_pad == fifth_pad) return;
-        read[read_count++] = ReadNote{lane, fifth_pad};
+        read[read_count++] = LaneRead{lane, fifth_pad};
     }
 
     // Makes this a fresh TickPads, built where it stands. Each parser's
@@ -855,7 +855,7 @@ ChordReadOrder converted_read_order(const TickPads& raw, const Chord& converted)
         if (!raw.four.at(note.colortype).has_value()) fifth_lane = note.colortype;
     ChordReadOrder order;
     for (uint8_t i = 0; i < raw.read_count; ++i) {
-        const TickPads::ReadNote& read = raw.read[i];
+        const TickPads::LaneRead& read = raw.read[i];
         if (!read.fifth_pad) {
             if (raw.four.at(read.lane).has_value()) order.push_back(read.lane);
         } else if (fifth_lane) {
@@ -875,12 +875,10 @@ ChordReadOrder converted_read_order(const TickPads& raw, const Chord& converted)
 ChordReadOrder flammed_read_order(const ChordReadOrder& order, const Chord& flammed) {
     ChordReadOrder out;
     for (NoteColor lane : order) {
-        if (lane == NoteColor::Kick) {
-            out.push_back(lane);
-            continue;
-        }
-        for (const ChordNote& note : flammed.note_list())
-            if (note.colortype != NoteColor::Kick) out.push_back(note.colortype);
+        if (lane == NoteColor::Kick) out.push_back(lane);
+        else
+            for (const ChordNote& note : flammed.note_list())
+                if (note.colortype != NoteColor::Kick) out.push_back(note.colortype);
     }
     return out;
 }
@@ -899,10 +897,6 @@ ChordReadOrder disco_flipped_read_order(const ChordReadOrder& order) {
     }
     return out;
 }
-
-// Whether a chart read under `fills` keeps each chord's file order
-// (Song::chord_file_order): only Clone Hero 1.0's rules walk it (NL-91).
-bool keeps_chord_file_order(FillDeadlineRule fills) { return fills == FillDeadlineRule::Ch10; }
 
 // Throws std::logic_error unless `order` holds each note of `chord` once, by
 // its lane: a step in emit_chord_timestamp moved the chord's notes without
@@ -926,12 +920,14 @@ void require_read_order_matches(const ChordReadOrder& order, const Chord& chord)
 // and `in_disco` says whether a disco section of this difficulty covers the
 // tick (DiscoSections).
 //
-// `keep_file_order` asks for the chord's file order too (Song::chord_file_order),
-// as Clone Hero 1.0 holds it (NL-91 on docs/clone-hero/02-note-list.md). Each
-// step below moves the order's notes as it moves the chord's.
+// `rule` is the game version the chart is read under. Under Clone Hero 1.0's
+// the chord's file order is kept too (Song::chord_file_order), because only
+// 1.0's Note Shuffle walks it (NL-91 on docs/clone-hero/02-note-list.md).
+// Each step below moves the order's notes as it moves the chord's.
 void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags& flags,
                           int64_t tick, std::optional<FillDeadlineRule> flam, bool pro,
-                          bool in_disco, bool solo, bool keep_file_order) {
+                          bool in_disco, bool solo, FillDeadlineRule rule) {
+    const bool keep_file_order = rule == FillDeadlineRule::Ch10;
     Chord chord = convert_drum_pads(raw, flags, pro);
     ChordReadOrder order;
     if (keep_file_order) order = converted_read_order(raw, chord);
@@ -1665,8 +1661,7 @@ void MidiParser::push_timestamp(int64_t tick) {
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick,
                              flag_flam_ ? std::optional<FillDeadlineRule>(fills_rule_) : std::nullopt,
-                             mode_pro_, disco_->covers(tick), flag_solo_,
-                             keeps_chord_file_order(fills_rule_));
+                             mode_pro_, disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_ops(post_delayed_);
 
@@ -1764,7 +1759,6 @@ Song MidiParser::parse(const MidiFile& mid, bool pro, bool bass2x,
         for (const Message& msg : track.messages)
             if (opens_timestamp(msg)) ++pushes;
         song.sequence.reserve(pushes);
-        if (keeps_chord_file_order(fills_rule_)) song.chord_file_order.reserve(pushes);
         for (const Message& msg : track.messages) {
             if (opens_timestamp(msg)) {
                 push_timestamp(elapsed);
@@ -2514,8 +2508,7 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
 
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick, /*flam=*/std::nullopt, mode_pro_,
-                             disco_->covers(tick), flag_solo_,
-                             keeps_chord_file_order(fills_rule_));
+                             disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_phase(CPhase::Post);
     run_phase(CPhase::PostDelayed);
@@ -2621,7 +2614,6 @@ Song ChartParser::parse(const std::vector<uint8_t>& data, bool pro,
         size_t ticks = 0;
         for (const ChartLine* p = lines.data(); p != end; p = tick_group_end(p, end)) ++ticks;
         song.sequence.reserve(ticks);
-        if (keeps_chord_file_order(fills_rule_)) song.chord_file_order.reserve(ticks);
         for (const ChartLine* p = lines.data(); p != end;) {
             const ChartLine* q = tick_group_end(p, end);
             push_timestamp(p->tick, p, q);
