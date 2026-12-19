@@ -1191,9 +1191,11 @@ TEST_CASE("store: record_count counts every real record, under any profile, and 
 
 // ---- stored failures (REPORT-ALL-T1) ---------------------------------------
 
-TEST_CASE("store: the remembered failures are exactly the four the chart's content causes") {
+TEST_CASE("store: the remembered failures are exactly the five the chart's content causes") {
     // D249 item 1: "Every failure the chart's own content causes (option b):
     // NoNotes, ChartTimingRefused, NoteShuffleFreezes and ChartUnreadable."
+    // The fifth, NoPadNoteUnmodelled, is a failure of the same kind of cause:
+    // the same file fails the same way every time.
     // One real chart fails each way, and its failure is stored and reads back
     // as its kind.
     const std::string edge = corpus::testdata_root() + "/parse_edge/";
@@ -1228,7 +1230,22 @@ TEST_CASE("store: the remembered failures are exactly the four the chart's conte
         CHECK(got.failure_kind == std::optional<ErrorKind>(c.want));
         remembered.insert(c.want);
     }
-    REQUIRE(remembered.size() == 4);
+    // The fifth kind is one no chart in the test data causes (the stops in
+    // parse/song.cpp, require_no_pad_notes_modelled, need a 1.0 shuffle that
+    // leaves a no-pad note in a fill's last chord or a double lane), so its
+    // throw is built here and goes through the same prepare_failed_chart.
+    {
+        const ChartHash id = ChartHash::from_digest_hex("no-pad-note-unmodelled");
+        const KindedError thrown(ErrorKind::NoPadNoteUnmodelled, "x");
+        const std::optional<PreparedRecord> prepared = app::prepare_failed_chart(id, at4(), thrown);
+        REQUIRE(prepared.has_value());
+        store.save(*prepared);
+        const RecordLookup got = store.lookup_one(id, at4());
+        CHECK(got.status == RecordStatus::CantAnalyze);
+        CHECK(got.failure_kind == std::optional<ErrorKind>(ErrorKind::NoPadNoteUnmodelled));
+        remembered.insert(ErrorKind::NoPadNoteUnmodelled);
+    }
+    REQUIRE(remembered.size() == 5);
 
     // Every kind the enum declares, from its first to its last
     // (ErrorKind::PathFileWrite ends the list in error_kind.h).

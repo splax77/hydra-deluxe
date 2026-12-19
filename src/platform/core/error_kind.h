@@ -81,6 +81,7 @@ inline constexpr RememberedFailure kRememberedFailures[] = {
     {ErrorKind::NoNotes, "NoNotes"},
     {ErrorKind::ChartTimingRefused, "ChartTimingRefused"},
     {ErrorKind::NoteShuffleFreezes, "NoteShuffleFreezes"},
+    {ErrorKind::NoPadNoteUnmodelled, "NoPadNoteUnmodelled"},
     {ErrorKind::ChartUnreadable, "ChartUnreadable"},
 };
 

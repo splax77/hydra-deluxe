@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app/analysis.h"  // hash_chart_file
+#include "core/error_kind.h"
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
@@ -114,8 +115,14 @@ TEST_CASE("ch10 shuffle load: YYZ loads under 1.0 with Note Shuffle on and keeps
 TEST_CASE("ch10 shuffle load: a phrase holding a note on no pad gives no Star Power, every other phrase is kept") {
     const Song shuffled = load_yyz(FillDeadlineRule::Ch10, true);
     const Song unshuffled = load_yyz(FillDeadlineRule::Ch10, false);
-    // The shuffle moves pads, never ticks, so the two sequences line up.
+    // The shuffle moves pads, never ticks, so the two sequences line up
+    // chord for chord, and no chord ends a phrase that did not before.
     REQUIRE(shuffled.sequence.size() == unshuffled.sequence.size());
+    for (size_t i = 0; i < shuffled.sequence.size(); ++i) {
+        CAPTURE(i);
+        CHECK(shuffled.sequence[i].timecode.ticks() == unshuffled.sequence[i].timecode.ticks());
+        if (shuffled.sequence[i].ends_sp_phrase()) CHECK(unshuffled.sequence[i].ends_sp_phrase());
+    }
 
     size_t cancelled = 0;
     for (size_t last = 0; last < unshuffled.sequence.size(); ++last) {
@@ -192,6 +199,54 @@ TEST_CASE("ch10 shuffle load: a note on no pad lights no drum lane under any lan
         REQUIRE(st.size() == 1);
         CHECK(st[0].pads == red_only);
     }
+}
+
+// A song of one chord at tick 100 that holds a note on no pad, with or
+// without a pad's note beside it, which only 1.0's shuffle makes.
+Song one_chord_song(bool also_red) {
+    Song song(480);
+    Chord chord(kCloneHeroRules);
+    if (also_red) chord.place_shuffled_note(ChordNote{NoteColor::Red});
+    chord.place_shuffled_note(ChordNote{NoteColor::NoPad});
+    song.sequence.push_back(SongTimestamp(Timecode::raw(100), chord));
+    return song;
+}
+
+// The kind a stop throws, or nullopt when the song passes.
+std::optional<ErrorKind> stop_kind(const Song& song) {
+    try {
+        require_no_pad_notes_modelled(song);
+    } catch (const KindedError& e) {
+        return e.kind();
+    }
+    return std::nullopt;
+}
+
+TEST_CASE("ch10 shuffle load: a fill ending on only notes on no pad stops the load") {
+    // The fill's last chord is the one the fill ends on (has_activation).
+    Song only_no_pad = one_chord_song(false);
+    only_no_pad.sequence[0].activation_length = 50;
+    CHECK(stop_kind(only_no_pad) == std::optional<ErrorKind>(ErrorKind::NoPadNoteUnmodelled));
+    // A pad's note beside the no-pad one gives the fill a note to end on.
+    Song with_pad = one_chord_song(true);
+    with_pad.sequence[0].activation_length = 50;
+    CHECK_FALSE(stop_kind(with_pad).has_value());
+    // A chord with no fill ending on it is not the stop's case.
+    CHECK_FALSE(stop_kind(one_chord_song(false)).has_value());
+}
+
+TEST_CASE("ch10 shuffle load: a double lane over a note on no pad stops the load, a single lane does not") {
+    Song song = one_chord_song(true);
+    song.drum_lanes.push_back(DrumLane{50, 200, true, {}});
+    CHECK(stop_kind(song) == std::optional<ErrorKind>(ErrorKind::NoPadNoteUnmodelled));
+    song.drum_lanes[0].double_lane = false;
+    CHECK_FALSE(stop_kind(song).has_value());
+    // A double lane that holds no note on no pad passes.
+    Song clean = one_chord_song(true);
+    clean.sequence[0].chord = Chord(kCloneHeroRules);
+    clean.sequence[0].chord.place_shuffled_note(ChordNote{NoteColor::Red});
+    clean.drum_lanes.push_back(DrumLane{50, 200, true, {}});
+    CHECK_FALSE(stop_kind(clean).has_value());
 }
 
 }  // namespace ch10_shuffle_load_test

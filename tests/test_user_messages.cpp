@@ -298,6 +298,9 @@ TEST_CASE("user_messages: a kinded error reads its kind's sentence, whatever its
          "Windows couldn't read a song file to identify it. Restart Hydra and run Scan "
          "library again."},
         {ErrorKind::ChartUnreadable, kChartUnreadable},
+        {ErrorKind::NoPadNoteUnmodelled,
+         "Hydra can't yet work out how Clone Hero 1.0 plays this chart with Note Shuffle on. "
+         "Turn Note Shuffle off to analyze it."},
         {ErrorKind::SearchBroken,
          "The analysis failed on this chart because of a bug in Hydra. Please report it "
          "with the song's name."},

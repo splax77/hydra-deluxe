@@ -2784,6 +2784,8 @@ void cancel_sp_phrases_holding_no_pad_notes(Song& song) {
     }
 }
 
+}  // namespace
+
 // The two places a note on no pad is one Clone Hero 1.0 hits for the player,
 // which Hydra does not model, so the load stops with NoPadNoteUnmodelled
 // naming the tick. A fill whose last chord holds only notes on no pad: 1.0
@@ -2793,7 +2795,8 @@ void cancel_sp_phrases_holding_no_pad_notes(Song& song) {
 // Chord::activation_note has no note to give. A double lane whose span
 // (lane_span) holds a note on no pad: 1.0 hits it for the player while the
 // lane runs, and a DrumLane keeps no notes to say when that is. Neither
-// happens in testdata/input.
+// happens in testdata/input. Declared in parse/song.h, for the test that
+// builds each case.
 void require_no_pad_notes_modelled(const Song& song) {
     for (const SongTimestamp& ts : song.sequence)
         if (ts.has_activation() && !holds_pad_note(ts.chord))
@@ -2810,6 +2813,8 @@ void require_no_pad_notes_modelled(const Song& song) {
                                       std::to_string(it->timecode.ticks()) + ", inside a double drum lane");
     }
 }
+
+namespace {
 
 // The Note Shuffle switch, applied once a parser has finished the song: the
 // fill, solo and Star Power passes inside the parsers read only ticks and
