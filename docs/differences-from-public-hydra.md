@@ -98,7 +98,7 @@ The early fill window is the `Early fill window` setting in `Analysis settings`.
 
 **Change the judgment calls.** A few rules are judgment calls, not facts read from Clone Hero, and `hydra_rules.ini` lets you change them. How many tied paths to keep is Hydra Deluxe's own choice: the public version doesn't cap them. Two others start from the public Hydra's rules. The backend leeway's 3 ms default is DragonDelgar's number, kept so both versions use the same rule. What a squeeze-out costs starts at the public version's rule, where only one note of the chord loses its Star Power doubling, and `hydra_rules.ini` lets you change it. The [user guide](UserGuide.md#scoring-rules-hydra_rulesini) lists every key.
 
-**Score by Clone Hero 1.0's fill rule.** Clone Hero 1.1 changed when a drum fill appears. The `1.0 rules` setting analyzes under the old 1.0 rule, and keeps those results beside the 1.1 ones. `hydra_batch --legacy-fills` does the same from the command line, and `hydra_fillcompare` shows every chart where the two rules disagree. It's for pricing runs recorded on 1.0.
+**Score by Clone Hero 1.0's fill rule.** Clone Hero 1.1 changed when a drum fill appears. The `1.0 rules` setting analyzes under the old 1.0 rule, and keeps those results beside the 1.1 ones. It also follows 1.0 for flams and for Note Shuffle: a flammed blue tom becomes a yellow tom plus a green tom, and Note Shuffle moves the notes the way 1.0 does. `hydra_batch --legacy-fills` does the same from the command line, and `hydra_fillcompare` shows every chart where the two rules disagree. It's for pricing runs recorded on 1.0.
 
 ## What the public version has that this one doesn't
 
