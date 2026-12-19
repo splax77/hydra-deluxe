@@ -2,7 +2,7 @@
 
 This page covers how Clone Hero turns the chart's drum notes into the note list it scores.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-12-18.
+Last write-back: 2026-12-19.
 
 ## Cymbals and toms
 
@@ -614,7 +614,7 @@ Found: 2026-12-18, session e6604113.
 
 Rule: a note draws `1 << Random.Range(0, 7)` on Pro Drums and `1 << Random.Range(0, 4)` on Drums, over 1.0's lane bits: red 0x1, the toms 0x2 to 0x8 and the cymbals 0x10 to 0x40. So Pro Drums draws red, a tom or a cymbal, and Drums red or a tom: the same pads as 1.1 (NL-42), from a different generator. A note holding a kick or 2x-kick bit (0x180) is skipped and never moves, as in 1.1 (NL-44).
 Label: Proven in the game's code
-Evidence: `code/4045/note_shuffle.cs` lines 148 to 153 (the range is 7 on Pro Drums, 4 on Drums), lines 217 to 233 (the draw: as many distinct bits as the note had, counted at line 163, each `1 << Random.Range(0, range)`), line 156 with lines 87 to 108 (the skip mask is 384 for drums) and lines 159 to 162 (the skip). The lane bits are `code/4045/disco_flip.cs` lines 107 to 120. That `Random.Range(int, int)` never returns its upper bound is Unity's documented behaviour (the Unity scripting reference for `Random.Range`), not read in the game's files.
+Evidence: `code/4045/note_shuffle.cs` lines 148 to 153 (the range is 7 on Pro Drums, 4 on Drums), lines 217 to 233 (the draw: as many distinct bits as the note had, counted at line 163, each `1 << Random.Range(0, range)`), line 156 with lines 87 to 108 (the skip mask is 384 for drums) and lines 159 to 162 (the skip). The lane bits are `code/4045/disco_flip.cs` lines 107 to 120. That `Random.Range(int, int)` never returns its upper bound is read in the engine's code: it returns the generator's new number modulo the range (NL-90).
 Game code (4045): `ChartModifiers.Shuffle`, `ChartModifiers.DrawPads` and `ChartModifiers.ShuffleSkipMask`, `code/4045/note_shuffle.cs` lines 87 to 108 and 116 to 233.
 Hydra: no owner: Hydra draws with 1.1's generator (`LaneGenerator::next_lane_index` in src/parse/note_shuffle.cpp line 55) under every setting.
 Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
@@ -649,6 +649,16 @@ Game code (4045): `TrackBuilder.BuildPlayData`, `code/4045/note_shuffle.cs` line
 Hydra: `finish_loaded_song` in src/parse/song.cpp line 2575 calls `apply_shuffle_switch` on the finished chord list.
 Ruling: none needed: same rule.
 Found: 2026-12-18, session e6604113.
+
+### NL-90 In build 1.0, the shuffle's generator is Unity's xorshift128
+
+Rule: `Random.InitState(seed)` sets four 32-bit numbers: x is the seed, and y, z and w each are the one before times 1812433253 plus 1, wrapping at 32 bits. Each `Random.Range(0, n)` steps them once: t = x ^ (x << 11), then x, y and z take y, z and w, and w becomes w ^ (w >> 19) ^ t ^ (t >> 8). It returns the new w modulo n, as unsigned numbers. The four numbers sit in one global place. Given the chart file's MD5 (NL-85), these steps give 1.0's draws exactly, as long as nothing else calls Unity's generator while the shuffle runs.
+Label: Proven in the game's code
+Evidence: `code/4045/unity_random.cs` lines 1 to 4 and 10 to 17 (`InitState` and `Range(int, int)` reach native code, the second through `RandomRangeInt`); `code/4045/unity_random.asm` lines 3 to 19 (the seeding), 22 to 54 (the step, the modulo at line 49 and the add at line 50) and 57 to 58 (one global state). `code/4045/unity_random.md` says how the native functions were found and how the bytes were decoded. The shuffle draws all its numbers in one loop that calls nothing else that draws (`code/4045/note_shuffle.cs` lines 116 to 233). Which thread runs the builder, and so whether another thread could draw from the same state meanwhile, was not read. No 1.0 run has been compared with these steps.
+Game code (4045): Unity's `UnityEngine.Random.InitState` and `UnityEngine.Random.RandomRangeInt`, at 0xBC490 and 0xBCAD0 in `UnityPlayer.dll`, `code/4045/unity_random.asm`.
+Hydra: no owner: Hydra has no xorshift128 of this form. `hash_chart_file` in src/app/analysis.h gives the MD5 of a folder chart's notes file, the bytes 1.0 hashes, but as lower-case text, while 1.0 sums upper-case text (NL-85).
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
 
 ## Lanes
 
