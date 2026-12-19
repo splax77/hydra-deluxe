@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -1968,7 +1969,13 @@ void test_settings_column_strips(ImGuiTestContext* ctx) {
     const ImRect x = strip();
     if (ctx->IsError()) return;
     IM_CHECK_GE_NO_RET(x.Min.x, column->Pos.x + column->Size.x - 0.5f);
-    IM_CHECK_GE_NO_RET(column->Pos.y, button.Max.y - 0.5f);
+    // The column starts one item gap under the action row: under the button
+    // when the rest of the row sits beside it, under the wrapped line when the
+    // rest goes below it. Either way nothing is drawn between the row and it.
+    const float row_bottom =
+        std::max(button.Max.y, ctx->ItemInfo("//Hydra/Clone Hero").RectFull.Max.y);
+    IM_CHECK_GE_NO_RET(column->Pos.y, row_bottom - 0.5f);
+    IM_CHECK_LE_NO_RET(column->Pos.y, row_bottom + ImGui::GetStyle().ItemSpacing.y + 1.0f);
     IM_CHECK_LE_NO_RET(column->Pos.y, x.Min.y + 0.5f);
     if (ctx->IsError()) return;
 
@@ -2001,12 +2008,24 @@ std::vector<float> slide_widths(ImGuiTestContext* ctx, float end) {
     return widths;
 }
 
-// Whether some frame of `widths` drew the column partly open: wider than
-// nothing and narrower than `full`.
+// Whether at least two frames of `widths` drew the column partly open: wider
+// than the 1 px a column is drawn at on its first frame (it has no measured
+// width yet, so that frame is no slide) and narrower than `full`.
 bool has_partial_width(const std::vector<float>& widths, float full) {
+    int partial = 0;
     for (float w : widths)
-        if (w > 0.5f && w < full - 0.5f) return true;
-    return false;
+        if (w > 1.5f && w < full - 0.5f) ++partial;
+    return partial >= 2;
+}
+
+// The slide takes 0.15 s (the mockup page's own time); the click and the
+// frame that ends the sampling add a few frames. A slide ten times too slow
+// would still end before the frame cap, so it is held to this bound.
+void check_slide_is_quick(const std::vector<float>& widths) {
+    const float dt = ImGui::GetIO().DeltaTime;
+    if (dt <= 0.0f) return;
+    const size_t most = static_cast<size_t>(std::ceil(0.15f / dt)) + 8;
+    if (widths.size() > most) IM_ERRORF("the slide took %d frames, more than %d", (int)widths.size(), (int)most);
 }
 
 // A13: the column slides open to its full width and back to nothing, through
@@ -2023,6 +2042,7 @@ void test_settings_column_slide(ImGuiTestContext* ctx) {
     const float full = column->Size.x;
     IM_CHECK_EQ_NO_RET(opening.back(), full);
     IM_CHECK_NO_RET(has_partial_width(opening, full));
+    check_slide_is_quick(opening);
     for (size_t i = 1; i < opening.size(); ++i) IM_CHECK_GE_NO_RET(opening[i], opening[i - 1]);
     if (ctx->IsError()) return;
 
@@ -2032,6 +2052,7 @@ void test_settings_column_slide(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(settings_column(ctx) == nullptr);
     IM_CHECK_EQ_NO_RET(folding.back(), 0.0f);
     IM_CHECK_NO_RET(has_partial_width(folding, full));
+    check_slide_is_quick(folding);
     for (size_t i = 1; i < folding.size(); ++i) IM_CHECK_LE_NO_RET(folding[i], folding[i - 1]);
 }
 
