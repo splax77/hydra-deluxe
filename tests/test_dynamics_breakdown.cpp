@@ -16,6 +16,7 @@
 #include "ui/library_parts.h"  // kBass2xName
 #include "corpus_util.h"
 #include "midi_util.h"
+#include "odd_note_chords.h"  // the odd-notes tests' note and chord writer
 #include "temp_util.h"
 
 using namespace hydra;
@@ -83,22 +84,11 @@ Song make_test_song() {
     return song;
 }
 
-// A note with this colour, mark and cymbal flag.
-ChordNote note_of(NoteColor color, NoteDynamicType dyn = NoteDynamicType::Normal,
-                  NoteCymbalType cym = NoteCymbalType::Normal) {
-    ChordNote n{color};
-    n.dynamictype = dyn;
-    n.cymbaltype = cym;
-    return n;
-}
-
-// Append a chord whose notes go in through the shuffle's writer
-// (Chord::place_shuffled_note), the one way a note on no pad, or a second
-// note on a pad the chord holds, enters a chord.
-void add_shuffled_chord(Song& song, int64_t tick, const std::vector<ChordNote>& notes) {
+// Append a chord built by the odd-notes tests' writer (odd_note_chords.h).
+void add_placed_chord(Song& song, int64_t tick, const Chord& chord) {
     SongTimestamp ts;
     ts.timecode = song.timecode(tick);
-    for (const ChordNote& n : notes) ts.chord.place_shuffled_note(n);
+    ts.chord = chord;
     song.sequence.push_back(ts);
 }
 
@@ -106,26 +96,18 @@ void add_shuffled_chord(Song& song, int64_t tick, const std::vector<ChordNote>& 
 // leave: notes on no pad (two ghosts, one accent, one normal), two yellow
 // cymbals on one pad, and a blue tom beside a blue cymbal.
 Song make_odd_note_song() {
+    using namespace hydra::test::odd_notes;
     Song song(480);
     song.bpm_changes[0] = 120.0;
     song.build_timing();
     song.dynamics_enabled = true;
     const NoteDynamicType ghost = NoteDynamicType::Ghost;
     const NoteDynamicType accent = NoteDynamicType::Accent;
-    const NoteDynamicType normal = NoteDynamicType::Normal;
-    const NoteCymbalType cymbal = NoteCymbalType::Cymbal;
-    add_shuffled_chord(song, 0,
-                       {note_of(NoteColor::Blue, normal, cymbal), note_of(NoteColor::NoPad, ghost)});
-    add_shuffled_chord(song, 480,
-                       {note_of(NoteColor::Red, accent), note_of(NoteColor::NoPad, accent)});
-    add_shuffled_chord(song, 960,
-                       {note_of(NoteColor::Kick), note_of(NoteColor::NoPad, ghost),
-                        note_of(NoteColor::NoPad, normal)});
-    add_shuffled_chord(song, 1440,
-                       {note_of(NoteColor::Yellow, normal, cymbal),
-                        note_of(NoteColor::Yellow, normal, cymbal)});
-    add_shuffled_chord(song, 1920,
-                       {note_of(NoteColor::Blue, ghost), note_of(NoteColor::Blue, normal, cymbal)});
+    add_placed_chord(song, 0, placed({cymbal(NoteColor::Blue), no_pad(ghost)}));
+    add_placed_chord(song, 480, placed({pad(NoteColor::Red, accent), no_pad(accent)}));
+    add_placed_chord(song, 960, placed({pad(NoteColor::Kick), no_pad(ghost), no_pad()}));
+    add_placed_chord(song, 1440, placed({cymbal(NoteColor::Yellow), cymbal(NoteColor::Yellow)}));
+    add_placed_chord(song, 1920, placed({pad(NoteColor::Blue, ghost), cymbal(NoteColor::Blue)}));
     return song;
 }
 
@@ -568,7 +550,7 @@ TEST_CASE("dynamics_breakdown: the No pad row shows only on a chart that has suc
     for (const bool is_pro : {true, false}) {
         CAPTURE(is_pro);
         CHECK(dynamics_row_label(DynamicsRow::NoPad, is_pro) ==
-              note_label(note_of(NoteColor::NoPad), is_pro));
+              note_label(hydra::test::odd_notes::no_pad(), is_pro));
     }
 }
 
