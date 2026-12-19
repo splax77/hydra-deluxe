@@ -1,6 +1,9 @@
 #include "core/scoring.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -53,29 +56,87 @@ LineShares line_shares(int at_1x, int paid, bool accent, bool ghost) {
     return out;
 }
 
+// How many of `notes` a player can hit: every note but one on no pad
+// (has_pad), which Clone Hero 1.0 keeps as a note that is never hit (NL-96 on
+// docs/clone-hero/02-note-list.md).
+int hit_count(const Chord::NoteList& notes) {
+    int n = 0;
+    for (const ChordNote& note : notes)
+        if (has_pad(note)) ++n;
+    return n;
+}
+
+// A solo's size and the notes of it a player can hit, the two numbers its
+// bonus is worked out from.
+struct SoloCount {
+    int notes = 0;
+    int hits = 0;
+};
+
+SoloCount solo_count(const Song& song, const SoloSection& s) {
+    SoloCount out;
+    for (size_t i = s.first; i <= s.last; ++i) {
+        const SongTimestamp& ts = song.sequence[i];
+        out.notes += solo_note_count(ts.chord, ts.flag_solo);
+        out.hits += solo_hit_count(ts.chord, ts.flag_solo);
+    }
+    return out;
+}
+
+// The percent a Clone Hero 1.0 solo must reach to pay anything. The game
+// works its bonus out at 50 percent or more, then its message ladder sets the
+// bonus to 0 below 60 (SC-45 on docs/clone-hero/06-scoring.md,
+// code/4045/missed_note.cs lines 411 to 418 and 439 to 446), so 60 is where
+// pay starts.
+constexpr int kCh10SoloPaysFromPercent = 60;
+
+// What a solo pays, when not every one of its notes can be hit: Clone Hero
+// 1.0's bonus at the solo's end, from its notes hit and its size (SC-45),
+// in the game's float arithmetic (code/4045/missed_note.cs lines 413 and
+// 469). nullopt for a solo whose every note can be hit, which pays
+// solo_bonus per chord. Only 1.0's Note Shuffle leaves a note on no pad
+// (NL-95), so only a solo under "1.0 rules" can have a miss. The one answer
+// to how a solo with a missed note pays: chord_score_table and solo_figures
+// both ask it.
+std::optional<int64_t> missed_solo_bonus(const SoloCount& count) {
+    if (count.hits == count.notes) return std::nullopt;
+    const float h = static_cast<float>(count.hits);
+    const float n = static_cast<float>(count.notes);
+    const int percent = static_cast<int>(h / n * 100.0f);
+    if (percent < kCh10SoloPaysFromPercent) return int64_t{0};
+    return int64_t{static_cast<int>(h * ((h / n - 0.5f) * 2.0f) * 10.0f) * 10};
+}
+
 }  // namespace
 
-// A chord holds one note per pad, so the pad names the note.
+// The activation note is a note on a pad (Chord::activation_note), and of two
+// notes on its pad the first placed, which note_list(true) lists first
+// (Chord::note_list keeps a pad's notes in placed order). So the first note
+// on its pad is the one. A note on no pad has no pad to compare, so it is
+// passed over.
 size_t activation_place(const Chord& chord) {
     const ChordNote& flagged = chord.activation_note();
     const Chord::NoteList ordering = chord.note_list(true);
     for (size_t i = 0; i < ordering.size(); ++i)
-        if (same_pad(ordering[i], flagged)) return i;
+        if (has_pad(ordering[i]) && same_pad(ordering[i], flagged)) return i;
     throw std::logic_error("activation_place: the activation note is not in its chord's list");
 }
 
 // The squeeze-out rule's one body: which notes the game pays outside Star
-// Power when a chord is squeezed out. FirstNote takes note 0 only; WholeChord
-// takes every note.
-bool sqout_pays_outside(size_t place, core::SqOutRule sqout_rule) {
-    return place == 0 || sqout_rule == core::SqOutRule::WholeChord;
+// Power when a chord is squeezed out. FirstNote takes the first note hit
+// only; WholeChord takes every note hit.
+bool sqout_pays_outside(size_t hit_place, core::SqOutRule sqout_rule) {
+    return hit_place == 0 || sqout_rule == core::SqOutRule::WholeChord;
 }
 
 std::vector<size_t> sqout_late_notes(const Chord& chord, core::SqOutRule sqout_rule) {
     std::vector<size_t> out;
-    const size_t count = chord.note_list(true).size();
-    for (size_t place = 0; place < count; ++place)
-        if (sqout_pays_outside(place, sqout_rule)) out.push_back(place);
+    const Chord::NoteList ordering = chord.note_list(true);
+    size_t hit_place = 0;
+    for (size_t place = 0; place < ordering.size(); ++place) {
+        if (!has_pad(ordering[place])) continue;  // never hit, so never late
+        if (sqout_pays_outside(hit_place++, sqout_rule)) out.push_back(place);
+    }
     return out;
 }
 
@@ -85,7 +146,10 @@ CategoryScores category_scores(const Chord& chord, int combo,
     const Chord::NoteList ordering = chord.note_list(true);
     const GameRules& game = chord.game_rules();
     CategoryScores out;
-    const MultiplierStep step = multiplier_step(combo, static_cast<int>(ordering.size()));
+    // A note on no pad is never hit (NL-96), so it pays nothing and is left
+    // out of the multiplier walk: only the hit notes step the combo.
+    const int hits = hit_count(ordering);
+    const MultiplierStep step = multiplier_step(combo, hits);
     out.multiplier = step.first;
     out.multiplier_after = step.last;
 
@@ -93,8 +157,22 @@ CategoryScores category_scores(const Chord& chord, int combo,
         per_note->clear();
         per_note->reserve(ordering.size());
     }
+    // The note's place among the chord's hit notes, which the squeeze-out
+    // rule counts in (sqout_pays_outside).
+    size_t hit_place = 0;
     for (size_t i = 0; i < ordering.size(); ++i) {
         const ChordNote& note = ordering[i];
+        if (!has_pad(note)) {
+            // Its own row holds no points, at the multiplier the streak has.
+            if (per_note) {
+                CategoryScores missed;
+                missed.multiplier = to_multiplier(combo);
+                missed.multiplier_after = missed.multiplier;
+                missed.combo_after = combo;
+                per_note->push_back(missed);
+            }
+            continue;
+        }
         combo += 1;
         const int combo_multiplier = to_multiplier(combo);
 
@@ -107,7 +185,7 @@ CategoryScores category_scores(const Chord& chord, int combo,
         const int sp = (kStarPowerMultiplier - 1) * value.paid;
         // SqOut: the notes that lose their SP doubling (sqout_pays_outside).
         // A lost doubling is the note's paid value.
-        const bool loses_sp = sqout_pays_outside(i, sqout_rule);
+        const bool loses_sp = sqout_pays_outside(hit_place++, sqout_rule);
         const int note_sqout = loses_sp ? value.paid : 0;
 
         out.notes += own.notes;
@@ -140,12 +218,22 @@ CategoryScores category_scores(const Chord& chord, int combo,
             per_note->push_back(note_scores);
         }
     }
-    out.combo_after = combo;
+    // A note on no pad ends the streak once its window passes, after the
+    // chord's other notes are paid (NL-96), so the chord leaves a streak of 0.
+    const bool streak_ends = hits != static_cast<int>(ordering.size());
+    out.combo_after = streak_ends ? 0 : combo;
+    // The multiplier the next chord starts at is the one a streak of 0 gives,
+    // which is what the Preview's disc and MultSqueeze::multiplier read.
+    if (streak_ends) out.multiplier_after = to_multiplier(0);
     return out;
 }
 
 int solo_note_count(const Chord& chord, bool flag_solo) {
     return flag_solo ? chord.count() : 0;
+}
+
+int solo_hit_count(const Chord& chord, bool flag_solo) {
+    return flag_solo ? hit_count(chord.note_list()) : 0;
 }
 
 int solo_bonus(const Chord& chord, bool flag_solo) {
@@ -160,11 +248,20 @@ std::vector<SoloFigures> solo_figures(const Song& song) {
     for (const SoloSection& s : song.solo_sections) {
         SoloFigures f;
         f.steps.reserve(s.last - s.first + 1);
+        int hits = 0;
         for (size_t i = s.first; i <= s.last; ++i) {
             const SongTimestamp& ts = song.sequence[i];
             f.notes += solo_note_count(ts.chord, ts.flag_solo);
+            hits += solo_hit_count(ts.chord, ts.flag_solo);
             f.bonus += solo_bonus(ts.chord, ts.flag_solo);
-            f.steps.push_back({i, f.notes, f.bonus});
+            f.steps.push_back({i, hits, f.bonus});
+        }
+        // A solo with a missed note pays only at its end, so nothing is
+        // earned before its last chord.
+        if (const std::optional<int64_t> missed = missed_solo_bonus({f.notes, hits})) {
+            for (SoloFigures::AtChord& step : f.steps) step.bonus_so_far = 0;
+            f.bonus = *missed;
+            f.steps.back().bonus_so_far = f.bonus;
         }
         out.push_back(std::move(f));
     }
@@ -207,6 +304,14 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         if (with_notes) out.notes.insert(out.notes.end(), per_note.begin(), per_note.end());
         row.note_end = static_cast<uint32_t>(out.notes.size());
         combo = sg.combo_after;
+    }
+    // A solo with a missed note pays 1.0's bonus on its last chord, which is
+    // when the game pays it, and nothing on its other chords.
+    for (const SoloSection& s : song.solo_sections) {
+        const std::optional<int64_t> missed = missed_solo_bonus(solo_count(song, s));
+        if (!missed) continue;
+        for (size_t i = s.first; i <= s.last; ++i) out.rows[i].solo = 0;
+        out.rows[s.last].solo = static_cast<int>(*missed);
     }
     return out;
 }
@@ -306,12 +411,31 @@ int multsqueeze_gain(const Chord& chord, int combo) {
     std::vector<CategoryScores> per_note;
     category_scores(chord, combo, &per_note);
     const GameRules& game = chord.game_rules();
-    const std::vector<ChordNote> best = chord.notes(true);
+    // Only the hit notes take a position; a note on no pad (has_pad) is in
+    // neither order, since nobody hits it.
+    const Chord::NoteList listed = chord.note_list(true);
+    std::vector<ChordNote> best;
+    std::vector<int> multipliers;
+    for (size_t i = 0; i < listed.size(); ++i) {
+        if (!has_pad(listed[i])) continue;
+        best.push_back(listed[i]);
+        multipliers.push_back(per_note[i].multiplier);
+    }
+    // The worst order is the best one reversed, except that two notes on one
+    // pad keep their placed order, which Clone Hero 1.0 never swaps (O34).
+    std::vector<ChordNote> worst(best.rbegin(), best.rend());
+    for (size_t i = 0; i < worst.size();) {
+        size_t j = i + 1;
+        while (j < worst.size() && same_pad(worst[i], worst[j])) ++j;
+        std::reverse(worst.begin() + static_cast<std::ptrdiff_t>(i),
+                     worst.begin() + static_cast<std::ptrdiff_t>(j));
+        i = j;
+    }
     const size_t n = best.size();
     int best_total = 0, worst_total = 0;
     for (size_t i = 0; i < n; ++i) {
-        best_total += note_value(best[i], per_note[i].multiplier, game).paid;
-        worst_total += note_value(best[n - 1 - i], per_note[i].multiplier, game).paid;
+        best_total += note_value(best[i], multipliers[i], game).paid;
+        worst_total += note_value(worst[i], multipliers[i], game).paid;
     }
     return best_total - worst_total;
 }
