@@ -30,3 +30,11 @@ comments say. Lines 22 to 54: the step. Lines 29 and 30 skip to code the shuffle
 min below max). Lines 33 to 36 make t, lines 37 to 41 shift the numbers along, lines 42 to 47 build the new w, and line
 48 stores it. Line 49 divides as unsigned numbers and line 50 adds min to the remainder. Lines 57 and 58: the getter
 returns one global pointer, so the state is the same for every thread.
+
+## Whether the step can get stuck
+
+A scratch script built the step's 128-by-128 matrix over bits from the step itself (lines 33 to 47), checked it
+against the step on five random states, and tested its order: the matrix to the power 2^128 - 1 is the identity, and
+to the power (2^128 - 1)/p is not, for each prime factor p. A second checked each factor is prime by trial division.
+Both outputs are in `unity_period_output.txt` beside this file; the scripts were not kept, because the repo takes no
+Python files. So from any non-zero state the step walks every non-zero state before it repeats (NL-92).
