@@ -712,6 +712,10 @@ V220Seed seed_v220_layout(const std::string& path) {
     // no-paths row has neither score nor stars.
     REQUIRE(scalar_on_file(path, "SELECT COUNT(*) FROM charts") ==
             static_cast<int64_t>(ids.size()));
+    // Every library row holds a fingerprint, one the rescan cache keeps
+    // (store::sig_can_show_unchanged), so only the open can empty that cache.
+    REQUIRE(scalar_on_file(path, "SELECT COUNT(*) FROM charts WHERE sig <> ''") ==
+            static_cast<int64_t>(ids.size()));
     REQUIRE(scalar_on_file(path, kSeedLabelCountSql) == 1);
     REQUIRE(scalar_on_file(path, "SELECT COUNT(*) FROM results WHERE hyhash = 'nostars'"
                                  " AND stars IS NULL AND score IS NOT NULL") == 1);
@@ -730,7 +734,7 @@ V220Seed seed_v220_layout(const std::string& path) {
 
 // What every row reads after the conversion: Ready stays Ready with its
 // numbers, Stale stays Stale for the same reason, the no-stars row is gone,
-// and the library and its reader stamp stayed whole.
+// and every library row stayed, to be read again by the next scan.
 void check_converted_rows(RecordStore& store, const V220Seed& seed) {
     // The old results kept rank 1 only, so the converted record reads the
     // summary and best path the analysis's own record gives.
@@ -760,9 +764,12 @@ void check_converted_rows(RecordStore& store, const V220Seed& seed) {
     CHECK(store.chart_library_count() == seed.charts);
     // The library row stored in capitals reads lowercase, as its record does.
     CHECK(store.list_chart_library_copies(kReady).size() == 1);
-    // The scan cache reads only under a current reader stamp, so a full one
-    // shows the stamp stayed in meta.
-    CHECK(store.chart_library_cache().size() == static_cast<size_t>(seed.charts));
+    // The open adds the album column the old layout lacks and blanks every
+    // stored fingerprint with it (RecordStore::add_album_column), so the
+    // rescan cache is empty and the next scan reads each chart once. Every
+    // seeded row held a fingerprint the cache keeps (seed_v220_layout), so
+    // only the open emptied it.
+    CHECK(store.chart_library_cache().empty());
 }
 
 // The file is in this build's layout, with no results table left and
