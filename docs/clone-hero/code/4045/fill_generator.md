@@ -68,8 +68,7 @@ line 432 of the `Chart` class's file in the full decompile). That fill is the bi
 
 Lines 94 to 96: `num3` is the fill's end tick (start plus length). The method looks for the chord nearest to the end
 tick with F4's rule but with limits: it must not lie before the fill's start tick and must not lie after the end
-tick plus `num` (the call is `chords.NearestChordInRange(num3, fill.tick, num3 + num)`; its body is in the full decompile at
-lines 50 to 88 of the `ChordListSearch` class's file and is not copied here). If both neighbours of the end tick fall outside the limits
+tick plus `num` (the call is `chords.NearestChordInRange(num3, fill.tick, num3 + num)`; its body is F14, lines 755 to 793). If both neighbours of the end tick fall outside the limits
 it returns nothing and the fill is dropped. If only one is inside, that one is taken; if both are inside the nearer
 wins and a tie goes to the later chord.
 
@@ -156,6 +155,18 @@ forward walk runs from the start to the end; a reverse walk runs from the start 
 
 F13 (Unity's Mathf.RoundToInt, from UnityEngine.CoreModule.dll, not the game's code): `(int)Math.Round(f)`, which rounds a half to even. So 1.5 gives 2, 2.5 gives 2 and 0.5
 gives 0, and at resolution 24 the 64th note of line 41 is 2 ticks.
+
+## F14: the chord nearest a tick within limits, `ChordListSearch.NearestChordInRange` (lines 754 to 793)
+
+Added 2026-12-19 in session e6604113, copied unchanged from lines 4919 to 4957 of the `ilspycmd` 11.0.0.9375
+single-file output that `note_shuffle.md` names. F2 calls it at line 95 with the fill's end tick as the target, the
+fill's start tick as the low limit and the end tick plus `RoundToInt(6 * resolution / 192)` as the high limit (line 86;
+the 192 is `standardResolution`, declared at line 11286 of that output). Line 757 takes the first chord strictly
+after the target (F4's helper at lines 172 to 183) and line 759 the last chord at or before it (lines 186 to 196,
+with its same-tick flag true). With neither found it returns nothing (lines 760 to 763); with one found it returns
+that one (lines 764 to 771). With both, a chord before the low limit (line 774) or after the high limit (line 775)
+is ruled out, and with both ruled out it returns nothing (lines 776 to 779). Otherwise the nearer wins, and a tie
+goes to the later chord (lines 788 to 792). F2 then hands the chord to F6 with the kick flag true (line 98).
 
 Limits of this reading: the obfuscator renames every field, so the role names above are my reading of how each is used.
 The numbers 12, 6, 192, 0.25 and 4 are literals in live code. The dead twin `DrumsPlayer.UnusedFillCheckTwin` has scrambled
