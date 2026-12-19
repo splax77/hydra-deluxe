@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analysis settings: aligned layout mockup</title>
+<style>
+  @font-face { font-family: "Shippori"; src: url("../../../resource/ShipporiAntiqueB1-Regular.ttf"); }
+  :root {
+    --win: rgb(37,37,38); --panel: rgb(40,40,42); --frame: rgb(51,51,55); --border: rgb(78,78,78);
+    --text: rgb(255,255,255); --dim: rgb(160,160,160); --accent: rgb(0,180,180);
+    --button: rgb(0,122,122); --button-hover: rgb(0,104,104); --off-bg: rgb(40,40,40); --off-btn: rgb(100,100,100);
+
+    /* The grid. Every number here is one rule the whole panel follows. */
+    --pad: 12px;          /* panel edge to content, all four sides */
+    --frame-h: 21px;     /* every control is this tall: box, list, checkbox, step button */
+    --row-gap: 6px;       /* between any two rows, checkbox rows included */
+    --group-gap: 14px;    /* above each group heading */
+    --heading-gap: 6px;   /* heading to its first row */
+    --toggle-gap: 8px;    /* checkbox column to the name column */
+    --help-gap: 6px;     /* label column to the (?) column */
+    --ctrl-gap: 14px;     /* (?) column to the control column */
+    --unit-gap: 8px;      /* control column to the unit column */
+    --ctrl-w: 116px;      /* every number box and every list is this wide */
+    --step-w: 21px;      /* the - and + squares */
+    --inner: 4px;         /* inside a control: field to -, - to + */
+    --label-w: 140px;     /* set by the script: the widest label in either mode */
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1b1b1c; color: var(--text); font: 15px "Shippori", "Segoe UI", sans-serif; }
+  .top { padding: 14px 20px; display: flex; gap: 22px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #333; }
+  .top h1 { font-size: 17px; margin: 0; font-weight: normal; }
+  .seg { display: inline-flex; border: 1px solid var(--border); }
+  .seg button { background: var(--frame); color: var(--text); border: 0; font: inherit; padding: 4px 12px; cursor: pointer; }
+  .seg button.on { background: var(--button); }
+  label.guides { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--dim); }
+  .stage { display: flex; gap: 48px; padding: 22px 20px; align-items: flex-start; flex-wrap: wrap; }
+  .col h2 { font-size: 14px; color: var(--dim); font-weight: normal; margin: 0 0 8px; }
+  .col img { display: block; border: 1px solid #333; }
+
+  /* ---- The panel ---- */
+  .panel { background: var(--panel); width: max-content; position: relative; border: 1px solid #333; font-size: 12.5px; }
+  .hdr { background: var(--button); height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--pad); }
+  .hdr .arrow { width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-right: 7px solid rgb(200,200,200); }
+  .body { padding: 0 var(--pad) var(--pad); }
+  .heading { display: flex; align-items: center; gap: 8px; color: var(--dim); margin-top: var(--group-gap); margin-bottom: var(--heading-gap); }
+  /* A heading's text starts on the left edge; its line runs to the right edge. */
+  .heading::after { content: ""; flex: 1; height: 2px; background: var(--border); }
+  .grid { display: grid; grid-template-columns: calc(var(--frame-h) + var(--toggle-gap)) var(--label-w) max-content var(--ctrl-w) max-content; justify-content: start; column-gap: 0; row-gap: var(--row-gap); align-items: center; }
+  .grid > .tog { height: var(--frame-h); }
+  .grid > .lbl { height: var(--frame-h); line-height: var(--frame-h); white-space: nowrap; }
+  .grid > .help { margin-left: var(--help-gap); margin-right: var(--ctrl-gap); color: var(--dim); cursor: help; white-space: nowrap; }
+  .grid > .ctrl { height: var(--frame-h); display: flex; align-items: center; }
+  .grid > .unit { margin-left: var(--unit-gap); height: var(--frame-h); display: flex; align-items: center; white-space: nowrap; }
+
+  .num { display: flex; gap: var(--inner); width: var(--ctrl-w); height: var(--frame-h); }
+  .num .v { flex: 1; background: var(--frame); padding: 0 6px; line-height: var(--frame-h); }
+  .num button { width: var(--step-w); height: var(--frame-h); padding: 0; border: 0; background: var(--button); color: var(--text); font: inherit; cursor: pointer; }
+  .num button:hover { background: var(--button-hover); }
+  .num.off .v { background: var(--off-bg); color: var(--dim); }
+  .num.off button { background: var(--off-bg); color: var(--dim); cursor: default; }
+  .unit.off { color: var(--dim); }
+
+  .combo { position: relative; display: flex; height: var(--frame-h); width: var(--ctrl-w); background: var(--frame); }
+  .combo.narrow { width: 90px; }
+  .combo .v { flex: 1; padding: 0 6px; line-height: var(--frame-h); }
+  .combo .drop { width: var(--step-w); background: var(--button); display: flex; align-items: center; justify-content: center; }
+  .combo .drop::after { content: ""; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--text); }
+  .combo select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font: inherit; }
+
+  .ck { width: var(--frame-h); height: var(--frame-h); background: var(--frame); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .ck.on::after { content: ""; width: 11px; height: 6px; border-left: 3px solid var(--accent); border-bottom: 3px solid var(--accent); transform: translateY(-2px) rotate(-45deg); }
+
+  .sep { height: 1px; background: var(--border); margin: var(--group-gap) 0 var(--pad); }
+  .reset { background: var(--off-btn); color: rgb(235,235,235); border: 0; font: inherit; height: var(--frame-h); padding: 0 8px; }
+  .reset.live { background: var(--button); cursor: pointer; }
+
+  /* ---- Alignment guides ---- */
+  .guide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed rgba(255,90,90,.75); pointer-events: none; display: none; }
+  .show-guides .guide { display: block; }
+  .guide span { position: absolute; top: 30px; left: 3px; font-size: 10px; color: rgb(255,130,130); white-space: nowrap; font-family: "Segoe UI", sans-serif; }
+
+  /* ---- The Analyze library confirm box ---- */
+  .section-title { padding: 6px 20px 0; font-size: 16px; }
+  .dlg { width: 520px; background: var(--win); border: 1px solid #555; font-size: 12.5px; position: relative; }
+  .dlg .title { background: rgb(100,0,0); height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; }
+  .dlg .title .x { font-size: 15px; }
+  .dlg .in { padding: 8px; }
+  .dlg .q { font-size: 14px; }
+  .dlg .sum { padding: 0; }
+  .dlg .sum .heading { margin-top: 8px; margin-bottom: 2px; }
+  .dlg .sgrid { display: grid; grid-template-columns: var(--box-name-w) max-content; justify-content: start; column-gap: 14px; row-gap: 2px; }
+  .dlg .sgrid .k { color: var(--dim); white-space: nowrap; }
+  .dlg .dim { color: var(--dim); }
+  .dlg .line { margin-top: 8px; }
+  .dlg .redo { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .dlg .redo .ck { background: var(--off-bg); border: 1px solid var(--border); cursor: default; }
+  .dlg .btns { display: flex; justify-content: flex-start; gap: 8px; margin-top: 8px; }
+  .dlg .btns button { background: var(--button); color: var(--text); border: 0; font: inherit; height: 24px; padding: 0 8px; }
+  .dlg .dguide { position: absolute; top: 26px; bottom: 0; width: 0; border-left: 1px dashed rgba(255,90,90,.75); pointer-events: none; display: none; }
+  .show-guides .dlg .dguide { display: block; }
+
+  .notes { max-width: 820px; padding: 0 20px 30px; line-height: 1.55; }
+  .notes h2 { font-size: 16px; font-weight: normal; margin: 6px 0 8px; }
+  .notes p { margin: 0 0 10px; color: rgb(220,220,220); }
+  .measure { position: absolute; visibility: hidden; white-space: nowrap; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Analysis settings: one grid for every row</h1>
+  <div class="seg" id="modes">
+    <button data-mode="ch" class="on">Clone Hero</button>
+    <button data-mode="st">Stage Tour</button>
+  </div>
+  <label class="guides"><input type="checkbox" id="guides"> Show alignment guides</label>
+</div>
+
+<div class="stage">
+  <div class="col">
+    <h2>Today (your screenshot)</h2>
+    <img id="today" src="today-clone-hero.png" alt="Today's panel">
+  </div>
+  <div class="col">
+    <h2>Proposed</h2>
+    <div class="panel" id="panel">
+      <div class="hdr"><span id="hdrText">Analysis settings: defaults</span><span class="arrow"></span></div>
+      <div class="body" id="body"></div>
+      <div class="guide" id="g0"><span>on/off</span></div>
+      <div class="guide" id="g1"><span>names</span></div>
+      <div class="guide" id="g2"><span>(?)</span></div>
+      <div class="guide" id="g3"><span>controls</span></div>
+      <div class="guide" id="g4"><span>units</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="section-title">Analyze library confirm box</div>
+<div class="stage" id="confirmStage">
+  <div class="col">
+    <h2 id="todayConfirmLabel">Today (the real app, test library)</h2>
+    <img id="todayConfirm" src="today-confirm-clone-hero.png" alt="Today's confirm box">
+    <div id="todayConfirmNone" class="dim" style="display:none; max-width: 300px; color: var(--dim); line-height: 1.5">The test library has no Stage Tour songs, so there is no screenshot. In Stage Tour the box today shows Difficulty, Stage Power cap, Song speed, Score range, Path limit and Safe paths, with no Fills or Early fill window line.</div>
+  </div>
+  <div class="col">
+    <h2>Proposed</h2>
+    <div class="dlg" id="dlg">
+      <div class="title"><span>Analyze library</span><span class="x">&#x2715;</span></div>
+      <div class="in" id="dlgBody"></div>
+      <div class="dguide" id="dg1"></div>
+      <div class="dguide" id="dg2"></div>
+      <div class="dguide" id="dg3"></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>What changes</h2>
+  <p>Every row sits on the same five columns: on/off, the setting's name, its (?), the control, and the unit. Each column starts at the same spot in every row, so the eye can run straight down any of them. Turn on "Show alignment guides" to see the five lines.</p>
+  <p>Every checkbox sits in the first column, at the panel's left edge, in front of the name it switches. A checkbox always means "this row is on or off", so there is one place to look for them. Rows with no checkbox leave that spot empty, so every name still starts on the same line.</p>
+  <p>Every number box and every list is one width. Today each box picks its own width (90, 100, or a six-digit fit), which is why "bars", "ms" and "%" each land somewhere different. Here they all start on the units line.</p>
+  <p>The (?) marks line up in their own column instead of trailing each name at a different distance.</p>
+  <p>The name column is as wide as the longest name in either game, so the panel keeps the same shape when you switch between Clone Hero and Stage Tour. Today the controls jump about 20 px left in Stage Tour because "Early fill window" is gone.</p>
+  <p>Every row is the same height with the same gap, checkbox rows included, and every group heading has the same space above it.</p>
+  <p>Path limit becomes one ordinary row: its checkbox in the on/off column like every other checkbox, and its ms box in the controls column like every other box, greyed out while the checkbox is unticked. Today the ms box hangs off the end of the checkbox, about 30 px right of every other box.</p>
+  <p>The scores/points list stays beside the Score range box, in the units column.</p>
+  <p>The boxes, lists and checkboxes click, but the mockup runs no analysis and steps numbers without the real limits.</p>
+  <h2>The Analyze library confirm box</h2>
+  <p>The box keeps every word it shows today. Only the layout changes, so it reads like the settings column.</p>
+  <p>Its settings list is split into the column's three groups, under the same headings: Chart, then the game's rules, then Paths kept. Today the eight lines sit in one bordered block with no grouping. The headings now do the border's job, so the border goes.</p>
+  <p>The names column is as wide as the longest name the box shows in either game ("Early fill window"), so the values start on the same line in Clone Hero and Stage Tour.</p>
+  <p>Everything in the box sits on three lines. The left edge: the question, each group heading's text, the names, the "To change these" line, the re-analyze checkbox, the paragraph and the Cancel button. The values line: every value. The right edge: each heading's rule line and the paragraph's wrap. Turn on "Show alignment guides" to see them.</p>
+  <p>Cancel and Start analyzing move from the right edge to the left edge, under the paragraph, so the box's last line starts where every other line does. Today they sit alone at the far right.</p>
+  <p>The gap between any two blocks of the box is one size, and the gap between any two setting lines is one size.</p>
+  <p>The group headings lose the short dash in front of their text, in the box and in the settings column, so a heading's text starts on the same edge as the rows under it.</p>
+  <p>The re-analyze checkbox gets a thin border. Today, greyed out, its face is almost the same colour as the box behind it, so the label looks indented for no reason.</p>
+  <p>The confirm box shows whatever the settings column above is set to, so changing a setting there changes its line here.</p>
+</div>
+
+<div class="measure" id="measure"></div>
+
+<script>
+const MODES = {
+  ch: {
+    img: "today-clone-hero.png",
+    groups: [
+      { title: "Chart", rows: [
+        { name: "Difficulty", kind: "combo", key: "diff", options: ["Expert", "Hard", "Medium", "Easy"] },
+        { name: "Pro Drums", kind: "check", key: "pro" },
+        { name: "2x Bass", kind: "check", key: "bass" },
+        { name: "Note Shuffle", kind: "check", key: "shuffle" },
+      ]},
+      { title: "Clone Hero rules", rows: [
+        { name: "SP cap", kind: "num", key: "cap", unit: "bars" },
+        { name: "1.0 rules", kind: "check", key: "legacy" },
+        { name: "Early fill window", kind: "num", key: "efw", unit: "ms" },
+        { name: "Song speed", kind: "num", key: "speed", unit: "%" },
+      ]},
+      { title: "Paths kept", rows: [
+        { name: "Score range", kind: "num", key: "range", unitCombo: ["scores", "points"], unitKey: "rangeMode" },
+        { name: "Path limit", kind: "num", key: "limit", unit: "ms", enabledBy: "limitOn" },
+        { name: "Safe paths", kind: "check", key: "safe" },
+      ]},
+    ],
+  },
+  st: {
+    img: "today-stage-tour.png",
+    groups: [
+      { title: "Chart", rows: [
+        { name: "Difficulty", kind: "combo", key: "diff", options: ["Expert+", "Expert", "Hard", "Medium", "Easy", "Beginner"] },
+        { name: "Pro Drums", kind: "check", key: "pro" },
+      ]},
+      { title: "Stage Tour rules", rows: [
+        { name: "Song speed", kind: "num", key: "speed", unit: "%" },
+      ]},
+      { title: "Paths kept", rows: [
+        { name: "Score range", kind: "num", key: "range", unitCombo: ["scores", "points"], unitKey: "rangeMode" },
+        { name: "Path limit", kind: "num", key: "limit", unit: "ms", enabledBy: "limitOn" },
+        { name: "Safe paths", kind: "check", key: "safe" },
+      ]},
+    ],
+  },
+};
+const DEFAULTS = {
+  ch: { diff: "Expert", pro: true, bass: true, shuffle: false, cap: 4, legacy: false, efw: 60, speed: 100, range: 4, rangeMode: "scores", limitOn: true, limit: 10, safe: true },
+  st: { diff: "Expert+", pro: true, speed: 100, range: 4, rangeMode: "scores", limitOn: true, limit: 10, safe: true },
+};
+let mode = "ch";
+const state = { ch: { ...DEFAULTS.ch }, st: { ...DEFAULTS.st } };
+
+// The name column is as wide as the widest name in either game.
+function setLabelWidth() {
+  const m = document.getElementById("measure");
+  let widest = 0;
+  for (const md of Object.values(MODES))
+    for (const g of md.groups)
+      for (const r of g.rows) {
+        m.textContent = r.name;
+        widest = Math.max(widest, m.getBoundingClientRect().width);
+      }
+  document.documentElement.style.setProperty("--label-w", Math.ceil(widest) + "px");
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function combo(options, value, onChange, narrow) {
+  const c = el("div", "combo" + (narrow ? " narrow" : ""));
+  c.append(el("div", "v", value), el("div", "drop"));
+  const s = el("select");
+  for (const o of options) { const op = el("option", "", o); if (o === value) op.selected = true; s.append(op); }
+  s.onchange = () => onChange(s.value);
+  c.append(s);
+  return c;
+}
+
+function render() {
+  const s = state[mode];
+  const body = document.getElementById("body");
+  body.innerHTML = "";
+  for (const g of MODES[mode].groups) {
+    body.append(el("div", "heading", g.title));
+    const grid = el("div", "grid");
+    for (const r of g.rows) {
+      // A checkbox always sits in the first column: it turns its row on or off.
+      const tog = el("div", "tog");
+      const toggleKey = r.kind === "check" ? r.key : r.enabledBy;
+      if (toggleKey) {
+        const ck = el("div", "ck" + (s[toggleKey] ? " on" : ""));
+        ck.onclick = () => { s[toggleKey] = !s[toggleKey]; render(); };
+        tog.append(ck);
+      }
+      grid.append(tog);
+      grid.append(el("div", "lbl", r.name));
+      grid.append(el("div", "help", "(?)"));
+      const ctrl = el("div", "ctrl");
+      const unit = el("div", "unit");
+      if (r.kind === "check") {
+        // Nothing to the right: the checkbox on the left is the whole setting.
+      } else if (r.kind === "combo") {
+        ctrl.append(combo(r.options, s[r.key], v => { s[r.key] = v; render(); }));
+      } else {
+        const off = r.enabledBy && !s[r.enabledBy];
+        const n = el("div", "num" + (off ? " off" : ""));
+        const minus = el("button", "", "-"), plus = el("button", "", "+");
+        minus.onclick = () => { if (!off) { s[r.key]--; render(); } };
+        plus.onclick = () => { if (!off) { s[r.key]++; render(); } };
+        n.append(el("div", "v", String(s[r.key])), minus, plus);
+        ctrl.append(n);
+        if (r.unit) { unit.textContent = r.unit; if (off) unit.classList.add("off"); }
+        if (r.unitCombo) unit.append(combo(r.unitCombo, s[r.unitKey], v => { s[r.unitKey] = v; render(); }, true));
+      }
+      grid.append(ctrl, unit);
+    }
+    body.append(grid);
+  }
+  body.append(el("div", "sep"));
+  const atDefaults = JSON.stringify(s) === JSON.stringify(DEFAULTS[mode]);
+  const reset = el("button", "reset" + (atDefaults ? "" : " live"), "Reset to defaults");
+  reset.onclick = () => { if (!atDefaults) { state[mode] = { ...DEFAULTS[mode] }; render(); } };
+  body.append(reset);
+  document.getElementById("hdrText").textContent = "Analysis settings: " + (atDefaults ? "defaults" : "changed");
+  document.getElementById("today").src = MODES[mode].img;
+  placeGuides();
+  renderConfirm();
+}
+
+// counted() and group_thousands(): "1 bar", "4 bars", "2,000 points".
+function counted(n, one, many) { return n.toLocaleString("en-US") + " " + (n === 1 ? one : many); }
+
+// The confirm box's lines, from batch_settings_summary and its row order.
+function confirmGroups() {
+  const s = state[mode];
+  const ch = mode === "ch";
+  let diff = s.diff;
+  if (s.pro) diff += " \u00b7 Pro Drums";
+  if (ch && s.bass) diff += " \u00b7 2x Bass";
+  if (ch && s.shuffle) diff += " \u00b7 Note Shuffle";
+  const cap = ch ? s.cap : 4;
+  const game = ch ? "Clone Hero" : "Stage Tour";
+  const rules = [[ch ? "SP cap" : "Stage Power cap", counted(cap, "bar", "bars") + (cap === 4 ? " (" + game + "'s rule)" : " (a what-if)")]];
+  if (ch) {
+    rules.push(["Fills", s.legacy ? "Clone Hero 1.0" : "Clone Hero 1.1"]);
+    rules.push(["Early fill window", s.efw + " ms"]);
+  }
+  rules.push(["Song speed", s.speed + "%"]);
+  return [
+    ["Chart", [["Difficulty", diff]]],
+    [game + " rules", rules],
+    ["Paths kept", [
+      ["Score range", s.rangeMode === "points" ? counted(s.range, "point", "points") : counted(s.range, "score", "scores")],
+      ["Path limit", s.limitOn ? s.limit + " ms" : "off"],
+      ["Safe paths", s.safe ? "on" : "off"],
+    ]],
+  ];
+}
+
+function setBoxNameWidth() {
+  const m = document.getElementById("measure");
+  m.style.fontSize = "12.5px";
+  let widest = 0;
+  for (const name of ["Difficulty", "SP cap", "Stage Power cap", "Fills", "Early fill window", "Song speed", "Score range", "Path limit", "Safe paths"]) {
+    m.textContent = name;
+    widest = Math.max(widest, m.getBoundingClientRect().width);
+  }
+  m.style.fontSize = "";
+  document.documentElement.style.setProperty("--box-name-w", Math.ceil(widest) + "px");
+}
+
+function renderConfirm() {
+  const ch = mode === "ch";
+  document.getElementById("todayConfirm").style.display = ch ? "" : "none";
+  document.getElementById("todayConfirmNone").style.display = ch ? "none" : "";
+  document.getElementById("todayConfirmLabel").textContent = ch ? "Today (the real app, test library)" : "Today";
+  const words = ch ? ["chart", "charts"] : ["song", "songs"];
+  const body = document.getElementById("dlgBody");
+  body.innerHTML = "";
+  body.append(el("div", "q", "Analyze " + counted(98, words[0], words[1]) + " that have no result yet?"));
+  const sum = el("div", "sum");
+  for (const [title, rows] of confirmGroups()) {
+    sum.append(el("div", "heading", title));
+    const g = el("div", "sgrid");
+    for (const [k, v] of rows) g.append(el("div", "k", k), el("div", "v", v));
+    sum.append(g);
+  }
+  body.append(sum);
+  body.append(el("div", "dim line", "To change these, cancel and edit Analysis settings on the main screen."));
+  const redo = el("div", "redo");
+  redo.append(el("div", "ck"), el("span", "dim", "Also re-analyze " + words[1] + " that already have a result"), el("span", "dim", "(0 " + words[1] + ")"));
+  body.append(redo);
+  body.append(el("div", "line", "It runs in the background, so you can keep browsing. Analysis settings stay locked until it finishes or you stop it. Stop keeps every result finished so far."));
+  const btns = el("div", "btns");
+  btns.append(el("button", "", "Cancel"), el("button", "", "Start analyzing"));
+  body.append(btns);
+  // Guides: the one left edge, and the values line.
+  const box = document.getElementById("dlg").getBoundingClientRect();
+  const k = body.querySelector(".sgrid .k").getBoundingClientRect();
+  const v = body.querySelector(".sgrid .v").getBoundingClientRect();
+  document.getElementById("dg1").style.left = (k.left - box.left - 1) + "px";
+  document.getElementById("dg2").style.left = (v.left - box.left - 1) + "px";
+  const rule = body.querySelector(".sum .heading").getBoundingClientRect();
+  document.getElementById("dg3").style.left = (rule.right - box.left) + "px";
+}
+
+function placeGuides() {
+  const panel = document.getElementById("panel").getBoundingClientRect();
+  const row = document.querySelector("#body .grid");
+  const pick = sel => row.querySelector(sel).getBoundingClientRect().left - panel.left - 1;
+  document.getElementById("g0").style.left = pick(".tog") + "px";
+  document.getElementById("g1").style.left = pick(".lbl") + "px";
+  document.getElementById("g2").style.left = pick(".help") + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--help-gap")) + "px";
+  document.getElementById("g3").style.left = pick(".ctrl") + "px";
+  document.getElementById("g4").style.left = pick(".unit") + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--unit-gap")) + "px";
+}
+
+document.getElementById("modes").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  mode = b.dataset.mode;
+  for (const x of document.querySelectorAll("#modes button")) x.classList.toggle("on", x === b);
+  render();
+};
+document.getElementById("guides").onchange = e => document.body.classList.toggle("show-guides", e.target.checked);
+
+document.fonts.ready.then(() => { setLabelWidth(); setBoxNameWidth(); render(); });
+setLabelWidth(); setBoxNameWidth(); render();
+</script>
+</body>
+</html>
