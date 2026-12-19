@@ -3,7 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
-#include "app/analysis.h"  // hash_chart_file
+#include "app/analysis.h"  // loader_chart_id
 #include "app/display_format.h"
 #include "core/model.h"
 #include "parse/song.h"
@@ -205,7 +205,7 @@ Song load_dynamics_song(const std::string& notespath, const ChartReading& readin
     ChartReading counted = reading;
     counted.bass2x = kDynamicsParseBass2x;
     return load_songpath(notespath, counted, core::default_rules(), fills,
-                         hash_chart_file(notespath).text());
+                         loader_chart_id(notespath, counted, fills).text());
 }
 
 bool analysis_parse_counts_dynamics(bool bass2x) { return bass2x == kDynamicsParseBass2x; }
@@ -228,7 +228,7 @@ DynamicsBreakdown dynamics_for_settings(const std::string& notespath, const Char
     const DynamicsBreakdown pads = count_dynamics(
         analysis_song ? *analysis_song
                       : load_songpath(notespath, reading, core::default_rules(), fills,
-                                      hash_chart_file(notespath).text()));
+                                      loader_chart_id(notespath, reading, fills).text()));
     for (size_t i = 0; i < bd.rows.size(); ++i)
         if (is_pad_row(static_cast<DynamicsRow>(i))) bd.rows[i] = pads.rows[i];
     return bd;

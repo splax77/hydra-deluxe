@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "app/analysis.h"
+#include "app/dynamics_breakdown.h"
 #include "app/preview_source.h"
+#include "chart_text.h"
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "core/rules.h"
@@ -76,10 +78,11 @@ TEST_CASE("seed source: a 1.0 Note Shuffle load with no id throws, and nothing e
                                         std::string_view{});
           }) == std::optional<ErrorKind>(ErrorKind::HashFailed));
     // The .chart reader is refused the same way.
-    const std::string text = "[Song]\n{\n  Resolution = 480\n}\n[ExpertDrums]\n{\n  480 = N 1 0\n}\n";
+    const std::vector<uint8_t> chart = testchart::chart_bytes(
+        testchart::section("ExpertDrums", testchart::line(480, "N 1 0")), 480);
     CHECK(thrown_kind([&] {
-              return load_songbytes_chart(std::vector<uint8_t>(text.begin(), text.end()), shuffled,
-                                          rules, FillDeadlineRule::Ch10, std::string_view{});
+              return load_songbytes_chart(chart, shuffled, rules, FillDeadlineRule::Ch10,
+                                          std::string_view{});
           }) == std::optional<ErrorKind>(ErrorKind::HashFailed));
 
     // 1.1's shuffle seeds from the notes, so it needs no id; neither does a
@@ -129,4 +132,17 @@ TEST_CASE("seed source: a .sng's id is its notes file's, and the callers pass it
                                                FillDeadlineRule::Ch10)
                   .song;
           }) == std::nullopt);
+    // The Dynamics tab's count loads the chart under the same settings.
+    CHECK(thrown_kind([&] {
+              return app::dynamics_for_settings(sng, shuffled, FillDeadlineRule::Ch10, nullptr);
+          }) == std::nullopt);
+
+    // Those callers take the id from loader_chart_id: the file's own id for a
+    // 1.0 Note Shuffle load, and no id for any other load, so those loads read
+    // the file once, not again for an id they have no use for.
+    CHECK(app::loader_chart_id(sng, shuffled, FillDeadlineRule::Ch10) == sng_id);
+    ChartReading unshuffled = shuffled;
+    unshuffled.noteshuffle = false;
+    CHECK(app::loader_chart_id(sng, shuffled, FillDeadlineRule::Ch11).empty());
+    CHECK(app::loader_chart_id(sng, unshuffled, FillDeadlineRule::Ch10).empty());
 }

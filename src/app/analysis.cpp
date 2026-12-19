@@ -291,6 +291,12 @@ store::ChartHash hash_chart_file(const std::string& path) {
     }
 }
 
+store::ChartHash loader_chart_id(const std::string& notespath, const ChartReading& reading,
+                                 FillDeadlineRule fills) {
+    if (!load_needs_chart_id(reading, fills)) return {};
+    return hash_chart_file(notespath);
+}
+
 store::ChartFingerprint chart_files_sig(const std::string& notespath) {
     // The same listing the scan's walk reads, so the fingerprint comes from
     // the same find data the stored one was made from.
@@ -676,9 +682,9 @@ AnalysisResult analyze_chart_file(const std::string& filepath,
     // With Note Shuffle on, a chart the game freezes on throws
     // NoteShuffleFreezes here, and gets no path (D104 item 5). The chart's id
     // goes to the loader, which needs it for 1.0's Note Shuffle.
-    Song song = load_songpath_with_notes(filepath, settings.reading(), settings.rules,
-                                         settings.fill_rule, hash_chart_file(filepath).text(),
-                                         known_keys);
+    Song song = load_songpath_with_notes(
+        filepath, settings.reading(), settings.rules, settings.fill_rule,
+        loader_chart_id(filepath, settings.reading(), settings.fill_rule).text(), known_keys);
     HydraRecord record = analyze_chart(song, settings, on_progress);
     return AnalysisResult{std::move(record), std::move(song)};
 }
