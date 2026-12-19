@@ -645,27 +645,41 @@ void render_batch_confirm(AppState& app) {
         ImGui::TextWrapped("%s", question.c_str());
     }
 
-    const BatchSettingsSummary d = batch_settings_summary(app.settings);
-    if (ImGui::BeginTable("##batchsettings", 2,
-                          ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuter)) {
-        auto row = [](const char* key, const std::string& value) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextDisabled("%s", key);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(value.c_str());
-        };
-        row("Difficulty", d.difficulty);
-        row(d.sp_cap_name.c_str(), d.sp_cap);
-        if (d.fill_lines) {
-            row("Fills", d.fills);
-            row(kEarlyFillWindowName, d.early_fill);
+    // The settings, each line under its group's heading (setting_group), the
+    // settings column's groups in its order. Each group is a two-column table
+    // of its own. Every name cell keeps room for the widest name the box shows
+    // in this game or the other one (batch_confirm_names), so every group's
+    // values start on one edge, and on the same edge whichever game is open.
+    const app::GameMode mode = app.game_mode();
+    float widest_name = 0.0f;
+    for (const app::GameMode game_named : {mode, app::other_game(mode)})
+        for (const std::string& name : batch_confirm_names(game_named))
+            widest_name = std::max(widest_name, ImGui::CalcTextSize(name.c_str()).x);
+    const std::vector<BatchConfirmLine> lines = batch_confirm_lines(app.settings, mode);
+    for (const SettingGroup group : {SettingGroup::Chart, SettingGroup::Rules, SettingGroup::PathsKept}) {
+        const bool has_line = std::any_of(lines.begin(), lines.end(), [group](const BatchConfirmLine& line) {
+            return setting_group(line.setting) == group;
+        });
+        if (!has_line) continue;
+        group_heading(setting_group_title(group, mode).c_str());
+        ImGui::PushID(static_cast<int>(group));
+        if (ImGui::BeginTable("##batchsettings", 2, ImGuiTableFlags_SizingFixedFit)) {
+            for (const BatchConfirmLine& line : lines) {
+                if (setting_group(line.setting) != group) continue;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", line.name.c_str());
+                const float rest = widest_name - ImGui::CalcTextSize(line.name.c_str()).x;
+                if (rest > 0.0f) {
+                    ImGui::SameLine(0.0f, 0.0f);
+                    ImGui::Dummy(ImVec2(rest, 0.0f));
+                }
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(line.value.c_str());
+            }
+            ImGui::EndTable();
         }
-        row(kSongSpeedName, d.speed);
-        row("Score range", d.score_range);
-        row("Path limit", d.path_limit);
-        row(kSafePathsName, d.safe_paths);
-        ImGui::EndTable();
+        ImGui::PopID();
     }
     ImGui::TextDisabled("To change these, cancel and edit Analysis settings on the main screen.");
 
@@ -689,13 +703,10 @@ void render_batch_confirm(AppState& app) {
                            "settings stay locked until it finishes or you stop it. Stop keeps "
                            "every result finished so far.");
     ImGui::PopTextWrapPos();
-    ImGui::Spacing();
 
+    // Cancel, then Start analyzing, from the box's left edge like every line
+    // above them.
     const bool can_start = to_run > 0 && app.can_analyze();
-    const float start_w = button_slot_width("Start analyzing");
-    const float cancel_w = button_slot_width("Cancel");
-    ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - start_w - cancel_w -
-                         ImGui::GetStyle().ItemSpacing.x);
     bool cancel = !open || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     if (ImGui::Button("Cancel")) cancel = true;
     const bool cancel_focused = ImGui::IsItemFocused();

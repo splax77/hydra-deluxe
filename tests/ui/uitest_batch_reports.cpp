@@ -1,3 +1,4 @@
+#include <algorithm>  // sort
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -99,6 +100,23 @@ void dismiss_done(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     ctx->SetRef("//Hydra");
+}
+
+// The tables the open "Analyze library" confirm drew on the last frame, top to
+// bottom; none when the box is not open. Shared with uitest_stagetour.cpp,
+// which declares it.
+std::vector<ImGuiTable*> batch_confirm_tables(ImGuiTestContext* ctx) {
+    std::vector<ImGuiTable*> out;
+    const ImGuiWindow* box = ctx->WindowInfo("//Analyze library", ImGuiTestOpFlags_NoError).Window;
+    if (box == nullptr) return out;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+        if (ImGuiTable* t = g.Tables.TryGetMapData(i))
+            if (t->InnerWindow == box && t->LastFrameActive == box->LastFrameActive)
+                out.push_back(t);
+    std::sort(out.begin(), out.end(),
+              [](const ImGuiTable* a, const ImGuiTable* b) { return a->OuterRect.Min.y < b->OuterRect.Min.y; });
+    return out;
 }
 
 namespace {
@@ -427,6 +445,96 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return BackgroundJobsTestDoor::jobs(*h.app).finished(JobKind::Batch); }, 300));
     if (ctx->IsError()) return;
     dismiss_done(ctx);
+}
+
+// The confirm box's layout in Clone Hero (T3-A1 to A4). Cancel starts on the
+// re-analyze checkbox's left edge, with Start analyzing after it: fails if
+// the buttons stay on the right. The settings are three tables, one per group
+// of the settings column, with no outer border, their values starting at one
+// x: fails if the list stays one bordered block or a group's values start
+// elsewhere. Each group's title is drawn, and under it each of that group's
+// lines as a "name | value" row (ImGui's text log writes a table row's cells
+// that way): fails if a heading or a line is missing or under another
+// heading. The groups are evenly spaced: fails if the gap from the first
+// table to the second differs from the gap from the second to the third.
+void test_batch_confirm_layout(ImGuiTestContext* ctx) {
+    using hydra::ui::detail::BatchConfirmLine;
+    using hydra::ui::detail::SettingGroup;
+    Harness& h = harness(ctx);
+    reset_app(h);
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(h.app->game_mode() == hydra::app::GameMode::CloneHero);
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Analyze library...");
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
+    if (ctx->IsError()) return;
+
+    // T3-A1: the buttons on the left edge, Cancel first.
+    ctx->SetRef("//Analyze library");
+    const ImRect redo = ctx->ItemInfo("###redo").RectFull;
+    const ImRect cancel = ctx->ItemInfo("Cancel").RectFull;
+    const ImRect start = ctx->ItemInfo("Start analyzing").RectFull;
+    IM_CHECK_EQ_NO_RET(cancel.Min.x, redo.Min.x);
+    IM_CHECK_GE_NO_RET(start.Min.x, cancel.Max.x);
+    if (ctx->IsError()) return;
+
+    // T3-A2: three borderless tables whose values start at one x.
+    const std::vector<ImGuiTable*> tables = batch_confirm_tables(ctx);
+    IM_CHECK_EQ_NO_RET(tables.size(), size_t{3});
+    if (ctx->IsError()) return;
+    for (const ImGuiTable* t : tables) {
+        IM_CHECK_EQ_NO_RET(t->Flags & ImGuiTableFlags_BordersOuter, 0);
+        IM_CHECK_EQ_NO_RET(t->ColumnsCount, 2);
+        if (ctx->IsError()) return;
+        IM_CHECK_EQ_NO_RET(t->Columns[1].MinX, tables.front()->Columns[1].MinX);
+    }
+    if (ctx->IsError()) return;
+
+    // T3-A3: each group's title, then its lines, in the box's drawn text. The
+    // box's text runs from its question to its last button.
+    const std::string text = h.frame_text.text;
+    const std::string question = h.app->batch_question(h.app->batch_redo);
+    const size_t box_start = text.find(question);
+    IM_CHECK_NO_RET(box_start != std::string::npos);
+    if (ctx->IsError()) return;
+    const size_t box_end = text.find("Start analyzing", box_start);
+    IM_CHECK_NO_RET(box_end != std::string::npos);
+    if (ctx->IsError()) return;
+    const std::string box_text = text.substr(box_start + question.size(), box_end - box_start - question.size());
+    const hydra::app::GameMode mode = h.app->game_mode();
+    const std::vector<BatchConfirmLine> lines = hydra::ui::detail::batch_confirm_lines(h.app->settings, mode);
+    size_t at = 0;
+    for (const SettingGroup group : {SettingGroup::Chart, SettingGroup::Rules, SettingGroup::PathsKept}) {
+        const std::string title = hydra::ui::detail::setting_group_title(group, mode);
+        at = box_text.find(title, at);
+        if (at == std::string::npos) {
+            IM_ERRORF("the confirm has no heading \"%s\" after the one before it", title.c_str());
+            return;
+        }
+        at += title.size();
+        for (const BatchConfirmLine& line : lines) {
+            if (hydra::ui::detail::setting_group(line.setting) != group) continue;
+            const std::string row = line.name + " | " + line.value;
+            at = box_text.find(row, at);
+            if (at == std::string::npos) {
+                IM_ERRORF("the confirm has no row \"%s\" under \"%s\"", row.c_str(), title.c_str());
+                return;
+            }
+            at += row.size();
+        }
+    }
+
+    // T3-A4: the groups evenly spaced.
+    const float first_gap = tables[1]->OuterRect.Min.y - tables[0]->OuterRect.Max.y;
+    const float second_gap = tables[2]->OuterRect.Min.y - tables[1]->OuterRect.Max.y;
+    IM_CHECK_EQ_NO_RET(first_gap, second_gap);
+    if (ctx->IsError()) return;
+
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 }
 
 // The strip with several workers at once, as the real app runs a batch. Three
@@ -761,6 +869,7 @@ const std::vector<TestEntry>& batch_report_tests() {
         {"settings-and-reports", test_settings_and_reports},
         {"report-buttons", test_report_buttons},
         {"batch-confirm", test_batch_confirm},
+        {"batch-confirm-layout", test_batch_confirm_layout},
         {"batch-confirm-note-shuffle", test_batch_confirm_note_shuffle},
         {"batch-confirm-safe-paths", test_batch_confirm_safe_paths},
         {"batch-strip-workers", test_batch_strip_workers},

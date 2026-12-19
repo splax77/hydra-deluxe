@@ -62,6 +62,7 @@ namespace uitest {
 // Defined in uitest_batch_reports.cpp.
 bool batch_search(ImGuiTestContext* ctx, const std::string& search);
 void dismiss_done(ImGuiTestContext* ctx);
+std::vector<ImGuiTable*> batch_confirm_tables(ImGuiTestContext* ctx);
 // Defined in uitest_preview.cpp.
 hydra::ui::PreviewController* open_sine_chart_details(ImGuiTestContext* ctx, const char* tag,
                                                       const std::string& file_name,
@@ -2021,6 +2022,51 @@ void test_settings_grid_both_games(ImGuiTestContext* ctx) {
     switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
 }
 
+// T3-A5: the Analyze library confirm's names keep the width of the widest
+// name in either game. In Stage Tour, every settings table in the box has a
+// name column at least as wide as kEarlyFillWindowName, a name only Clone
+// Hero's box shows (fails if the column is fitted to the open game's names).
+void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
+    using hydra::ui::detail::kEarlyFillWindowName;
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+    // The name is one Stage Tour's box leaves out and Clone Hero's shows, so
+    // only the other game's names can widen the column to it.
+    const std::vector<std::string> stage_tour_names = hydra::ui::detail::batch_confirm_names(GameMode::StageTour);
+    const std::vector<std::string> clone_hero_names = hydra::ui::detail::batch_confirm_names(GameMode::CloneHero);
+    IM_CHECK_NO_RET(std::find(stage_tour_names.begin(), stage_tour_names.end(), kEarlyFillWindowName) ==
+                    stage_tour_names.end());
+    IM_CHECK_NO_RET(std::find(clone_hero_names.begin(), clone_hero_names.end(), kEarlyFillWindowName) !=
+                    clone_hero_names.end());
+    if (ctx->IsError()) return;
+
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Analyze library...");
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(h.app->batch_confirm_pending);
+    if (ctx->IsError()) return;
+    const std::vector<ImGuiTable*> tables = batch_confirm_tables(ctx);
+    IM_CHECK_NO_RET(!tables.empty());
+    for (const ImGuiTable* t : tables)
+        IM_CHECK_GE_NO_RET(t->Columns[0].WidthGiven, ImGui::CalcTextSize(kEarlyFillWindowName).x);
+    if (ctx->IsError()) return;
+
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield(2);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
+    if (ctx->IsError()) return;
+    // Clone Hero is left where the next test expects it.
+    switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -2043,6 +2089,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-every-frame", test_mode_switch_every_frame},
         {"stage-tour-safe-paths-switch", test_stage_tour_safe_paths_switch},
         {"settings-grid-both-games", test_settings_grid_both_games},
+        {"batch-confirm-names-both-games", test_batch_confirm_names_both_games},
     };
     return tests;
 }
