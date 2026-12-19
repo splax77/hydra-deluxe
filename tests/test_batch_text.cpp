@@ -169,8 +169,8 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
         };
         CHECK(count(AnalysisSetting::Fills) == (early_fills ? 1 : 0));
         CHECK(count(AnalysisSetting::EarlyFillWindow) == (early_fills ? 1 : 0));
-        // The summary's cap name is the cap line's name.
-        CHECK(d.sp_cap_name == batch_confirm_name(AnalysisSetting::SpCap, game));
+        // The cap has one line in every game; the loop above checks its name.
+        CHECK(count(AnalysisSetting::SpCap) == 1);
     }
     // A setting named on another setting's line sits in that line's group, so
     // the Difficulty line's switches stay under the Chart heading.
@@ -371,6 +371,30 @@ TEST_CASE("batch text: the Note Shuffle row's help names both game versions") {
         CHECK(help.find(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long)) !=
               std::string::npos);
     CHECK(help.find(hydra::app::kLegacyFillsName) != std::string::npos);
+}
+
+// The cap row's help in each game is the sentence the user chose: chose "Same
+// sentence, Stage Tour's name (Recommended)" to "Stage Power cap help: today
+// the (?) beside Clone Hero's SP cap reads "4 bars is Clone Hero's rule. Any
+// other cap is a what-if: its scores can't be reached in the game." Should
+// Stage Tour's row read the same sentence with its own game's name: "4 bars
+// is Stage Tour's rule. Any other cap is a what-if: its scores can't be
+// reached in the game."?" (session d2769b92-e6a3-4d40-ad44-aed1ea565fb4)
+TEST_CASE("batch text: the cap row's help names the open game's rule") {
+    using hydra::app::GameMode;
+    CHECK(sp_cap_help_text(GameMode::StageTour) ==
+          "4 bars is Stage Tour's rule. Any other cap is a what-if: its scores can't be reached in "
+          "the game.");
+    CHECK(sp_cap_help_text(GameMode::CloneHero) ==
+          "4 bars is Clone Hero's rule. Any other cap is a what-if: its scores can't be reached in "
+          "the game.");
+    // The number is the cap the confirm calls each game's rule.
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+        const std::string help = sp_cap_help_text(game);
+        CAPTURE(help);
+        CHECK(help.rfind(hydra::app::bars_text(hydra::kCloneHeroSpCap) + " is ", 0) == 0);
+        CHECK(hydra::app::cap_value_text(hydra::kCloneHeroSpCap, game).find("rule") != std::string::npos);
+    }
 }
 
 // hydra_replay's --noteshuffle help prints the same sentence the row does.

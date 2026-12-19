@@ -90,6 +90,9 @@ std::string difficulty_help_text(app::GameMode mode);
 // core/model.h's; the box's two ends are the mode's GameRules, the ones the
 // key table clamps to.
 std::string song_speed_help_text(app::GameMode mode);
+// The help text beside `mode`'s Star Power cap box (app::cap_name): the cap
+// that is `mode`'s own rule, named by app::game_name.
+std::string sp_cap_help_text(app::GameMode mode);
 // The settings button's label at the open mode's defaults
 // (app::Settings::defaults): the button keeps its place on the action row
 // while this label fits there.
@@ -159,23 +162,18 @@ std::string setting_group_title(SettingGroup group, app::GameMode game);
 // A setting's name in the settings column, in `game`'s words: the constants
 // above, and app::cap_name for the cap.
 std::string setting_name(app::AnalysisSetting setting, app::GameMode game);
-// Whether `game`'s settings column offers a setting. It asks the game's
+// Whether `game` offers a setting: the settings column draws its row, and the
+// batch confirm and the settings button's summary name it. It asks the game's
 // GameRules::chart_modifier_rows, GameRules::sp_cap_row and has_early_fill
 // (core/model.h) about the settings each one covers.
 bool game_offers_setting(app::AnalysisSetting setting, app::GameMode game);
-// Whether the batch confirm and the settings button's summary name a setting
-// in `game`: what game_offers_setting says, except that they name the cap in
-// every game, where the column has no cap row.
-bool summary_names_setting(app::AnalysisSetting setting, app::GameMode game);
 
-// The settings lines the batch confirm lists, in the confirm's order. A game
-// with no early fill (summary_names_setting) has no Fills or Early fill
-// window line: `fill_lines` is false and those two strings stay empty.
+// The values of the settings lines the batch confirm lists, in the confirm's
+// order; batch_confirm_lines names each line. A setting the game does not
+// offer (game_offers_setting) leaves its string empty.
 struct BatchSettingsSummary {
     std::string difficulty;   // "Expert · Pro Drums · 2x Bass"
-    std::string sp_cap_name;  // the line's name: batch_confirm_name
     std::string sp_cap;       // app::cap_value_text, "4 bars (Clone Hero's rule)"
-    bool fill_lines = true;
     std::string fills;        // "Clone Hero 1.1" or "Clone Hero 1.0"
     std::string early_fill;   // "60 ms"
     std::string speed;        // "100%"
@@ -196,7 +194,7 @@ app::AnalysisSetting batch_confirm_line_of(app::AnalysisSetting setting);
 std::string batch_confirm_name(app::AnalysisSetting setting, app::GameMode game);
 // The settings the batch confirm gives a line in `game`, in its order: each
 // line once (batch_confirm_line_of), in app::kAnalysisFields' order, where
-// summary_names_setting names it.
+// game_offers_setting offers it.
 std::vector<app::AnalysisSetting> batch_confirm_settings(app::GameMode game);
 // The names of those lines in `game`, in the same order.
 std::vector<std::string> batch_confirm_names(app::GameMode game);

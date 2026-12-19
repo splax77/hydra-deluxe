@@ -120,9 +120,9 @@ const GameRules kStageTourRules{
     // default_difficulty: the user's choice of Expert+, not a game fact (the
     // field's Rests on line in game_rules.h).
     DefaultDifficulty::ExpertPlus,
-    // sp_cap_row: StarPowerProvider.AddTicks (0x4CAC5E0) cuts the meter back
-    // to the game's own cap (section 1, "The cap throws the excess away").
-    false,
+    // sp_cap_row: the user's choice, not a game fact (the field's Rests on
+    // line in game_rules.h).
+    true,
     // chart_modifier_rows: NoteModifierSets.GetModifiers offers drums only No
     // Kicks (section 6, "No Kicks"), and 2x kicks are Expert+'s own chart
     // (section 2, "Kicks").

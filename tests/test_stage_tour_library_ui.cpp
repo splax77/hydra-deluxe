@@ -93,7 +93,11 @@ TEST_CASE("stage tour library: the batch confirm lists fill lines only in a game
         const bool early_fills = hydra::has_early_fill(app::game_rules(game));
         const detail::BatchSettingsSummary d = detail::batch_settings_summary(app::Settings{});
         INFO("Stage Tour: " << (game == GameMode::StageTour));
-        CHECK(d.fill_lines == early_fills);
+        // The box's lines hold the Fills line exactly where the game has early fills.
+        bool fills_line = false;
+        for (const detail::BatchConfirmLine& line : detail::batch_confirm_lines(app::Settings{}, game))
+            fills_line = fills_line || line.setting == app::AnalysisSetting::Fills;
+        CHECK(fills_line == early_fills);
         CHECK(d.fills.empty() == !early_fills);
         CHECK(d.early_fill.empty() == !early_fills);
         // The lines every game has stay.
@@ -161,11 +165,17 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
         CHECK(mentions(name, "cap"));
         // The confirm's row at the game's own cap: its bars and the game's rule.
         const detail::BatchSettingsSummary d = detail::batch_settings_summary(app::Settings{});
-        INFO(d.sp_cap_name << ": " << d.sp_cap);
-        CHECK(d.sp_cap_name == name);
-        CHECK(d.sp_cap.rfind(std::to_string(game_cap) + " bars", 0) == 0);
-        CHECK(mentions(d.sp_cap, rule));
-        CHECK_FALSE(mentions(d.sp_cap, other_game));
+        const detail::BatchConfirmLine* cap_line = nullptr;
+        const std::vector<detail::BatchConfirmLine> lines = detail::batch_confirm_lines(app::Settings{}, game);
+        for (const detail::BatchConfirmLine& line : lines)
+            if (line.setting == app::AnalysisSetting::SpCap) cap_line = &line;
+        REQUIRE(cap_line != nullptr);
+        INFO(cap_line->name << ": " << cap_line->value);
+        CHECK(cap_line->name == name);
+        CHECK(cap_line->value == d.sp_cap);
+        CHECK(cap_line->value.rfind(std::to_string(game_cap) + " bars", 0) == 0);
+        CHECK(mentions(cap_line->value, rule));
+        CHECK_FALSE(mentions(cap_line->value, other_game));
         // Any other cap is a what-if in either game, and names no game's rule.
         app::Settings what_if;
         what_if.sp_cap = game_cap + 1;
@@ -178,6 +188,15 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
     }
     // The two games' names differ, so Stage Tour's row never reads Clone Hero's.
     CHECK(app::cap_name(GameMode::StageTour) != app::cap_name(GameMode::CloneHero));
+}
+
+// Both games' settings columns offer the cap row: Stage Tour's by the user's
+// choice, "Add the row" (session d2769b92-e6a3-4d40-ad44-aed1ea565fb4).
+TEST_CASE("stage tour library: the settings column offers the cap row in both games") {
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+        INFO("Stage Tour: " << (game == GameMode::StageTour));
+        CHECK(detail::game_offers_setting(app::AnalysisSetting::SpCap, game));
+    }
 }
 
 namespace {

@@ -173,24 +173,18 @@ bool game_offers_setting(app::AnalysisSetting setting, app::GameMode game) {
     throw std::logic_error("settings column: a panel setting has no offer rule");
 }
 
-bool summary_names_setting(app::AnalysisSetting setting, app::GameMode game) {
-    return setting == app::AnalysisSetting::SpCap || game_offers_setting(setting, game);
-}
-
 BatchSettingsSummary batch_settings_summary(const app::Settings& s, app::GameMode game) {
     using app::AnalysisSetting;
     BatchSettingsSummary out;
     out.difficulty = difficulty_name(s.difficulty(game));
     if (s.view_prodrums) out.difficulty += app::kFactSeparator + std::string(kProDrumsName);
-    if (summary_names_setting(AnalysisSetting::Bass2x, game) && s.effective_bass2x())
+    if (game_offers_setting(AnalysisSetting::Bass2x, game) && s.effective_bass2x())
         out.difficulty += app::kFactSeparator + std::string(kBass2xName);
-    if (summary_names_setting(AnalysisSetting::NoteShuffle, game) && s.view_noteshuffle)
+    if (game_offers_setting(AnalysisSetting::NoteShuffle, game) && s.view_noteshuffle)
         out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
     const app::SettingsText values = setting_values(s, game);
-    out.sp_cap_name = batch_confirm_name(AnalysisSetting::SpCap, game);
     out.sp_cap = app::cap_value_text(s.sp_cap, game);
-    out.fill_lines = summary_names_setting(AnalysisSetting::Fills, game);
-    if (out.fill_lines) {
+    if (game_offers_setting(AnalysisSetting::Fills, game)) {
         out.fills = fill_rule_name(s.fill_rule, FillRuleNameStyle::Long);
         out.early_fill = values.early_fill;
     }
@@ -224,7 +218,7 @@ std::vector<app::AnalysisSetting> batch_confirm_settings(app::GameMode game) {
     std::vector<app::AnalysisSetting> out;
     for (const app::AnalysisField& field : app::kAnalysisFields) {
         const app::AnalysisSetting line = batch_confirm_line_of(field.setting);
-        if (!summary_names_setting(line, game)) continue;
+        if (!game_offers_setting(line, game)) continue;
         if (std::find(out.begin(), out.end(), line) != out.end()) continue;
         out.push_back(line);
     }
@@ -279,13 +273,14 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
 // One phrase per panel setting that differs from its default, in panel order
 // (Settings::analysis_changes, which is what a reset undoes).
 // settings_changes_summary words it; settings_at_defaults asks if it's empty.
-// It names the settings the batch confirm names (summary_names_setting).
+// It names the settings the open game offers (game_offers_setting), as the
+// batch confirm does.
 std::vector<std::string> settings_change_phrases(const app::Settings& s) {
     const app::GameMode game = app::game_mode();
     const app::SettingsText values = setting_values(s, game);
     std::vector<std::string> out;
     for (const app::AnalysisSetting setting : s.analysis_changes()) {
-        if (!summary_names_setting(setting, game)) continue;
+        if (!game_offers_setting(setting, game)) continue;
         out.push_back(change_phrase(s, values, setting));
     }
     return out;

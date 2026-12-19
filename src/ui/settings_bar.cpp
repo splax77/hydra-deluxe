@@ -66,6 +66,13 @@ std::string song_speed_help_text(app::GameMode mode) {
            "% to " + std::to_string(rules.max_speed_percent) + "%.";
 }
 
+// The rule cap is the one app::cap_value_text calls each game's rule
+// (is_clone_hero_cap), in the box's unit (app::bars_text).
+std::string sp_cap_help_text(app::GameMode mode) {
+    return app::bars_text(kCloneHeroSpCap) + " is " + app::game_name(mode) +
+           "'s rule. Any other cap is a what-if: its scores can't be reached in the game.";
+}
+
 // Which game version's shuffle it follows is app::note_shuffle_version_text's
 // sentence.
 std::string note_shuffle_help_text() {
@@ -241,10 +248,7 @@ void render_song_speed_row(AppState& app, bool locked) {
 
 void render_sp_cap_row(AppState& app, bool locked) {
     begin_row();
-    name_cells(app::AnalysisSetting::SpCap, app.game_mode(),
-               std::to_string(kCloneHeroSpCap) +
-                   " bars is Clone Hero's rule. Any other cap is a what-if: its scores "
-                   "can't be reached in the game.");
+    name_cells(app::AnalysisSetting::SpCap, app.game_mode(), sp_cap_help_text(app.game_mode()));
     begin_disabled_input(locked);
     begin_control_cell();
     // Number boxes apply every step live but save the INI once the edit ends

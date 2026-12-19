@@ -198,10 +198,11 @@ struct GameRules {
     // which matches Clone Hero's default of 2x Bass on.", the user answered
     // "plan all of the fixes." (session b1bd4715).
     DefaultDifficulty default_difficulty;
-    // Whether the Settings panel offers the SP cap box. render_panel
-    // (ui/settings_bar.cpp) is the owner.
-    // Rests on: game fact, section 1, "The cap throws the excess away": the
-    // cap is the game's own, not a setting.
+    // Whether the settings column offers the SP cap box.
+    // ui::detail::game_offers_setting (ui/library_dialogs.cpp) is the asker.
+    // Rests on: the user's choice, which gave Stage Tour the row Clone Hero
+    // already had: "im fine with adding sp cap to stage tour" (session
+    // d2769b92) and "Add the row" (session d2769b92).
     bool sp_cap_row;
     // Whether the game has the 2x Bass and Note Shuffle chart settings at
     // all.

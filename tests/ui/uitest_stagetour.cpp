@@ -236,14 +236,35 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     // ---- The analysis settings: GC7 and the first half of GC3 ----
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
-    // Stage Tour keeps Safe paths, and its rules hold only the song speed.
+    // Stage Tour keeps Safe paths, and its rules hold the cap and the song
+    // speed but no fill setting.
     IM_CHECK_NO_RET(ctx->ItemExists("**/##safepaths"));
     IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kSafePathsName));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(ctx->ItemExists("**/##songspeed"));
     if (ctx->IsError()) return;
-    IM_CHECK_NO_RET(!ctx->ItemExists("**/##spcap"));
+    // The cap row, named in Stage Tour's words, never Clone Hero's.
+    IM_CHECK_NO_RET(ctx->ItemExists("**/##spcap"));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::cap_name(GameMode::StageTour)));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::cap_name(GameMode::CloneHero)));
     if (ctx->IsError()) return;
+    // A cap typed into the row is the one the confirm box shows, in the same
+    // unit, and Reset to defaults puts it back.
+    {
+        const int cap = hydra::app::Settings::defaults(GameMode::StageTour).sp_cap + 1;
+        ctx->ItemInputValue("**/##spcap", cap);
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+        if (ctx->IsError()) return;
+        std::string cap_line;
+        for (const hydra::ui::detail::BatchConfirmLine& line :
+             hydra::ui::detail::batch_confirm_lines(h.app->settings, GameMode::StageTour))
+            if (line.setting == hydra::app::AnalysisSetting::SpCap) cap_line = line.value;
+        IM_CHECK_NO_RET(cap_line.rfind(hydra::app::bars_text(cap), 0) == 0);
+        if (ctx->IsError()) return;
+        ctx->ItemClick("**/Reset to defaults");
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == hydra::kCloneHeroSpCap; }, 5));
+        if (ctx->IsError()) return;
+    }
     IM_CHECK_NO_RET(!ctx->ItemExists("**/##legacyfills"));
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(!ctx->ItemExists("**/##earlyfillwindow"));
