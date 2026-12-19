@@ -322,7 +322,10 @@ public:
     // Throws std::logic_error on a chord holding a pad and its cymbal as two
     // notes: Clone Hero's flip has no reading for that chord.
     void apply_disco_flip();
-    void apply_flam_conversion();
+    // The flam step on a chord the chart marks with a flam. `rule` is the
+    // game version the chart is read under: the pads each version gives are
+    // NL-37 and NL-97 on docs/clone-hero/02-note-list.md.
+    void apply_flam_conversion(FillDeadlineRule rule);
 
     // Adds a fresh normal note of this color, a cymbal when `cymbal` says so
     // (set_lane_flag; std::logic_error on a lane that cannot carry one).

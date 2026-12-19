@@ -279,13 +279,24 @@ void Chord::apply_disco_flip() {
     at(NoteColor::Yellow) = red;
 }
 
-void Chord::apply_flam_conversion() {
+void Chord::apply_flam_conversion(FillDeadlineRule rule) {
     if (hands_count() != 1) return;
     ChordNote flam = activation_note();
     switch (flam.colortype) {
         case NoteColor::Red: flam.colortype = NoteColor::Yellow; break;
         case NoteColor::Yellow: flam.colortype = NoteColor::Blue; break;
-        case NoteColor::Blue: flam.colortype = NoteColor::Green; break;
+        case NoteColor::Blue:
+            // Clone Hero 1.0 moves a blue tom itself down to yellow before it
+            // adds the green copy (NL-97). The chord holds one pad, so the
+            // yellow lane is empty and the blue lane holds this note alone.
+            if (rule == FillDeadlineRule::Ch10 && !flam.is_cymbal()) {
+                ChordNote moved = flam;
+                moved.colortype = NoteColor::Yellow;
+                at(NoteColor::Blue).reset();
+                insert_note(moved);
+            }
+            flam.colortype = NoteColor::Green;
+            break;
         case NoteColor::Green: flam.colortype = NoteColor::Blue; break;
         default: break;  // Kick: no conversion, as the Python match has no case.
     }
