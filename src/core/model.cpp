@@ -7,6 +7,7 @@
 #include <limits>
 
 #include "core/backend_value.h"
+#include "core/pad_order.h"       // same_pad
 #include "core/scoring.h"         // category_scores, multsqueeze_gain
 #include "core/squeeze_rating.h"  // timing_tiers, tier_for
 #include "core/stars.h"           // score_without_solo
@@ -115,9 +116,22 @@ uint32_t lane_bit(const ChordNote& note) {
         case NoteColor::Yellow: return note.is_cymbal() ? 0x20u : 0x04u;
         case NoteColor::Blue: return note.is_cymbal() ? 0x40u : 0x08u;
         case NoteColor::Green: return note.is_cymbal() ? 0x80u : 0x10u;
+        case NoteColor::NoPad: break;
     }
     throw std::logic_error("lane_bit: a note with no lane");
 }
+
+bool has_pad(const ChordNote& note) { return note.colortype != NoteColor::NoPad; }
+
+namespace {
+
+// Whether two notes sit on one pad: same_pad, asked only of two notes that
+// have a pad, since a note on no pad has no lane_bit to compare.
+bool on_one_pad(const ChordNote& a, const ChordNote& b) {
+    return has_pad(a) && has_pad(b) && same_pad(a, b);
+}
+
+}  // namespace
 
 // One note's character in Chord::code.
 static char code_char(const ChordNote& note) {
@@ -167,15 +181,31 @@ bool Chord::operator==(const Chord& o) const {
             return false;
     }
     if (second_count_ != o.second_count_) return false;
-    return second_count_ == 0 || second_notes_ == o.second_notes_;
+    if (second_count_ != 0 && second_notes_ != o.second_notes_) return false;
+    // Odd notes are compared in the order they were placed, which is the
+    // order two notes on one pad are paid in (note_list).
+    if (odd_count_ != o.odd_count_) return false;
+    for (size_t i = 0; i < odd_count_; ++i)
+        if (odd_notes_[i] != o.odd_notes_[i]) return false;
+    return true;
 }
 
+namespace {
+
+// A lane colour's place in Chord's lane arrays. NoPad has no lane.
+size_t chord_lane_slot(NoteColor c) {
+    if (c == NoteColor::NoPad) throw std::logic_error("Chord::at: a note on no pad has no lane");
+    return static_cast<size_t>(static_cast<int>(c) - 1);
+}
+
+}  // namespace
+
 std::optional<ChordNote>& Chord::at(NoteColor c) {
-    return notemap_[static_cast<int>(c) - 1];
+    return notemap_[chord_lane_slot(c)];
 }
 
 const std::optional<ChordNote>& Chord::at(NoteColor c) const {
-    return notemap_[static_cast<int>(c) - 1];
+    return notemap_[chord_lane_slot(c)];
 }
 
 std::optional<ChordNote>& Chord::second_note(NoteColor c) {
@@ -194,29 +224,49 @@ void Chord::refuse_if_two_notes(NoteColor c, const char* what) const {
     if (second_count_ != 0 && allows_cymbals(c) && second_note(c).has_value())
         throw std::logic_error(std::string(what) + ": " + color_str(c) +
                                " holds its pad and its cymbal as two notes");
+    for (size_t i = 0; i < odd_count_; ++i)
+        if (odd_notes_[i].colortype == c)
+            throw std::logic_error(std::string(what) + ": " + color_str(c) +
+                                   " holds more than one note");
+}
+
+void Chord::add_odd_note(const ChordNote& note) {
+    if (odd_count_ >= kMostOddNotes)
+        throw std::logic_error("place_shuffled_note: the chord holds kMostOddNotes odd notes already");
+    odd_notes_[odd_count_++] = note;
 }
 
 Chord::NoteList Chord::note_list(bool basesorted) const {
     NoteList out;
-    if (second_count_ == 0) {
+    if (second_count_ == 0 && odd_count_ == 0) {
         for (const auto& slot : notemap_)
             if (slot.has_value()) out.notes_[out.count_++] = *slot;
     } else {
+        // Notes on no pad first, then each lane's slots, then that lane's odd
+        // notes, each group in the order placed (the header's order).
+        for (size_t k = 0; k < odd_count_; ++k)
+            if (!has_pad(odd_notes_[k])) out.notes_[out.count_++] = odd_notes_[k];
         for (size_t i = 0; i < kLanes; ++i) {
             if (notemap_[i].has_value()) out.notes_[out.count_++] = *notemap_[i];
             const NoteColor c = static_cast<NoteColor>(i + 1);
-            if (allows_cymbals(c) && second_note(c).has_value())
+            if (second_count_ != 0 && allows_cymbals(c) && second_note(c).has_value())
                 out.notes_[out.count_++] = *second_note(c);
+            for (size_t k = 0; k < odd_count_; ++k)
+                if (odd_notes_[k].colortype == c) out.notes_[out.count_++] = odd_notes_[k];
         }
     }
     if (!basesorted) return out;
     // An insertion sort moves a note only past higher scores, so ties keep
-    // lane order: the stable sort the header promises, with no heap.
+    // lane order: the stable sort the header promises, with no heap. Only an
+    // odd note can share a pad with another note of its chord, so only a
+    // chord with odd notes asks whether a note would pass one on its own pad.
+    const bool may_share_pads = odd_count_ != 0;
     for (size_t i = 1; i < out.count_; ++i) {
         const ChordNote x = out.notes_[i];
         const int bx = x.basescore(*game_rules_);
         size_t j = i;
-        while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_)) {
+        while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_) &&
+               !(may_share_pads && on_one_pad(x, out.notes_[j - 1]))) {
             out.notes_[j] = out.notes_[j - 1];
             --j;
         }
@@ -234,7 +284,7 @@ int Chord::count() const {
     int n = 0;
     for (const auto& slot : notemap_)
         if (slot.has_value()) ++n;
-    return n + second_count_;
+    return n + second_count_ + odd_count_;
 }
 
 int Chord::hands_count() const {
@@ -262,6 +312,7 @@ std::string Chord::notationstr() const {
 }
 
 void Chord::apply_disco_flip() {
+    refuse_if_two_notes(NoteColor::Red, "apply_disco_flip");
     refuse_if_two_notes(NoteColor::Yellow, "apply_disco_flip");
     std::optional<ChordNote> red = at(NoteColor::Red);
     std::optional<ChordNote> yellow = at(NoteColor::Yellow);
@@ -334,6 +385,8 @@ ChordNote& Chord::add_note(NoteColor color, NoteCymbalType cymbal) {
     // is asked only of a lane that has the slot.
     if (!keeps_second_note(*game_rules_, *slot, fresh) || second_note(color).has_value())
         throw ChartFileError("Duplicate note.");
+    if (count() >= static_cast<int>(kMostNotes))
+        throw std::logic_error("add_note: the chord holds kMostNotes notes already");
     // The pad stays in its lane and the cymbal takes the second slot, so
     // at() and note_list's order do not depend on which came first.
     std::optional<ChordNote>& second = second_note(color);
@@ -350,6 +403,44 @@ ChordNote& Chord::add_note(NoteColor color, NoteCymbalType cymbal) {
 void Chord::insert_note(const ChordNote& note) {
     refuse_if_two_notes(note.colortype, "insert_note");
     at(note.colortype) = note;
+}
+
+void Chord::place_shuffled_note(const ChordNote& note) {
+    // Every refusal comes before any slot is written, so a throw leaves the
+    // chord as it was.
+    if (count() >= static_cast<int>(kMostNotes))
+        throw std::logic_error("place_shuffled_note: the chord holds kMostNotes notes already");
+    if (!has_pad(note)) {
+        if (note.is2x || note.is_cymbal())
+            throw std::logic_error("place_shuffled_note: a note on no pad carries a lane flag");
+        add_odd_note(note);
+        return;
+    }
+    std::optional<ChordNote>& slot = at(note.colortype);
+    if (!slot.has_value()) {
+        slot = note;
+        return;
+    }
+    if (note.colortype == NoteColor::Kick)
+        throw std::logic_error("place_shuffled_note: a second kick (the shuffle never moves the kick)");
+    // A tom and a cymbal of one colour are two pads (lane_bit), so the second
+    // of them takes the second-note slot, with the pad kept in the lane as
+    // add_note keeps it. Both are then the first note placed on their pad.
+    if (allows_cymbals(note.colortype) && slot->is_cymbal() != note.is_cymbal()) {
+        std::optional<ChordNote>& second = second_note(note.colortype);
+        if (!second.has_value()) {
+            ++second_count_;
+            if (note.is_cymbal()) {
+                second = note;
+            } else {
+                second = *slot;
+                slot = note;
+            }
+            return;
+        }
+    }
+    // A further note on a pad a slot already holds.
+    add_odd_note(note);
 }
 
 // The one owner of what a note plays as when a second ghost or accent mark
@@ -428,7 +519,12 @@ const ChordNote& Chord::activation_note() const {
         if (slot->colortype == NoteColor::Kick) kick = &*slot;
         else if (!best_pad || lane_bit(*slot) > lane_bit(*best_pad)) best_pad = &*slot;
     }
-    // A second note is always a cymbal, never the kick.
+    // A second-note slot holds the cymbal of a lane whose pad is in the lane
+    // (add_note, place_shuffled_note), so it is never the kick. The odd notes
+    // are not read: each is either on no pad, which has no pad to rank, or a
+    // further note on a pad a slot already holds, placed after that slot's
+    // note. So the first note placed on each pad is always in a slot, and the
+    // strict comparison keeps it when two notes share the highest pad.
     if (second_count_ != 0)
         for (const std::optional<ChordNote>& slot : second_notes_)
             if (slot.has_value() && (!best_pad || lane_bit(*slot) > lane_bit(*best_pad)))
