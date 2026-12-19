@@ -56,24 +56,6 @@ std::vector<PreviewNote> gems_at_tick(const PreviewScene& scene, int64_t tick) {
     return out;
 }
 
-// The track state's instant at `ms`, which holds the notes of the chord there.
-const render::TrackInstant& instant_at(const render::TrackState& st, double ms) {
-    const double t = ms / 1000.0;
-    const auto it = std::find_if(st.instants().begin(), st.instants().end(),
-                                 [t](const render::TrackInstant& i) { return i.t == t; });
-    CAPTURE(ms);
-    REQUIRE(it != st.instants().end());
-    return *it;
-}
-
-std::vector<const render::DrawCommand*> of_mesh(const std::vector<render::DrawCommand>& cmds,
-                                                render::MeshId mesh) {
-    std::vector<const render::DrawCommand*> out;
-    for (const render::DrawCommand& c : cmds)
-        if (c.mesh == mesh) out.push_back(&c);
-    return out;
-}
-
 TEST_CASE("preview ch10 odd notes: a note on no pad has its own lane, never the kick's") {
     CHECK(app::lane_of(NoteColor::NoPad) == PreviewLane::NoPad);
     CHECK(app::color_of(PreviewLane::NoPad) == NoteColor::NoPad);
@@ -132,8 +114,12 @@ TEST_CASE("preview ch10 odd notes: a cancelled phrase is star notes only before 
             const SongTimestamp& ts = song.sequence[i];
             if (ts.timecode.ticks() < c.start_tick) continue;
             CAPTURE(ts.timecode.ticks());
-            const render::TrackInstant& inst = instant_at(st, ts.timecode.ms());
-            CHECK(render::toggle_on_after(inst.overdrive) == (i < c.first_stripped));
+            // The instant that holds this chord's gems, at its onset in seconds.
+            const double t = ts.timecode.ms() / 1000.0;
+            const auto inst = std::find_if(st.instants().begin(), st.instants().end(),
+                                           [t](const render::TrackInstant& x) { return x.t == t; });
+            REQUIRE(inst != st.instants().end());
+            CHECK(render::toggle_on_after(inst->overdrive) == (i < c.first_stripped));
         }
     }
 }
@@ -160,9 +146,13 @@ TEST_CASE("preview ch10 odd notes: a note on no pad is an uncoloured cymbal besi
     // Midway into the time a hit note flashes for: the playhead is past it.
     const double now = 1.0 + cfg.gems.secs_fade / 2.0;
     const std::vector<render::DrawCommand> cmds = render::build_highway_draws(st, cfg, now, 1.0);
-    const std::vector<const render::DrawCommand*> cymbals = of_mesh(cmds, render::MeshId::Cymbal);
-    REQUIRE(cymbals.size() == 1);
-    const render::DrawCommand& gem = *cymbals[0];
+    // The scene's one gem is the frame's one cymbal.
+    REQUIRE(std::count_if(cmds.begin(), cmds.end(), [](const render::DrawCommand& c) {
+                return c.mesh == render::MeshId::Cymbal;
+            }) == 1);
+    const render::DrawCommand& gem = *std::find_if(cmds.begin(), cmds.end(), [](const render::DrawCommand& c) {
+        return c.mesh == render::MeshId::Cymbal;
+    });
     CHECK(gem.material.kind == render::MaterialKind::Color);
     CHECK(gem.material.color.r == cfg.track.railing_color.r);
     CHECK(gem.material.color.g == cfg.track.railing_color.g);
