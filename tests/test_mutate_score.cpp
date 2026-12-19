@@ -457,7 +457,8 @@ TEST_CASE("mutate score: no next part follows a part that started no test, start
     CHECK_FALSE(mutate::next_part_start(unread, expected).has_value());
     // It started the second test first, so its tests are not the expected ones
     // in order.
-    CHECK_FALSE(mutate::next_part_start(part_of(1, start_record(1), std::nullopt, true), expected).has_value());
+    const std::string second_first = start_record(1);
+    CHECK_FALSE(mutate::next_part_start(part_of(1, second_first, std::nullopt, true), expected).has_value());
     // It was stopped in the last expected test.
     const std::string up_to_last = start_record(0) + test_record(0, true) + start_record(1) + test_record(1, true) +
                                    start_record(2);
@@ -505,7 +506,8 @@ TEST_CASE("mutate score: a bug's later part credits the tests it catches, and te
     // run the rules give.
     mutate::PartRun misplaced = rest;
     misplaced.first = 3;
-    CHECK_THROWS_AS(mutate::bug_result(kPartsBug, m, files, {first, misplaced}), mutate::ScoreError);
+    const std::vector<mutate::PartRun> misplaced_run = {first, misplaced};
+    CHECK_THROWS_AS(mutate::bug_result(kPartsBug, m, files, misplaced_run), mutate::ScoreError);
 }
 
 TEST_CASE("mutate score: a part's clean time sums the clean times of its tests from its starting place on") {
