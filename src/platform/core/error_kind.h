@@ -31,6 +31,11 @@ enum class ErrorKind {
     ChartUnreadable,
     ChartTimingRefused,  // the text names the chart line, and the sentence quotes it
     NoteShuffleFreezes,  // the game hangs shuffling this chart (apply_note_shuffle, D104 item 5)
+    // Clone Hero 1.0's Note Shuffle leaves a note on no pad where 1.0 hits it
+    // for the player, which Hydra does not model; the text names the tick.
+    // require_no_pad_notes_modelled in parse/song.cpp throws it and names
+    // the cases.
+    NoPadNoteUnmodelled,
     NoNotes,             // no notes at the asked difficulty; the text is NoNotesError's sentence
     AlreadyPlain,        // the text is already written for the user
     SearchBroken,

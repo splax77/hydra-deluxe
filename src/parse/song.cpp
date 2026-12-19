@@ -20,6 +20,7 @@
 #include "core/winstr.h"  // read_file_bytes, file_byte_source, memory_byte_source
 #include "parse/midi.h"
 #include "parse/note_shuffle.h"
+#include "parse/note_shuffle_ch10.h"
 #include "parse/section_names.h"
 #include "parse/sng.h"
 #include "parse/chart_files.h"
@@ -93,8 +94,12 @@ std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& se
 namespace {
 
 // Whether a note can light a drum lane's column. Kicks never do: a lane runs
-// down a pad column, and the kick has none.
-bool lights_lane_pad(const ChordNote& note) { return note.colortype != NoteColor::Kick; }
+// down a pad column, and the kick has none. Nor does a note on no pad
+// (has_pad), which Clone Hero 1.0's Note Shuffle can leave: it has no column
+// either. Every lane helper below asks this before it reads a note's lane.
+bool lights_lane_pad(const ChordNote& note) {
+    return has_pad(note) && note.colortype != NoteColor::Kick;
+}
 
 // A chord's pads as a drum lane sees them: how many notes it has that light
 // a pad (lights_lane_pad), and the lowest and highest of them in Clone Hero's
@@ -2676,14 +2681,157 @@ Song parse_mid_lean(const std::vector<uint8_t>& data, bool pro, bool bass2x,
     return MidiParser(rules, fills, speed_percent).parse(mid, pro, bass2x, difficulty, keys);
 }
 
+// The note `note` becomes once 1.0's shuffle has put it on `lane`, a value of
+// lane_bit (core/model.h) or 0: the same ghost or accent mark, and the colour
+// and cymbal flag of the pad whose lane_bit is `lane`, read off lane_bit
+// itself so the bit table has one home. Lane 0 is a note on no pad (NL-95 on
+// docs/clone-hero/02-note-list.md), which carries no cymbal flag. Throws
+// std::logic_error for a lane no pad has, or the kick's, which the shuffle
+// never gives a moved note.
+ChordNote note_on_shuffled_lane(const ChordNote& note, uint32_t lane) {
+    ChordNote out = note;
+    out.cymbaltype = NoteCymbalType::Normal;
+    out.is2x = false;
+    if (lane == 0) {
+        out.colortype = NoteColor::NoPad;
+        return out;
+    }
+    for (NoteColor colour : {NoteColor::Red, NoteColor::Yellow, NoteColor::Blue, NoteColor::Green}) {
+        out.colortype = colour;
+        out.cymbaltype = NoteCymbalType::Normal;
+        if (lane_bit(out) == lane) return out;
+        if (!lane_allows_flag(colour)) continue;
+        set_lane_flag(out);
+        if (lane_bit(out) == lane) return out;
+    }
+    throw std::logic_error("1.0's note shuffle gave lane " + std::to_string(lane) + ", which no pad has");
+}
+
+bool holds_no_pad_note(const Chord& chord) {
+    for (const ChordNote& note : chord.note_list())
+        if (!has_pad(note)) return true;
+    return false;
+}
+
+bool holds_pad_note(const Chord& chord) {
+    for (const ChordNote& note : chord.note_list())
+        if (has_pad(note)) return true;
+    return false;
+}
+
+// Clone Hero 1.0's Note Shuffle on a finished song (NL-85 to NL-96 on
+// docs/clone-hero/02-note-list.md). apply_note_shuffle_ch10 draws the lanes;
+// this hands it each chord's notes in the order the chart file wrote them
+// (Song::chord_file_order, NL-91) and writes the lanes back. Every note stays
+// a note, odd ones included, through Chord::place_shuffled_note, and keeps its
+// ghost or accent mark. The file order then names lanes that no longer hold
+// those notes, so it is emptied.
+void apply_ch10_note_shuffle(Song& song, bool pro, std::string_view chart_id) {
+    if (song.chord_file_order.size() != song.sequence.size())
+        throw std::logic_error("1.0's note shuffle needs each chord's file order (Song::chord_file_order)");
+    std::vector<Ch10ShuffleNote> notes;
+    std::vector<ChordNote> read;
+    for (size_t i = 0; i < song.sequence.size(); ++i) {
+        const SongTimestamp& ts = song.sequence[i];
+        for (NoteColor lane : song.chord_file_order[i]) {
+            const ChordNote& note = ts.chord.at(lane).value();
+            notes.push_back({ts.timecode.ticks(), lane_bit(note), lane == NoteColor::Kick});
+            read.push_back(note);
+        }
+    }
+    const Ch10ShuffleResult shuffled = apply_note_shuffle_ch10(chart_id, notes, pro);
+    if (shuffled.outcome == NoteShuffleResult::GameFreezes)
+        throw KindedError(ErrorKind::NoteShuffleFreezes, kNoteShuffleFreezeDetail);
+    size_t k = 0;
+    for (size_t i = 0; i < song.sequence.size(); ++i) {
+        Chord chord(song.sequence[i].chord.game_rules());
+        for (size_t n = 0; n < song.chord_file_order[i].size(); ++n, ++k)
+            chord.place_shuffled_note(notes[k].kick ? read[k] : note_on_shuffled_lane(read[k], shuffled.lanes[k]));
+        song.sequence[i].chord = chord;
+    }
+    song.chord_file_order.clear();
+    song.chord_file_order.shrink_to_fit();
+}
+
+// The cancelled-phrase step, run after 1.0's Note Shuffle. A note on no pad is
+// never hit (NL-96), and its miss strips the Star Power phrase it sits in
+// (SP-56 on docs/clone-hero/05-star-power.md), so a phrase holding one awards
+// nothing: its last chord stops ending a phrase, and the song records the
+// phrase (CancelledSpPhrase). A phrase's chords are those from its start tick
+// through the chord that ends it (close_sp_phrase).
+//
+// The strip starts at the note cursor (SP-57), which sits on the chord of the
+// first note on no pad: every chord of the phrase before it is hit, as Hydra
+// judges every hit at its chart time. SP-57's backward walk could reach
+// earlier chords only past a drum note that keeps a length, and Hydra's
+// chords hold no note lengths (ChordNote in core/model.h), so the record names
+// that first chord.
+void cancel_sp_phrases_holding_no_pad_notes(Song& song) {
+    std::vector<SongTimestamp>& seq = song.sequence;
+    for (size_t last = 0; last < seq.size(); ++last) {
+        if (!seq[last].ends_sp_phrase()) continue;
+        const int64_t start_tick = seq[last].sp_phrase_start.value();
+        const auto first = std::lower_bound(seq.begin(), seq.begin() + static_cast<std::ptrdiff_t>(last),
+                                            start_tick, [](const SongTimestamp& ts, int64_t tick) {
+                                                return ts.timecode.ticks() < tick;
+                                            });
+        for (size_t i = static_cast<size_t>(first - seq.begin()); i <= last; ++i) {
+            if (!holds_no_pad_note(seq[i].chord)) continue;
+            song.cancelled_sp_phrases.push_back({start_tick, last, i});
+            seq[last].cancel_sp_phrase_end();
+            break;
+        }
+    }
+}
+
+// The two places a note on no pad is one Clone Hero 1.0 hits for the player,
+// which Hydra does not model, so the load stops with NoPadNoteUnmodelled
+// naming the tick. A fill whose last chord holds only notes on no pad: 1.0
+// flags one of them as the activation note and hits it for the player when
+// Star Power can start, so the streak depends on the path, where Hydra's
+// chart has one streak (chord_score_table in core/scoring.h), and
+// Chord::activation_note has no note to give. A double lane whose span
+// (lane_span) holds a note on no pad: 1.0 hits it for the player while the
+// lane runs, and a DrumLane keeps no notes to say when that is. Neither
+// happens in testdata/input.
+void require_no_pad_notes_modelled(const Song& song) {
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation() && !holds_pad_note(ts.chord))
+            throw KindedError(ErrorKind::NoPadNoteUnmodelled,
+                              "1.0's Note Shuffle leaves the fill ending at tick " +
+                                  std::to_string(ts.timecode.ticks()) + " with only notes on no pad");
+    for (const DrumLane& lane : song.drum_lanes) {
+        if (!lane.double_lane) continue;
+        const LaneSpan span = lane_span(lane, song.sequence);
+        for (auto it = span.first; it != span.second; ++it)
+            if (holds_no_pad_note(it->chord))
+                throw KindedError(ErrorKind::NoPadNoteUnmodelled,
+                                  "1.0's Note Shuffle leaves a note on no pad at tick " +
+                                      std::to_string(it->timecode.ticks()) + ", inside a double drum lane");
+    }
+}
+
 // The Note Shuffle switch, applied once a parser has finished the song: the
 // fill, solo and Star Power passes inside the parsers read only ticks and
 // flags, never a pad, so they see the same chords either way. The drum-lane
-// pass does read pads, so it runs after this (finish_loaded_song).
-void apply_shuffle_switch(Song& song, bool pro, bool noteshuffle) {
+// pass does read pads, so it runs after this (finish_loaded_song). `fills`
+// picks the game version whose shuffle runs: 1.1's apply_note_shuffle, or
+// 1.0's, seeded from `chart_id` (require_chart_id_for_shuffle has checked it).
+void apply_shuffle_switch(Song& song, bool pro, bool noteshuffle, FillDeadlineRule fills,
+                          std::string_view chart_id) {
     if (!noteshuffle) return;
-    if (apply_note_shuffle(song.sequence, pro) == NoteShuffleResult::GameFreezes)
-        throw KindedError(ErrorKind::NoteShuffleFreezes, kNoteShuffleFreezeDetail);
+    switch (fills) {
+        case FillDeadlineRule::Ch11:
+            if (apply_note_shuffle(song.sequence, pro) == NoteShuffleResult::GameFreezes)
+                throw KindedError(ErrorKind::NoteShuffleFreezes, kNoteShuffleFreezeDetail);
+            return;
+        case FillDeadlineRule::Ch10:
+            apply_ch10_note_shuffle(song, pro, chart_id);
+            cancel_sp_phrases_holding_no_pad_notes(song);
+            require_no_pad_notes_modelled(song);
+            return;
+    }
+    throw std::logic_error("apply_shuffle_switch: unknown fill rule");
 }
 
 // Whether a load needs the chart's id: only Clone Hero 1.0's Note Shuffle
@@ -2701,11 +2849,12 @@ void require_chart_id_for_shuffle(const ChartReading& reading, FillDeadlineRule 
 // the game's lanes hold notes and its shuffle recolours them (see
 // light_drum_lanes; D112's 2026-10-17 correction says what was and was not
 // read in the game). The switch is passed on too, because with Note Shuffle
-// on the lanes deliberately leave the game's rule (D254). `chart_id` is the
-// loader's, already checked by require_chart_id_for_shuffle.
-void finish_loaded_song(Song& song, const ChartReading& reading,
-                        [[maybe_unused]] std::string_view chart_id) {
-    apply_shuffle_switch(song, reading.prodrums, reading.noteshuffle);
+// on the lanes deliberately leave the game's rule (D254). `fills` is the rule
+// the loader read the chart under, which picks the shuffle's game version.
+// `chart_id` is the loader's, already checked by require_chart_id_for_shuffle.
+void finish_loaded_song(Song& song, const ChartReading& reading, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    apply_shuffle_switch(song, reading.prodrums, reading.noteshuffle, fills, chart_id);
     song.drum_lanes = light_drum_lanes(std::move(song.drum_lanes), song.sequence,
                                        reading.noteshuffle, *song.game_rules);
     trim_parsed_song(song);
@@ -2823,7 +2972,7 @@ Song load_songbytes_mid(const std::vector<uint8_t>& data, const ChartDrumKeys& k
     // The lean file is gone once parse_mid_lean returns.
     Song song = parse_mid_lean(data, reading.prodrums, reading.bass2x, reading.difficulty, keys,
                                rules, fills, reading.speed_percent);
-    finish_loaded_song(song, reading, chart_id);
+    finish_loaded_song(song, reading, fills, chart_id);
     return song;
 }
 
@@ -2834,7 +2983,7 @@ Song load_songbytes_chart(const std::vector<uint8_t>& data, const ChartDrumKeys&
     // The parser and its sections are gone by the end of this statement.
     Song song = ChartParser(rules, fills, reading.speed_percent)
                     .parse(data, reading.prodrums, reading.bass2x, reading.difficulty, keys);
-    finish_loaded_song(song, reading, chart_id);
+    finish_loaded_song(song, reading, fills, chart_id);
     return song;
 }
 
