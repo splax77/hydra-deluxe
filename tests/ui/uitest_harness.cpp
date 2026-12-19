@@ -321,6 +321,9 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     // dragged it would hand its split to the next test.
     hydra::ui::remember_library_share(hydra::ui::kDefaultLibraryShare);
     hydra::ui::remember_library_hidden(false);
+    // Whether the settings column is open is hydra_ui.ini's too, and AppState
+    // opens with it, so a test that left it open would start the next one open.
+    hydra::ui::remember_settings_column_open(false);
     // The mode is hydra_ui.ini's too, and AppState opens in it
     // (saved_game_mode), so a test that switched to Stage Tour would start the
     // next test there.
@@ -886,14 +889,23 @@ bool open_preview(ImGuiTestContext* ctx) {
     return true;
 }
 
+ImGuiWindow* settings_column(ImGuiTestContext* ctx) {
+    ImGuiWindow* column = ctx->WindowInfo("//Hydra/##settingscolumn", ImGuiTestOpFlags_NoError).Window;
+    // Dear ImGui keeps a child's window after the frames stop drawing it.
+    return column != nullptr && column->WasActive ? column : nullptr;
+}
+
 ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    const hydra::ui::LibraryViewState& ui = h.app->library_ui;
     ctx->SetRef("//Hydra");
-    ctx->ItemClick("###analysissettings");
-    ctx->Yield();
-    ImGuiWindow* panel = ctx->GetWindowByRef("//$FOCUSED");
-    IM_CHECK_RETV(panel != nullptr && (panel->Flags & ImGuiWindowFlags_Popup) != 0, nullptr);
-    ctx->SetRef(panel);
-    return panel;
+    if (!ui.settings_column_open) ctx->ItemClick("###analysissettings");
+    IM_CHECK_RETV(wait_until(ctx, [&] {
+        return ui.settings_column_open && ui.settings_column_slide >= 1.0f && settings_column(ctx) != nullptr;
+    }, 5), nullptr);
+    ImGuiWindow* column = settings_column(ctx);
+    ctx->SetRef(column);
+    return column;
 }
 
 ImGuiID settings_control(ImGuiTestContext* ctx, const char* sibling, const char* label) {
@@ -911,11 +923,13 @@ void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char*
 }
 
 void close_settings_panel(ImGuiTestContext* ctx) {
-    ctx->KeyPress(ImGuiKey_Escape);
-    IM_CHECK_NO_RET(wait_until(ctx, [] {
-        return !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    }, 5));
+    Harness& h = harness(ctx);
+    const hydra::ui::LibraryViewState& ui = h.app->library_ui;
     ctx->SetRef("//Hydra");
+    if (ui.settings_column_open) ctx->ItemClick("###analysissettings");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
+        return !ui.settings_column_open && ui.settings_column_slide <= 0.0f && settings_column(ctx) == nullptr;
+    }, 5));
 }
 
 void close_settings_and_stop_batch(ImGuiTestContext* ctx) {

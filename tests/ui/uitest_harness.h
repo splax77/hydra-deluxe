@@ -482,27 +482,32 @@ void start_preview(ImGuiTestContext* ctx);
 bool open_preview(ImGuiTestContext* ctx);
 
 // ---- the Analysis settings panel (settings_bar.cpp) ------------------------
-// The panel is a popup: a top-level window of its own, outside //Hydra, that
-// takes focus when it opens. Its controls sit in tables, so refs to them
-// start with **/.
-// Open the panel from its button and leave the ref on it.
+// The panel is a column inside //Hydra, //Hydra/##settingscolumn, that the
+// button opens and folds; whether it is open is
+// LibraryViewState::settings_column_open. Its controls sit in tables, so refs
+// to them start with **/. Its lists (a combo's) are still popups.
+// The column's window when the last frame drew it, else null.
+ImGuiWindow* settings_column(ImGuiTestContext* ctx);
+// Open the column from its button, wait until its slide has ended, and leave
+// the ref on it. Called while the column is open, it does not click.
 ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx);
-// The ID of the open panel's control `label` that sits in the same group as
+// The ID of the open column's control `label` that sits in the same group as
 // `sibling`, a checkbox ("##prodrums"). A **/ ref can't find a combo (the test engine files
 // combos with an empty label), so a combo is found through a checkbox beside
 // it: both share their group table's ID scope. (A number box won't do as the
 // sibling: its parts sit in an ID scope of their own.)
 ImGuiID settings_control(ImGuiTestContext* ctx, const char* sibling, const char* label);
-// Pick `item` from the open panel's combo `combo` ("##difficulty"), found
+// Pick `item` from the open column's combo `combo` ("##difficulty"), found
 // beside `sibling` (settings_control).
 void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char* combo,
                          const char* item);
-// Close the panel with Esc and point refs back at //Hydra. An open popup
-// keeps every other window from being hovered, so a test closes it before
-// clicking anywhere else.
+// Fold the column with its button when it is open, wait until its slide has
+// ended and the column is gone, and point refs back at //Hydra. A list the
+// test opened in it must be closed first: an open popup keeps the button
+// from being hovered.
 void close_settings_panel(ImGuiTestContext* ctx);
 // close_settings_panel, then stops the running batch and waits for it to
-// end. It returns early when closing the panel failed; the caller
+// end. It returns early when folding the column failed; the caller
 // checks ctx->IsError() after it.
 void close_settings_and_stop_batch(ImGuiTestContext* ctx);
 
