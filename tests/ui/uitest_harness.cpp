@@ -937,6 +937,22 @@ ImGuiID settings_control(ImGuiTestContext* ctx, const char* sibling, const char*
     return ctx->GetID(label, parent);
 }
 
+std::vector<ImGuiTable*> settings_form_tables(ImGuiTestContext* ctx) {
+    std::vector<ImGuiTable*> out;
+    const ImGuiWindow* column = settings_column(ctx);
+    if (column == nullptr) return out;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+        if (ImGuiTable* t = g.Tables.TryGetMapData(i))
+            if (t->InnerWindow == column && t->LastFrameActive == column->LastFrameActive)
+                out.push_back(t);
+    return out;
+}
+
+float number_box_right(ImGuiTestContext* ctx, const char* label) {
+    return ctx->ItemInfo((std::string("**/") + label + "/+").c_str()).RectFull.Max.x;
+}
+
 void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char* combo,
                          const char* item) {
     ctx->ItemClick(settings_control(ctx, sibling, combo));

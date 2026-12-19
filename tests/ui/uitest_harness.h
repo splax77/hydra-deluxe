@@ -510,6 +510,13 @@ ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx);
 // it: both share their group table's ID scope. (A number box won't do as the
 // sibling: its parts sit in an ID scope of their own.)
 ImGuiID settings_control(ImGuiTestContext* ctx, const char* sibling, const char* label);
+// The tables the open column drew on the last frame. Its three groups' forms
+// share one table ID (settings_bar.cpp's begin_group), so a column whose
+// groups are synced holds one table, drawn once per group as an instance.
+std::vector<ImGuiTable*> settings_form_tables(ImGuiTestContext* ctx);
+// A number box's whole width, from its text field to the end of its "+" step
+// button: `**/<label>` finds only the text field.
+float number_box_right(ImGuiTestContext* ctx, const char* label);
 // Pick `item` from the open column's combo `combo` ("##difficulty"), found
 // beside `sibling` (settings_control).
 void settings_combo_pick(ImGuiTestContext* ctx, const char* sibling, const char* combo,

@@ -1972,6 +1972,55 @@ void test_stage_tour_safe_paths_switch(ImGuiTestContext* ctx) {
     }
 }
 
+// T2-A5: the settings column's boxes stay put when the game changes. The
+// Difficulty list starts as far from the column's left edge in Stage Tour as
+// in Clone Hero, and Stage Tour's name column is as wide as every setting's
+// name in either game (fails if the column is fitted to the open game's
+// names).
+void test_settings_grid_both_games(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero);
+    if (ctx->IsError()) return;
+
+    const auto difficulty_offset = [ctx]() {
+        const ImGuiWindow* column = settings_column(ctx);
+        IM_CHECK_RETV(column != nullptr, 0.0f);
+        return ctx->ItemInfo(settings_control(ctx, "##prodrums", "##difficulty")).RectFull.Min.x - column->Pos.x;
+    };
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    const float clone_hero_offset = difficulty_offset();
+    if (ctx->IsError()) return;
+
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(difficulty_offset(), clone_hero_offset);
+    const std::vector<ImGuiTable*> tables = settings_form_tables(ctx);
+    IM_CHECK_EQ_NO_RET(tables.size(), size_t{1});
+    if (ctx->IsError() || tables.empty()) return;
+    // The name column is the form's second.
+    const float name_w = tables.front()->Columns[1].WidthGiven;
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour})
+        for (const hydra::app::AnalysisField& field : hydra::app::kAnalysisFields) {
+            const std::string name = hydra::ui::detail::setting_name(field.setting, game);
+            ctx->LogInfo("name %s", name.c_str());
+            IM_CHECK_GE_NO_RET(name_w, ImGui::CalcTextSize(name.c_str()).x);
+        }
+    if (ctx->IsError()) return;
+
+    close_settings_panel(ctx);
+    if (ctx->IsError()) return;
+    // Clone Hero is left where the next test expects it.
+    switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
@@ -1993,6 +2042,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"mode-switch-keeps-drawing", test_mode_switch_keeps_drawing},
         {"mode-switch-every-frame", test_mode_switch_every_frame},
         {"stage-tour-safe-paths-switch", test_stage_tour_safe_paths_switch},
+        {"settings-grid-both-games", test_settings_grid_both_games},
     };
     return tests;
 }

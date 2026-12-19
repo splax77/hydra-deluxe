@@ -41,7 +41,9 @@
 #include "ui/app_state.h"
 #include "ui/column_widths.h"
 #include "ui/details_view.h"  // kMinLibraryW
-#include "ui/fonts.h"  // px()
+#include "ui/fonts.h"  // px(), g_ui_scale
+#include "ui/imgui_setup.h"  // scaled_style
+#include "ui/theme.h"  // begin_disabled_checkbox, kBorderColor
 #include "ui/library_jobs.h"  // ScanProgress, StoreOpenProgress
 #include "ui/library_model.h"
 #include "ui/library_parts.h"  // analyze_shown_label
@@ -3435,6 +3437,114 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
 }
 
+// The settings form's columns, as the brief for the grid numbers them from
+// 1: the checkbox (1), the control (4) and the unit (5), here from 0.
+constexpr int kFormOnOffColumn = 0;
+constexpr int kFormControlColumn = 3;
+constexpr int kFormUnitColumn = 4;
+constexpr int kFormColumnCount = 5;
+
+// The settings column lines up on one grid in Clone Hero. The three groups
+// are one table drawn once per group, so their columns are one set (fails if
+// a group's table is laid out on its own: the column then holds two tables).
+// Every checkbox, Path limit's too, starts on the checkbox column's edge;
+// every number box and the Difficulty list start on the control column's edge
+// and end on one edge; the scores/points list starts on the unit column's.
+void test_settings_grid(ImGuiTestContext* ctx) {
+    using hydra::app::AnalysisField;
+    using hydra::app::GameMode;
+    Harness& h = harness(ctx);
+    reset_app_at_default_settings(ctx, h);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero);
+    open_settings_panel(ctx);
+    if (ctx->IsError()) return;
+
+    // T2-A1: one table, five columns, an instance per group the game shows.
+    std::vector<hydra::ui::detail::SettingGroup> groups;
+    for (const AnalysisField& field : hydra::app::kAnalysisFields) {
+        if (!hydra::ui::detail::game_offers_setting(field.setting, GameMode::CloneHero)) continue;
+        const hydra::ui::detail::SettingGroup group = hydra::ui::detail::setting_group(field.setting);
+        if (std::find(groups.begin(), groups.end(), group) == groups.end()) groups.push_back(group);
+    }
+    const std::vector<ImGuiTable*> tables = settings_form_tables(ctx);
+    IM_CHECK_EQ_NO_RET(tables.size(), size_t{1});
+    if (ctx->IsError() || tables.empty()) return;
+    const ImGuiTable* form = tables.front();
+    IM_CHECK_EQ_NO_RET(form->ColumnsCount, kFormColumnCount);
+    IM_CHECK_EQ_NO_RET(static_cast<size_t>(form->InstanceCurrent) + 1, groups.size());
+    if (ctx->IsError()) return;
+
+    // T2-A2: the six checkboxes, one in each group at least, on one edge.
+    const float on_off_x = form->Columns[kFormOnOffColumn].WorkMinX;
+    for (const char* box : {"##prodrums", "##bass2x", "##noteshuffle", "##legacyfills", "##mslimit",
+                            "##safepaths"}) {
+        ctx->LogInfo("checkbox %s", box);
+        IM_CHECK_EQ_NO_RET(ctx->ItemInfo((std::string("**/") + box).c_str()).RectFull.Min.x, on_off_x);
+    }
+    if (ctx->IsError()) return;
+
+    // T2-A3: the Difficulty list and the five number boxes start on one edge
+    // and end on one edge, and the scores/points list starts on the unit
+    // column's.
+    const float control_x = form->Columns[kFormControlColumn].WorkMinX;
+    const ImRect difficulty = ctx->ItemInfo(settings_control(ctx, "##prodrums", "##difficulty")).RectFull;
+    IM_CHECK_EQ_NO_RET(difficulty.Min.x, control_x);
+    for (const char* box : {"##spcap", "##earlyfillwindow", "##songspeed", "##depthvalue", "##mslimitvalue"}) {
+        ctx->LogInfo("number box %s", box);
+        IM_CHECK_EQ_NO_RET(ctx->ItemInfo((std::string("**/") + box).c_str()).RectFull.Min.x, control_x);
+        IM_CHECK_EQ_NO_RET(number_box_right(ctx, box), difficulty.Max.x);
+    }
+    IM_CHECK_EQ_NO_RET(ctx->ItemInfo(settings_control(ctx, "##mslimit", "##depthmode")).RectFull.Min.x,
+                       form->Columns[kFormUnitColumn].WorkMinX);
+    if (ctx->IsError()) return;
+    close_settings_panel(ctx);
+}
+
+// The app's spacing is Dear ImGui's default, scaled by the scale the app
+// draws at (the user kept today's values), and a group heading has no side
+// padding, so no short line is drawn before any heading's text.
+void test_theme_spacing(ImGuiTestContext* ctx) {
+    const ImGuiStyle fresh = hydra::ui::scaled_style(ImGuiStyle(), hydra::ui::g_ui_scale);
+    const ImGuiStyle& app = ImGui::GetStyle();
+    // T2-A6
+    IM_CHECK_EQ_NO_RET(app.WindowPadding.x, fresh.WindowPadding.x);
+    IM_CHECK_EQ_NO_RET(app.WindowPadding.y, fresh.WindowPadding.y);
+    IM_CHECK_EQ_NO_RET(app.ItemSpacing.x, fresh.ItemSpacing.x);
+    IM_CHECK_EQ_NO_RET(app.ItemSpacing.y, fresh.ItemSpacing.y);
+    IM_CHECK_EQ_NO_RET(app.CellPadding.x, fresh.CellPadding.x);
+    IM_CHECK_EQ_NO_RET(app.CellPadding.y, fresh.CellPadding.y);
+    IM_CHECK_EQ_NO_RET(app.FramePadding.x, fresh.FramePadding.x);
+    IM_CHECK_EQ_NO_RET(app.FramePadding.y, fresh.FramePadding.y);
+    // T2-A7
+    IM_CHECK_EQ_NO_RET(app.SeparatorTextPadding.x, 0.0f);
+    IM_CHECK_EQ_NO_RET(app.SeparatorTextPadding.y, fresh.SeparatorTextPadding.y);
+}
+
+// A greyed checkbox has a border in the theme's border colour, and the
+// border ends with it: a live checkbox's frame border is never touched.
+void test_greyed_checkbox_border(ImGuiTestContext* ctx) {
+    (void)ctx;
+    const float before = ImGui::GetStyle().FrameBorderSize;
+    hydra::ui::begin_disabled_checkbox(true);
+    const float greyed = ImGui::GetStyle().FrameBorderSize;
+    const ImVec4 border = ImGui::GetStyleColorVec4(ImGuiCol_Border);
+    hydra::ui::end_disabled_checkbox(true);
+    const float after = ImGui::GetStyle().FrameBorderSize;
+    IM_CHECK_GT_NO_RET(greyed, 0.0f);
+    IM_CHECK_EQ_NO_RET(border.x, hydra::ui::kBorderColor.x);
+    IM_CHECK_EQ_NO_RET(border.y, hydra::ui::kBorderColor.y);
+    IM_CHECK_EQ_NO_RET(border.z, hydra::ui::kBorderColor.z);
+    IM_CHECK_EQ_NO_RET(border.w, hydra::ui::kBorderColor.w);
+    IM_CHECK_EQ_NO_RET(after, before);
+
+    hydra::ui::begin_disabled_checkbox(false);
+    const float live = ImGui::GetStyle().FrameBorderSize;
+    hydra::ui::end_disabled_checkbox(false);
+    IM_CHECK_EQ_NO_RET(live, before);
+    IM_CHECK_EQ_NO_RET(ImGui::GetStyle().FrameBorderSize, before);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& library_tests() {
@@ -3459,6 +3569,9 @@ const std::vector<TestEntry>& library_tests() {
         {"library-sort-scroll", test_library_sort_scroll},
         {"library-column-order", test_library_column_order},
         {"library-layout", test_library_layout},
+        {"settings-grid", test_settings_grid},
+        {"theme-spacing", test_theme_spacing},
+        {"greyed-checkbox-border", test_greyed_checkbox_border},
         {"library-column-widths", test_library_column_widths},
         {"library-widths-hold", test_library_widths_hold},
         {"library-click-keeps-row-in-place", test_library_click_keeps_row_in_place},
