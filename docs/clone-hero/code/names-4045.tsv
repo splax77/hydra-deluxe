@@ -84,3 +84,20 @@ build	typedef_index	class	member	name	what
 4045		DrumsPlayer	ʾʼʺʻˀʵʶʸʶʻʳ	HitNote	The drums hit: the accent or ghost dynamic, then the base hit and the note's pay; read from drum_hits.cs lines 326 to 376.
 4045		DrumsPlayer	ʻʴʵʹʷʵˁˀʶˁʽ	AddNoteScore	A drum note's value: 50, plus 15 on a cymbal, doubled for a dynamic hit; read from drum_hits.cs lines 411 to 422.
 4045		ʶʺʹʻʽʷʿʷʸʶʽ	ʴʻʷʽʺʹʽʲʲʿʾ	Flam	The flam step: moves a flammed pad and inserts its copy right after it; read from note_order.cs lines 116 to 167.
+4045		ʴˁʵʽʽʷʺʻʴˀʸ		DrumLane	A drum lane, which keeps the two notes its builder found; read from drum_lanes.cs lines 1 to 11.
+4045		ʴˁʵʽʽʷʺʻʴˀʸ	ʿˀʸʻʺʸʳʺʴʻʿ	Pads	The lane's pads, read from its two notes' lanes each time it is asked; read from drum_lanes.cs line 11.
+4045		ʶˀʵˁʹʿˀʶʿʲʾ	ʶʺʺʵʻʵʹʾˁʷʾ	LanePadNote	The first-pad picker: the note on the lowest pad of a chord, never the kick; read from drum_lanes.cs lines 13 to 27.
+4045		ʶˀʵˁʹʿˀʶʿʲʾ	ʼʴʲʿʾˁʽʻʹʵʸ	BuildLanes	Builds a drum track's lanes and flags the notes inside each on its pads; read from drum_lanes.cs lines 29 to 80.
+4045		DrumsPlayer	ʳʶˀˁʶʶʽʽʷʼʼ	MissNote	The drums miss: hits an activation note or a double-lane note for the player when it can, else the base miss; read from drum_lanes.cs lines 91 to 119.
+4045		DrumsPlayer	ʼʶʻʻʵʷʽˁˁˁʺ	lanePads	The open lane's pads; read from drum_lanes.cs line 98.
+4045		DrumsPlayer	ʼʶʵˀʳʳʾʳʹʺʹ	JoinLane	The lane join; read from drum_lanes.cs lines 121 to 135.
+4045		DrumsPlayer	ʷʷʵʻʹʻʼʻʺʾʼ	ResetLane	The lane reset; read from drum_lanes.cs lines 137 to 145.
+4045		ʼˀˀʸʸʶʳʼʳʸʶ	ˁʾʹʾʹʸʸʳʷʹʹ	IsActivation	Whether a note carries the drum activation flag; read from drum_lanes.cs line 147.
+4045		BasePlayer	ʿˀʺʶʷˀʲʾʼʺʲ	CanStartStarPower	Whether Star Power can start now: half a bar or more and not already active; read from drum_lanes.cs lines 149 to 159.
+4045		BasePlayer	ˀʼʵʾʾˀʸˀʽˀʺ	NoteWindow	A note's whole hit window, from the gaps to the chords before and after; read from drum_window.cs lines 6 to 14.
+4045		BasePlayer	ʹʹʴˁʹʶʲʺʲʲʿ	WindowFormula	The window formula a note's window calls; read from drum_window.cs line 13.
+4045		DrumsPlayer	ʹʹʴˁʹʶʲʺʲʲʿ	WindowFormula	The drums override of the window formula; read from drum_window.cs lines 18 to 26.
+4045		BasePlayer	ʴʿʽʸʳʿʹˁʹˁʸ	precisionMode	The precision flag, set in the base Awake from a modifier test; read from drum_window.cs line 16.
+4045		BasePlayer	ʲʳʶʹʶʸʳʾʾʳʶ	useNoteWindow	The neighbour-gap flag, set in the drums Awake; read from drum_window.cs line 29.
+4045		BasePlayer	ʲʾʾʸʶʾʺʺʵʳʼ	windowBack	The window's back clamp; read from drum_window.cs line 32.
+4045		BasePlayer	ʿʾʸˁʾˁˀˀʻʻʼ	windowFront	The window's front clamp; read from drum_window.cs line 33.
