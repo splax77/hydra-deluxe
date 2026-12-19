@@ -6,8 +6,8 @@
 // comments name the listing's lines and its variables (num2, num3, ...).
 //
 // Lanes are lane_bit's values throughout (core/model.h). 1.0's own bits sit
-// one lower (NL-86), so a 1.0 pad bit `1 << d` is `kRedBit << d` here, and the
-// lane helpers both shuffles use are parse/note_shuffle.h's.
+// one lower (NL-86), so a 1.0 pad bit `1 << d` is `red_pad_lane() << d` here,
+// and the lane helpers both shuffles use are parse/note_shuffle.h's.
 
 #include "parse/note_shuffle_ch10.h"
 
@@ -23,12 +23,12 @@ namespace hydra {
 
 namespace {
 
-// Red is the lowest pad lane, so a pad's 1.0 bit `1 << d` is `kRedBit << d`.
-const uint32_t kRedBit = lane_bit(ChordNote{NoteColor::Red});
+// The red lane is parse/note_shuffle.h's red_pad_lane, which 1.1's shuffle
+// reads too, so a pad's 1.0 bit `1 << d` is `red_pad_lane() << d`.
 
 // The pads of a chord's pattern: its lane mask without the kick bits
 // (note_shuffle.cs line 165, `& 0x7F`).
-const uint32_t kPadMask = 0x7Fu * kRedBit;
+const uint32_t kPadMask = 0x7Fu * red_pad_lane();
 
 // How many bits `m` has set (lines 275 to 284).
 int set_bit_count(uint32_t m) {
@@ -43,7 +43,7 @@ uint32_t draw_pads(int count, int range, UnityRandom& rng) {
     uint32_t out = 0;
     int drawn = 0;
     while (drawn < count) {
-        const uint32_t pad = kRedBit << rng.range(0, range);
+        const uint32_t pad = red_pad_lane() << rng.range(0, range);
         if ((out & pad) == 0) {
             out |= pad;
             ++drawn;
@@ -96,7 +96,7 @@ Ch10ShuffleResult apply_note_shuffle_ch10(std::string_view checksum, const std::
     UnityRandom rng(ch10_shuffle_seed(checksum));  // line 129
     // Seven pads on Pro Drums, four on Drums (lines 148 to 153, NL-86).
     const int range = pro ? 7 : 4;
-    const uint32_t drawable = ((1u << range) - 1u) * kRedBit;
+    const uint32_t drawable = ((1u << range) - 1u) * red_pad_lane();
 
     // Each note's lane as it stands: its own until the walk reaches it, its
     // new one after. A kick counts for no pad (line 165).

@@ -18,9 +18,8 @@ namespace hydra {
 
 namespace {
 
-// The kick's and red's lane bits, read off lane_bit (core/model.h).
+// The kick's lane bit, read off lane_bit (core/model.h).
 const uint32_t kKickBit = lane_bit(ChordNote{NoteColor::Kick});
-const uint32_t kRedBit = lane_bit(ChordNote{NoteColor::Red});
 
 // The note `note` becomes on lane `bit`: same ghost or accent, colour and
 // cymbal flag from the lane.
@@ -40,6 +39,7 @@ ChordNote moved_to(const ChordNote& note, uint32_t bit) {
     return out;
 }
 }  // namespace
+uint32_t red_pad_lane() { return lane_bit(ChordNote{NoteColor::Red}); }
 // The reference's `pads`: the lanes the lanes in m block, each colour in both
 // its tom and its cymbal form.
 uint32_t colour_pads(uint32_t m) {
@@ -84,8 +84,8 @@ uint32_t nth_bit_low_to_high(uint32_t x, size_t idx) {
 }
 
 // Where `bit` sits among the set bits of x, counting from the lowest;
-// kNoIndex when x lacks it. Both are declared in note_shuffle.h, which
-// 1.0's shuffle shares.
+// kNoIndex when x lacks it. These and red_pad_lane are declared in
+// note_shuffle.h, which 1.0's shuffle shares.
 size_t index_low_to_high(uint32_t x, uint32_t bit) {
     for (size_t i = 0; x != 0; ++i) {
         const uint32_t low = x & (~x + 1u);
@@ -146,7 +146,7 @@ NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool 
         } else {
             const uint32_t used = colour_pads(cur_out);
             if ((used & drawable) == drawable) return NoteShuffleResult::GameFreezes;
-            if (gen.state_is_zero() && (used & kRedBit)) return NoteShuffleResult::GameFreezes;
+            if (gen.state_is_zero() && (used & red_pad_lane())) return NoteShuffleResult::GameFreezes;
             // No counter: from a non-zero state the generator reaches every
             // pad (docs/audit/note-shuffle/probes/reach/reach_check.py, removed;
             // `git show 24e2e2541:docs/audit/note-shuffle/probes/reach/reach_check.py`).

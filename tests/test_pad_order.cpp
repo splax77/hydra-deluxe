@@ -24,29 +24,18 @@
 #include "core/scoring.h"
 #include "core/squeeze_split.h"
 #include "corpus_util.h"
+#include "drum_chord_times.h"
 #include "load_util.h"
 #include "parse/chart_reading.h"
 
 using namespace hydra;
+using namespace hydra::test::drum_charts;
 
 namespace {
-
-// The parsed chords of a chart whose [ExpertDrums] section holds `lines`.
-ChordTimes drum_chords(const std::string& lines, const ChartReading& reading = ChartReading{}) {
-    const std::vector<uint8_t> data = testchart::chart_bytes(testchart::section("ExpertDrums", lines));
-    return chord_times(load_songbytes_chart(data, reading));
-}
 
 ChordTimes drums_with_pro(const std::string& lines, bool pro) {
     ChartReading reading;
     reading.prodrums = pro;
-    return drum_chords(lines, reading);
-}
-
-// The parsed chords of the same section read at song speed `speed_percent`.
-ChordTimes drums_at_speed(const std::string& lines, int speed_percent) {
-    ChartReading reading;
-    reading.speed_percent = speed_percent;
     return drum_chords(lines, reading);
 }
 

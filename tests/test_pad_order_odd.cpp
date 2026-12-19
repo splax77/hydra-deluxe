@@ -14,30 +14,20 @@
 #include <string>
 #include <vector>
 
-#include "chart_text.h"
 #include "core/model.h"
 #include "core/note_window.h"
 #include "core/pad_order.h"
 #include "core/replay.h"
 #include "core/timing.h"
-#include "load_util.h"
+#include "drum_chord_times.h"
 #include "odd_note_chords.h"
-#include "parse/chart_reading.h"
 #include "replay_json.h"
 
 using namespace hydra;
+using namespace hydra::test::drum_charts;
 using namespace hydra::test::odd_notes;
 
 namespace {
-
-// The parsed chords of a chart whose [ExpertDrums] section holds `lines`, read
-// at song speed `speed_percent`.
-ChordTimes drum_chords(const std::string& lines, int speed_percent = kNormalSpeedPercent) {
-    ChartReading reading;
-    reading.speed_percent = speed_percent;
-    const std::vector<uint8_t> data = testchart::chart_bytes(testchart::section("ExpertDrums", lines));
-    return chord_times(load_songbytes_chart(data, reading));
-}
 
 // The place in `chord`'s Chord::note_list(true) of its first note on no pad.
 size_t no_pad_place(const Chord& chord) {
@@ -76,7 +66,7 @@ TEST_CASE("same_pad: a note on no pad is on one pad with no note, and asking doe
 TEST_CASE("pad_press_order_failure: two presses of one doubled chord at its chart time are not out of order") {
     // Two red chords one beat apart at the game's top speed, so each window
     // covers the gap (as in test_pad_order.cpp's press-order case).
-    ChordTimes reds = drum_chords("  9600 = N 1 0\n  9792 = N 1 0\n", kMaxSpeedPercent);
+    ChordTimes reds = drums_at_speed("  9600 = N 1 0\n  9792 = N 1 0\n", kMaxSpeedPercent);
     REQUIRE(reds.chords.size() == 2);
     reds.chords[0] = placed({pad(NoteColor::Red), pad(NoteColor::Red)});
     REQUIRE(reds.chords[0].count() == 2);
@@ -161,7 +151,7 @@ TEST_CASE("same_pad_walk: a hit's note on no pad walks no pad, and the walk does
     // Three red chords one beat apart at the game's top speed: the first and
     // last chords have one neighbour each, so the first chord's window closes
     // after the middle one's (as in test_pad_order.cpp's walk cases).
-    ChordTimes chords = drum_chords("  9600 = N 1 0\n  9792 = N 1 0\n  9984 = N 1 0\n", kMaxSpeedPercent);
+    ChordTimes chords = drums_at_speed("  9600 = N 1 0\n  9792 = N 1 0\n  9984 = N 1 0\n", kMaxSpeedPercent);
     REQUIRE(chords.chords.size() == 3);
     chords.chords[0] = placed({pad(NoteColor::Red), no_pad()});
     const Chord& moved = chords.chords[0];
