@@ -162,7 +162,7 @@ never share a key and one file safely holds both.
 (user decision, 2026-10-14). The `engine_mode` label is no longer written or
 read, and converting a 2.2.0 to 2.7.0 file deletes its row. A flag becomes a
 rule only through `fill_rule_for`, and `legacy_fills_for` reads it back
-(src/search/graph.h).
+(src/core/fill_rule.h).
 
 ## Note, 2026-10-15: generated fills follow Clone Hero's generator
 

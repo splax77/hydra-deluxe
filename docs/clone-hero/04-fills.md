@@ -195,7 +195,7 @@ Rule: Just before the engine adds Star Power, if the meter is below half, the ad
 Label: Proven in the game's code
 Evidence: `code/6142/fill_deadline_20DDB70.asm` lines 6 to 16 (the three guards, which include the "meter reaches half" trigger), 24 to 26 (the deadline = `+0x300` + `+0x108`), 45 (the compare that stops at the first fill past the deadline), 47 to 51 (the clears) and 69 (the tail jump to `0x20F4FA0`). The decompile lines 668 to 710 agree.
 Game code (6142): the deadline method of class #8255 (scrambled name), RVA `0x20DDB70`, `code/6142/fill_deadline_20DDB70.asm` lines 6 to 69.
-Hydra: `activation_fill_deadline_ms` in src/search/graph.cpp lines 66 to 71 (fill start minus `kCh11FillLeadBeats` times the resolution; `kCh11FillLeadBeats = 4` in src/search/graph.h line 71).
+Hydra: `activation_fill_deadline_ms` in src/search/graph.cpp lines 66 to 71 (fill start minus `kCh11FillLeadBeats` times the resolution; `kCh11FillLeadBeats = 4` in src/search/graph.h line 74).
 Ruling: none needed: same rule (ADR 0010: "Hydra's rule already said this").
 Found: 2026-10-12, the fill evidence read; listed 2026-10-30, session b02ab3e6 (the reference build).
 
@@ -215,7 +215,7 @@ Rule: The four-beat lead is built from the file's own resolution, not the speed-
 Label: Proven in the game's code
 Evidence: FL-20's listing reads chart +0xB8 (`code/6142/engine_ctor_20DF680.asm` line 57), which `code/6142/song_resolution_set_212C0B0.asm` stores as the file's value; the speed-scaled resolution is +0xB0 (page 3, TM-56). The clock's tick at engine+0x108 (FL-22) is made by the chart's time-to-tick method (`code/6142/engine_clock_update_20F4950.asm` lines 42 and 74 call `0x212BCC0`), which reads +0xB0, so a time in game seconds gives the file's own tick. The 1.0 build has no four-beat lead: its deadline counts real seconds at every speed (FL-48), and its measure lines and Star Power sizes stay on the file's ticks (FL-49, FL-50).
 Game code (6142): the drum engine constructor, RVA `0x20DF680`; the engine clock update, RVA `0x20F4950`; time to tick, RVA `0x212BCC0`.
-Hydra: `activation_fill_deadline_ms` in src/search/graph.cpp lines 66 to 71 counts `kCh11FillLeadBeats` (src/search/graph.h line 71) in `SongTiming::tick_resolution`, the file's own resolution, at every speed, and turns the deadline tick into time through the song's timing, which divides by the speed (page 3, TM-56 and TM-44).
+Hydra: `activation_fill_deadline_ms` in src/search/graph.cpp lines 66 to 71 counts `kCh11FillLeadBeats` (src/search/graph.h line 74) in `SongTiming::tick_resolution`, the file's own resolution, at every speed, and turns the deadline tick into time through the song's timing, which divides by the speed (page 3, TM-56 and TM-44).
 Ruling: none needed: same rule
 Found: 2026-11-23, session 46353d99.
 
@@ -479,7 +479,7 @@ Rule: In Splax's Desecration Day full combo on Clone Hero v1.0.0.4080 (video upl
 Label: Proven in a live run
 Evidence: the full-combo report on the video "Desecration Day Pro Drums FC" (YouTube id 68yrLU78FLo), line 23 (activation 1 at tick 25680) and lines 36 to 38 (optimal 959,340 with Hydra path 0 `0 3- 4- 4 1 0`, actual 955,660); the results screenshot shows "Clone Hero v1.0.0.4080-final". The build is 4080, not 4045, and it is a third-party video, not a controlled run. It shows Hydra's rule agrees with one fill, not the formula. Hydra's own timing of that fill: under the 1.1 rule the meter reaches half 363 ms too late for the fill to appear, and under the 1.0 rule it appears with 212 ms to spare (Hydra's numbers, not read from the game; session d46444c2 worked them out, and its card, docs/sessions/2026-09-03-d46444c2.md, records the 1.0 pricing but not these two timings, whose record is not kept). The report's lines 37 and 38 put the played path's ceiling at 957,320 and the run 1,660 below it.
 Game code (4045): see FL-42.
-Hydra: `kLegacyFillsFlag` in src/app/config.h; `fill_rule_for` in src/search/graph.h line 45.
+Hydra: `kLegacyFillsFlag` in src/app/config.h; `fill_rule_for` in src/core/fill_rule.h line 39.
 Ruling: none needed: same rule
 Found: card d46444c2.
 
@@ -487,9 +487,9 @@ Found: card d46444c2.
 
 Rule: Hydra uses the 1.0 rule only when told to, by `--legacy-fills` or the app's 1.0 fills setting; it never detects a chart's or a run's game version.
 Label: Hydra assumes it, never checked
-Evidence: `fill_rule_for` in src/search/graph.h line 54 turns one boolean into the 1.0 or 1.1 rule, and `legacy_fills_for` (line 60) reads it backwards; the comment there calls them the only crossings. The boolean comes from `kLegacyFillsFlag` in src/app/config.h (read by src/cli/batch.cpp line 81 and tools/replay.cpp line 909) or from the saved setting through `Settings::load_for_command_line` in src/app/config.cpp. The 2026-11-26 code read grepped src and tools for `fill_rule_for`, legacy_fills and Ch10, and every call takes the boolean from the flag or the setting. Two places use a fixed rule on purpose and detect nothing: the leaderboard report requires 1.1 (src/app/dm_report.cpp line 63), and the fill-comparison report reads both rules (src/app/fill_report.cpp lines 203 to 225). Nothing detects a chart's or a run's game version.
+Evidence: `fill_rule_for` in src/core/fill_rule.h line 39 turns one boolean into the 1.0 or 1.1 rule, and `legacy_fills_for` (line 45) reads it backwards; the comment there calls them the only crossings. The boolean comes from `kLegacyFillsFlag` in src/app/config.h (read by src/cli/batch.cpp line 81 and tools/replay.cpp line 909) or from the saved setting through `Settings::load_for_command_line` in src/app/config.cpp. The 2026-11-26 code read grepped src and tools for `fill_rule_for`, legacy_fills and Ch10, and every call takes the boolean from the flag or the setting. Two places use a fixed rule on purpose and detect nothing: the leaderboard report requires 1.1 (src/app/dm_report.cpp line 63), and the fill-comparison report reads both rules (src/app/fill_report.cpp lines 203 to 225). Nothing detects a chart's or a run's game version.
 Game code (4045): none: not a game rule.
-Hydra: `fill_rule_for` in src/search/graph.h line 54.
+Hydra: `fill_rule_for` in src/core/fill_rule.h line 39.
 Ruling: D115 item 6: "`hydra_batch` may write `--legacy-fills` results into the app's own hydra.db" (the decision log's words).
 Found: 2026-10-30, session b02ab3e6 (the reference build); 2026-11-26, session 246b2b4c (the open-blocks code read).
 

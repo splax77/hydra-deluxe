@@ -20,6 +20,7 @@
 #include "app/config.h"
 #include "app/depth_mode_int.h"  // depth_mode_int
 #include "app/report_files.h"  // replacing_temp_path
+#include "core/fill_rule.h"  // fill_rule_for, legacy_fills_for
 #include "core/model.h"
 #include "core/strutil.h"
 #include "core/version.h"
@@ -29,7 +30,6 @@
 #include "parse/song.h"  // difficulty_name
 #include "scoped_game_mode.h"
 #include "scratch_paths.h"
-#include "search/graph.h"  // fill_rule_for, legacy_fills_for
 #include "search/pather.h"  // kDefaultDepthValue, SearchSettings
 #include "source_tree.h"  // sourcetree::root
 #include "store/record_store.h"  // CapQuery, Lens

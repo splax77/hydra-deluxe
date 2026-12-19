@@ -153,7 +153,7 @@ ChordsAround chords_around(const std::vector<SongTimestamp>& sequence, int64_t t
 
 // The one owner of generated-fill placement, for a chart with no fills of its
 // own, and the one place that picks which game version's generator runs: the
-// rule the run is scored under (FillDeadlineRule; search/graph.h's
+// rule the run is scored under (FillDeadlineRule; core/fill_rule.h's
 // fill_rule_for reads it off a setting). Both generators count measures on
 // the song's grid (MeasureIndex); each keeps its own game version's fill rule.
 // A written fill the coda skipped counts as the chart's own (coda_skipped_fill
