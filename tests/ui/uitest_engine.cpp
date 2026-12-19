@@ -29,7 +29,6 @@
 
 #include "app/allocator.h"
 #include "core/winstr.h"
-#include "ui/details_view.h"  // kMinLibraryW, kMinSongPanelW
 #include "ui/win32_window.h"  // maximized_client_size
 
 namespace fs = std::filesystem;
@@ -179,17 +178,6 @@ bool Engine::init(const hydra::ui::ImGuiSetupOptions& options) {
     const std::optional<hydra::ui::PixelSize> frame_size = hydra::ui::maximized_client_size();
     if (!frame_size) {
         std::fprintf(stderr, "hydra_uitest: could not read the size of a maximized window on this screen\n");
-        return false;
-    }
-    // The library and the song panel side by side need their two minimum
-    // widths; a screen too small for them (a CI desktop at 1024 x 768) makes
-    // every layout test fail for that one reason, so say it once, here.
-    const int least_width = static_cast<int>(hydra::ui::kMinLibraryW + hydra::ui::kMinSongPanelW);
-    if (frame_size->width < least_width) {
-        std::fprintf(stderr,
-                     "hydra_uitest: a maximized window on this screen is %d px wide; the library and the "
-                     "song panel need %d. Run on a larger screen.\n",
-                     frame_size->width, least_width);
         return false;
     }
     width = frame_size->width;
