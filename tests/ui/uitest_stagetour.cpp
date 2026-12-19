@@ -1164,9 +1164,11 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(!old_title.empty(), );
     const StageTourInstalled install(h);
     constexpr double kDelay = hydra::ui::ProgressDelayTestDoor::seconds();
-    // Each frame-by-frame loop below gives up after the shared wait cap.
-    const auto in_time = [](std::chrono::steady_clock::time_point from) {
-        return std::chrono::steady_clock::now() - from < testwait::kWaitCap;
+    // Each frame-by-frame loop below gives up after the shared wait cap. The
+    // open runs on a job thread, so the cap is a real-work limit (WaitLimit).
+    const auto cap_limit = [] {
+        return WaitLimit(WaitKind::RealWork,
+                         std::chrono::duration<double>(testwait::kWaitCap).count());
     };
 
     // A frame drawn while the open had run less than the delay: the open's
@@ -1181,9 +1183,9 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     {
         OpenGate gate(OpenHold::LibraryRead);
         IM_CHECK_RETV(h.app->set_game_mode(GameMode::StageTour), );
-        const auto held_from = std::chrono::steady_clock::now();
+        const WaitLimit held_limit = cap_limit();
         int frames = 0;
-        for (; in_time(held_from) && !(h.app->store_open_shown() && gate.started() > 0); ++frames) {
+        for (; !held_limit.run_out() && !(h.app->store_open_shown() && gate.started() > 0); ++frames) {
             ctx->Yield();
             if (ctx->IsError()) return;
             if (drawn_before_delay() && open_box_on_screen(h)) {
@@ -1191,7 +1193,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
                 return;
             }
         }
-        IM_CHECK_RETV(in_time(held_from), );
+        IM_CHECK_RETV(!held_limit.run_out(), );
         const std::string label = h.app->store_open_progress().label();
         IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, label) && on_screen(h, old_title); }, 10));
         IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero && h.app->mode_switch_pending());
@@ -1204,9 +1206,9 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
     wait_open_scan(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_RETV(h.app->set_game_mode(GameMode::CloneHero), );
-    const auto fast_from = std::chrono::steady_clock::now();
+    const WaitLimit fast_limit = cap_limit();
     int frames = 0;
-    for (; in_time(fast_from) && !switched_to(h, GameMode::CloneHero); ++frames) {
+    for (; !fast_limit.run_out() && !switched_to(h, GameMode::CloneHero); ++frames) {
         ctx->Yield();
         if (ctx->IsError()) return;
         if (drawn_before_delay() && open_box_on_screen(h)) {
@@ -1214,7 +1216,7 @@ void test_mode_switch_slow_open_box(ImGuiTestContext* ctx) {
             return;
         }
     }
-    IM_CHECK_NO_RET(in_time(fast_from));
+    IM_CHECK_NO_RET(!fast_limit.run_out());
     ctx->Yield();
     IM_CHECK_NO_RET(!open_box_on_screen(h));
 }

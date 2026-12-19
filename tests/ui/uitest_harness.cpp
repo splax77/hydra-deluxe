@@ -414,7 +414,7 @@ BatchGate::BatchGate(int workers)
                const std::function<void(float)>& on_progress,
                const std::optional<hydra::ChartDrumKeys>&) {
                 const int n = ++g_gate_started;
-                testwait::wait_until(
+                job_wait_until(
                     [&] {
                         if (n <= g_gate_allowed.load()) return true;
                         on_progress(0.0f);  // throws once Stop is pressed
@@ -448,7 +448,7 @@ ViewGate::ViewGate()
                const std::function<void(float)>& on_progress,
                const std::optional<hydra::ChartDrumKeys>&) {
                 ++g_view_gate_started;
-                testwait::wait_until(
+                job_wait_until(
                     [&] {
                         if (g_view_gate_open.load()) return true;
                         on_progress(0.0f);  // throws once Cancel or a setting change stops it
@@ -477,8 +477,8 @@ std::atomic<bool> g_report_release{true};
 ReportHold::ReportHold() {
     g_report_release = false;
     seam_.emplace(hydra::ui::set_report_hold_for_test, [] {
-        testwait::wait_until([] { return g_report_release.load(); },
-                             "the test to release the path report's build");
+        job_wait_until([] { return g_report_release.load(); },
+                       "the test to release the path report's build");
     });
 }
 
@@ -498,7 +498,7 @@ FetchHold::FetchHold(Harness& h)
     : h_(h),
       seam_(hydra::net::set_fetcher,
             [](const std::string& url, const std::atomic<bool>* cancel) -> std::string {
-                testwait::wait_until(
+                job_wait_until(
                     [cancel] { return g_fetch_release.load() || (cancel && cancel->load()); },
                     "the test to release the fetch");
                 throw std::runtime_error(no_network_text(url));
@@ -525,8 +525,8 @@ ScanHold::ScanHold() {
     g_scans_held = 0;
     seam_.emplace(hydra::ui::set_scan_hold_for_test, [] {
         ++g_scans_held;
-        testwait::wait_until([] { return g_scan_released.load(); },
-                             "the test to release the held scan");
+        job_wait_until([] { return g_scan_released.load(); },
+                       "the test to release the held scan");
     });
 }
 
@@ -573,8 +573,8 @@ OpenGate::OpenGate(OpenHold hold, double min_hold_s)
                     return hold == OpenHold::StartupDrawn && g_open_gate_startup_drawn.load() &&
                            std::chrono::steady_clock::now() - held_from >= min_hold;
                 };
-                testwait::wait_until(let_go, "the test to open the startup open's gate",
-                                     testwait::kWaitCap + min_hold);
+                job_wait_until(let_go, "the test to open the startup open's gate",
+                               testwait::kWaitCap + min_hold);
                 if (hold == OpenHold::StartupDrawn) g_open_gate_held_once = true;
             }) {
     g_open_gate_open = false;
@@ -914,14 +914,19 @@ ImGuiWindow* settings_column(ImGuiTestContext* ctx) {
     return column != nullptr && column->Active ? column : nullptr;
 }
 
+bool settings_panel_opened(ImGuiTestContext* ctx) {
+    const hydra::ui::LibraryViewState& ui = harness(ctx).app->library_ui;
+    return ui.settings_column_open && ui.settings_column_slide >= 1.0f && settings_column(ctx) != nullptr;
+}
+
 ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     const hydra::ui::LibraryViewState& ui = h.app->library_ui;
     ctx->SetRef("//Hydra");
     if (!ui.settings_column_open) ctx->ItemClick("###analysissettings");
-    IM_CHECK_RETV(wait_until(ctx, [&] {
-        return ui.settings_column_open && ui.settings_column_slide >= 1.0f && settings_column(ctx) != nullptr;
-    }, 5), nullptr);
+    IM_CHECK_RETV(wait_frames_until(ctx, [ctx] { return settings_panel_opened(ctx); },
+                                    kSettingsOpenWaitSeconds),
+                  nullptr);
     ImGuiWindow* column = settings_column(ctx);
     ctx->SetRef(column);
     return column;

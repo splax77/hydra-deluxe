@@ -6,7 +6,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -89,6 +91,53 @@ bool capture_pixels(ImGuiID /*viewport_id*/, int x, int y, int w, int h, unsigne
     return true;
 }
 
+// The published frame clock (frame_clock). The context hooks below write it on
+// the frame loop's thread; any thread reads it. A test process runs one
+// engine, so one clock serves it.
+std::atomic<double> g_frame_time{0.0};
+// steady_clock ticks at the newest frame's start; kNoFrameYet before the first.
+constexpr long long kNoFrameYet = (std::numeric_limits<long long>::min)();
+std::atomic<long long> g_frame_started{kNoFrameYet};
+std::atomic<bool> g_frames_ended{false};
+
+// NewFramePre: a frame starts, which is when the frame before it finished
+// drawing.
+void note_frame_started(ImGuiContext*, ImGuiContextHook*) {
+    g_frame_started = std::chrono::steady_clock::now().time_since_epoch().count();
+}
+
+// NewFramePost: ImGui's clock has taken this frame's step. The test engine's
+// own NewFramePost hook, installed after this one, resumes the test, so a
+// test always reads the clock of the frame it runs in.
+void note_frame_time(ImGuiContext*, ImGuiContextHook*) {
+    g_frame_time = ImGui::GetTime();
+}
+
+// RenderPost: the frame is built and not yet drawn. The test-only stall
+// (Engine::frame_stall_ms) sleeps here.
+void stall_frame(ImGuiContext*, ImGuiContextHook* hook) {
+    const long long ms = static_cast<Engine*>(hook->UserData)->frame_stall_ms.load();
+    if (ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+// Installs the hooks above on the current ImGui context, which both runs
+// have set up before the engine.
+void install_frame_hooks(Engine& e) {
+    ImGuiContext* ui = ImGui::GetCurrentContext();
+    const std::pair<ImGuiContextHookType, ImGuiContextHookCallback> hooks[] = {
+        {ImGuiContextHookType_NewFramePre, note_frame_started},
+        {ImGuiContextHookType_NewFramePost, note_frame_time},
+        {ImGuiContextHookType_RenderPost, stall_frame},
+    };
+    for (const auto& [type, callback] : hooks) {
+        ImGuiContextHook hook;
+        hook.Type = type;
+        hook.Callback = callback;
+        hook.UserData = &e;
+        e.context_hooks.push_back(ImGui::AddContextHook(ui, &hook));
+    }
+}
+
 // The scratch folder.
 void init_temp(Engine& e) {
     e.temp_dir = testtemp::temp_dir("uitest");
@@ -111,6 +160,7 @@ void init_engine(Engine& e, ImGuiTestRunSpeed speed) {
     eio.ScreenCaptureFunc = capture_pixels;
     eio.ScreenCaptureUserData = &e;
     e.frame_text.enabled = true;
+    install_frame_hooks(e);
 }
 
 }  // namespace
@@ -247,12 +297,18 @@ void Engine::frame() {
 }
 
 void Engine::stop() {
+    // No frame comes after this: a wait whose frame half still counts would
+    // never end (wait_run_out).
+    g_frames_ended = true;
     if (engine && !stopped) ImGuiTestEngine_Stop(engine);
     stopped = true;
 }
 
 void Engine::shutdown() {
     stop();
+    if (ImGuiContext* ui = ImGui::GetCurrentContext())
+        for (const ImGuiID hook : context_hooks) ImGui::RemoveContextHook(ui, hook);
+    context_hooks.clear();
     if (!attached) {
         ImGui_ImplDX11_Shutdown();
         hydra::ui::shutdown_imgui();
@@ -286,19 +342,79 @@ void clear_abort(ImGuiTestContext* ctx) {
     ctx->Engine->Abort = false;
 }
 
-bool wait_until(ImGuiTestContext* ctx, const std::function<bool()>& pred, double seconds) {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+FrameClock frame_clock() {
+    FrameClock c;
+    c.frame_time = g_frame_time.load();
+    const long long started = g_frame_started.load();
+    if (started == kNoFrameYet) {
+        c.real_since_frame = std::numeric_limits<double>::infinity();
+    } else {
+        const auto at = std::chrono::steady_clock::time_point(
+            std::chrono::steady_clock::duration(started));
+        c.real_since_frame =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - at).count();
+    }
+    c.frames_ended = g_frames_ended.load();
+    return c;
+}
+
+bool wait_run_out(WaitKind kind, double limit, double real_waited, double frame_waited,
+                  bool frames_ended, double real_since_frame) {
+    const bool real_past = real_waited > limit;
+    const bool frame_past = frame_waited >= limit;
+    switch (kind) {
+        case WaitKind::Frame:
+            return frame_past;
+        case WaitKind::RealWork: {
+            const bool frames_stalled = real_since_frame >= limit;
+            return real_past && (frame_past || frames_ended || frames_stalled);
+        }
+        case WaitKind::RealOnly:
+            return real_past;
+    }
+    return true;  // not reached: every kind returns above
+}
+
+WaitLimit::WaitLimit(WaitKind kind, double seconds)
+    : kind_(kind),
+      seconds_(seconds),
+      real_start_(std::chrono::steady_clock::now()),
+      frame_start_(frame_clock().frame_time) {}
+
+double WaitLimit::real_waited() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - real_start_).count();
+}
+
+double WaitLimit::frame_waited() const {
+    return frame_clock().frame_time - frame_start_;
+}
+
+bool WaitLimit::run_out() const {
+    const FrameClock c = frame_clock();
+    return wait_run_out(kind_, seconds_, real_waited(), c.frame_time - frame_start_,
+                        c.frames_ended, c.real_since_frame);
+}
+
+bool wait_within(ImGuiTestContext* ctx, const std::function<bool()>& pred, const WaitLimit& limit) {
     while (!pred()) {
         // The test has already failed (a click found no such item, a check
         // failed), or the engine is stopping: nothing it waits on will
         // happen, so don't sit out the timeout.
         if (ctx->IsError() || engine_stopping(ctx)) return false;
-        if (std::chrono::steady_clock::now() > deadline) return false;
+        if (limit.run_out()) return false;
         idle_frame(ctx);
     }
     // One more frame so the screen reflects the state the caller waited for.
     ctx->Yield();
     return true;
+}
+
+bool wait_until(ImGuiTestContext* ctx, const std::function<bool()>& pred, double seconds) {
+    return wait_within(ctx, pred, WaitLimit(WaitKind::RealWork, seconds));
+}
+
+bool wait_frames_until(ImGuiTestContext* ctx, const std::function<bool()>& pred, double seconds) {
+    return wait_within(ctx, pred, WaitLimit(WaitKind::Frame, seconds));
 }
 
 ImGuiWindow* window_named(const char* part) {
