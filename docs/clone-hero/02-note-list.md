@@ -2,7 +2,7 @@
 
 This page covers how Clone Hero turns the chart's drum notes into the note list it scores.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-12-14.
+Last write-back: 2026-12-18.
 
 ## Cymbals and toms
 
@@ -599,6 +599,56 @@ Game code (6142): not found: live runs, not code.
 Hydra: `apply_note_shuffle` in src/parse/note_shuffle.cpp.
 Ruling: none found.
 Found: 2026-10-09, session 30beeb6e; looked at again 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+### NL-85 In build 1.0, the shuffle's seed is the sum of the chart file's MD5 text
+
+Rule: 1.0 adds up the character codes of the song's checksum, the MD5 of the chart file written as 32 upper-case hex digits, and seeds Unity's random generator with the sum. So the seed is the same for every difficulty and for Drums and Pro Drums, and any change to the file's bytes changes it, even one that moves no note. 1.1 seeds its own generator from the first four notes instead (NL-40), so one chart shuffles differently in the two builds.
+Label: Proven in the game's code
+Evidence: `code/4045/note_shuffle.cs` lines 118 to 123 (the sum) and line 129 (`UnityEngine.Random.InitState` with it); lines 311 to 321 (the text is `checksum.ToString()`); lines 331 to 349 (a chart read from a file must hash to the stored checksum, or the song needs a rescan). `code/4045/song_hash.cs` lines 31 to 35 (the hash is MD5) and lines 16 to 29 with 37 to 49 (two hex digits per byte, high half first, letters upper case). An encrypted song skips the hash test (`note_shuffle.cs` lines 327 to 330); where its checksum comes from was not read. `code/4045/note_shuffle.md` and `code/4045/song_hash.md` say how the lines were made.
+Game code (4045): `ChartModifiers.Shuffle`, `code/4045/note_shuffle.cs` lines 116 to 209; `SongEntry.checksum`, lines 306 to 321; `SongHash.ToString` and `SongHash.ComputeHash`, `code/4045/song_hash.cs` lines 16 to 35.
+Hydra: no owner: `apply_note_shuffle` in src/parse/note_shuffle.cpp (line 107) takes no fill rule and always seeds from the first four notes (lines 120 to 123), and `apply_shuffle_switch` in src/parse/song.cpp (line 2562) passes none. So under the `1.0 rules` setting a shuffled chart shows 1.1's pattern.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-18, session e6604113.
+
+### NL-86 In build 1.0, each pad is one Unity Random.Range draw over seven or four pads
+
+Rule: a note draws `1 << Random.Range(0, 7)` on Pro Drums and `1 << Random.Range(0, 4)` on Drums, over 1.0's lane bits: red 0x1, the toms 0x2 to 0x8 and the cymbals 0x10 to 0x40. So Pro Drums draws red, a tom or a cymbal, and Drums red or a tom: the same pads as 1.1 (NL-42), from a different generator. A note holding a kick or 2x-kick bit (0x180) is skipped and never moves, as in 1.1 (NL-44).
+Label: Proven in the game's code
+Evidence: `code/4045/note_shuffle.cs` lines 148 to 153 (the range is 7 on Pro Drums, 4 on Drums), lines 217 to 233 (the draw: as many distinct bits as the note had, counted at line 163, each `1 << Random.Range(0, range)`), line 156 with lines 87 to 108 (the skip mask is 384 for drums) and lines 159 to 162 (the skip). The lane bits are `code/4045/disco_flip.cs` lines 107 to 120. That `Random.Range(int, int)` never returns its upper bound is Unity's documented behaviour (the Unity scripting reference for `Random.Range`), not read in the game's files.
+Game code (4045): `ChartModifiers.Shuffle`, `ChartModifiers.DrawPads` and `ChartModifiers.ShuffleSkipMask`, `code/4045/note_shuffle.cs` lines 87 to 108 and 116 to 233.
+Hydra: no owner: Hydra draws with 1.1's generator (`LaneGenerator::next_lane_index` in src/parse/note_shuffle.cpp line 55) under every setting.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-18, session e6604113.
+
+### NL-87 In build 1.0, the colour block and the two-back copy are 1.1's rules
+
+Rule: on Drums and Pro Drums a drawn pad is drawn again while its colour is used, a tom and a cymbal counting as one colour: for a chord's first note by the previous chord's pads, for a later note by the pads already drawn in its chord. A chord whose pad pattern equals the one two chords back does not draw: its first note takes the pad of the same rank, lowest bit first, from that chord's result, and a later note in the chord compares with the chord one back. These are NL-45 and NL-46. The 1.0 code shows plainly the "previous chord's pads" half that NL-45 leaves unchecked for 1.1, but it is not proof of 1.1.
+Label: Proven in the game's code
+Evidence: `code/4045/note_shuffle.cs` lines 182 to 186 (the redraw test against `num6`), lines 235 to 239 with 110 to 114 and 211 to 215 (the colour mask folds cymbals onto toms, then sets both pads of each colour), lines 188 to 201 (`num6` takes a new chord's pad only after that pad is drawn), line 165 with lines 291 to 304 (the pattern is the chord's lane mask without kicks), lines 166 to 179 with 241 to 258 and 260 to 273 (the copy: the note's rank in the pattern, then the bit of that rank in `num2`) and lines 196 to 199 (on each new tick `num2` and `num4` move to the previous chord).
+Game code (4045): `ChartModifiers.Shuffle` and `ChartModifiers.ColourMask`, `code/4045/note_shuffle.cs` lines 116 to 239; `BitMath.NthSetBit`, lines 260 to 273; `Chord.LaneMask`, lines 291 to 304.
+Hydra: `apply_note_shuffle` in src/parse/note_shuffle.cpp lines 139 to 163, the same rules, run under every setting.
+Ruling: none needed: same rule.
+Found: 2026-12-18, session e6604113.
+
+### NL-88 In build 1.0, the redraw loop has no cap, and a chord on tick 0 is never a copy source
+
+Rule: the loop draws until the pad is free, with no counter and no other exit, so 1.0 hangs on a chord that uses all four colours followed by a chord whose first note has no copy, as 1.1 does (NL-47). The last-tick slot starts at 0, so a first chord on tick 0 is taken as the rest of a chord already started: its pattern is never stored, and no later chord copies from it. 1.1's other hang, a zero seed when the first four notes sit on tick 0, cannot come from 1.0's seed, a sum of 32 character codes each at least 48; whether Unity's generator can reach a stuck state was not read.
+Label: Proven in the game's code
+Evidence: `code/4045/note_shuffle.cs` lines 182 to 186 (the loop and its one exit), line 127 (the last tick starts at 0), lines 188 to 201 (a note on the last tick only adds to `num6`) and line 207 (the last tick moves on). The tick-0 case was read, not run. Whether 1.1 handles a first chord on tick 0 the same way was not read; Hydra's loop does (its last tick also starts at 0).
+Game code (4045): `ChartModifiers.Shuffle`, `code/4045/note_shuffle.cs` lines 116 to 209.
+Hydra: `apply_note_shuffle` in src/parse/note_shuffle.cpp returns `NoteShuffleResult::GameFreezes` for 1.1's two hangs (lines 148 and 149), and its last tick starts at 0 (line 125); under the `1.0 rules` setting it still runs 1.1's seed, so it calls a chart whose first four notes sit on tick 0 a hang, which 1.0's seed does not make one.
+Ruling: D104 item 5 (record text): "A chart the game can't shuffle gets no path." The 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior.") covers the zero-seed hang under the 1.0 setting, which Hydra does not follow yet.
+Found: 2026-12-18, session e6604113.
+
+### NL-89 In build 1.0, the shuffle runs at the same point in the drum build
+
+Rule: 1.0 shuffles only with modifier bit 0x40, after the flam step, the 2x-kick removal (when bit 2 is clear), and the cymbal fold and ghost and accent clear on Drums or the disco swap on Pro Drums. Mirror, All HOPOs, All Taps and All Strums run after it. A part that is not drums calls the same shuffle. That is 1.1's order (NL-43, NL-68).
+Label: Proven in the game's code
+Evidence: `code/4045/note_shuffle.cs` line 20 (the drums branch), line 23 (the flam step), lines 25 to 28 (the 2x-kick removal, which drops every note whose lane is 256), lines 33 to 41 (the fold and clear, or the disco swap, read in `code/4045/disco_flip.md`), lines 42 to 45 (the shuffle), lines 46 to 61 (the steps after it) and lines 73 to 76 (the call for a part that is not drums). Two more steps run before the shuffle, at line 22 (it takes the force-five-lane setting) and lines 29 to 32 (for a five-lane controller); they were not read.
+Game code (4045): `TrackBuilder.BuildPlayData`, `code/4045/note_shuffle.cs` lines 1 to 76.
+Hydra: `finish_loaded_song` in src/parse/song.cpp line 2575 calls `apply_shuffle_switch` on the finished chord list.
+Ruling: none needed: same rule.
+Found: 2026-12-18, session e6604113.
 
 ## Lanes
 

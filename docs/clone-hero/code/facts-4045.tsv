@@ -26,3 +26,12 @@ build	kind	typedef_index	class	member	rva	offset	cited
 4045	method	628	DrumsPlayer	ʻˀʻʿʷʷʾʿˁʵʽ			DrumsPlayer.CheckFillDeadlines
 4045	method	628	DrumsPlayer	ʿʷʲʻʸʸʹʿˁʶʲ			DrumsPlayer.UnusedFillCheckTwin
 4045	property-unlisted	291		ʸʶʳʸʸʲʶʺʼʽʳ			TrackData.WrittenFills
+4045	method	635		ʾʿʺʶʼʵʽʽʻʾʹ			ChartModifiers.Shuffle
+4045	method	635		ʹʴʳʽˁˁʽʷʲʽʸ			ChartModifiers.DrawPads
+4045	method	635		ˁʾʿʲʽʵʽʻʸˀʷ			ChartModifiers.ShuffleSkipMask
+4045	method	635		ʹʾʷˀˀʾˁʲʲʲʹ			ChartModifiers.ColourMask
+4045	method	392		ʾʻʶʷʸˀʿʵˀʶʶ			BitMath.NthSetBit
+4045	property-unlisted	549		ʵʹʴʸʽʷʺʳʵʿʳ			Chord.LaneMask
+4045	field	276	SongEntry	checksum			SongEntry.checksum
+4045	method	8	SongHash	ToString			SongHash.ToString
+4045	method	8	SongHash	ComputeHash			SongHash.ComputeHash
