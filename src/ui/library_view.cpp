@@ -201,6 +201,7 @@ void render_main_window(AppState& app) {
     // Batch mockup).
     detail::render_scan_strip(app);
     detail::render_scan_done(app);
+    detail::announce_other_library_scan(app);
     detail::render_batch_strip(app);
     detail::render_batch_done(app);
     // The library pane's tick collects a finished scan (AppState::collect_scan),

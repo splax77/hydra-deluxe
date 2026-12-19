@@ -218,8 +218,9 @@ StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& inst
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 
-// song.ini's `delay` in milliseconds, or nullopt when the file or key is
-// missing or the value is not a number.
+// song.ini's `delay` in milliseconds, or nullopt when the key is missing or
+// the value is not a number (ini_delay_ms). A file that cannot be read throws
+// its read error (read_song_ini_keys).
 std::optional<double> read_ini_delay_ms(const std::string& ini_path);
 
 // The same from a song.ini already read (app::read_song_ini_keys): the

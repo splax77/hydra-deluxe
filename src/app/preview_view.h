@@ -273,6 +273,9 @@ struct PreviewScoreStep {
 struct PreviewScore {
     enum class State { None, Unavailable, Ready };
     State state = State::None;
+    // Why the score is Unavailable, as one plain line (build_score); empty
+    // in every other state.
+    std::string reason;
     std::vector<PreviewScoreStep> steps;
     // The path's star cutoffs under the song's game (core/stars.h's
     // star_cutoffs), which the score box's star counter reads. Filled
@@ -434,7 +437,8 @@ PreviewCountdown build_countdown(const PreviewScene& scene, double now_ms, doubl
 // doubled when SP paid the chord. Once SP has ended it is the plain combo
 // multiplier, as the game's disc drops at the SP end rather than at the next
 // chord. Hidden (`shown` false) when the scene has no path; "Score
-// unavailable" with an empty `detail` when the replay could not be trusted.
+// unavailable" when the replay could not be trusted, with `detail` the reason
+// build_score recorded (PreviewScore::reason).
 //
 // The star counter reads the same last chord. `stars` is stars_for_score
 // (core/stars.h, the rule's home) on that chord's score_without_solo, so a

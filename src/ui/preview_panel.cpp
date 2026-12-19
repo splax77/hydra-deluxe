@@ -549,7 +549,9 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
     const std::vector<hydra::audio::SkippedStem>& skipped = pc->skipped_stems();
     const std::vector<std::string> stopped = pc->stopped_stem_labels();
     const bool song_audio_failed = !pc->song_audio_error().empty();
-    const std::size_t sound_lines = skipped.size() + stopped.size() + (song_audio_failed ? 1 : 0);
+    const bool no_chart_audio = pc->no_chart_audio();
+    const std::size_t sound_lines =
+        skipped.size() + stopped.size() + (song_audio_failed || no_chart_audio ? 1 : 0);
     const float sound_lines_h = static_cast<float>(sound_lines) * ImGui::GetTextLineHeightWithSpacing();
 
     // Highway viewport: the remaining region, less the sound lines and the
@@ -849,6 +851,8 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
     if (song_audio_failed) {
         ImGui::TextColored(kWarningColor, "%s", kSongAudioUnreadLine);
         hint(pc->song_audio_error().c_str());
+    } else if (no_chart_audio) {
+        ImGui::TextColored(kWarningColor, "%s", kNoChartAudioLine);
     }
 
     // The keys, under the highway.

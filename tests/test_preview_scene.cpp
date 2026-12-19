@@ -735,7 +735,7 @@ std::string scene_difference(const PreviewScene& a, const PreviewScene& b) {
                                x.start_bars == y.start_bars && x.end_bars == y.end_bars;
                     }))
         return "sp_meter";
-    if (a.score.state != b.score.state ||
+    if (a.score.state != b.score.state || a.score.reason != b.score.reason ||
         !std::equal(a.score.steps.begin(), a.score.steps.end(), b.score.steps.begin(),
                     b.score.steps.end(), [](const PreviewScoreStep& x, const PreviewScoreStep& y) {
                         return x.ms == y.ms && x.total == y.total &&

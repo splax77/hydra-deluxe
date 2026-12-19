@@ -2299,14 +2299,15 @@ size_t restart_on_scanned_library(ImGuiTestContext* ctx, Harness& h, const std::
     return rows;
 }
 
-// restart_on_scanned_library on the library as an older Hydra left it: the
-// scan stamp is one this build does not accept and no row has an album.
+// restart_on_scanned_library on the library as an older Hydra left it: a
+// song-list stamp row, and a charts table with no album column, which the
+// open adds (store::LibraryFileKind::LacksAlbumColumn), so no row has an album.
 size_t restart_on_out_of_date_library(ImGuiTestContext* ctx, Harness& h,
                                       const std::function<void()>& before_restart = {}) {
     const size_t rows = restart_on_scanned_library(
         ctx, h,
-        "UPDATE meta SET value = '5' WHERE key = 'chart_meta_version';"
-        "UPDATE charts SET album = '';",
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('chart_meta_version', '5');"
+        "ALTER TABLE charts DROP COLUMN album;",
         before_restart);
     if (rows == 0) return 0;
     for (const auto& r : h.app->library.rows()) IM_CHECK_RETV(r.album.empty(), 0);
@@ -2349,7 +2350,6 @@ void test_rescan_on_open(ImGuiTestContext* ctx) {
     hold->release();
     if (ctx->IsError() || !wait_scan_collected(ctx, h)) return;
     IM_CHECK_NO_RET(!h.app->scan_started_by_open);
-    IM_CHECK_NO_RET(!h.app->store->chart_library_out_of_date());
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
     bool any_album = false;
     for (const auto& r : h.app->library.rows()) any_album = any_album || !r.album.empty();
@@ -2511,8 +2511,8 @@ void test_scan_empty_library(ImGuiTestContext* ctx) {
 }
 
 // Cancel in the strip, on the scan the app started, leaves the library's rows
-// as they were, and the library is still out of date, so the next open asks
-// again. The scan is held before it reads anything, so the click lands on a
+// as they were, and their rescan cache stays empty, so the next scan still
+// reads every chart. The scan is held before it reads anything, so the click lands on a
 // scan still running. The cancelled scan's strip stays until its X is clicked.
 void test_rescan_on_open_cancel(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
@@ -2526,7 +2526,7 @@ void test_rescan_on_open_cancel(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->last_scan->cancelled);
     IM_CHECK_NO_RET(shown_paths_sorted(h) == before);
     IM_CHECK_NO_RET(!h.app->scan_started_by_open);
-    IM_CHECK_NO_RET(h.app->store->chart_library_out_of_date());
+    IM_CHECK_NO_RET(h.app->store->chart_library_cache().empty());
     IM_CHECK_NO_RET(text_drawn(h, hydra::ui::detail::kScanCancelledText));
     if (ctx->IsError()) return;
     click_in_strip(ctx, "##scandone", "X##dismissscan");
@@ -2981,7 +2981,7 @@ void restart_app(UpdateSeams& seams, const std::function<void(hydra::app::Settin
         IM_CHECK_NO_RET(s.save_file(h.ini_path));
     }
     IM_CHECK(update_folder_is_scratch(seams.temp));
-    h.app = std::make_unique<hydra::ui::AppState>();
+    start_app(h);
     h.app->set_render_device(h.device.Get(), h.context.Get());
     h.app->wait_store_open();
     IM_CHECK_NO_RET(!h.app->store_open_failed());

@@ -26,6 +26,7 @@
 #include "app/analysis.h"
 #include "app/config.h"  // Settings: the Preview volume's owner
 #include "chart_text.h"
+#include "app/preview_source.h"  // resolve_preview_stems: the no-audio test's finder
 #include "app/preview_view.h"
 #include "app/song_length.h"  // kSongEndPadMs
 #include "app/stagetour_song.h"  // open_stage_tour_songs
@@ -47,7 +48,7 @@
 #include "scratch_paths.h"  // ScopedPathOverrides
 #include "stagetour/song_file.h"  // Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
-#include "stagetour_install.h"      // stinstall::write_install
+#include "stagetour_install.h"      // stinstall::write_listed_install
 #include "store/chart_fingerprint.h"
 #include "store/chart_hash.h"
 #include "store/record_store.h"
@@ -1870,8 +1871,9 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     stchart::Chart chart;
     for (int beat = 0; beat < 16; ++beat)
         chart.notes[3].push_back({beat * stchart::kUsPerQuarter, stchart::kSnare});
-    // The install's audio blob holds the song file, which is no sound bank.
-    stinstall::write_install(folder, stchart::song_file(chart));
+    // The install's audio blob holds the song file, which is no sound bank,
+    // and its manifest lists the song, so the library scan below reads its row.
+    stinstall::write_listed_install(folder, stchart::song_file(chart));
     // The reason the Preview must show: the audio half's own, on the same
     // install, opened as the Preview opens it (open_stage_tour_songs).
     const hydra::ui::StageTourPlace place{folder, st::Decrypt::PassThrough};
@@ -1882,8 +1884,11 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     const ScopedGameMode mode(hydra::app::GameMode::StageTour);
     PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder([place] { return place; });
-    ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
-    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
+    // The library scan's own entry for the song, with the manifest's length.
+    const std::vector<ChartLibraryEntry> listed =
+        hydra::app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan().entries;
+    REQUIRE(listed.size() == 1);
+    const ChartLibraryEntry& entry = listed[0];
     pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());
@@ -1893,4 +1898,31 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     CHECK(pc.skipped_stems().empty());
     CHECK(pc.stopped_stem_labels().empty());
     CHECK_FALSE(pc.has_audio_warning());
+}
+
+// A chart with no audio at all (a corpus chart folder: notes.mid and song.ini,
+// no audio file beside them) still previews with no sound, and the Preview
+// says so (no_chart_audio) rather than playing silent with nothing said.
+// Nothing failed to read, and nothing is a fatal error or a device warning.
+TEST_CASE("a chart with no audio is flagged as having none, with no fatal error") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    const std::string chart = corpus::chart_named("Allister - Overrated");
+    REQUIRE_FALSE(chart.empty());
+    // The load's own finder, on the same chart, finds no audio for it.
+    REQUIRE(hydra::app::resolve_preview_stems(chart, nullptr).empty());
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    pc.set_audio_device_factory(headless_device_factory(spy));
+    pc.open(entry_for(chart), {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    CHECK_FALSE(pc.has_audio());
+    CHECK_FALSE(pc.scene().notes.empty());
+    CHECK(pc.no_chart_audio());
+    CHECK(pc.song_audio_error().empty());
+    CHECK(pc.skipped_stems().empty());
+    CHECK_FALSE(pc.has_audio_warning());
+
+    pc.close();
+    CHECK_FALSE(pc.no_chart_audio());
 }

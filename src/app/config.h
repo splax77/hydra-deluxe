@@ -59,6 +59,10 @@ enum class GameMode { CloneHero, StageTour };
 // The game's rules a mode analyzes under (core/game_rules.h).
 const GameRules& game_rules(GameMode mode);
 
+// The other game: the mode the window does not have open. The startup scan of
+// the other library (AppState::start_other_library_scan) asks it.
+GameMode other_game(GameMode mode);
+
 // The difficulties a mode's settings offer, in the order the Analysis
 // settings panel lists them. The mode's game names its list
 // (GameRules::difficulty_list); the lists themselves are in parse/song.h.

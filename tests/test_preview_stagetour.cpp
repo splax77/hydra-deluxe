@@ -24,6 +24,7 @@
 #include "app/song_length.h"
 #include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "app/user_messages.h"  // plain_error_line
+#include "core/error_kind.h"  // KindedError, ErrorKind::NoSongLength
 #include "core/game_rules.h"  // kStageTourRules
 #include "core/rules.h"
 #include "core/winstr.h"
@@ -166,14 +167,18 @@ TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its insta
         o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
     });
     const stchart::Chart c = snare_chart(16);
-    write_install(folder, stchart::song_file(c));
+    // The manifest lists the song, so the library scan below reads its row.
+    stinstall::write_listed_install(folder, stchart::song_file(c));
     const ScopedGameMode mode(app::GameMode::StageTour);
     hydra::ui::PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder(
         [folder] { return hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough}; });
-    // The library scan's entry: the song id as its md5, and no chart file.
-    hydra::store::ChartLibraryEntry entry;
-    entry.md5 = hydra::store::ChartHash::from_stage_tour_id("song_a");
+    // The library scan's own entry: the song id as its md5, no chart file,
+    // and the manifest's length.
+    const std::vector<hydra::store::ChartLibraryEntry> listed =
+        app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "")->scan().entries;
+    REQUIRE(listed.size() == 1);
+    const hydra::store::ChartLibraryEntry& entry = listed[0];
 
     pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to load");
@@ -213,6 +218,77 @@ TEST_CASE("preview stagetour: a Stage Tour song whose install cannot be found fa
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to fail");
     REQUIRE(pc.has_error());
     CHECK((pc.error() + pc.error_detail()).find("no install here") != std::string::npos);
+}
+
+namespace {
+
+// What the Preview shows for a Stage Tour song whose library row is `entry`,
+// on an install whose manifest states a length (stinstall::write_listed_install).
+struct Shown {
+    bool error = false;
+    std::string sentence;
+    std::string detail;
+};
+
+Shown stagetour_preview_shown(const std::string& folder, const hydra::store::ChartLibraryEntry& entry) {
+    const ScopedGameMode mode(app::GameMode::StageTour);
+    hydra::ui::PreviewController pc(nullptr, nullptr);
+    pc.set_stage_tour_finder([folder] { return hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough}; });
+    pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
+    testwait::poll_until_idle(pc, "the Stage Tour song's Preview to settle");
+    return Shown{pc.has_error(), pc.error(), pc.error_detail()};
+}
+
+// The owner's refusal for a song read from `song_file` with the row timing
+// `scanned`: the sentence and details line the Preview must show.
+Shown no_length_refusal(const std::vector<uint8_t>& song_file, const std::optional<hydra::store::ChartTimingMeta>& scanned) {
+    const app::PreviewSong ps = app::resolve_stagetour_preview_song(song_file, expert(), hydra::core::default_rules(),
+                                                                    hydra::kTestFillRule);
+    try {
+        app::preview_song_length_ms(scanned, "", ps.song);
+    } catch (const hydra::KindedError& e) {
+        CHECK(e.kind() == hydra::ErrorKind::NoSongLength);
+        return Shown{true, app::plain_error(e), app::plain_error_detail(e)};
+    }
+    return Shown{};
+}
+
+}  // namespace
+
+TEST_CASE("preview stagetour: a Stage Tour song whose library row holds no length fails loudly, naming why") {
+    const std::string folder = testtemp::temp_dir("preview_stagetour_no_length");
+    const ScopedPathOverrides store_here([&](app::PathOverrides& o) {
+        o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
+    });
+    const std::vector<uint8_t> song_file = stchart::song_file(snare_chart(16));
+    stinstall::write_listed_install(folder, song_file);
+    // The scan's own row previews: its manifest states a length.
+    const std::vector<hydra::store::ChartLibraryEntry> listed =
+        app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "")->scan().entries;
+    REQUIRE(listed.size() == 1);
+    REQUIRE(listed[0].timing.has_value());
+    CHECK_FALSE(stagetour_preview_shown(folder, listed[0]).error);
+
+    // Each way a row reaches the Preview with no length: a row read with no
+    // timing at all, and a row whose timing holds no length.
+    std::vector<std::optional<hydra::store::ChartTimingMeta>> no_length = {std::nullopt,
+                                                                          hydra::store::ChartTimingMeta{}};
+    for (const std::optional<hydra::store::ChartTimingMeta>& timing : no_length) {
+        CAPTURE(timing.has_value());
+        hydra::store::ChartLibraryEntry row = listed[0];
+        row.timing = timing;
+        const Shown want = no_length_refusal(song_file, timing);
+        REQUIRE(want.error);
+        // The reason is its own details line, under the kind's sentence.
+        CHECK_FALSE(want.detail.empty());
+        CHECK(want.sentence != want.detail);
+        const Shown shown = stagetour_preview_shown(folder, row);
+        CHECK(shown.error);
+        CHECK(shown.sentence == want.sentence);
+        CHECK(shown.detail == want.detail);
+    }
+    // The two causes read as two different reasons.
+    CHECK(no_length_refusal(song_file, std::nullopt).detail != no_length_refusal(song_file, hydra::store::ChartTimingMeta{}).detail);
 }
 
 TEST_CASE("preview stagetour: a controller with no finder set fails a Stage Tour song with a plain error") {

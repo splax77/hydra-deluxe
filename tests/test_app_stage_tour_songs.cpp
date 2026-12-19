@@ -63,13 +63,6 @@ struct CloneHeroAfter {
     }
 };
 
-// A package holding the song "song_a" and a manifest that lists it only.
-std::vector<uint8_t> package_listing_song_a(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    return stinstall::package_with_manifest(
-        stinstall::manifest_listing({{"song_a", "Snare Song", "Test Band"}}, song_file), {"song_a"}, song_file,
-        key_md5);
-}
-
 // An app in Stage Tour mode whose install is one the test wrote (the
 // PathOverrides install folder),
 // read through the pass-through decryptor, with its store open.
@@ -95,7 +88,7 @@ struct StageTourApp {
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
           decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
-        stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
+        stinstall::write_listed_install(folder, stinstall::snare_song_file());
         app.wait_store_open();
         switch_to(GameMode::StageTour);
         REQUIRE(app.stage_tour_install().folder == folder);
@@ -282,7 +275,7 @@ TEST_CASE("app stage tour: an install is opened once, and another build id opens
         o.stagetour_db_path = hydra::join_folder(first, std::string(hydra::app::database_file_name(GameMode::StageTour)));
     });
     const std::vector<uint8_t> first_song = stinstall::snare_song_file();
-    stinstall::write_install(first, first_song, package_listing_song_a);
+    stinstall::write_listed_install(first, first_song);
 
     const std::shared_ptr<hydra::app::StageTourSongs> opened =
         hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
@@ -303,7 +296,7 @@ TEST_CASE("app stage tour: an install is opened once, and another build id opens
     one_note.notes[3].push_back({0, stchart::kSnare});
     const std::vector<uint8_t> second_song = stchart::song_file(one_note);
     REQUIRE(second_song != first_song);
-    stinstall::write_install(second, second_song, package_listing_song_a);
+    stinstall::write_listed_install(second, second_song);
     const std::shared_ptr<hydra::app::StageTourSongs> other =
         hydra::app::open_stage_tour_songs(second, Decrypt::PassThrough, "2");
     CHECK(other != opened);
@@ -316,7 +309,7 @@ TEST_CASE("app stage tour: an install is opened once, and another build id opens
 
 TEST_CASE("app stage tour: the Path Builder hands its Preview the install it opened the song from") {
     const std::string folder = testtemp::temp_dir("pb_st_finder");
-    stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
+    stinstall::write_listed_install(folder, stinstall::snare_song_file());
     // The Path Builder takes the song from Stage Tour's saved library, so the
     // install's scan is saved first, in a database of the test's own.
     const std::string db = hydra::join_folder(folder, "hydra_stagetour.db");

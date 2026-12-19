@@ -749,6 +749,58 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->last_scan.has_value() && h.app->last_scan->charts_found == 1);
 }
 
+// ---- The startup's scan of the library the window does not have open ----
+
+// "auto scan both libraries on startup" (session
+// e9d7e7c6-8e21-4827-88e2-8b996d90625e). A start in Clone Hero scans Stage
+// Tour's library too, and that scan's strip is worded in Stage Tour's words
+// (no folders line), shows its elapsed time and Cancel, keeps the mode buttons
+// greyed while it runs, and says its result once on the status line when it
+// ends. Clone Hero starts with no chart folder, so the one scan is Stage Tour's,
+// which the test holds to read the strip. It fails if the strip shows Clone
+// Hero's folders line, if the switch stays enabled, or if the result is not
+// the Stage Tour sentence.
+void test_other_library_scan_strip(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"other_strip_song", "Other Strip Song"};
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song});
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+    h.app.reset();
+    hydra::app::Settings s = hydra::app::Settings::load_file(h.ini_path);
+    s.chartfolders.clear();
+    IM_CHECK_NO_RET(s.save_file(h.ini_path));
+    ScanHold hold;
+    start_app(h, /*search_installs=*/true);
+    h.app->set_render_device(h.device.Get(), h.context.Get());
+    h.app->wait_store_open();
+    IM_CHECK_RETV(!h.app->store_open_failed(), );
+    IM_CHECK_RETV(h.app->game_mode() == GameMode::CloneHero, );
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->other_library_scan_held(); }, kSwitchWaitSeconds), );
+    IM_CHECK_RETV(wait_until(ctx, [&] { return hold.held() == 1; }, kSwitchWaitSeconds), );
+    ctx->Yield(3);
+
+    // Clone Hero's own scan is not what runs.
+    IM_CHECK_NO_RET(!h.app->scan_running());
+    IM_CHECK_NO_RET(h.app->other_library_scan().has_value());
+    IM_CHECK_NO_RET(h.app->other_library_scan()->mode == GameMode::StageTour);
+    const std::optional<hydra::ui::ScanProgress> p = h.app->other_library_scan_progress();
+    IM_CHECK_RETV(p.has_value(), );
+    IM_CHECK_NO_RET(text_drawn(h, " elapsed"));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::detail::scan_folders_found_text(p->folders_seen)));
+    IM_CHECK_NO_RET(!h.app->can_switch_mode());
+
+    hold.release();
+    const std::string done =
+        hydra::ui::detail::scan_done_text(1, hydra::app::game_rules(GameMode::StageTour));
+    IM_CHECK(wait_until(ctx, [&] { return h.app->status_message == done; }, kSwitchWaitSeconds));
+    IM_CHECK_NO_RET(!h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->can_switch_mode());
+    // Said once: the result is let go with the sentence.
+    IM_CHECK_NO_RET(!h.app->other_library_scan()->result.has_value());
+}
+
 // ---- The library's Album and Charter columns ----
 
 // Stage Tour's library table draws Album and Charter, filled from the game's
@@ -1893,6 +1945,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
         {"stage-tour-scan-fills-store", test_stage_tour_scan_fills_store},
         {"stage-tour-scan-strip", test_stage_tour_scan_strip},
+        {"other-library-scan-strip", test_other_library_scan_strip},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
         {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},

@@ -1299,8 +1299,8 @@ TEST_CASE("an AppState on a pre-2.2.0 library sets it aside, leaves one notice, 
         app.startup_notice_closed();
         CHECK(app.startup_notice().empty());
         CHECK(app.request_scan);
-        // Hydra starts this scan on its own, like the scan of an out-of-date
-        // library, so it is the open's scan (D268).
+        // Hydra starts this scan on its own after an older Hydra's file was
+        // set aside, so it is the open's scan (D268).
         CHECK(app.scan_started_by_open);
         CHECK(app.scan_for_older_version);
         // Once: a second close asks for nothing more.
@@ -1346,6 +1346,23 @@ TEST_CASE("the scan after the set-aside box says the library needs a scan when a
     remove_aside();
 }
 
+namespace {
+
+// Waits for `app`'s store to open, then checks the open asked for the startup
+// scan with no notice and no status line, and did not mark it as an older
+// version's scan.
+void check_open_asked_startup_scan(AppState& app) {
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    CHECK(app.startup_notice().empty());
+    CHECK(app.request_scan);
+    CHECK(app.scan_started_by_open);
+    CHECK_FALSE(app.scan_for_older_version);
+    CHECK(app.status_message.empty());
+}
+
+}  // namespace
+
 // Every open scans, a current library's too. Its scan is not marked as an
 // older version's, so nothing says the library needs one.
 TEST_CASE("an AppState on a current library leaves no notice and asks for a scan") {
@@ -1353,14 +1370,7 @@ TEST_CASE("an AppState on a current library leaves no notice and asks for a scan
     REQUIRE(scratch_settings().save());  // chart folders that a scan could read
     seeded_store(paths.db).reset();
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    REQUIRE_FALSE(app.store->chart_library_out_of_date());
-    CHECK(app.startup_notice().empty());
-    CHECK(app.request_scan);
-    CHECK(app.scan_started_by_open);
-    CHECK_FALSE(app.scan_for_older_version);
-    CHECK(app.status_message.empty());
+    check_open_asked_startup_scan(app);
     // No box was up, so its close asks for nothing more.
     app.request_scan = false;
     app.startup_notice_closed();
@@ -1405,7 +1415,6 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         AppState app;
         app.wait_store_open();
         REQUIRE(app.store_ready());
-        REQUIRE_FALSE(app.store->chart_library_out_of_date());
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
@@ -1417,37 +1426,42 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
     }
 }
 
-// ---- the scan on open of an out-of-date library -----------------------------
+// ---- the scan on open of a library an older Hydra scanned --------------------
 
 namespace {
 
-// The scanned corpus library on `paths` (seed_scanned_corpus), its scan stamp
-// set to one this build does not accept, with the corpus as the ini's chart
-// folders plus `extra_folders`. Returns how many rows the library holds.
-size_t seed_out_of_date_library(const ScratchPaths& paths,
-                                const std::vector<std::string>& extra_folders = {}) {
+// The scanned corpus library on `paths` (seed_scanned_corpus), with the
+// song-list stamp row an older Hydra left in its file, and the corpus as the
+// ini's chart folders plus `extra_folders`. Returns how many rows the library
+// holds.
+size_t seed_library_with_leftover_stamp(const ScratchPaths& paths,
+                                        const std::vector<std::string>& extra_folders = {}) {
     const size_t charts = seed_scanned_corpus(paths);
     Settings s = scratch_settings();
     for (const std::string& f : extra_folders) s.chartfolders.push_back(f);
     REQUIRE(s.save());
-    hydra::test::exec_on_file(paths.db,
-                              "UPDATE meta SET value = '5' WHERE key = 'chart_meta_version'");
+    hydra::test::exec_on_file(
+        paths.db, "INSERT OR REPLACE INTO meta (key, value) VALUES ('chart_meta_version', '5')");
     return charts;
 }
 
 }  // namespace
 
-TEST_CASE("an AppState on a library scanned by an older Hydra asks for a scan, marked as its own") {
+// The stamp row decides nothing: the open asks for the startup scan every
+// open asks for, worded as the user's own, and every row keeps the length its
+// scan stored.
+TEST_CASE("an AppState on a library an older Hydra scanned asks for the startup scan, not as an "
+          "older version's") {
     ScratchPaths paths("appstate_rescanopen");
-    seed_out_of_date_library(paths);
+    seed_library_with_leftover_stamp(paths);
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    CHECK(app.startup_notice().empty());
-    CHECK(app.request_scan);
-    CHECK(app.scan_started_by_open);
-    CHECK(app.scan_for_older_version);
-    CHECK(app.status_message.empty());
+    check_open_asked_startup_scan(app);
+    const std::vector<hydra::store::ChartLibraryEntry> stored = app.store->list_chart_library(0, -1);
+    REQUIRE_FALSE(stored.empty());
+    for (const hydra::store::ChartLibraryEntry& e : stored) {
+        CAPTURE(e.notespath);
+        CHECK(e.timing.has_value());
+    }
 }
 
 TEST_CASE("an AppState on an empty library asks for a scan, not as an older version's") {
@@ -1463,11 +1477,11 @@ TEST_CASE("an AppState on an empty library asks for a scan, not as an older vers
     CHECK_FALSE(app.scan_for_older_version);
 }
 
-// A cancelled scan writes nothing, so the library stays out of date and the
-// next open asks again; a finished one makes it current.
-TEST_CASE("a cancelled scan on open leaves the library out of date; a finished one clears it") {
+// A cancelled scan writes nothing, so the library stays as it was; a finished
+// one rewrites it from the chart folders.
+TEST_CASE("a cancelled scan on open leaves the library as it was; a finished one rewrites it") {
     ScratchPaths paths("appstate_rescancancel");
-    const size_t seeded = seed_out_of_date_library(paths);
+    const size_t seeded = seed_library_with_leftover_stamp(paths);
     AppState app;
     app.wait_store_open();
     REQUIRE(app.request_scan);
@@ -1482,7 +1496,6 @@ TEST_CASE("a cancelled scan on open leaves the library out of date; a finished o
         wait_scan_finished(app);
     }
     CHECK(BackgroundJobsTestDoor::jobs(app).scan_snapshot().value().cancelled);
-    CHECK(app.store->chart_library_out_of_date());
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
@@ -1493,7 +1506,6 @@ TEST_CASE("a cancelled scan on open leaves the library out of date; a finished o
                "the scan to finish");
     const hydra::ui::ScanProgress done = BackgroundJobsTestDoor::jobs(app).scan_snapshot().value();
     CHECK_FALSE(done.cancelled);
-    CHECK_FALSE(app.store->chart_library_out_of_date());
     app.tick_library(0.0);
     // The scan read the saved settings' one folder, the corpus, and found
     // every chart file in it.
@@ -1504,7 +1516,7 @@ TEST_CASE("a cancelled scan on open leaves the library out of date; a finished o
 
 TEST_CASE("a refused start_scan drops the open's mark so a later scan the user starts has no notice") {
     ScratchPaths paths("appstate_rescanrefused");
-    seed_out_of_date_library(paths);
+    seed_library_with_leftover_stamp(paths);
     AppState app;
     app.wait_store_open();
     REQUIRE(app.scan_started_by_open);
@@ -1516,12 +1528,14 @@ TEST_CASE("a refused start_scan drops the open's mark so a later scan the user s
 }
 
 // A scan over a folder it cannot list would drop that folder's charts and
-// their results, so the open asks for no scan and says which folder.
-TEST_CASE("an out-of-date library with a chart folder that cannot be read starts no scan") {
+// their results, so the open asks for no scan and says which folder, worded
+// as for any scan but the one after a set-aside file.
+TEST_CASE("a library an older Hydra scanned with a chart folder that cannot be read starts no "
+          "scan") {
     ScratchPaths paths("appstate_rescanmissing");
     const std::string missing = testtemp::temp_path("appstate_rescanmissing", "_nofolder");
     REQUIRE_FALSE(std::filesystem::exists(std::filesystem::u8path(missing)));
-    const size_t seeded = seed_out_of_date_library(paths, {missing});
+    const size_t seeded = seed_library_with_leftover_stamp(paths, {missing});
     int64_t records_before = 0;
     {
         RecordStore before = RecordStoreTestDoor::open(paths.db);
@@ -1538,7 +1552,7 @@ TEST_CASE("an out-of-date library with a chart folder that cannot be read starts
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK(app.status_is_problem);
     CHECK(app.status_message ==
-          hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::Open));
+          hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
     CHECK(app.library_shown_count() == seeded);
     CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
 }

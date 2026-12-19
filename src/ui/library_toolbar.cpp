@@ -57,12 +57,14 @@ const ImVec4 kModeOffColor{0.0f, 0.0f, 0.0f, 0.0f};
 const ImVec4 kModeOffTextColor{0xd0 / 255.0f, 0xd0 / 255.0f, 0xd0 / 255.0f, 1.0f};
 
 // The tooltip of the button just drawn while a batch or a scan keeps it
-// greyed: the status line's own sentence for that (D114 item 12).
-void busy_tooltip(const AppState& app) {
+// greyed: the status line's own sentence for that (D114 item 12). The mode
+// switch is greyed by the other library's scan too (`other_library_scan`).
+void busy_tooltip(const AppState& app, bool other_library_scan = false) {
+    const bool scan = app.scan_running() || (other_library_scan && app.other_library_scan_held());
     const char* busy = app.settings_lock() == AppState::SettingsLock::Batch
                            ? AppState::kBatchRunningStatus
-                       : app.scan_running() ? AppState::kScanRunningStatus
-                                            : nullptr;
+                       : scan ? AppState::kScanRunningStatus
+                              : nullptr;
     if (busy &&
         ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", busy);
@@ -82,7 +84,7 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
     if (ImGui::Button(label) && !on) app.set_game_mode(mode);
     end_disabled_button(off);
     ImGui::PopStyleColor(4);
-    if (off) busy_tooltip(app);
+    if (off) busy_tooltip(app, /*other_library_scan=*/true);
 }
 
 }  // namespace

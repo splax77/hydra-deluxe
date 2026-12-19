@@ -362,14 +362,11 @@ void render_folder_manager(AppState& app) {
     ImGui::EndPopup();
 }
 
-// The running scan, in a strip under the toolbar: what it's doing, how far,
-// how long, and Cancel. Every scan shows the same strip, whatever started it.
-void render_scan_strip(AppState& app) {
-    // Read once: the scan finishes on its own thread.
-    const std::optional<ScanProgress> held = app.scan_progress();
-    if (!held || held->finished) return;
-    const ScanProgress& p = *held;
+namespace {
 
+// One running scan's strip, in `game`'s words. True when its Cancel was
+// clicked this frame.
+bool scan_running_strip(const ScanProgress& p, const GameRules& game) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kStripBg);
     ImGui::BeginChild("##scanstrip", ImVec2(0.0f, 0.0f),
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
@@ -383,7 +380,7 @@ void render_scan_strip(AppState& app) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
-    const std::string line = scan_strip_line(p, app::game_rules(app.game_mode()));
+    const std::string line = scan_strip_line(p, game);
     if (!line.empty()) text_ellipsized(line.c_str());
     strip_progress_bar(app::progress_fraction(p.charts_done, p.charts_total));
     ImGui::PushStyleColor(ImGuiCol_Text, kStripText2);
@@ -397,8 +394,34 @@ void render_scan_strip(AppState& app) {
 
     ImGui::SameLine();
     ImGui::SetCursorPosX(button_x);
-    if (button_in_slot("Cancel", cancel_w)) app.cancel_scan();
+    const bool cancel = button_in_slot("Cancel", cancel_w);
     ImGui::EndChild();
+    return cancel;
+}
+
+// The ImGui ID scope of the other library's strips, so their widgets never
+// share an ID with the open library's when both show.
+constexpr const char* kOtherLibraryStripId = "otherlibrary";
+
+}  // namespace
+
+// The running scan, in a strip under the toolbar: what it's doing, how far,
+// how long, and Cancel. Every scan shows the same strip, whatever started it,
+// and the startup's scan of the other mode's library shows one too, in that
+// game's words, whose Cancel stops only that scan.
+void render_scan_strip(AppState& app) {
+    // Read once: each scan finishes on its own thread.
+    const std::optional<ScanProgress> held = app.scan_progress();
+    if (held && !held->finished && scan_running_strip(*held, app::game_rules(app.game_mode())))
+        app.cancel_scan();
+    const std::optional<ScanProgress> other = app.other_library_scan_progress();
+    if (other && !other->finished && app.other_library_scan()) {
+        ImGui::PushID(kOtherLibraryStripId);
+        const bool cancel =
+            scan_running_strip(*other, app::game_rules(app.other_library_scan()->mode));
+        ImGui::PopID();
+        if (cancel) app.cancel_other_library_scan();
+    }
 }
 
 namespace {
@@ -408,12 +431,9 @@ namespace {
 // (announce_finished_scan).
 bool scan_leaves_strip(const ScanProgress& done) { return done.cancelled || !done.errors.empty(); }
 
-}  // namespace
-
-void render_scan_done(AppState& app) {
-    if (!app.last_scan || !scan_leaves_strip(*app.last_scan)) return;
-    const ScanProgress& done = *app.last_scan;
-
+// One finished scan's strip, in `game`'s words. True when its X was clicked
+// this frame.
+bool scan_done_strip(const ScanProgress& done, const GameRules& game) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, done.cancelled ? kDoneStripBg : kProblemStripBg);
     ImGui::BeginChild("##scandone", ImVec2(0.0f, 0.0f),
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
@@ -427,9 +447,8 @@ void render_scan_done(AppState& app) {
         ImGui::GetContentRegionAvail().x - close_w - ImGui::GetStyle().ItemSpacing.x;
     ImGui::SetCursorPosX(left_x + text_w + ImGui::GetStyle().ItemSpacing.x);
     if (ImGui::Button("X##dismissscan", ImVec2(close_w, close_w))) {
-        app.last_scan.reset();  // `done` is gone with it
         ImGui::EndChild();
-        return;
+        return true;
     }
     hint("Dismiss");
 
@@ -437,8 +456,7 @@ void render_scan_done(AppState& app) {
     if (done.cancelled) {
         ImGui::TextUnformatted(kScanCancelledText);
     } else {
-        ImGui::TextUnformatted(
-            scan_done_text(done.charts_found, app::game_rules(app.game_mode())).c_str());
+        ImGui::TextUnformatted(scan_done_text(done.charts_found, game).c_str());
         ImGui::TextColored(kWarningColor, "%s",
                            scan_problems_text(static_cast<int64_t>(done.errors.size())).c_str());
         ImGui::BeginChild("scanerrors", ImVec2(text_w, px(100)), ImGuiChildFlags_Borders);
@@ -446,6 +464,30 @@ void render_scan_done(AppState& app) {
         ImGui::EndChild();
     }
     ImGui::EndChild();
+    return false;
+}
+
+// The other library's finished scan, while it is still to be shown
+// (AppState::OtherLibraryScan::result); none otherwise.
+const ScanProgress* other_library_scan_done(const AppState& app) {
+    const std::optional<AppState::OtherLibraryScan>& other = app.other_library_scan();
+    return other && other->result ? &*other->result : nullptr;
+}
+
+}  // namespace
+
+void render_scan_done(AppState& app) {
+    if (app.last_scan && scan_leaves_strip(*app.last_scan) &&
+        scan_done_strip(*app.last_scan, app::game_rules(app.game_mode())))
+        app.last_scan.reset();
+    const ScanProgress* other = other_library_scan_done(app);
+    if (other && scan_leaves_strip(*other)) {
+        ImGui::PushID(kOtherLibraryStripId);
+        const bool dismissed =
+            scan_done_strip(*other, app::game_rules(app.other_library_scan()->mode));
+        ImGui::PopID();
+        if (dismissed) app.dismiss_other_library_scan_result();
+    }
 }
 
 void announce_finished_scan(AppState& app) {
@@ -454,6 +496,16 @@ void announce_finished_scan(AppState& app) {
     // nobody asked for never wipes it.
     if (app.status_is_problem) return;
     app.set_status(scan_done_text(app.last_scan->charts_found, app::game_rules(app.game_mode())));
+}
+
+void announce_other_library_scan(AppState& app) {
+    const ScanProgress* other = other_library_scan_done(app);
+    if (!other || scan_leaves_strip(*other)) return;
+    // The same rule as announce_finished_scan: a problem on the line stays.
+    if (!app.status_is_problem)
+        app.set_status(
+            scan_done_text(other->charts_found, app::game_rules(app.other_library_scan()->mode)));
+    app.dismiss_other_library_scan_result();  // said once
 }
 
 // The one question before a batch: how many charts, every setting it will

@@ -84,6 +84,10 @@ const GameRules& game_rules(GameMode mode) {
     return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;
 }
 
+GameMode other_game(GameMode mode) {
+    return is_stage_tour(mode) ? GameMode::CloneHero : GameMode::StageTour;
+}
+
 const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
     static const std::vector<Difficulty> four(std::begin(kAllDifficulties), std::end(kAllDifficulties));
     static const std::vector<Difficulty> six(std::begin(kStageTourDifficulties),

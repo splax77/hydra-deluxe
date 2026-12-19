@@ -183,10 +183,6 @@ public:
     // (store::RecordStore::set_aside_path), or "" when it set nothing aside.
     // Valid once finished() && ok().
     const std::string& startup_notice() const { return startup_notice_; }
-    // Whether the opened library needs a scan, as
-    // store::RecordStore::chart_library_out_of_date answered right after the
-    // library read. Valid once finished() && ok().
-    bool rescan_needed() const { return rescan_needed_; }
     // The exception that failed the job, for the startup message box. Null
     // unless finished() && !ok().
     std::exception_ptr failure() const { return failure_; }
@@ -207,7 +203,6 @@ private:
     LibraryModel library_;
     std::string library_problem_;
     std::string startup_notice_;
-    bool rescan_needed_ = false;
     std::exception_ptr failure_;
     StoreOpenGate gate_;  // the test seam's, copied at construction
 
@@ -250,6 +245,16 @@ struct ScanProgress {
     std::optional<double> time_left_s;
 };
 
+// The library file a scan opens for itself: the one the window does not have
+// open (AppState::start_other_library_scan). The job opens it on its own
+// thread with OldFilePolicy::Refuse, so a file too old to convert is left as
+// it is for that mode's own open, which sets it aside and says so.
+struct ScanStoreToOpen {
+    std::string db_path;
+    core::RulesStamp rules;
+    store::StoreResults results;
+};
+
 // A cancelled scan writes nothing: the previous library stays as-is.
 class ScanJob : public JobBase {
 public:
@@ -259,6 +264,10 @@ public:
     // A Stage Tour scan: the songs the game lists in the package of `songs`'
     // install (app::scan_stage_tour_package), which reads no chart.
     ScanJob(StageTourPlace songs, store::RecordStore& store);
+    // The same two scans into a library the job opens itself and closes when
+    // it is let go. A failed open ends the scan as a problem in its list.
+    ScanJob(std::vector<std::string> rootfolders, ScanStoreToOpen target);
+    ScanJob(StageTourPlace songs, ScanStoreToOpen target);
     ~ScanJob() { shutdown(); }
 
     void start();
@@ -275,7 +284,11 @@ private:
 
     std::vector<std::string> rootfolders_;
     std::optional<StageTourPlace> stage_tour_;  // set for a Stage Tour scan
-    store::RecordStore& store_;
+    // The library the scan writes: the caller's, or owned_store_ once the
+    // job's thread has opened to_open_.
+    store::RecordStore* store_ = nullptr;
+    std::optional<ScanStoreToOpen> to_open_;
+    std::unique_ptr<store::RecordStore> owned_store_;
     std::function<void()> hold_;  // set_scan_hold_for_test's hook, taken at construction
 
     // When start() ran, on the steady clock; empty before it. Set before the

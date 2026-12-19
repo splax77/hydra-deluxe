@@ -15,6 +15,7 @@
 #define HYDRA_APP_SONG_LENGTH_H
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "parse/song.h"
@@ -55,8 +56,8 @@ inline constexpr double kStageTourEndDelayMs = 2000.0;
 // Which one wins is the user's answer 1 in D255; the code below is its one
 // statement. kSongEndPadMs is then added, through the same speed ratio, as
 // the game's clock divides it (CR-46). Empty when no candidate gives a
-// length has_song_length accepts (app/preview_view.h): the Preview's clock
-// then runs free.
+// length has_song_length accepts (app/preview_view.h); the Preview asks
+// preview_song_length_ms, which refuses such a song.
 //
 // A song whose game ends it by its stated audio (Song::game_rules, field
 // song_length, is SongLengthRule::StatedAudioPlusEndDelay: Stage Tour's)
@@ -75,6 +76,17 @@ inline constexpr double kStageTourEndDelayMs = 2000.0;
 // length, an end event or a note must have its timing built, as every parser
 // builds it.
 std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const Song& song);
+
+// The length the Preview plays to: song_length_ms over the library row's
+// timing `scanned`, or over the chart's own files at `notespath` when the row
+// holds none (app::chart_timing_meta). The Preview's clock, its seek bar and
+// every box it shows need a length, so a song with none is refused here with
+// KindedError(ErrorKind::NoSongLength), whose text says why, rather than
+// played with its boxes held at the start. A failed read of the chart's files
+// leaves with its own error. A Stage Tour song has no chart files, so a row
+// with no timing is refused without a read.
+double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scanned,
+                              const std::string& notespath, const Song& song);
 
 }  // namespace hydra::app
 

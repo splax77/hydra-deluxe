@@ -681,18 +681,17 @@ private:
 
 // The rows of a chart-list query on `db`, built by the store's own row reader.
 // `binds` are bound in order from parameter 1.
-Entries read_entries(sqlite3* db, const std::string& sql, bool timing_read,
-                     const std::vector<int64_t>& binds) {
+Entries read_entries(sqlite3* db, const std::string& sql, const std::vector<int64_t>& binds) {
     store::Stmt s = store::prepare_read(db, sql.c_str());
     for (size_t i = 0; i < binds.size(); ++i)
         sqlite3_bind_int64(s, static_cast<int>(i + 1), binds[i]);
-    return store::read_library_entries(s, timing_read);
+    return store::read_library_entries(s);
 }
 
 // The chart list read on `conns.size()` threads at once, one connection each,
 // each reading its share of the rowids, joined in share order at the end.
 Entries read_in_shares(const std::vector<std::unique_ptr<OwnDb>>& conns,
-                       const std::string& select, bool timing_read, int64_t max_rowid) {
+                       const std::string& select, int64_t max_rowid) {
     const int64_t n = static_cast<int64_t>(conns.size());
     const std::string sql = select + " WHERE rowid > ? AND rowid <= ?";
     std::vector<Entries> parts(conns.size());
@@ -709,7 +708,7 @@ Entries read_in_shares(const std::vector<std::unique_ptr<OwnDb>>& conns,
         threads.emplace_back([&, k, after, upto] {
             const size_t at = static_cast<size_t>(k);
             try {
-                parts[at] = read_entries(conns[at]->get(), sql, timing_read, {after, upto});
+                parts[at] = read_entries(conns[at]->get(), sql, {after, upto});
             } catch (...) {
                 failed[at] = std::current_exception();
             }
@@ -1212,9 +1211,6 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
     std::vector<size_t> hash_order = stored_order;
     std::stable_sort(hash_order.begin(), hash_order.end(),
                      [&](size_t a, size_t b) { return hashes[a] < hashes[b]; });
-    // The rows list_chart_library read with their timing, when the store
-    // trusts the timing columns; the prototypes ask for the same.
-    const bool timing_read = !today.empty() && today.front().timing.has_value();
     size_t same_path = 0;
     {
         std::vector<std::string> paths;
@@ -1303,8 +1299,6 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
                 counted(count, "chart row", "chart rows").c_str(),
                 counted(static_cast<int64_t>(ready.size()), "Ready chart", "Ready charts").c_str(),
                 counted(static_cast<int64_t>(same_path), "row", "rows").c_str());
-    std::printf("The store %s the rows' timing columns.\n",
-                timing_read ? "reads" : "does not read");
     if (winner_profile)
         std::printf("Lookup's second read returns %s today; the winner-only read returns %s "
                     "(profile id %lld).\n",
@@ -1490,7 +1484,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
         const std::string slim_select =
             "SELECT md5, name, artist, charter, album, path, folder, '', NULL, NULL, NULL, NULL, "
             "NULL FROM charts";
-        auto own_read = [&](const std::string& label, const std::string& sql, bool timing,
+        auto own_read = [&](const std::string& label, const std::string& sql,
                             const std::vector<int64_t>& binds, bool ordered, bool all_columns) {
             at(h3 + ": " + label);
             const std::unique_ptr<store::RecordStore> held = open_store();
@@ -1498,7 +1492,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
             OwnDb conn(dbpath);
             times.add(k3_conn, ms_since(t));
             t = clk::now();
-            const Entries rows = read_entries(conn.get(), sql, timing, binds);
+            const Entries rows = read_entries(conn.get(), sql, binds);
             times.add(label, ms_since(t));
             if (check) {
                 const std::string why =
@@ -1508,10 +1502,10 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
         };
         // LIMIT -1 OFFSET 0: list_chart_library's binds for a whole ByName read.
         own_read(k3_by_name, store::library_entry_select() + " ORDER BY name LIMIT ? OFFSET ?",
-                 timing_read, {-1, 0}, true, true);
-        own_read(k3_no_order, store::library_entry_select(), timing_read, {}, false, true);
-        own_read(k3_slim_name, slim_select + " ORDER BY name", false, {}, true, false);
-        own_read(k3_slim, slim_select, false, {}, false, false);
+                 {-1, 0}, true, true);
+        own_read(k3_no_order, store::library_entry_select(), {}, false, true);
+        own_read(k3_slim_name, slim_select + " ORDER BY name", {}, true, false);
+        own_read(k3_slim, slim_select, {}, false, false);
 
         // 4. The chart list on threads. Like every read on the bench's own
         //    connections, it runs with a RecordStore open (`held`), as the
@@ -1530,7 +1524,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
                 const clk::time_point t = clk::now();
                 const Entries rows =
                     read_in_shares(conns, slim ? slim_select : store::library_entry_select(),
-                                   slim ? false : timing_read, max_rowid);
+                                   max_rowid);
                 times.add(label, ms_since(t));
                 if (check) {
                     const std::string why =

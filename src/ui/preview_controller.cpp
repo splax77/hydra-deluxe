@@ -268,6 +268,7 @@ void PreviewController::close() {
     stopped_stems_.reset();
     stem_labels_.clear();
     song_audio_error_.clear();
+    no_chart_audio_ = false;
     chart_changed_ = false;
 }
 
@@ -333,6 +334,7 @@ void PreviewController::poll() {
         stopped_stems_ = std::move(result.stopped_stems);
         stem_labels_ = std::move(result.stem_labels);
         song_audio_error_ = std::move(result.song_audio_error);
+        no_chart_audio_ = result.no_chart_audio;
         shown_.show(std::move(result.scene), std::move(result.track_state), result.track_opts,
                     job_path_key_);
         first_load_done_ = true;
@@ -370,7 +372,8 @@ void PreviewController::keep_sound_on() {
 
 void PreviewController::open_audio_device() {
     // Open the output device only when there is audio to play; a chart with
-    // no locatable stems previews silently (the highway still draws).
+    // no locatable stems previews with no sound (the highway still draws),
+    // and the panel names that from no_chart_audio (PreviewLoadJob::land).
     if (transport_.has_audio()) {
         AudioSource source = [this](float* out, int64_t frames) {
             return transport_.read_frames(out, frames);

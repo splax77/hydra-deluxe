@@ -13,10 +13,14 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "app/config.h"
+#include "app/stagetour_song.h"  // find_stage_tour_install
+#include "app/user_messages.h"  // library_scan_blocked_notice, ini_file_tool_text
 #include "app_state_fixtures.h"    // seeded_store, kChartCount
 #include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"          // replace_all
@@ -119,6 +123,10 @@ struct ModePaths {
           stage_tour([this](hydra::app::PathOverrides& o) {
               o.stagetour_db_path = hydra::join_folder(folder.path, "hydra_stagetour.db");
               o.stagetour_ini_path = hydra::join_folder(folder.path, "hydra_stagetour_settings.ini");
+              // These tests find their install through the Steam seam
+              // (set_steam_folder_for_test), which only an empty folder
+              // override lets through (search_stage_tour_install).
+              o.stagetour_install_folder.clear();
           }) {}
 };
 
@@ -685,6 +693,38 @@ void save_settings_with_empty_chart_folder(const ModePaths& paths) {
     REQUIRE(s.save());
 }
 
+// Writes Clone Hero settings whose chart folders are `folders`. Saved under
+// the open mode, so call it while Clone Hero is open.
+void save_clone_hero_chart_folders(std::vector<std::string> folders) {
+    REQUIRE(hydra::app::game_mode() == GameMode::CloneHero);
+    hydra::app::Settings s;
+    s.chartfolders = std::move(folders);
+    REQUIRE(s.save());
+}
+
+// What the window's frames do with the startup's scans: the main window
+// starts the open library's asked-for scan (library_view's request_scan),
+// tick_library collects it, and tick() starts the other library's scan and
+// collects it.
+void run_startup_scans(AppState& app) {
+    if (app.request_scan) {
+        app.request_scan = false;
+        app.start_scan();
+    }
+    testwait::wait_until(
+        [&] {
+            app.tick_library(0.0);
+            return !app.scan_held();
+        },
+        "the open library's startup scan to be collected");
+    testwait::wait_until(
+        [&] {
+            app.tick(0.0);
+            return app.other_library_scan().has_value() && !app.other_library_scan_held();
+        },
+        "the other library's startup scan to start and be collected");
+}
+
 }  // namespace
 
 // "why does the auto scan trigger every time i switch between clone hero and
@@ -699,15 +739,14 @@ TEST_CASE("app mode: the startup open asks for a scan, and a switch's open asks 
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     save_settings_with_empty_chart_folder(paths);
-    bool older = false;
     SUBCASE("a current library") {}
     SUBCASE("a Clone Hero library an older Hydra scanned") {
-        // A scan stamp this build does not accept, as an older Hydra's
-        // library has (RecordStore::chart_library_out_of_date).
+        // The song-list stamp row an older Hydra left in its file, which
+        // decides nothing.
         seeded_store(paths.clone_hero.db).reset();
-        hydra::test::exec_on_file(paths.clone_hero.db,
-                                  "UPDATE meta SET value = '5' WHERE key = 'chart_meta_version'");
-        older = true;
+        hydra::test::exec_on_file(
+            paths.clone_hero.db,
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('chart_meta_version', '5')");
     }
 
     AppState app;
@@ -715,15 +754,14 @@ TEST_CASE("app mode: the startup open asks for a scan, and a switch's open asks 
     REQUIRE(app.store_ready());
     CHECK(app.request_scan);
     CHECK(app.scan_started_by_open);
-    CHECK(app.scan_for_older_version == older);
+    CHECK_FALSE(app.scan_for_older_version);
+    // The startup's scans, both libraries', end before the switches.
+    run_startup_scans(app);
 
     for (const GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
         switch_and_wait(app, mode);
         REQUIRE(app.store_ready());
         REQUIRE(app.game_mode() == mode);
-        // The startup open's scan never ran, so Clone Hero's library is
-        // still out of date when the switch opens it again.
-        if (older && mode == GameMode::CloneHero) REQUIRE(app.store->chart_library_out_of_date());
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
@@ -753,6 +791,254 @@ TEST_CASE("app mode: a failed Stage Tour start's Clone Hero open asks for the st
     CHECK(app.request_scan);
     CHECK(app.scan_started_by_open);
     CHECK_FALSE(app.scan_for_older_version);
+}
+
+// "auto scan both libraries on startup" (session
+// e9d7e7c6-8e21-4827-88e2-8b996d90625e). A start in Clone Hero scans Stage
+// Tour's library into Stage Tour's own file once Clone Hero's scan is done,
+// and "just dont allow the switch between clone hero and stage tour while scan
+// is running" (session 93a6503e-0e41-4a8e-b603-67b5c62faad5) holds for it too.
+TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no switch starts meanwhile") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_start_scans_stage_tour");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    save_settings_with_empty_chart_folder(paths);
+    const std::string stage_tour_db = hydra::app::db_path(GameMode::StageTour);
+    REQUIRE_FALSE(std::filesystem::exists(hydra::os_path(stage_tour_db)));
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    // Nothing of Stage Tour's starts before Clone Hero's own scan is done.
+    app.tick(0.0);
+    CHECK_FALSE(app.other_library_scan().has_value());
+    CHECK_FALSE(app.other_library_scan_held());
+    REQUIRE(app.request_scan);
+    app.request_scan = false;
+    app.start_scan();
+    testwait::wait_until(
+        [&] {
+            app.tick_library(0.0);
+            return !app.scan_held();
+        },
+        "Clone Hero's startup scan to be collected");
+
+    std::atomic<bool> let_go{false};
+    {
+        const ScopedHook hold(hydra::ui::set_scan_hold_for_test, [&let_go] {
+            testwait::wait_until([&let_go] { return let_go.load(); }, "the test to let the scan go on");
+        });
+        app.tick(0.0);
+    }
+    REQUIRE(app.other_library_scan().has_value());
+    CHECK(app.other_library_scan()->mode == GameMode::StageTour);
+    CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::None);
+    REQUIRE(app.other_library_scan_held());
+    // The open library's slot is free: this scan holds a store of its own.
+    CHECK_FALSE(app.scan_held());
+    CHECK_FALSE(app.can_switch_mode());
+    app.dismiss_status();
+    CHECK_FALSE(app.set_game_mode(GameMode::StageTour));
+    CHECK(app.status_message == AppState::kScanRunningStatus);
+    CHECK(app.game_mode() == GameMode::CloneHero);
+
+    let_go = true;
+    testwait::wait_until(
+        [&] {
+            app.tick(0.0);
+            return !app.other_library_scan_held();
+        },
+        "Stage Tour's startup scan to be collected");
+    REQUIRE(app.other_library_scan()->result.has_value());
+    CHECK(app.other_library_scan()->result->finished);
+    CHECK_FALSE(app.other_library_scan()->result->cancelled);
+    // The scan opened Stage Tour's own file, not Clone Hero's.
+    CHECK(std::filesystem::exists(hydra::os_path(stage_tour_db)));
+    CHECK(app.can_switch_mode());
+}
+
+// The same from a start in Stage Tour: Clone Hero's library is scanned into
+// its own file, and the switch to Clone Hero, which starts no scan, opens the
+// rows that scan wrote.
+TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the switch opens its rows") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_start_scans_clone_hero");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    // One corpus song's folder: the scan finds exactly that one chart.
+    const std::string notes = corpus::burnout_notes();
+    const std::string song_folder = notes.substr(0, notes.rfind('/'));
+    save_clone_hero_chart_folders({song_folder});
+    hydra::ui::remember_game_mode(GameMode::StageTour);
+    // A new process opens with the open mode at its default.
+    hydra::app::set_game_mode(GameMode::CloneHero);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    run_startup_scans(app);
+
+    REQUIRE(app.other_library_scan().has_value());
+    const AppState::OtherLibraryScan& other = *app.other_library_scan();
+    CHECK(other.mode == GameMode::CloneHero);
+    CHECK(other.skip == AppState::OtherLibraryScanSkip::None);
+    REQUIRE(other.result.has_value());
+    CHECK(other.result->finished);
+    CHECK(other.result->errors.empty());
+    CHECK(other.result->charts_found == 1);
+
+    switch_and_wait(app, GameMode::CloneHero);
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    CHECK_FALSE(app.request_scan);
+    // The rows are the startup scan's: the switch scanned nothing.
+    CHECK(app.library.rows().size() == static_cast<size_t>(other.result->charts_found));
+}
+
+// A side that cannot be scanned at all is recorded with its reason, and no
+// scan starts for it. Each case is its own branch of
+// AppState::start_other_library_scan.
+TEST_CASE("app mode: the startup records why the other library could not be scanned") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_start_scan_skips");
+
+    SUBCASE("Stage Tour with no install found") {
+        const std::string no_install = hydra::join_folder(paths.folder.path, "no install here");
+        const ScopedPathOverrides install(
+            [&](hydra::app::PathOverrides& o) { o.stagetour_install_folder = no_install; });
+        save_settings_with_empty_chart_folder(paths);
+        const hydra::stagetour::InstallSearch search = hydra::app::find_stage_tour_install();
+        REQUIRE_FALSE(search.found());
+
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.game_mode() == GameMode::CloneHero);
+        run_startup_scans(app);
+        REQUIRE(app.other_library_scan().has_value());
+        CHECK(app.other_library_scan()->mode == GameMode::StageTour);
+        CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::NoStageTourInstall);
+        CHECK(app.other_library_scan()->reason == search.reason);
+        CHECK_FALSE(app.other_library_scan()->result.has_value());
+        CHECK_FALSE(std::filesystem::exists(hydra::os_path(hydra::app::db_path(GameMode::StageTour))));
+        // No install is no library to scan: the startup shows nothing for it.
+        CHECK_FALSE(app.status_is_problem);
+    }
+
+    SUBCASE("Clone Hero with no chart folder, or one that does not exist") {
+        const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+        const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+        const std::string missing = hydra::join_folder(paths.folder.path, "no such folder");
+        std::vector<std::string> folders;
+        AppState::OtherLibraryScanSkip expected = AppState::OtherLibraryScanSkip::None;
+        std::string expected_reason;
+        // The status line's problem the skip must show; empty for a skip
+        // that is no failure (no library on that side), which shows nothing.
+        std::string expected_problem;
+        bool refused_settings = false;
+        SUBCASE("no chart folder") { expected = AppState::OtherLibraryScanSkip::NoChartFolders; }
+        SUBCASE("a missing chart folder") {
+            folders = {missing};
+            expected = AppState::OtherLibraryScanSkip::MissingChartFolder;
+            // The open library's scan refuses on the same answer.
+            REQUIRE(hydra::app::first_missing_chart_folder(folders).has_value());
+            expected_reason = *hydra::app::first_missing_chart_folder(folders);
+            // The same sentence the open library's own refused scan shows.
+            expected_problem =
+                hydra::app::library_scan_blocked_notice(expected_reason, hydra::app::ScanAsker::User);
+        }
+        SUBCASE("a refused settings file") {
+            refused_settings = true;
+            expected = AppState::OtherLibraryScanSkip::SettingsFileError;
+        }
+        save_clone_hero_chart_folders(folders);
+        if (refused_settings) {
+            // A file Settings::load_file refuses (pbtest_window.cpp's
+            // test_bad_settings_refused writes the same bytes); the try below
+            // requires the refusal.
+            {
+                std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::CloneHero)),
+                                  std::ios::trunc);
+                ini << "preview_volume=7\nsp_cap=banana\n";
+            }
+            try {
+                hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::CloneHero),
+                                                GameMode::CloneHero);
+                FAIL("the Clone Hero settings file was not refused");
+            } catch (const hydra::app::SettingsFileError& e) {
+                expected_reason = hydra::app::plain_error_detail(e);
+            }
+            // The file named is Clone Hero's own, the side the startup could
+            // not scan.
+            expected_problem = hydra::app::ini_file_tool_text(
+                hydra::app::settings_file_name(GameMode::CloneHero), std::runtime_error(expected_reason));
+        }
+        hydra::ui::remember_game_mode(GameMode::StageTour);
+        hydra::app::set_game_mode(GameMode::CloneHero);
+
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.game_mode() == GameMode::StageTour);
+        run_startup_scans(app);
+        REQUIRE(app.other_library_scan().has_value());
+        CHECK(app.other_library_scan()->mode == GameMode::CloneHero);
+        CHECK(app.other_library_scan()->skip == expected);
+        CHECK(app.other_library_scan()->reason == expected_reason);
+        CHECK_FALSE(app.other_library_scan()->result.has_value());
+        CHECK(app.can_switch_mode());
+        // A failure fails loudly, on the status line's problem; no library
+        // on that side shows nothing.
+        CHECK(app.status_is_problem == !expected_problem.empty());
+        if (!expected_problem.empty()) CHECK(app.status_message == expected_problem);
+        // The open library's own settings stay as they loaded.
+        CHECK(app.settings_error.empty());
+    }
+}
+
+// "the preview never breaks silently, it always fails loudly" (session
+// e9d7e7c6-8e21-4827-88e2-8b996d90625e). The open library's own problem and
+// the other library's both stay on the problem line, the open library's first:
+// the later one is put under the earlier, not over it.
+TEST_CASE("app mode: the other library's failure joins the open library's on the problem line") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_two_problems");
+    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    // The open library's: Clone Hero's chart folder does not exist.
+    const std::vector<std::string> folders = {hydra::join_folder(paths.folder.path, "no such folder")};
+    const std::optional<std::string> missing = hydra::app::first_missing_chart_folder(folders);
+    REQUIRE(missing.has_value());
+    save_clone_hero_chart_folders(folders);
+    // The other library's: Stage Tour's settings file is refused.
+    {
+        std::ofstream ini(hydra::os_path(hydra::app::ini_path(GameMode::StageTour)), std::ios::trunc);
+        ini << "preview_volume=7\nsp_cap=banana\n";
+    }
+    std::string refusal;
+    try {
+        hydra::app::Settings::load_file(hydra::app::ini_path(GameMode::StageTour), GameMode::StageTour);
+        FAIL("the Stage Tour settings file was not refused");
+    } catch (const hydra::app::SettingsFileError& e) {
+        refusal = hydra::app::plain_error_detail(e);
+    }
+    const std::string open_problem =
+        hydra::app::library_scan_blocked_notice(*missing, hydra::app::ScanAsker::User);
+    const std::string other_problem = hydra::app::ini_file_tool_text(
+        hydra::app::settings_file_name(GameMode::StageTour), std::runtime_error(refusal));
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == open_problem);
+
+    run_startup_scans(app);
+    REQUIRE(app.other_library_scan().has_value());
+    CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::SettingsFileError);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == open_problem + "\n" + other_problem);
 }
 
 // "just dont allow the switch between clone hero and stage tour while scan is

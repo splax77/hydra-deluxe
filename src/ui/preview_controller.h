@@ -223,6 +223,9 @@ public:
     // Why a Stage Tour song's sound bank gave no tracks at all, as its one
     // plain line (app::StageTourPreviewAudio::error). Empty otherwise.
     const std::string& song_audio_error() const { return song_audio_error_; }
+    // Whether the load found no audio for the song at all (PreviewLoadJob::land):
+    // nothing failed to read, there is none. The panel names it on its own line.
+    bool no_chart_audio() const { return no_chart_audio_; }
 
     // Whether an output device is held. open_audio_device is the one place a
     // device is opened. False after a device failure, until a retry opens one.
@@ -534,6 +537,7 @@ private:
     std::shared_ptr<const hydra::audio::StemsStopped> stopped_stems_;
     std::vector<std::string> stem_labels_;
     std::string song_audio_error_;
+    bool no_chart_audio_ = false;
     AudioDeviceFactory device_factory_;
 };
 

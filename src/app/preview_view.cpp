@@ -12,6 +12,7 @@
 
 #include "app/config.h"          // Settings: the sp_cap setting's floor
 #include "app/display_format.h"  // clock_str, kFactSeparator
+#include "app/user_messages.h"   // plain_error_line, kScoreNoWindow, kScoreTotalsDiffer
 #include "core/replay.h"
 #include "core/scoring.h"  // solo_figures
 
@@ -288,14 +289,23 @@ PreviewScore build_score(const Song& song, const Path* path, const core::Rules& 
         ReplayOptions options;
         options.scores_only = true;
         const PathReplay pr = replay_stored_path(song, *path, rules, options, fill_rule);
-        if (!pr.faithful()) return score;
+        // PathReplay's two checks, each with its own reason for the box.
+        if (!pr.all_windows()) {
+            score.reason = kScoreNoWindow;
+            return score;
+        }
+        if (!pr.totals_match()) {
+            score.reason = kScoreTotalsDiffer;
+            return score;
+        }
         score.steps.reserve(pr.result.chords.size());
         for (const ReplayChord& c : pr.result.chords)
             score.steps.push_back({c.ms, c.cum_onscreen_total, c.multiplier_shown,
                                    c.multiplier_after, c.combo_after,
                                    score_without_solo(c.cum)});
-    } catch (const std::exception&) {
+    } catch (const std::exception& e) {
         score.steps.clear();
+        score.reason = plain_error_line(e);
         return score;  // Unavailable
     }
     score.state = PreviewScore::State::Ready;
@@ -723,6 +733,7 @@ PreviewScoreBox build_score_box(const PreviewScene& scene, double now_ms, double
     box.shown = true;
     if (scene.score.state == PreviewScore::State::Unavailable) {
         box.score = "Score unavailable";
+        box.detail = scene.score.reason;  // why, under it
         return box;
     }
     box.available = true;

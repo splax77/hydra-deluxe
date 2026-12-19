@@ -34,11 +34,14 @@
 
 namespace hydra::ui {
 
-// The nine job slots.
+// The ten job slots. Scan is the open library's scan; OtherLibraryScan is the
+// startup's scan of the library the window does not have open
+// (AppState::start_other_library_scan), which holds a store of its own.
 enum class JobKind {
     StoreOpen,
     View,
     Scan,
+    OtherLibraryScan,
     Batch,
     Report,
     DmFetch,
@@ -48,8 +51,8 @@ enum class JobKind {
 };
 
 // A finished open of the library file (StoreOpenJob). The store, the
-// library, the notice, rescan_needed and the library problem are filled only
-// when `ok`; `failure` only when not.
+// library, the notice and the library problem are filled only when `ok`;
+// `failure` only when not.
 struct StoreOpenResult {
     bool ok = false;
     app::GameMode mode{};
@@ -57,7 +60,6 @@ struct StoreOpenResult {
     std::unique_ptr<store::RecordStore> store;
     LibraryModel library;
     std::string startup_notice;
-    bool rescan_needed = false;
     std::string library_problem;
 };
 
@@ -164,6 +166,14 @@ public:
     // The held scan's snapshot, read once; none with none held.
     std::optional<ScanProgress> scan_snapshot() const;
 
+    // ---- the other library's scan ----
+    // The same two scans into the library file `target` names, which the job
+    // opens itself (ScanJob's ScanStoreToOpen constructors).
+    void start_other_library_scan(const std::vector<std::string>& folders, ScanStoreToOpen target);
+    void start_other_library_scan(StageTourPlace songs, ScanStoreToOpen target);
+    // The held job's snapshot, read once; none with none held.
+    std::optional<ScanProgress> other_library_scan_snapshot() const;
+
     // ---- the batch ----
     // Makes the job, hands it the test analyzer
     // (apply_app_batch_analyzer_for_test), makes it a Stage Tour run when a
@@ -247,6 +257,7 @@ private:
     std::unique_ptr<StoreOpenJob> store_open_job_;
     std::unique_ptr<ViewJob> view_job_;
     std::unique_ptr<ScanJob> scan_job_;
+    std::unique_ptr<ScanJob> other_library_scan_job_;
     std::unique_ptr<BatchJob> batch_job_;
     std::unique_ptr<ReportJob> report_job_;
     std::unique_ptr<DmFetchUsersJob> dm_fetch_job_;

@@ -289,7 +289,8 @@ TEST_CASE("read_ini_delay_ms reads song.ini delay in milliseconds") {
     write_bytes(ini, bytes_of("[song]\ndelay = soon\n"));
     CHECK_FALSE(read_ini_delay_ms(ini).has_value());
 
-    CHECK_FALSE(read_ini_delay_ms(dir + "\\missing.ini").has_value());
+    // A song.ini that cannot be read is an error, never a quiet "no delay".
+    CHECK_THROWS(read_ini_delay_ms(dir + "\\missing.ini"));
 }
 
 TEST_CASE("preview_audio_offset_ms combines delay and Offset") {

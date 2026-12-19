@@ -13,7 +13,7 @@
 #include "app/display_format.h"  // progress_fraction
 #include "app/preview_source.h"
 #include "app/preview_view.h"
-#include "app/song_length.h"   // song_length_ms
+#include "app/song_length.h"   // preview_song_length_ms
 #include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "audio/song_audio.h"  // map_labelled_stems, open_labelled_stems, mix_labelled_stems
 #include "core/model.h"
@@ -78,20 +78,16 @@ SceneAndHighway build_scene_and_highway(const Song& song, const Path* path, int 
 // are read: the song's length, and the no-notes error.
 PreviewNotes finish_notes(const store::ChartLibraryEntry& entry, app::PreviewSong ps,
                           const ChartReading& reading) {
-    PreviewNotes notes{std::move(ps), std::nullopt};
-    // The song's length, from the same owner analysis saves through (D255).
-    // A failed read costs only the length.
-    try {
-        notes.song_length_ms = app::song_length_ms(
-            app::chart_timing_meta(entry.timing, entry.notespath), notes.ps.song);
-    } catch (const std::exception&) {
-    }
     // A chart with no charting in this mode would otherwise build an empty
     // scene and the tab would show a blank highway with no reason given.
     // Throwing here surfaces it as "Preview failed: ...", the same wording
     // analysis uses.
-    require_notes(notes.ps.song, reading.difficulty, reading.prodrums);
-    return notes;
+    require_notes(ps.song, reading.difficulty, reading.prodrums);
+    // The song's length, from the same owner analysis saves through (D255).
+    // A song with none, or whose files cannot be read for it, fails here as
+    // "Preview failed: ..." (app::preview_song_length_ms).
+    const double length = app::preview_song_length_ms(entry.timing, entry.notespath, ps.song);
+    return PreviewNotes{std::move(ps), length};
 }
 
 // A Stage Tour song's tracks on their way to the stem opener: a rebuilt track
@@ -279,6 +275,12 @@ void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool ch
                           std::string song_audio_error) {
     throw_if_cancelled();
     app::PreviewSong& ps = notes.ps;
+    // A song whose load found no audio at all (no track opened, none skipped
+    // and no sound bank failed) plays silent; the Preview says so on its own
+    // line. A skipped track or a failed sound bank already has its own line,
+    // so this is only the case nothing names.
+    const bool no_chart_audio =
+        song_audio_error.empty() && opened.readers.empty() && opened.skipped.empty();
     // The skipped stems leave with the result; the readers go to the mix.
     std::vector<audio::SkippedStem> skipped = std::move(opened.skipped);
     // The song's own mix step: what plays, with each stem's stopped-early flag.
@@ -303,6 +305,7 @@ void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool ch
     result_->stopped_stems = std::move(song_mix.stopped);
     result_->stem_labels = std::move(song_mix.labels);
     result_->song_audio_error = std::move(song_audio_error);
+    result_->no_chart_audio = no_chart_audio;
 }
 
 PreviewLoadJob::Result PreviewLoadJob::take_result() { return std::move(*result_); }

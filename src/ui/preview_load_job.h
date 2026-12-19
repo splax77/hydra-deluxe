@@ -71,10 +71,9 @@ inline render::TrackStateOptions track_options(bool pro) {
 // with where chart time 0 sits in the audio, and the song's length.
 struct PreviewNotes {
     app::PreviewSong ps;
-    // app::song_length_ms (D255). Empty when the owner gives none or its
-    // read failed: the Preview then has no end and the clock runs free
-    // (PreviewTransport::length_ms).
-    std::optional<double> song_length_ms;
+    // app::preview_song_length_ms (D255). A song with no length never
+    // reaches here: the read fails with the reason instead.
+    double song_length_ms = 0.0;
 };
 
 // Reads `entry`'s notes under one ChartReading and fill rule from
@@ -200,9 +199,14 @@ public:
         // stem label (audio::SongMix::stopped and labels). Read on any thread.
         std::shared_ptr<const audio::StemsStopped> stopped_stems;
         std::vector<std::string> stem_labels;
-        // Why a Stage Tour song's sound bank gave no tracks at all
-        // (app::StageTourPreviewAudio::error). Empty otherwise.
+        // Why the whole song is silent: a Stage Tour song's sound bank that
+        // gave no tracks at all (app::StageTourPreviewAudio::error). Empty
+        // otherwise.
         std::string song_audio_error;
+        // The load found no audio for the song at all: no track opened, none
+        // was skipped and no sound bank failed (set in land). The Preview
+        // names this on its own line, since nothing failed to read.
+        bool no_chart_audio = false;
     };
 
     // Valid once finished() && ok(); moves the result out (call once).
