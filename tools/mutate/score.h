@@ -243,6 +243,20 @@ struct PartFiles {
     std::optional<double> time_limit_seconds;
 };
 
+// Part k of bug n's files in the run folder's bugs folder `bugs_dir`
+// (part_file_stem names them), starting at place `first`. The one owner of
+// where a part's files are: the runner names a new part's files with it, and
+// stored_part_files names a stored one's.
+PartFiles part_paths(const std::string& bugs_dir, int n, size_t k, size_t first);
+
+// The parts bug n's stored json `stored` (read from `path`) says its run made,
+// each with its files and the facts its process gave, which no file holds: the
+// first part's at the json's top level, each later part's in its entry of
+// later_parts. The one reader of those fields; rescore and the runner's resume
+// both call it. Throws ScoreError on a field the json lacks.
+std::vector<PartFiles> stored_part_files(const std::string& bugs_dir, int n, const nlohmann::ordered_json& stored,
+                                         const std::string& path);
+
 // A part as its files hold it, read with `read`. A file that cannot be read
 // or parsed is the part's refusal (PartRun::parse_error).
 PartRun part_from_files(const PartFiles& files, const ReadRunFile& read);
@@ -272,7 +286,8 @@ struct ListingCounts {
 };
 
 // The summary's account of the bug runs' time limits: the rule and the lowest
-// and highest limit given (null when no run was given one).
+// and highest limit given to a first part (null when no run was given one);
+// a later part's limit is in its own entry of its bug's later_parts.
 nlohmann::ordered_json time_limit_record(const std::vector<double>& limits);
 
 // The counts of one run, every one read from the results. `time_limit` is the

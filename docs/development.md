@@ -1123,8 +1123,9 @@ The mapping run runs with doctest's `--duration=true`, so its console
 output gives each test's own time, and `clean_seconds` adds up the times of
 the tests in the bug's files. A bug that runs every file uses the whole
 mapping run's time. Each bug's json holds its `clean_seconds` and
-`time_limit_seconds`, and `summary.json` gives the rule and the lowest and
-highest limit.
+`time_limit_seconds` for its first part, and `summary.json` gives the rule
+and the lowest and highest limit of the first parts (a later part has its
+own, in its entry of the bug's `later_parts`).
 
 The clean times come from the mapping run, one process alone, but bug runs
 go side by side, and a test runs slower when others share the machine. On

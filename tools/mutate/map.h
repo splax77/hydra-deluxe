@@ -104,11 +104,19 @@ std::vector<int> reached_switches(const TestMap& m);
 // The run's --test-files, or none when every test file runs.
 using TestFiles = std::optional<std::vector<std::string>>;
 
-// --test-files as the user gave them, in the form a run compares with the
-// paths the listener recorded: each name through gate_path in gate.h, the one
-// owner of the slash rule that gate --files follows too. run() in runner.cpp
-// calls it once, where the names enter a run.
+// --test-files as the user gave them, each name through gate_path in gate.h,
+// the one owner of the slash rule that gate --files follows too. The listener
+// records whichever slash this build's doctest registers, so every comparison
+// with a recorded path goes through gate_path on both sides (check_test_files,
+// recorded_test_files), and the mapping run's filter takes either slash
+// (run_args). run() in runner.cpp calls it once, where the names enter a run.
 TestFiles given_test_files(const TestFiles& names);
+
+// The given names as the mapping run recorded them: each recorded test file
+// whose gate_path is one of the names, sorted and without repeats, or none
+// when every file runs. After this, files_for, expected_tests, the bug runs'
+// filters and map.json's test_files all hold the recorded form.
+TestFiles recorded_test_files(const TestFiles& test_files, const TestMap& m);
 
 // The test files switch n's run takes, sorted, or none for every test file.
 // A switch noted outside any test is set before any test starts, so no one
@@ -126,8 +134,9 @@ TestFiles files_for(int n, const TestMap& m, const TestFiles& test_files);
 std::vector<std::string> filter_arg(const TestFiles& files);
 
 // Throws MapError when the mapping run's tests do not match --test-files: a
-// named file with no recorded test (most likely not the path doctest
-// registered), or a recorded test from a file not named.
+// named file with no recorded test, or a recorded test from a file not named.
+// The names and the recorded paths are compared through gate_path, so either
+// slash on either side matches.
 void check_test_files(const TestFiles& test_files, const TestMap& m);
 
 // The doctest argument the mapping run takes so its console output gives
@@ -140,7 +149,10 @@ const std::string& duration_arg();
 // the first also gives doctest's --first, which counts the tests that pass
 // the filter from 1 (third_party/doctest/doctest.h), as expected_from in
 // score.h counts the bug's expected tests. Throws MapError on place 0, and on
-// any place but 1 for the mapping run, which has no parts.
+// any place but 1 for the mapping run, which has no parts. The mapping run's
+// filter puts doctest's one-character wildcard for each slash of a name, since
+// it runs before the recorded paths are known; a bug run's filter names the
+// recorded paths whole (filter_arg).
 std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files,
                                   size_t first = 1);
 

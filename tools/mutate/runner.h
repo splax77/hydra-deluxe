@@ -12,8 +12,9 @@
 //    with duration_arg() (map.h), so its console output gives each test's own
 //    time. With --test-files it takes only those files (run_args in map.h),
 //    named in the form given_test_files (map.h) gives, and check_test_files
-//    stops a run whose named file recorded no test. A test that fails here is
-//    red with no bug (build_map).
+//    stops a run whose named file recorded no test. From then on the files are
+//    carried as the listener recorded them (recorded_test_files). A test that
+//    fails here is red with no bug (build_map).
 // 2. The bug runs. Each reached switch (reached_switches) gets its own fresh
 //    hydra_tests.exe with HYDRA_MUTANT set to its number, on the files
 //    files_for names. `processes` of them run side by side; the default is the

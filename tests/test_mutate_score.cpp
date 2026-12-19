@@ -540,3 +540,29 @@ TEST_CASE("mutate score: a part's clean time sums the clean times of its tests f
     CHECK(mutate::expected_from(expected, 2) == std::vector<std::string>{expected[1], expected[2]});
     CHECK(mutate::expected_from(expected, 4).empty());
 }
+
+TEST_CASE("mutate score: a stored bug json gives each part's files and the facts its process gave") {
+    using ojson = nlohmann::ordered_json;
+    ojson later = {{"first", 4}, {"exit_code", nullptr}, {"seconds", 2.5}, {"timed_out", true}};
+    ojson stored = {{"number", 7}, {"exit_code", 3}, {"seconds", 1.5}, {"timed_out", false},
+                    {"later_parts", ojson::array({later})}};
+    const std::vector<mutate::PartFiles> parts = mutate::stored_part_files("bugs", 7, stored, "bugs/7.json");
+    REQUIRE(parts.size() == 2);
+    for (size_t k = 0; k < parts.size(); ++k) {
+        const std::string stem = mutate::part_file_stem(7, k + 1);
+        REQUIRE(parts[k].out_path.size() >= stem.size() + 4);
+        CHECK(parts[k].out_path.substr(parts[k].out_path.size() - stem.size() - 4) == stem + ".out");
+        CHECK(parts[k].log_path.substr(parts[k].log_path.size() - stem.size() - 4) == stem + ".log");
+    }
+    CHECK(parts[0].first == 1);
+    CHECK(parts[0].exit_code == std::optional<int64_t>(3));
+    CHECK(parts[0].seconds == 1.5);
+    CHECK_FALSE(parts[0].timed_out);
+    CHECK(parts[1].first == 4);
+    CHECK_FALSE(parts[1].exit_code.has_value());
+    CHECK(parts[1].seconds == 2.5);
+    CHECK(parts[1].timed_out);
+    // A later part with no starting place is a json this reader refuses.
+    stored["later_parts"][0].erase("first");
+    CHECK_THROWS_AS(mutate::stored_part_files("bugs", 7, stored, "bugs/7.json"), mutate::ScoreError);
+}

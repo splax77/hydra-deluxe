@@ -493,6 +493,42 @@ std::string part_file_stem(int n, size_t k) {
     return k == 1 ? std::to_string(n) : std::to_string(n) + ".p" + std::to_string(k);
 }
 
+PartFiles part_paths(const std::string& bugs_dir, int n, size_t k, size_t first) {
+    const std::string stem = part_file_stem(n, k);
+    PartFiles part;
+    part.first = first;
+    part.out_path = utf8_of(as_path(bugs_dir) / (stem + ".out"));
+    part.log_path = utf8_of(as_path(bugs_dir) / (stem + ".log"));
+    return part;
+}
+
+std::vector<PartFiles> stored_part_files(const std::string& bugs_dir, int n, const ojson& stored,
+                                         const std::string& path) {
+    // Part 1's facts sit at the json's top level; each later part's in its
+    // entry of later_parts.
+    std::vector<const ojson*> held = {&stored};
+    if (stored.contains("later_parts")) {
+        const ojson& later = stored.at("later_parts");
+        if (!later.is_array()) throw ScoreError("score: " + path + " later_parts is not a list");
+        for (const ojson& p : later) held.push_back(&p);
+    }
+    std::vector<PartFiles> parts;
+    for (size_t i = 0; i < held.size(); ++i) {
+        const ojson& p = *held[i];
+        const std::string where = i == 0 ? path : path + " later_parts";
+        PartFiles part =
+            part_paths(bugs_dir, n, i + 1, i == 0 ? 1 : field_or_score_error(p, "first", where).get<size_t>());
+        const ojson& code = field_or_score_error(p, "exit_code", where);
+        part.exit_code = code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>());
+        part.seconds = field_or_score_error(p, "seconds", where).get<double>();
+        part.timed_out = field_or_score_error(p, "timed_out", where).get<bool>();
+        if (p.contains("clean_seconds")) part.clean_seconds = p.at("clean_seconds").get<double>();
+        if (p.contains("time_limit_seconds")) part.time_limit_seconds = p.at("time_limit_seconds").get<double>();
+        parts.push_back(std::move(part));
+    }
+    return parts;
+}
+
 PartRun part_from_files(const PartFiles& files, const ReadRunFile& read) {
     PartRun part;
     part.first = files.first;
@@ -710,32 +746,7 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
     for (const auto& [n, old] : olds) {
         const std::string path = utf8_of(bugs / (std::to_string(n) + ".json"));
         const TestFiles files = files_of_json(old.at("files"), path + " files");
-        // Part 1's facts sit at the json's top level; each later part's in its
-        // entry of later_parts.
-        std::vector<const ojson*> stored = {&old};
-        if (old.contains("later_parts")) {
-            const ojson& later = old.at("later_parts");
-            if (!later.is_array()) throw ScoreError("score: " + path + " later_parts is not a list");
-            for (const ojson& p : later) stored.push_back(&p);
-        }
-        std::vector<PartFiles> parts;
-        for (size_t i = 0; i < stored.size(); ++i) {
-            const ojson& p = *stored[i];
-            const std::string where = i == 0 ? path : path + " later_parts";
-            PartFiles part;
-            part.first = i == 0 ? 1 : field_or_score_error(p, "first", where).get<size_t>();
-            const std::string stem = part_file_stem(n, i + 1);
-            part.out_path = utf8_of(bugs / (stem + ".out"));
-            part.log_path = utf8_of(bugs / (stem + ".log"));
-            const ojson& code = field_or_score_error(p, "exit_code", where);
-            part.exit_code = code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>());
-            part.seconds = field_or_score_error(p, "seconds", where).get<double>();
-            part.timed_out = field_or_score_error(p, "timed_out", where).get<bool>();
-            if (p.contains("clean_seconds")) part.clean_seconds = p.at("clean_seconds").get<double>();
-            if (p.contains("time_limit_seconds")) part.time_limit_seconds = p.at("time_limit_seconds").get<double>();
-            parts.push_back(std::move(part));
-        }
-        BugResult r = result_from_files(n, m, files, parts, read);
+        BugResult r = result_from_files(n, m, files, stored_part_files(utf8_of(bugs), n, old, path), read);
         write_run_file(path, json_file_text(to_json(r)));
         results.push_back(std::move(r));
     }

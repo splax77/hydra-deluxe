@@ -213,29 +213,51 @@ TEST_CASE("mutate map: the mapping run asks for each test's time, then filters t
     const std::vector<std::string> some = mutate::run_args(std::nullopt, m, run_test_files());
     REQUIRE(some.size() == 2);
     CHECK(some[0] == mutate::duration_arg());
-    CHECK(some[1] == mutate::filter_arg(run_test_files()).front());
+    // The mapping filter takes either slash, so it is not the bug runs' filter
+    // on the same names; it still names each file.
+    REQUIRE(some[1].rfind("-sf=", 0) == 0);
+    CHECK(some[1].find('?') != std::string::npos);
 }
 
-TEST_CASE("mutate map: a --test-files name with backslashes gives the forward-slash filter the listener's paths match") {
+TEST_CASE("mutate map: a --test-files name takes either slash, whichever slash the listener recorded") {
     const mutate::TestFiles given =
         mutate::given_test_files(std::vector<std::string>{"tests\\test_a.cpp", "tests/test_b.cpp"});
     REQUIRE(given.has_value());
     CHECK(*given == std::vector<std::string>{"tests/test_a.cpp", "tests/test_b.cpp"});
-    CHECK(mutate::filter_arg(given) == std::vector<std::string>{"-sf=tests/test_a.cpp,tests/test_b.cpp"});
     CHECK_FALSE(mutate::given_test_files(std::nullopt).has_value());
 
-    // A mapping run whose listener recorded the forward-slash path: the
-    // backslash name as typed matches nothing, and the name given_test_files
-    // gives passes the check and filters the mapping run to that path.
-    const mutate::TestMap m = mutate::build_map(
-        mutate::parse_listener("start\tA\ttests/test_a.cpp\t10\ntest\tA\ttests/test_a.cpp\t10\tpassed\t3\n"),
-        std::set<int>{3});
-    const std::vector<std::string> typed = {"tests\\test_a.cpp"};
-    CHECK_THROWS_AS(mutate::check_test_files(typed, m), mutate::MapError);
-    const mutate::TestFiles named = mutate::given_test_files(typed);
-    CHECK_NOTHROW(mutate::check_test_files(named, m));
-    CHECK(mutate::run_args(std::nullopt, m, named) ==
-          std::vector<std::string>{mutate::duration_arg(), "-sf=tests/test_a.cpp"});
+    // A mapping run whose listener recorded the path with a forward slash, and
+    // one that recorded it with a backslash (the listener escapes each
+    // backslash of a field): each typed form must match each recorded form.
+    const std::string recorded_forms[] = {"tests/test_a.cpp", "tests\\test_a.cpp"};
+    const std::string escaped_forms[] = {"tests/test_a.cpp", "tests\\\\test_a.cpp"};
+    const std::string typed_forms[] = {"tests/test_a.cpp", "tests\\test_a.cpp"};
+    for (size_t r = 0; r < 2; ++r) {
+        const mutate::TestMap m = mutate::build_map(
+            mutate::parse_listener("start\tA\t" + escaped_forms[r] + "\t10\ntest\tA\t" + escaped_forms[r] +
+                                   "\t10\tpassed\t3\n"),
+            std::set<int>{3});
+        for (const std::string& typed : typed_forms) {
+            CAPTURE(recorded_forms[r]);
+            CAPTURE(typed);
+            const mutate::TestFiles named = mutate::given_test_files(std::vector<std::string>{typed});
+            CHECK_NOTHROW(mutate::check_test_files(named, m));
+            // The files are carried as the listener recorded them.
+            CHECK(mutate::recorded_test_files(named, m) ==
+                  mutate::TestFiles(std::vector<std::string>{recorded_forms[r]}));
+            // The mapping run's filter holds a wildcard where the path has a
+            // slash, so it selects the file under either slash.
+            CHECK(mutate::run_args(std::nullopt, m, named) ==
+                  std::vector<std::string>{mutate::duration_arg(), "-sf=tests?test_a.cpp"});
+        }
+        // A file the run recorded no test from, and a recorded file not named.
+        CHECK_THROWS_AS(mutate::check_test_files(std::vector<std::string>{"tests/test_b.cpp"}, m), mutate::MapError);
+        CHECK_THROWS_AS(mutate::check_test_files(std::vector<std::string>{}, m), mutate::MapError);
+    }
+    // A wildcard the user typed is still refused, and no names means every file.
+    CHECK_THROWS_AS(mutate::run_args(std::nullopt, test_map(), std::vector<std::string>{"tests/test_?.cpp"}),
+                    mutate::MapError);
+    CHECK_FALSE(mutate::recorded_test_files(std::nullopt, test_map()).has_value());
 }
 
 TEST_CASE("mutate map: a later part of a bug run takes the same filter and doctest's --first at its place") {
