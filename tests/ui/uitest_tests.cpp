@@ -15,6 +15,7 @@ const std::vector<TestEntry>& report_window_flow_tests();  // uitest_report_wind
 const std::vector<TestEntry>& command_tests();  // uitest_live.cpp
 const std::vector<TestEntry>& pacing_tests();  // uitest_pacing.cpp
 const std::vector<TestEntry>& wait_tests();  // uitest_waits.cpp
+const std::vector<TestEntry>& settings_wait_tests();  // uitest_waits_settings.cpp
 
 void register_tests(Harness& h) {
     // Order does not matter: every run of more than one test gives each test
@@ -40,6 +41,7 @@ void register_tests(Harness& h) {
     // The wait limits under frames made slow on purpose: no GUI function of
     // their own.
     register_entries(wait_tests());
+    register_entries(settings_wait_tests());
 }
 
 }  // namespace uitest

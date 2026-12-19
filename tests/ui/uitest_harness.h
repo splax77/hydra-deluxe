@@ -492,6 +492,15 @@ bool narrowest_panel(ImGuiTestContext* ctx);
 // to them start with **/. Its lists (a combo's) are still popups.
 // The column's window when the frame the test is at drew it, else null.
 ImGuiWindow* settings_column(ImGuiTestContext* ctx);
+// How long open_settings_panel waits for the column, in seconds of the frame
+// clock (wait_frames_until): the click's open flag, the slide and the
+// column's window all move only when frames run, so real seconds say nothing
+// about how far they got.
+constexpr double kSettingsOpenWaitSeconds = 5;
+// Whether the column is open as open_settings_panel waits for it: the one
+// home of that condition, which the helper and its slow-frame test
+// (uitest_waits_settings.cpp) both ask.
+bool settings_panel_opened(ImGuiTestContext* ctx);
 // Open the column from its button, wait until its slide has ended, and leave
 // the ref on it. Called while the column is open, it does not click.
 ImGuiWindow* open_settings_panel(ImGuiTestContext* ctx);
