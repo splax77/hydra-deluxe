@@ -3493,7 +3493,9 @@ void test_settings_grid(ImGuiTestContext* ctx) {
     for (const char* box : {"##spcap", "##earlyfillwindow", "##songspeed", "##depthvalue", "##mslimitvalue"}) {
         ctx->LogInfo("number box %s", box);
         IM_CHECK_EQ_NO_RET(ctx->ItemInfo((std::string("**/") + box).c_str()).RectFull.Min.x, control_x);
-        IM_CHECK_EQ_NO_RET(number_box_right(ctx, box), difficulty.Max.x);
+        // A number box's right edge is summed from its parts, so it can differ
+        // from the list's by float rounding; a different width differs by px.
+        IM_CHECK_LE_NO_RET(ImFabs(number_box_right(ctx, box) - difficulty.Max.x), 0.01f);
     }
     IM_CHECK_EQ_NO_RET(ctx->ItemInfo(settings_control(ctx, "##mslimit", "##depthmode")).RectFull.Min.x,
                        form->Columns[kFormUnitColumn].WorkMinX);
