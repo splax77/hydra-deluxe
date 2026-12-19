@@ -444,6 +444,7 @@ add_library(hydra_parse STATIC
     src/parse/section_names.cpp
     src/parse/section_names_table.cpp
     src/parse/note_shuffle.cpp
+    src/parse/note_shuffle_ch10.cpp
     src/parse/srb.cpp
     src/parse/chart_files.cpp
     src/parse/stagetour_chart.cpp
