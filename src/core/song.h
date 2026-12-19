@@ -6,6 +6,7 @@
 #ifndef HYDRA_CORE_SONG_H
 #define HYDRA_CORE_SONG_H
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -50,6 +51,13 @@ struct SongTimestamp {
     void mark_sp_phrase_end(int64_t start_tick) {
         flag_sp_ = true;
         sp_phrase_start = start_tick;
+    }
+    // Takes the phrase's award off this chord, so it ends no phrase: the end
+    // flag and the phrase start, cleared together. Its one caller is the
+    // loader's cancelled-phrase step (Song::cancelled_sp_phrases).
+    void cancel_sp_phrase_end() {
+        flag_sp_ = false;
+        sp_phrase_start.reset();
     }
 
 private:
@@ -105,6 +113,45 @@ struct DrumLane {
     int64_t end_tick = 0;
     bool double_lane = false;
     std::vector<NoteColor> pads;
+};
+
+// A Star Power phrase that gives no Star Power because Clone Hero 1.0's Note
+// Shuffle left a note of it on no pad: the note is missed, and the miss strips
+// the phrase (SP-56 and SP-57 on docs/clone-hero/05-star-power.md). Which
+// phrases these are is the loader's cancelled-phrase step in parse/song.cpp.
+// `start_tick` is the tick the phrase began at, as
+// SongTimestamp::sp_phrase_start held it. `last` is the index in
+// Song::sequence of the phrase's last chord, the one that would have awarded
+// it. `first_stripped` is the index of the first chord the strip takes the
+// phrase off: the chords of the phrase before it keep their Star Power look,
+// and it and every later chord of the phrase through `last` lose it.
+struct CancelledSpPhrase {
+    int64_t start_tick = 0;
+    size_t last = 0;
+    size_t first_stripped = 0;
+};
+
+// The order one chord's notes were read from the chart file in, each named by
+// the lane it sits on in the finished chord. Clone Hero 1.0's Note Shuffle
+// walks a chord's notes in this order, where 1.1 walks note_list's (NL-91 on
+// docs/clone-hero/02-note-list.md). A chord the Clone Hero readers build holds
+// one note per lane, so a lane names one note. Which note goes where is
+// emit_chord_timestamp's, in parse/song.cpp.
+class ChordReadOrder {
+public:
+    size_t size() const { return count_; }
+    const NoteColor* begin() const { return lanes_.data(); }
+    const NoteColor* end() const { return lanes_.data() + count_; }
+    // Adds `lane` after the lanes already held. Throws std::logic_error when
+    // the order is full, since a chord holds at most one note per lane.
+    void push_back(NoteColor lane) {
+        if (count_ == lanes_.size()) throw std::logic_error("ChordReadOrder: more notes than lanes");
+        lanes_[count_++] = lane;
+    }
+
+private:
+    std::array<NoteColor, Chord::kLanes> lanes_{};
+    uint8_t count_ = 0;
 };
 
 // How a refused-timing message starts. check_timing_maps and apply_timesig in
@@ -193,6 +240,19 @@ public:
     std::map<int64_t, double> bpm_changes;
 
     std::vector<SongTimestamp> sequence;
+    // The order each chord's notes were read in, one entry per chord of
+    // `sequence`, in step with it. The .mid and .chart readers keep it only
+    // when the chart is read under FillDeadlineRule::Ch10, the rules whose
+    // Note Shuffle walks this order (ChordReadOrder); under Ch11, and from
+    // the Stage Tour reader, it is empty. Once 1.0's Note Shuffle has moved
+    // the notes, the lanes it names are gone, so the loader empties it then
+    // (apply_shuffle_switch in parse/song.cpp).
+    std::vector<ChordReadOrder> chord_file_order;
+
+    // The Star Power phrases that give none, in song order (CancelledSpPhrase).
+    // Only a chart loaded under Clone Hero 1.0's Note Shuffle has any; a
+    // cancelled phrase has no chord whose ends_sp_phrase() is true.
+    std::vector<CancelledSpPhrase> cancelled_sp_phrases;
     std::vector<std::string> features;
     bool dynamics_enabled = false;
     // .mid only (finding 64, D24). When the drum track's dynamics tag came

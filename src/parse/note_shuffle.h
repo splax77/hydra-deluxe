@@ -1,9 +1,11 @@
-// Clone Hero 1.1's Note Shuffle modifier, drums only (D104).
+// Clone Hero 1.1's Note Shuffle modifier, drums only (D104). Clone Hero 1.0's
+// is parse/note_shuffle_ch10.h; the loader picks between the two by the rule
+// the chart is read under (apply_shuffle_switch in parse/song.cpp).
 //
-// The game rearranges a chart's pads with a fixed generator seeded from the
-// chart's own first notes, so the same chart and drum setting always shuffle
-// the same way. apply_note_shuffle repeats that on a finished chord list. It
-// is built from the code of the decoded reference,
+// 1.1 rearranges a chart's pads with a fixed generator seeded from the chart's
+// own first notes, so the same chart and drum setting always shuffle the same
+// way. apply_note_shuffle repeats that on a finished chord list. It is built
+// from the code of the decoded reference,
 // docs/audit/note-shuffle/probes/capped/shuffle_ref_capped.py (removed;
 // `git show 24e2e2541:docs/audit/note-shuffle/probes/capped/shuffle_ref_capped.py`),
 // which the game tests in docs/audit/note-shuffle/game-tests matched.
@@ -24,12 +26,12 @@ namespace hydra {
 // the sequence is left exactly as it was.
 enum class NoteShuffleResult { Shuffled, GameFreezes };
 
-// Shuffles `sequence` in place as the game does. `pro` is the Pro Drums
+// Shuffles `sequence` in place as Clone Hero 1.1 does. `pro` is the Pro Drums
 // setting the song was read with. Kicks never move. Each moved note keeps its
 // ghost or accent mark and takes its colour and cymbal flag from its new pad.
 // Throws std::logic_error if the shuffle ever gives a note no pad, or two
-// notes of one chord the same colour; neither can happen, so either means a
-// bug here.
+// notes of one chord the same colour; 1.1's shuffle never does, so either
+// means a bug here. 1.0's shuffle can do both (apply_note_shuffle_ch10).
 NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool pro);
 
 // The lane arithmetic both Clone Hero shuffles share (parse/note_shuffle_ch10.h
