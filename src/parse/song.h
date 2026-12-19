@@ -243,6 +243,12 @@ std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
                                        const std::vector<SongTimestamp>& sequence,
                                        bool noteshuffle, const GameRules& game);
 
+// The stops of Clone Hero 1.0's Note Shuffle load, on a finished song: throws
+// KindedError(ErrorKind::NoPadNoteUnmodelled) for a fill whose last chord
+// holds only notes on no pad, or a double lane whose span holds one. The
+// loader calls it after the shuffle; the definition says why each stops.
+void require_no_pad_notes_modelled(const Song& song);
+
 // The [song] section of a song.ini as lower-cased key -> value, with the
 // value's leading blanks trimmed. A key seen twice keeps its last value.
 // Section and key names match in any case, and `;` and `#` start comments.
