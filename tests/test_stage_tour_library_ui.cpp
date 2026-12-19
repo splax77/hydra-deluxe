@@ -173,9 +173,9 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
         INFO(cap_line->name << ": " << cap_line->value);
         CHECK(cap_line->name == name);
         CHECK(cap_line->value == d.sp_cap);
-        CHECK(cap_line->value.rfind(std::to_string(game_cap) + " bars", 0) == 0);
-        CHECK(mentions(cap_line->value, rule));
-        CHECK_FALSE(mentions(cap_line->value, other_game));
+        CHECK(d.sp_cap.rfind(std::to_string(game_cap) + " bars", 0) == 0);
+        CHECK(mentions(d.sp_cap, rule));
+        CHECK_FALSE(mentions(d.sp_cap, other_game));
         // Any other cap is a what-if in either game, and names no game's rule.
         app::Settings what_if;
         what_if.sp_cap = game_cap + 1;

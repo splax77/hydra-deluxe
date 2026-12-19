@@ -388,13 +388,11 @@ TEST_CASE("batch text: the cap row's help names the open game's rule") {
     CHECK(sp_cap_help_text(GameMode::CloneHero) ==
           "4 bars is Clone Hero's rule. Any other cap is a what-if: its scores can't be reached in "
           "the game.");
-    // The number is the cap the confirm calls each game's rule.
-    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
-        const std::string help = sp_cap_help_text(game);
-        CAPTURE(help);
-        CHECK(help.rfind(hydra::app::bars_text(hydra::kCloneHeroSpCap) + " is ", 0) == 0);
-        CHECK(hydra::app::cap_value_text(hydra::kCloneHeroSpCap, game).find("rule") != std::string::npos);
-    }
+    // Neither game's help names the other game.
+    CHECK(sp_cap_help_text(GameMode::StageTour).find(hydra::app::game_name(GameMode::CloneHero)) ==
+          std::string::npos);
+    CHECK(sp_cap_help_text(GameMode::CloneHero).find(hydra::app::game_name(GameMode::StageTour)) ==
+          std::string::npos);
 }
 
 // hydra_replay's --noteshuffle help prints the same sentence the row does.
