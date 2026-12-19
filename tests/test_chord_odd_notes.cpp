@@ -52,7 +52,7 @@ int copies(const Chord::NoteList& list, const ChordNote& note) {
 }
 
 // Where `note` first sits in `list`; the list's size when it is not there.
-size_t place_of(const Chord::NoteList& list, const ChordNote& note) {
+size_t listed_at(const Chord::NoteList& list, const ChordNote& note) {
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i] == note) return i;
     return list.size();
@@ -133,7 +133,7 @@ TEST_CASE("chord odd notes: base sorting keeps one pad's notes in the order plac
         const Chord chord = ghost_first ? placed({ghost, accent}) : placed({accent, ghost});
         const Chord::NoteList sorted = chord.note_list(true);
         CHECK(sorted.size() == 2);
-        CHECK((place_of(sorted, ghost) < place_of(sorted, accent)) == ghost_first);
+        CHECK((listed_at(sorted, ghost) < listed_at(sorted, accent)) == ghost_first);
     }
 
     // A ghost placed before a plain note on its pad stays ahead of it, though
@@ -146,11 +146,11 @@ TEST_CASE("chord odd notes: base sorting keeps one pad's notes in the order plac
     REQUIRE(green.basescore() < plain.basescore());
     const Chord chord = placed({ghost, green, plain});
     const Chord::NoteList listed = chord.note_list();
-    REQUIRE(place_of(listed, green) == 2);
+    REQUIRE(listed_at(listed, green) == 2);
     const Chord::NoteList sorted = chord.note_list(true);
     CHECK(sorted.size() == 3);
-    CHECK(place_of(sorted, ghost) < place_of(sorted, plain));
-    CHECK(place_of(sorted, green) == 0);
+    CHECK(listed_at(sorted, ghost) < listed_at(sorted, plain));
+    CHECK(listed_at(sorted, green) == 0);
 }
 
 TEST_CASE("chord odd notes: the activation note is the first placed on the highest pad") {
