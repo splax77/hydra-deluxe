@@ -167,7 +167,8 @@ TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its insta
         o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
     });
     const stchart::Chart c = snare_chart(16);
-    write_install(folder, stchart::song_file(c));
+    // The manifest lists the song, so the library scan below reads its row.
+    stinstall::write_listed_install(folder, stchart::song_file(c));
     const ScopedGameMode mode(app::GameMode::StageTour);
     hydra::ui::PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder(
@@ -222,7 +223,7 @@ TEST_CASE("preview stagetour: a Stage Tour song whose install cannot be found fa
 namespace {
 
 // What the Preview shows for a Stage Tour song whose library row is `entry`,
-// on an install whose manifest states a length (stinstall::write_install).
+// on an install whose manifest states a length (stinstall::write_listed_install).
 struct Shown {
     bool error = false;
     std::string sentence;
@@ -260,7 +261,7 @@ TEST_CASE("preview stagetour: a Stage Tour song whose library row holds no lengt
         o.stagetour_db_path = hydra::join_folder(folder, std::string(app::database_file_name(app::GameMode::StageTour)));
     });
     const std::vector<uint8_t> song_file = stchart::song_file(snare_chart(16));
-    write_install(folder, song_file);
+    stinstall::write_listed_install(folder, song_file);
     // The scan's own row previews: its manifest states a length.
     const std::vector<hydra::store::ChartLibraryEntry> listed =
         app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "")->scan().entries;

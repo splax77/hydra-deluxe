@@ -181,6 +181,17 @@ inline void write_install(const std::string& folder, const std::vector<uint8_t>&
     write_install(folder, song, package_with_song);
 }
 
+// write_install with a package whose manifest lists its one song, "song_a",
+// holding `song` (manifest_listing, package_with_manifest), so the install's
+// library scan (app::StageTourSongs::scan) reads the song's row, its length
+// included, from that manifest.
+inline void write_listed_install(const std::string& folder, const std::vector<uint8_t>& song) {
+    write_install(folder, song, [](const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
+        return package_with_manifest(manifest_listing({{"song_a", "Snare Song", "Test Band"}}, song_file),
+                                     {"song_a"}, song_file, key_md5);
+    });
+}
+
 // A song whose best all-0 path is far down the list. A snare on every beat,
 // two Stage Power phrases at the start, then seven fills eight measures apart.
 // After the first fill's activation note come only snares; after each later

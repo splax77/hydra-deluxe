@@ -48,7 +48,7 @@
 #include "scratch_paths.h"  // ScopedPathOverrides
 #include "stagetour/song_file.h"  // Decrypt
 #include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
-#include "stagetour_install.h"      // stinstall::write_install
+#include "stagetour_install.h"      // stinstall::write_listed_install
 #include "store/chart_fingerprint.h"
 #include "store/chart_hash.h"
 #include "store/record_store.h"
@@ -1871,8 +1871,9 @@ TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole son
     stchart::Chart chart;
     for (int beat = 0; beat < 16; ++beat)
         chart.notes[3].push_back({beat * stchart::kUsPerQuarter, stchart::kSnare});
-    // The install's audio blob holds the song file, which is no sound bank.
-    stinstall::write_install(folder, stchart::song_file(chart));
+    // The install's audio blob holds the song file, which is no sound bank,
+    // and its manifest lists the song, so the library scan below reads its row.
+    stinstall::write_listed_install(folder, stchart::song_file(chart));
     // The reason the Preview must show: the audio half's own, on the same
     // install, opened as the Preview opens it (open_stage_tour_songs).
     const hydra::ui::StageTourPlace place{folder, st::Decrypt::PassThrough};
