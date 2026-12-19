@@ -148,15 +148,18 @@ int main()
 #ifdef HYDRA_UITEST_ATTACHED
     // The GUI test flags, read only by a dev build; a shipped Hydra takes no
     // arguments. --uitest <what> runs a test or script; --live runs the live
-    // channel instead (tests/ui/uitest_live.cpp). --db, --ini, --shots and
-    // --pipe mean what they mean to hydra_uitest (tests/ui/uitest_main.cpp).
+    // channel instead (tests/ui/uitest_live.cpp). The seed flags
+    // (uitest::kSeedFlags), --shots and --pipe mean what they mean to
+    // hydra_uitest (tests/ui/uitest_main.cpp).
     // --ui-ini names the ImGui layout file. --open-report, on a launch without
     // the harness, opens the path report once the library is up
     // (AppState::open_path_report_once_shown); the harness ignores it.
     // Everything else is ignored.
     const std::vector<std::string> args = hydra::utf8_argv();
     const int argc = static_cast<int>(args.size());
-    std::string uitest_what, uitest_log, seed_db, seed_ini, ui_ini, shots_dir, pipe_name;
+    std::string uitest_what, uitest_log, ui_ini, shots_dir, pipe_name;
+    // Each seed given, with its kSeedFlags entry, in the order given.
+    std::vector<std::pair<const uitest::SeedFlag*, std::string>> seeds;
     bool live = false, keep_temp = false, open_report = false;
     for (int i = 1; i < argc; ++i) {
         const std::string& a = args[i];
@@ -166,8 +169,7 @@ int main()
         if (i + 1 >= argc) break;
         if (a == "--uitest") uitest_what = args[++i];
         else if (a == "--uitest-log") uitest_log = args[++i];
-        else if (a == "--db") seed_db = args[++i];
-        else if (a == "--ini") seed_ini = args[++i];
+        else if (const uitest::SeedFlag* seed = uitest::find_seed_flag(a)) seeds.emplace_back(seed, args[++i]);
         else if (a == "--ui-ini") ui_ini = args[++i];
         else if (a == "--shots") shots_dir = args[++i];
         else if (a == "--pipe") pipe_name = args[++i];
@@ -280,8 +282,7 @@ int main()
         // Before init_attached, which points the shots at the scratch folder
         // when none is given.
         uitest->shots_dir = shots_dir;
-        uitest->seed_db = seed_db;
-        uitest->seed_ini = seed_ini;
+        for (const auto& [seed, path] : seeds) (*uitest).*(seed->field) = path;
         uitest->pipe_name = pipe_name;
         uitest->log_path = uitest_log;
         uitest->init_attached(g_window.device, g_window.context, g_window.swap_chain);
@@ -291,8 +292,8 @@ int main()
         // A mistyped seed is refused here as hydra_uitest's main refuses it
         // (uitest::seed_problem).
         std::string refused;
-        if (!seed_db.empty()) refused = uitest::seed_problem("--db", seed_db);
-        if (refused.empty() && !seed_ini.empty()) refused = uitest::seed_problem("--ini", seed_ini);
+        for (const auto& [seed, path] : seeds)
+            if (refused.empty() && !path.empty()) refused = uitest::seed_problem(seed->flag, path);
         if (live && !uitest_what.empty()) refused = "--live runs alone, without --uitest";
         if (refused.empty()) refused = uitest::pipe_problem(live, pipe_name);
         if (!refused.empty()) {

@@ -23,6 +23,10 @@
 // screenshots writes when it stops (write_realapp_record), prints the commit
 // it names and exits. It starts no server.
 //
+// --snapshot <library folder> <dest folder> takes the snapshot a window
+// session takes (snapshot_library), prints the arguments that session would
+// give Hydra.exe for it and exits. It starts no server and no Hydra.
+//
 // hydra_build_pass has nothing to do with the GUI. It lives here because a
 // hook refuses that one tool to agents by its name. tools/build_slot.ps1 owns
 // every pass rule; the tool only asks that script, and adds this session's id.
@@ -105,10 +109,27 @@ constexpr const wchar_t* kWindowLog = L"window.log";
 // (is_under_temp in tests/temp_util.h).
 constexpr const wchar_t* kScratchSubfolder = L"claude";
 
-// What a snapshot copies, in order. Only hydra.db must exist. The database's
-// -wal and -shm files are not on the list: the database copy already holds
-// what they hold (copy_database).
-const char* const kSnapshotFiles[] = {"hydra.db", "hydra_settings.ini", "hydra_ui.ini"};
+// What a snapshot copies, in order, and the Hydra.exe flag that names each
+// copy (window_seed_args). Only the first, hydra.db, must exist; a machine
+// with no Stage Tour library still starts. The names are the files Hydra
+// keeps beside its exe (app::database_file_name and app::settings_file_name
+// for the libraries, the ImGui layout file for hydra_ui.ini), and the flags
+// are Hydra's seed flags (uitest::kSeedFlags in tests/ui/uitest_harness.h)
+// and --ui-ini (src/ui/main.cpp); this helper links neither, so it names them
+// here. A database is copied by copy_database; its -wal and -shm files are not
+// on the list, because that copy already holds what they hold.
+struct SnapshotFile {
+    const char* name;
+    const wchar_t* flag;
+    bool database;
+};
+const SnapshotFile kSnapshotFiles[] = {
+    {"hydra.db", L"--db", true},
+    {"hydra_settings.ini", L"--ini", false},
+    {"hydra_ui.ini", L"--ui-ini", false},
+    {"hydra_stagetour.db", L"--stagetour-db", true},
+    {"hydra_stagetour_settings.ini", L"--stagetour-ini", false},
+};
 constexpr const char* kNoSession = "no session; call hydra_start";
 
 // The file in the repo's git common dir that a window session's record goes
@@ -411,14 +432,19 @@ std::string copy_database(const fs::path& src, const std::string& src_shown, con
 }
 
 struct Snapshot {
-    std::vector<std::pair<std::string, fs::path>> copied;
+    // Each file copied, with its kSnapshotFiles entry, in kSnapshotFiles' order.
+    std::vector<std::pair<const SnapshotFile*, fs::path>> copied;
     std::string report;
-    std::optional<fs::path> get(const std::string& name) const {
-        for (const auto& [n, p] : copied)
-            if (n == name) return p;
-        return std::nullopt;
-    }
 };
+
+// The arguments that point Hydra.exe at a snapshot's copies: each copied
+// file's flag, then its path. Hydra copies each again into its own scratch
+// folder (reset_app) and never opens these.
+std::vector<std::wstring> window_seed_args(const Snapshot& snap) {
+    std::vector<std::wstring> args;
+    for (const auto& [file, path] : snap.copied) args.insert(args.end(), {file->flag, path.native()});
+    return args;
+}
 
 // Copy the user's library files into dest. This is the only place that knows
 // the library folder's path: library_dir if given, else HYDRA_LIBRARY_DIR,
@@ -430,14 +456,15 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
     else if (auto e = env(kLibraryDirEnv); e && !e->empty()) shown = *e;
     else shown = narrow(kDefaultLibraryDir);
     const fs::path lib = utf8_path(shown);
-    const std::string db = kSnapshotFiles[0];
+    const std::string db = kSnapshotFiles[0].name;
     if (!fs::is_regular_file(hydra::os_path(lib / db)))
         throw SnapshotRefused{"no " + db + " in " + shown};
     std::error_code ec;
     fs::create_directories(hydra::os_path(dest), ec);
     Snapshot snap;
     std::vector<std::string> lines{"snapshot of " + shown + ", taken " + local_time(nullptr) + ":"};
-    for (const char* name : kSnapshotFiles) {
+    for (const SnapshotFile& file : kSnapshotFiles) {
+        const char* name = file.name;
         const std::string src_shown = hydra::join_folder(shown, name);
         const fs::path src = lib / name;
         if (!fs::is_regular_file(hydra::os_path(src))) {
@@ -445,7 +472,7 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
             continue;
         }
         std::string how;
-        if (name == db) {
+        if (file.database) {
             how = copy_database(src, src_shown, dest / name);
         } else if (!CopyFileW(hydra::win32_path(src.native()).c_str(),
                               hydra::win32_path((dest / name).native()).c_str(), FALSE)) {
@@ -464,7 +491,7 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
                            local_time(&a.ftLastWriteTime);
         if (!how.empty()) line += ", " + how;
         lines.push_back(line);
-        snap.copied.emplace_back(name, dest / name);
+        snap.copied.emplace_back(&file, dest / name);
     }
     snap.report = join(lines);
     return snap;
@@ -817,9 +844,8 @@ public:
                 return failed(join(notes));
             }
             notes.push_back(snap.report);
-            args.insert(args.end(), {L"--db", snap.get("hydra.db")->native()});
-            if (auto p = snap.get("hydra_settings.ini")) args.insert(args.end(), {L"--ini", p->native()});
-            if (auto p = snap.get("hydra_ui.ini")) args.insert(args.end(), {L"--ui-ini", p->native()});
+            const std::vector<std::wstring> seeds = window_seed_args(snap);
+            args.insert(args.end(), seeds.begin(), seeds.end());
         }
         fs::create_directories(hydra::os_path(scratch), ec);
         args.insert(args.end(), {L"--shots", scratch.native()});
@@ -1395,8 +1421,29 @@ int refuse_args(const std::string& message) {
     std::fprintf(stderr, "hydra_mcp: %s\n", message.c_str());
     std::fprintf(stderr,
                  "usage: hydra_mcp [--checkout <folder>]\n"
-                 "       hydra_mcp --realapp-record <repo> <commands> <shots>\n");
+                 "       hydra_mcp --realapp-record <repo> <commands> <shots>\n"
+                 "       hydra_mcp --snapshot <library folder> <dest folder>\n");
     return 2;
+}
+
+// --snapshot: the snapshot a window session takes of `library` (an empty one
+// means the default, as library_dir's does), copied into `dest`, and the
+// arguments that session would give Hydra.exe for it (window_seed_args),
+// one per line on stdout. The snapshot's report goes to stderr. It starts no
+// Hydra.
+int snapshot_main(const std::string& library, const std::string& dest) {
+    hydra::binary_stdio();  // each line ends in a bare "\n" (core/winstr.h)
+    if (dest.empty()) return refuse_args("<dest folder> must be named");
+    Snapshot snap;
+    try {
+        snap = snapshot_library(library, utf8_path(dest));
+    } catch (const SnapshotRefused& e) {
+        std::fprintf(stderr, "hydra_mcp: refused: %s\n", e.message.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "%s\n", snap.report.c_str());
+    for (const std::wstring& arg : window_seed_args(snap)) std::fprintf(stdout, "%s\n", narrow(arg).c_str());
+    return std::fflush(stdout) == 0 ? 0 : 1;
 }
 
 // --realapp-record: the record a window session that ran `commands` commands
@@ -1428,6 +1475,10 @@ int main() {
     if (argv.size() >= 2 && argv[1] == "--realapp-record") {
         if (argv.size() != 5) return refuse_args("--realapp-record takes <repo> <commands> <shots>");
         return realapp_record_main(argv[2], argv[3], argv[4]);
+    }
+    if (argv.size() >= 2 && argv[1] == "--snapshot") {
+        if (argv.size() != 4) return refuse_args("--snapshot takes <library folder> <dest folder>");
+        return snapshot_main(argv[2], argv[3]);
     }
     if (argv.size() >= 2 && argv[1] == "--checkout") {
         if (argv.size() != 3) return refuse_args("--checkout takes one folder");
