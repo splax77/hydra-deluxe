@@ -30,8 +30,9 @@ std::string legacy_fills_help_text() {
     const std::string old_rule = fill_rule_name(FillDeadlineRule::Ch10, FillRuleNameStyle::Long);
     const std::string new_rule = fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long);
     return "Follow " + old_rule + "'s rules instead of " + new_rule +
-           "'s for when drum fills spawn and where disco sections swap red and yellow. "
-           "Tick this only for runs played on " +
+           "'s for when drum fills spawn, where disco sections swap red and yellow, which pads "
+           "a flam becomes and how " +
+           kNoteShuffleName + " rearranges a chart. Tick this only for runs played on " +
            old_rule + ".";
 }
 
@@ -135,6 +136,14 @@ void render_difficulty_rows(AppState& app, bool locked) {
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
 }
 
+// The help text beside the Note Shuffle checkbox. Which game version's
+// shuffle it follows is app::note_shuffle_version_text's sentence.
+std::string note_shuffle_help_text() {
+    return std::string("Score the chart as the ") + kNoteShuffleName +
+           " modifier rearranges it. " + app::note_shuffle_version_text() +
+           " The rearrangement is the same every time for a given chart and drum setting.";
+}
+
 // The 2x Bass and Note Shuffle rows, drawn where the open game's table says
 // it has them (GameRules::chart_modifier_rows).
 void render_chart_modifier_rows(AppState& app, bool locked) {
@@ -148,9 +157,7 @@ void render_chart_modifier_rows(AppState& app, bool locked) {
     }
 
     // Part of a result's key, like the two before it (D104 item 1).
-    begin_row("Note Shuffle",
-              "Score the chart as Clone Hero 1.1's Note Shuffle modifier rearranges it. The "
-              "rearrangement is the same every time for a given chart and drum setting.");
+    begin_row(kNoteShuffleName, note_shuffle_help_text().c_str());
     if (setting_checkbox("##noteshuffle", &app.settings.view_noteshuffle, locked))
         app.commit_settings();
 }
