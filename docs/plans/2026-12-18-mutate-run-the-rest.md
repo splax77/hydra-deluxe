@@ -72,7 +72,7 @@ That one mutation build gives two runs. The first is the gate's run on the chang
 
 | Item | Chosen by |
 |---|---|
-| A part that started no test, or whose files the scorer cannot read, or whose started tests are not the expected ones, gets no next part; its tests are written down as never run and the gate does not judge them | blocked `tools/mutate/score.cpp:294-301` `out.running_at_limit = parsed->running_at_end;` removed by nothing the runner can do: with no test started, or no readable record of which test stopped it, the next part would begin at the same place and stop the same way |
+| A part that started no test, or whose files the scorer cannot read, or whose started tests are not the expected ones, gets no next part; its tests are written down as never run and the gate does not judge them | blocked `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\mutate-continue\tools\mutate\score.cpp:294-301` `out.running_at_limit = parsed->running_at_end;` removed by nothing the runner can do: with no test started, or no readable record of which test stopped it, the next part would begin at the same place and stop the same way |
 
 ## Promise map
 
@@ -94,10 +94,10 @@ That one mutation build gives two runs. The first is the gate's run on the chang
 | P6: doctest runs tests in file order by default. | code | `third_party/doctest/doctest.h:6662` `DOCTEST_PARSE_STR_OPTION("order-by", "ob", order_by, "file");` | checked 2026-12-18 |
 | P7: A test marked skip is not counted among the tests passing the filters. | code | `third_party/doctest/doctest.h:6919-6920` `if(tc.m_skip && !p->no_skip) skip_me = true;` | checked 2026-12-18 |
 | P8: The bug's expected tests keep the mapping run's order, filtered to its files. | code | `tools/mutate/map.cpp:313` `if (wanted.count(m.tests.at(id).file) != 0) out.push_back(id);` | checked 2026-12-18 |
-| P9: hydra_tests' run guard refuses an argument only when it does not start with a dash, or repeats a filter, so --first passes. | code | `tests/run_guard.h:96` `if (a.empty() \|\| a.front() != '-')` | checked 2026-12-18 |
+| P9: hydra_tests' run guard refuses an argument only when it does not start with a dash, or repeats a filter, so --first passes. | code | `tests/run_guard.h:96` `a.front() != '-'` | checked 2026-12-18 |
 | P10: The listener writes nothing for a skipped test. | code | `tools/mutate/listener.cpp:159` `void test_case_skipped(const doctest::TestCaseData&) override {}` | checked 2026-12-18 |
 | P11: A bug run's time limit is its clean time plus 5 s. | code | `tools/mutate/score.cpp:188` `double test_timeout_seconds(double clean) { return clean + kStuckMarginSeconds; }` | checked 2026-12-18 |
-| P12: The user chose that limit. | user's words (card) | `docs/sessions/2026-11-16-60c3a576.md:26` `"own time plus 5s"` | checked 2026-12-18 |
+| P12: The user chose that limit. | ruling | `docs/sessions/2026-11-16-60c3a576.md:26` `"own time plus 5s"` | checked 2026-12-18 |
 | P13: resume keeps a bug's result only when the current rules give it again from its files. | code | `tools/mutate/runner.cpp:607` `throw RunError("runner: " + path + " is not the result the current rules give for its run; score " + run_text +` | checked 2026-12-18 |
 | P14: rescore takes each bug's exit code, seconds and time-out flag from its old json. | code | `tools/mutate/score.cpp:550` `field_or_score_error(old, "timed_out", path).get<bool>(), read);` | checked 2026-12-18 |
 | P15: The report reads each bug's stored json back with stored_result. | code | `tools/mutate/report.h:98` `BugResult stored_result(const nlohmann::ordered_json& j, const std::string& path);` | checked 2026-12-18 |
@@ -110,7 +110,7 @@ That one mutation build gives two runs. The first is the gate's run on the chang
 | P22: Bug 169 crashed in tests/test_app_library.cpp:165, the first test of its run, and was credited to that test only. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\join-three-asks\build-mutation\runs\20261218-192831\bugs\169.json` `SIGSEGV - Segmentation violation signal` | checked 2026-12-18 |
 | P23: The gate refused tests/test_preview_source.cpp:274 on bug 169 alone. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\join-three-asks\build-mutation\runs\20261218-192831\gate.txt` `bug 169: src/app/preview_source.cpp:306` | checked 2026-12-18 |
 | P24: tests/test_preview_source.cpp:274 fails with bug 169 on once it runs. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\join-three-asks\build-mutation\runs\20261218-192831\gate.txt` only the other session's report says so | the bug 169 run in "Builds and tests" settles it; it blocks no task |
-| P25: The change's C++ tests go through the mutation gate on the join before it merges, which takes the second build. | code | `docs/agents/derive-once-review.md:230` `run \`hydra_mutate run --test-files\` on the changed test files, then run \`hydra_mutate gate\` on that run` | checked 2026-12-18 |
+| P25: The change's C++ tests go through the mutation gate on the join before it merges, which takes the second build. | code | `docs/agents/derive-once-review.md:230` `on the changed test files, then run` | checked 2026-12-18 |
 | P27: The listener's `order` holds the tests that ended, in order; the running test is kept apart. | code | `tools/mutate/map.h:65` `std::vector<std::string> order;           // test ids, in the order they ended` | checked 2026-12-18 |
 | P28: The map's `order` is the mapping run's own order, which the bug's expected list filters. | code | `tools/mutate/map.cpp:209` `m.order = parsed.order;` | checked 2026-12-18 |
 | P29: `clean_seconds` is in score.cpp, M1's file. | code | `tools/mutate/score.cpp:195` `double clean_seconds(const TestFiles& files, const TestMap& m, double map_seconds) {` | checked 2026-12-18 |
