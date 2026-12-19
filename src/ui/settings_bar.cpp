@@ -1,5 +1,6 @@
-// The "Analysis settings" button on the action row and the panel it opens:
-// every setting an analysis runs with, for every song. Locked while a batch
+// The "Analysis settings" button at the start of the action row and the
+// column it opens on the window's left edge: every setting an analysis runs
+// with, for every song. Locked while a batch
 // runs, because a result is filed under the settings it ran with -- changing
 // SP cap mid-run would hide the result it had just made.
 
@@ -9,7 +10,7 @@
 #include "core/game_rules.h"
 #include "core/model.h"     // has_early_fill
 #include "imgui.h"
-#include "imgui_internal.h"  // IsPopupOpen by id, SetKeyOwner
+#include "imgui_internal.h"  // the open popups, a window's laid-out size, SetKeyOwner
 #include "parse/song.h"    // display_title
 #include "search/graph.h"  // fill_rule_name, fill_rule_for, legacy_fills_for
 #include "ui/app_state.h"
@@ -69,19 +70,14 @@ std::string default_settings_button_label() {
 
 namespace {
 
-constexpr const char* kPanelId = "##settingspanel";
+// The column's child window, inside the Hydra window. Its ID also claims the
+// Esc that closed one of its lists (render_settings_button).
+constexpr const char* kColumnId = "##settingscolumn";
 
-// The gap each side of the divider before the button, and the divider's
-// width.
-float separator_gap() { return px(14.0f); }
-constexpr float kSeparatorW = 1.0f;
-
-// A 1 px divider at screen x, from top to bottom, drawn straight onto the
-// window so it takes no room on the line.
-void draw_divider(float x, float top, float bottom) {
-    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x, top), ImVec2(x + kSeparatorW, bottom),
-                                              ImGui::GetColorU32(ImGuiCol_Separator));
-}
+// How long the column takes to slide open or shut: the approved settings
+// placement page's own time (docs/mockups/settings-placement/index.html,
+// the side column's "transition: width .15s").
+constexpr float kSlideSeconds = 0.15f;
 
 // A group of the panel: its dimmed heading, then a two-column form. The
 // three groups' tables share one ID, so Dear ImGui keeps their label columns
@@ -346,52 +342,122 @@ void render_panel(AppState& app, bool locked) {
     }
 }
 
-// A small downward arrow, ending `right` px in from the button's right edge.
-void draw_open_arrow(const ImVec2& min, const ImVec2& max, float w, float right) {
-    const float x = max.x - right - w;
+// A small arrow in a slot `w` wide that ends `right` px in from the button's
+// right edge: pointing right while the column is folded, left while it is
+// open.
+void draw_column_arrow(const ImVec2& min, const ImVec2& max, float w, float right, bool open) {
+    const float centre = max.x - right - w * 0.5f;
     const float mid = (min.y + max.y) * 0.5f;
-    const float h = w * 0.5f;
-    ImGui::GetWindowDrawList()->AddTriangleFilled(
-        ImVec2(x, mid - h * 0.5f), ImVec2(x + w, mid - h * 0.5f), ImVec2(x + w * 0.5f, mid + h * 0.5f),
-        ImGui::GetColorU32(kSubtleTextColor));
+    const float h = w * 0.5f;  // from its flat side to its tip
+    const float base = open ? centre + h * 0.5f : centre - h * 0.5f;
+    const float tip = open ? centre - h * 0.5f : centre + h * 0.5f;
+    ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(base, mid - w * 0.5f),
+                                                  ImVec2(base, mid + w * 0.5f), ImVec2(tip, mid),
+                                                  ImGui::GetColorU32(kSubtleTextColor));
+}
+
+// Steps the slide one frame toward the open flag, so it takes kSlideSeconds
+// to go all the way.
+void step_slide(LibraryViewState& ui) {
+    const float target = ui.settings_column_open ? 1.0f : 0.0f;
+    const float step = ImGui::GetIO().DeltaTime / kSlideSeconds;
+    float& slide = ui.settings_column_slide;
+    slide = slide < target ? std::min(target, slide + step) : std::max(target, slide - step);
+}
+
+// True when a popup the column's form opened (one of its lists) is open.
+// A popup's parent window is the window it was begun in.
+bool column_list_open(const ImGuiWindow* column) {
+    for (const ImGuiPopupData& popup : GImGui->OpenPopupStack)
+        if (popup.Window != nullptr && popup.Window->ParentWindow == column) return true;
+    return false;
 }
 
 }  // namespace
+
+void render_settings_column(AppState& app) {
+    LibraryViewState& ui = app.library_ui;
+    if (ui.settings_column_slide <= 0.0f) {
+        ui.settings_list_was_open = false;
+        return;
+    }
+    // At the slide's fraction of the full width, read from an earlier frame.
+    // Before the column has drawn once that width is unknown, so it is drawn
+    // 1 px wide for a frame, which lays the form out to be read.
+    const float w = std::max(1.0f, ui.settings_column_w * ui.settings_column_slide);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanelBg);
+    const bool shown = ImGui::BeginChild(kColumnId, ImVec2(w, 0.0f),
+                                         ImGuiChildFlags_AlwaysUseWindowPadding,
+                                         ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleColor();
+    bool list_open = false;
+    if (shown) {
+        render_panel(app, ui.settings_lock_this_frame);
+        // The full width is what the form asked for, whatever the slide cut
+        // off. The form's tables report the width ImGui fitted them to as the
+        // window's ideal size (ui/column_widths.h leaves this form to ImGui);
+        // the column adds its own padding, and its scrollbar when the form is
+        // taller than the room.
+        const ImGuiWindow* column = ImGui::GetCurrentWindow();
+        const float content =
+            std::max(column->DC.CursorMaxPos.x, column->DC.IdealMaxPos.x) - column->DC.CursorStartPos.x;
+        ui.settings_column_w =
+            content + ImGui::GetStyle().WindowPadding.x * 2.0f + column->ScrollbarSizes.x;
+        list_open = column_list_open(column);
+    }
+    ImGui::EndChild();
+    ui.settings_list_was_open = list_open;
+    ImGui::SameLine(0.0f, 0.0f);
+}
 
 void render_settings_button(AppState& app, float room_after) {
     // Read once: a batch that ends on its worker mid-frame must not leave the
     // button saying "(locked)" over a panel of enabled controls.
     const AppState::SettingsLock lock = app.settings_lock();
     const bool locked = lock != AppState::SettingsLock::None;
+    LibraryViewState& ui = app.library_ui;
+    // The column draws later this frame (render_settings_column), from this
+    // same read.
+    ui.settings_lock_this_frame = locked;
 
-    const ImGuiID panel_id = ImGui::GetID(kPanelId);
-    // Dear ImGui closes an open popup on Esc in NewFrame, but the key still
-    // reads as pressed for the rest of the frame. Claim it, so the song
-    // panel's own Esc (details_panel.cpp) doesn't close that too.
-    bool& was_open = app.library_ui.settings_panel_was_open;
-    if (was_open && !ImGui::IsPopupOpen(panel_id, ImGuiPopupFlags_None) &&
-        ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-        ImGui::SetKeyOwner(ImGuiKey_Escape, panel_id, ImGuiInputFlags_LockThisFrame);
+    // Dear ImGui closes an open list on Esc in NewFrame, but the key still
+    // reads as pressed for the rest of the frame. With no popup left open
+    // behind it, the song panel's own Esc (details_panel.cpp) would close the
+    // song too, so claim the Esc that closed one of the column's lists. Any
+    // other Esc is left to the song panel: Esc does nothing to the column.
+    if (ui.settings_list_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID(kColumnId), ImGuiInputFlags_LockThisFrame);
+
+    step_slide(ui);
+    const float slide = ui.settings_column_slide;
 
     const ImGuiStyle& style = ImGui::GetStyle();
     const std::string label = settings_button_label(app.settings, locked);
     const float arrow_w = ImGui::GetFontSize() * 0.5f;
     const float chrome = style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x + arrow_w;
-    const float lead = separator_gap() * 2.0f + kSeparatorW;
-    // The button stays on the action row while the default label still fits
-    // there; a longer label is cut to the room left. Below that it starts a
-    // line of its own.
+    // Folded, the button gets the room the rest of the row leaves, and never
+    // less than the default label needs; a longer label is cut to that room.
+    // When even the default label leaves the rest no room, the rest starts a
+    // line of its own and the button has this whole line.
     const float least = ImGui::CalcTextSize(default_settings_button_label().c_str()).x + chrome;
-    if (fits_on_line(lead + least + room_after, style.ItemSpacing.x)) {
-        const float top = ImGui::GetItemRectMin().y, bottom = ImGui::GetItemRectMax().y;
-        draw_divider(ImGui::GetItemRectMax().x + separator_gap(), top, bottom);
-        ImGui::SameLine(0.0f, lead);
-    }
-    const float room = std::max(ImGui::GetContentRegionAvail().x - room_after, least);
-    const float text_room = std::min(ImGui::CalcTextSize(label.c_str()).x, room - chrome);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const bool rest_beside = fits_in_row(ImGui::GetCursorScreenPos().x,
+                                         least + style.ItemSpacing.x + room_after,
+                                         ImGui::GetCurrentWindow()->WorkRect.Max.x);
+    const float room =
+        std::max(rest_beside ? avail - room_after - style.ItemSpacing.x : avail, least);
+    const float folded_w = std::min(ImGui::CalcTextSize(label.c_str()).x, room - chrome) + chrome;
+    // Open, it is as wide as the column; on the way it follows the slide.
+    // Before the column has drawn once its width is unknown, so the button
+    // keeps its folded width until then.
+    const float open_w = ui.settings_column_w > 0.0f ? ui.settings_column_w : folded_w;
+    const float button_w = folded_w + (open_w - folded_w) * slide;
+    const float text_room = std::max(0.0f, button_w - chrome);
     const std::string shown = render::ellipsize(label, text_room, text_width);
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+    // Open, the button wears the theme's pressed-frame colour.
+    const ImGuiCol face = ui.settings_column_open ? ImGuiCol_FrameBgActive : ImGuiCol_FrameBg;
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(face));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
@@ -400,24 +466,20 @@ void render_settings_button(AppState& app, float room_after) {
     // apply_theme's centred button labels (ui/theme.cpp).
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
     const bool clicked =
-        ImGui::Button((shown + "###analysissettings").c_str(), ImVec2(text_room + chrome, 0.0f));
+        ImGui::Button((shown + "###analysissettings").c_str(), ImVec2(button_w, 0.0f));
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(3);
-    const ImVec2 button_min = ImGui::GetItemRectMin(), button_max = ImGui::GetItemRectMax();
-    draw_open_arrow(button_min, button_max, arrow_w, style.FramePadding.x);
+    draw_column_arrow(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), arrow_w, style.FramePadding.x,
+                      ui.settings_column_open);
     if (shown != label) overflow_tooltip(label.c_str());
 
-    if (clicked) ImGui::OpenPopup(kPanelId);
-    // Under the button: from its left edge, or back from its right edge when
-    // it sits in the window's right half, so the panel stays on screen.
-    const bool right_half = button_min.x > ImGui::GetWindowPos().x + ImGui::GetWindowWidth() * 0.5f;
-    ImGui::SetNextWindowPos(ImVec2(right_half ? button_max.x : button_min.x, button_max.y),
-                            ImGuiCond_Always, ImVec2(right_half ? 1.0f : 0.0f, 0.0f));
-    if (ImGui::BeginPopup(kPanelId)) {
-        render_panel(app, locked);
-        ImGui::EndPopup();
+    if (clicked) {
+        ui.settings_column_open = !ui.settings_column_open;
+        remember_settings_column_open(ui.settings_column_open);
     }
-    was_open = ImGui::IsPopupOpen(panel_id, ImGuiPopupFlags_None);
+    // The rest of the row follows on this line when it fits; below that it
+    // starts a line of its own.
+    if (fits_on_line(room_after, style.ItemSpacing.x)) ImGui::SameLine();
 }
 
 }  // namespace hydra::ui::detail

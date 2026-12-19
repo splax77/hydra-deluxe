@@ -89,11 +89,16 @@ void mode_segment(AppState& app, const char* label, app::GameMode mode) {
 
 }  // namespace
 
-// The toolbar: the mode switch, the open mode's library-wide actions, then
-// the analysis settings, and the last report on the right. Stage Tour's row
+// The toolbar: the analysis settings, the mode switch, the open mode's
+// library-wide actions, and the last report on the right. Stage Tour's row
 // has Scan library and Analyze library..., with no folder button and no
 // dmleaderboards comparison (AppState::dm_comparison_shown).
 void render_actions_row(AppState& app) {
+    // The settings button comes first, but its label is cut short of the
+    // rest of the row, so it is handed the rest's width as drawn last frame.
+    render_settings_button(app, app.library_ui.actions_rest_w);
+
+    ImGui::BeginGroup();
     mode_segment(app, "Clone Hero", app::GameMode::CloneHero);
     ImGui::SameLine(0.0f, 0.0f);
     mode_segment(app, "Stage Tour", app::GameMode::StageTour);
@@ -169,6 +174,8 @@ void render_actions_row(AppState& app) {
                 ImGui::SetTooltip("%s", app::dm_report::compare_tooltip().c_str());
         }
     }
+    ImGui::EndGroup();
+    const float actions_w = ImGui::GetItemRectSize().x;
 
     // The path report, at the right, when AppState::path_report_button_shown
     // says so. While one builds the button says so, and still opens the
@@ -177,11 +184,8 @@ void render_actions_row(AppState& app) {
     const bool show_report = app.path_report_button_shown();
     const float report_w = std::max(button_slot_width("Open path report"),
                                     button_slot_width("Building path report..."));
-
-    // The analysis settings, after the library actions. Its label is cut
-    // short of the path report button.
-    render_settings_button(app,
-                           show_report ? report_w + ImGui::GetStyle().ItemSpacing.x : 0.0f);
+    app.library_ui.actions_rest_w =
+        actions_w + (show_report ? ImGui::GetStyle().ItemSpacing.x + report_w : 0.0f);
 
     if (show_report) {
         ImGui::SameLine();
@@ -190,7 +194,9 @@ void render_actions_row(AppState& app) {
                           ImVec2(report_w, 0.0f)))
             app.show_path_report();
     }
+}
 
+void render_toolbar_notices(AppState& app) {
     render_status_line(app);
     // A bad settings or rules file is not a passing message: it stays under
     // the toolbar for as long as analysis is off.

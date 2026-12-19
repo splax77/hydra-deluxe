@@ -35,17 +35,26 @@ void render_version_bar(AppState& app);
 // library_toolbar.cpp
 void render_status_line(AppState& app);
 void render_actions_row(AppState& app);
+// What sits under the action row before the strips: the status line, the
+// analysis-off notice and the folder manager. Drawn in the room right of the
+// settings column, inside the Hydra window, whose ID the folder button's
+// OpenPopup used.
+void render_toolbar_notices(AppState& app);
 // The batch button's label while the search or a chip narrows the table
 // (LibraryModel::narrowed), with the count of rows on screen: the button, its
 // width sample and the GUI tests.
 std::string analyze_shown_label(int64_t count);
 
 // settings_bar.cpp
-// The "Analysis settings: ..." button and the panel it opens, drawn right
-// after the action row's last left-hand button. `room_after` is the width
-// the row still needs to its right (the path report button), so the label
-// is cut short of it.
+// The "Analysis settings: ..." button, the first item on the action row. A
+// click opens or folds the settings column. `room_after` is the width the
+// rest of the row needs to its right, so a folded label is cut short of it;
+// the rest follows on the button's line when it fits there.
 void render_settings_button(AppState& app, float room_after);
+// The settings column: the form the button opens, on the window's left edge
+// under the action row, while it is open or sliding. Everything else under
+// the action row goes on its line, to its right.
+void render_settings_column(AppState& app);
 // The legacy-fills switch's name (app/config.h).
 using app::kLegacyFillsName;
 // The help text beside the kLegacyFillsName checkbox.

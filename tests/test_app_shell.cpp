@@ -543,41 +543,52 @@ std::string key_of(const std::string& line) {
 }  // namespace
 
 TEST_CASE("app_shell: the [Hydra][Layout] text round-trips and refuses junk") {
-    const hydra::ui::Layout shown{0.35f, false};
-    const hydra::ui::Layout hidden{0.35f, true};
+    const hydra::ui::Layout shown{0.35f, false, false};
+    const hydra::ui::Layout hidden{0.35f, true, true};
     const std::vector<std::string> shown_lines = text_lines(hydra::ui::format_layout(shown));
     const std::vector<std::string> hidden_lines = text_lines(hydra::ui::format_layout(hidden));
-    REQUIRE(shown_lines.size() == 2);
-    REQUIRE(hidden_lines.size() == 2);
-    // format_layout writes the share line first, then the hidden line.
+    REQUIRE(shown_lines.size() == 3);
+    REQUIRE(hidden_lines.size() == 3);
+    // format_layout writes the share line first, then the hidden line, then
+    // the settings column's line.
     const std::string share_key = key_of(hidden_lines[0]);
     const std::string hidden_key = key_of(hidden_lines[1]);
+    const std::string column_key = key_of(hidden_lines[2]);
     CHECK(key_of(shown_lines[0]) == share_key);
     CHECK(key_of(shown_lines[1]) == hidden_key);
+    CHECK(key_of(shown_lines[2]) == column_key);
 
     // Each line format_layout writes reads back into a default layout.
     hydra::ui::Layout layout;
     REQUIRE(layout.library_share != doctest::Approx(hidden.library_share));
     REQUIRE(layout.library_hidden != hidden.library_hidden);
+    REQUIRE(layout.settings_column_open != hidden.settings_column_open);
     for (const std::string& line : hidden_lines) hydra::ui::parse_layout_line(line, layout);
     CHECK(layout.library_share == doctest::Approx(hidden.library_share));
     CHECK(layout.library_hidden == hidden.library_hidden);
+    CHECK(layout.settings_column_open == hidden.settings_column_open);
 
-    // Anything else leaves both alone.
+    // Anything else leaves all three alone.
     const std::vector<std::string> junk = {
         share_key + "abc", share_key + "0",   share_key + "1",   share_key + "1.5",
         share_key + "-0.2", share_key + "0.3x", share_key,        "Colour=blue",
-        hidden_key + "2",  hidden_key,        hidden_key + "yes"};
+        hidden_key + "2",  hidden_key,        hidden_key + "yes", column_key + "2",
+        column_key,        column_key + "yes"};
     for (const std::string& line : junk) {
         CAPTURE(line);
         hydra::ui::parse_layout_line(line, layout);
         CHECK(layout.library_share == doctest::Approx(hidden.library_share));
         CHECK(layout.library_hidden == hidden.library_hidden);
+        CHECK(layout.settings_column_open == hidden.settings_column_open);
     }
 
-    // The shown layout's hidden line turns hiding back off.
+    // The shown layout's hidden line turns hiding back off, and its column
+    // line folds the column again, each without touching the other.
     hydra::ui::parse_layout_line(shown_lines[1], layout);
     CHECK(layout.library_hidden == shown.library_hidden);
+    CHECK(layout.settings_column_open == hidden.settings_column_open);
+    hydra::ui::parse_layout_line(shown_lines[2], layout);
+    CHECK(layout.settings_column_open == shown.settings_column_open);
 }
 
 TEST_CASE("app_shell: share_is_valid takes only the open interval") {
@@ -619,20 +630,23 @@ TEST_CASE("app_shell: hydra_ui.ini remembers the library split, not the child's 
         ImGuiOnIni imgui(ini.string());
         CHECK(hydra::ui::library_share() == doctest::Approx(hydra::ui::kDefaultLibraryShare));
         CHECK_FALSE(hydra::ui::library_hidden());
+        CHECK_FALSE(hydra::ui::settings_column_open_saved());
         hydra::ui::remember_library_share(0.25f);
         hydra::ui::remember_library_hidden(true);
+        hydra::ui::remember_settings_column_open(true);
     }  // DestroyContext writes the ini
 
     {
         ImGuiOnIni imgui(ini.string());
         CHECK(hydra::ui::library_share() == doctest::Approx(0.25f));
         CHECK(hydra::ui::library_hidden());
+        CHECK(hydra::ui::settings_column_open_saved());
     }
 
     std::ifstream f(ini);
     std::stringstream text;
     text << f.rdbuf();
-    CHECK(text.str().find("[Hydra][Layout]\n" + hydra::ui::format_layout({0.25f, true})) !=
+    CHECK(text.str().find("[Hydra][Layout]\n" + hydra::ui::format_layout({0.25f, true, true})) !=
           std::string::npos);
     f.close();
     std::filesystem::remove_all(dir);
