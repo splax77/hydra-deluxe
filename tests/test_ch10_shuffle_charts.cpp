@@ -25,9 +25,11 @@
 #include "core/replay.h"
 #include "core/scoring.h"
 #include "core/song.h"
-#include "corpus_util.h"  // chart_paths, the test charts as a library scan finds them
+#include "core/winstr.h"  // read_file_bytes
+#include "corpus_util.h" // chart_paths, the test charts as a library scan finds them
 #include "parse/chart_files.h"
 #include "parse/chart_reading.h"
+#include "parse/midi.h"
 #include "parse/song.h"
 #include "testdata_dirs.h"
 
@@ -154,25 +156,27 @@ TEST_CASE("ch10 shuffle charts: every note stays, kicks stay put, and the streak
             CAPTURE(i);
             CHECK(on.sequence[i].chord.at(NoteColor::Kick) == off.sequence[i].chord.at(NoteColor::Kick));
         }
-        // The chord-score table's one streak: each row starts where the row
-        // before it ended, is 0 after a chord that holds a note on no pad
-        // (NL-96), and otherwise grows by the notes the player can hit.
+        // The streak a player has after each chord, worked out here from the
+        // chart's notes alone (NL-96): the notes the player can hit since the
+        // last chord that held a note on no pad. The table must give the same
+        // streak, so a table that keeps a streak across a no-pad note, resets
+        // it too early or counts a note on no pad fails.
         const ChordScoreTable table = chord_score_table(on, cfg.rules.sqout_rule);
         REQUIRE(table.rows.size() == on.sequence.size());
-        int streak = 0;
+        int expected_before = 0;
         for (size_t i = 0; i < table.rows.size(); ++i) {
             CAPTURE(i);
             CAPTURE(on.sequence[i].chord.code());
             const ChordScoreRow& row = table.rows[i];
             const Chord& chord = on.sequence[i].chord;
-            CHECK(row.combo_before == streak);
+            CHECK(row.combo_before == expected_before);
             if (hittable_notes(chord) < chord.count()) {
                 ++no_pad_chords;
-                CHECK(row.combo_after == 0);
+                expected_before = 0;
             } else {
-                CHECK(row.combo_after == row.combo_before + hittable_notes(chord));
+                expected_before += chord.count();
             }
-            streak = row.combo_after;
+            CHECK(row.combo_after == expected_before);
         }
     }
     MESSAGE(loaded << " charts loaded, " << no_pad_chords << " chords with a note on no pad");
@@ -245,6 +249,21 @@ std::optional<Chord> flam_source_of(const Chord& ch11) {
     return source;
 }
 
+// The tick of the drum track's first text event, which is where a disco
+// marker can first be; nothing when the track has none. A disco flip applies
+// only after a marker, so a chord before this tick is never flipped.
+std::optional<int64_t> first_drum_text_tick(const std::string& path) {
+    const MidiFile file(read_file_bytes(path));
+    const MidiTrack* track = file.drums_track();
+    if (track == nullptr) return std::nullopt;
+    int64_t tick = 0;
+    for (const Message& m : track->messages) {
+        tick += m.time;
+        if (m.type == Message::Type::Text) return tick;
+    }
+    return std::nullopt;
+}
+
 TEST_CASE("ch10 shuffle charts: with Note Shuffle off, 1.0 and 1.1 differ only at a flammed blue tom") {
     const app::AnalysisSettings cfg = ch10_shuffle_settings();
     ChartReading off = cfg.reading();
@@ -257,6 +276,7 @@ TEST_CASE("ch10 shuffle charts: with Note Shuffle off, 1.0 and 1.1 differ only a
     size_t flammed = 0;
     for (const std::string& path : charts) {
         CAPTURE(path);
+        const std::optional<int64_t> text_tick = first_drum_text_tick(path);
         const Song ch10 = load_with_id(path, off, cfg.rules, FillDeadlineRule::Ch10);
         const Song ch11 = load_with_id(path, off, cfg.rules, FillDeadlineRule::Ch11);
         REQUIRE(ch10.sequence.size() == ch11.sequence.size());
@@ -275,14 +295,16 @@ TEST_CASE("ch10 shuffle charts: with Note Shuffle off, 1.0 and 1.1 differ only a
             Chord want = *source;
             want.apply_flam_conversion(FillDeadlineRule::Ch10);
             // Under Pro Drums a disco section's flip runs after the flam step
-            // (emit_chord_timestamp), and the song keeps no disco sections,
-            // so the flipped chord is the other answer. The flip leaves 1.1's
-            // blue and green alone, which is why the 1.1 chord cannot say.
-            // test_flam_ch10.cpp checks which side of the disco marker each
-            // chord of the flam chart sits on.
+            // (emit_chord_timestamp), and the song keeps no disco sections.
+            // A chord before the drum track's first text event cannot be in
+            // one, so it must be 1.0's step alone. After that event the
+            // flipped chord is the other answer. The flip leaves 1.1's blue
+            // and green alone, which is why the 1.1 chord cannot say.
+            const int64_t tick = ch10.sequence[i].timecode.ticks();
             Chord flipped = want;
             flipped.apply_disco_flip();
-            CHECK((a == want || (off.prodrums && a == flipped)));
+            const bool may_be_flipped = off.prodrums && text_tick && tick >= *text_tick;
+            CHECK((a == want || (may_be_flipped && a == flipped)));
         }
     }
     MESSAGE(flammed << " chords differ, each a flammed blue tom");
