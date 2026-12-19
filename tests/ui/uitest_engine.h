@@ -10,10 +10,13 @@
 #ifndef HYDRA_TESTS_UI_UITEST_ENGINE_H
 #define HYDRA_TESTS_UI_UITEST_ENGINE_H
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 // The Windows headers first: they define a Yield() macro that the test
@@ -26,6 +29,8 @@
 #include "imgui_te_engine.h"
 #include "ui/frame_pacing.h"
 #include "ui/imgui_setup.h"
+
+#include "../wait_util.h"  // tests/ is not on the runner's include path
 
 namespace uitest {
 
@@ -169,7 +174,101 @@ struct Engine {
     // (Hydra's AppState) overrides it to drop that too, after this.
     virtual void stop();
     bool stopped = false;
+
+    // Test only: how long every frame sleeps after ImGui::Render, while the
+    // frame is still to be drawn, in both runs. Zero unless a test sets it
+    // through FrameStall. It stands in for a frame the computer is slow to
+    // draw, so a test can make the wait limits meet slow frames on purpose.
+    std::atomic<long long> frame_stall_ms{0};
+    // The ImGui context hooks init installs (the frame clock and the stall);
+    // shutdown removes them.
+    std::vector<ImGuiID> context_hooks;
 };
+
+// Sets the engine's frame stall for one scope and puts it back to zero
+// however the test ends, so a failed check cannot leave later frames slow.
+class FrameStall {
+public:
+    FrameStall(Engine& e, std::chrono::milliseconds stall) : e_(e) {
+        e_.frame_stall_ms = stall.count();
+    }
+    ~FrameStall() { e_.frame_stall_ms = 0; }
+    FrameStall(const FrameStall&) = delete;
+    FrameStall& operator=(const FrameStall&) = delete;
+
+private:
+    Engine& e_;
+};
+
+// ---- how long a wait may last ----------------------------------------------
+// A wait may give up only when the clock its condition runs on says its time
+// is up. The frame clock is ImGui's time, which moves only when a frame runs
+// (headless, by a fixed step however long the frame really took). The real
+// clock is the computer's own, which job threads work on.
+
+// The frame clock as the engine publishes it, readable from any thread. The
+// engine's context hooks write it (uitest_engine.cpp), so it holds in the
+// headless run and in the window run alike.
+struct FrameClock {
+    double frame_time = 0.0;  // ImGui's time at the newest frame's start, in seconds
+    // Real seconds since the newest frame started, which is when the frame
+    // before it finished drawing; infinite before the first frame.
+    double real_since_frame = 0.0;
+    bool frames_ended = false;  // Engine::stop has run: no frame will come again
+};
+FrameClock frame_clock();
+
+enum class WaitKind {
+    // Its condition moves only when frames run: the frame clock alone counts.
+    Frame,
+    // Its condition waits on real threads: both clocks must pass the limit,
+    // so a frame that blocks for seconds cannot use the limit up on its own.
+    RealWork,
+    // The real clock alone, the rule every wait had before. Kept solely as
+    // the control in the tests that force slow frames (uitest_waits.cpp and
+    // the settings helper's test), to show the case they force is the one the
+    // other kinds fix. No wait uses it.
+    RealOnly,
+};
+
+// The one owner of "has this wait run out". `real_waited` and `frame_waited`
+// are how far each clock has moved since the wait began, `limit` the
+// caller's limit, all in seconds. `frames_ended` and `real_since_frame` are
+// FrameClock's: once frames have ended, or none has finished for a whole
+// limit of real time (they have stalled), a real-work wait's frame half can
+// never pass, so the real clock alone decides it.
+bool wait_run_out(WaitKind kind, double limit, double real_waited, double frame_waited,
+                  bool frames_ended, double real_since_frame);
+
+// A wait's limit: notes both clocks when it is made and asks wait_run_out
+// when asked whether it has run out. Any thread may make and ask one.
+class WaitLimit {
+public:
+    WaitLimit(WaitKind kind, double seconds);
+    bool run_out() const;
+    double real_waited() const;   // real seconds since it was made
+    double frame_waited() const;  // frame-clock seconds since it was made
+
+private:
+    WaitKind kind_;
+    double seconds_;
+    std::chrono::steady_clock::time_point real_start_;
+    double frame_start_;
+};
+
+// The job-thread wait: testwait::wait_until's shape and its thrown
+// testwait::WaitTimeout, with a real-work limit of `cap`. A job thread that
+// waits for the test to let it go waits on the test's progress, which needs
+// frames, so slow frames must not time it out.
+template <class Pred>
+void job_wait_until(Pred done, const std::string& what,
+                    std::chrono::milliseconds cap = testwait::kWaitCap) {
+    const WaitLimit limit(WaitKind::RealWork, std::chrono::duration<double>(cap).count());
+    while (!done()) {
+        if (limit.run_out()) testwait::give_up(cap, what);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
 
 // The engine a test runs under: each test's UserData is its Engine.
 inline Engine& engine_of(ImGuiTestContext* ctx) {
@@ -196,11 +295,23 @@ bool engine_stopping(ImGuiTestContext* ctx);
 // stopping: that abort is meant.
 void clear_abort(ImGuiTestContext* ctx);
 
-// Yield frames until pred() holds or `seconds` of wall-clock pass. Jobs run
-// on real threads, so the wait is wall-clock, not frame-count. Returns false
-// at once when the test has already failed (ctx->IsError()) or the engine is
-// stopping (engine_stopping).
+// Yield frames until pred() holds or `limit` runs out (WaitLimit::run_out).
+// Returns false at once when the test has already failed (ctx->IsError()) or
+// the engine is stopping (engine_stopping). The one loop wait_until and
+// wait_frames_until share.
+bool wait_within(ImGuiTestContext* ctx, const std::function<bool()>& pred, const WaitLimit& limit);
+
+// Yield frames until pred() holds or the wait runs out, with a real-work
+// limit of `seconds` (WaitKind::RealWork): `seconds` must pass on the real
+// clock, for the jobs on real threads, and on the frame clock, so slow frames
+// cannot end the wait before it had its frames. Returns false at once when
+// the test has already failed (ctx->IsError()) or the engine is stopping
+// (engine_stopping).
 bool wait_until(ImGuiTestContext* ctx, const std::function<bool()>& pred, double seconds);
+
+// wait_until for a condition that moves only when frames run: `seconds` are
+// counted on the frame clock alone (WaitKind::Frame).
+bool wait_frames_until(ImGuiTestContext* ctx, const std::function<bool()>& pred, double seconds);
 
 // One step of that wait: a frame, then a short nap. For a loop that polls
 // something wait_until's predicate cannot express; such a loop checks
