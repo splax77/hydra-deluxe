@@ -726,12 +726,36 @@ namespace {
 // means a tick holding both the fourth and the fifth pad never puts two notes
 // on one lane before the conversion decides where the fifth pad goes. Each
 // holds its pads' ghost, accent and cymbal marks as the reader read them.
+//
+// `read` holds the tick's notes in the order the reader added them, each as
+// its lane and whether it is the fifth pad: the start of the chord's file
+// order (ChordReadOrder in core/song.h), which emit_chord_timestamp carries
+// through the conversion, the flam and the disco flip.
 struct TickPads {
+    // One read note: its lane in `four`, or the fifth pad's lane in `fifth`.
+    struct LaneRead {
+        NoteColor lane = NoteColor::Kick;
+        bool fifth_pad = false;
+    };
+
     Chord four;
     Chord fifth;
+    // The kick and the four pad lanes of `four`, and the fifth pad: the most
+    // notes one tick's pads can hold.
+    std::array<LaneRead, Chord::kLanes + 1> read{};
+    uint8_t read_count = 0;
 
     Chord& pads(bool fifth_pad) { return fifth_pad ? fifth : four; }
     int count() const { return four.count() + fifth.count(); }
+
+    // Records that the reader added a note on `lane`, once it is in the
+    // chord. A second kick that Chord::add_kick merged into the first adds
+    // no note, so a lane already recorded is not recorded again.
+    void note_read(NoteColor lane, bool fifth_pad) {
+        for (uint8_t i = 0; i < read_count; ++i)
+            if (read[i].lane == lane && read[i].fifth_pad == fifth_pad) return;
+        read[read_count++] = LaneRead{lane, fifth_pad};
+    }
 
     // Makes this a fresh TickPads, built where it stands. Each parser's
     // push_timestamp calls it before reading a tick. Assigning TickPads()
@@ -818,6 +842,73 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
     return chord;
 }
 
+// The tick's read notes (TickPads::read) as lanes of the chord
+// convert_drum_pads made from them. The conversion leaves each note of `four`
+// on its lane, so a note `four` no longer holds is a kick the 2x Bass setting
+// took out (Chord::apply_2x_bass), and it is left out. The fifth pad is on
+// the one lane `converted` holds and `four` does not. When there is no such
+// lane, the conversion kept the chart's own note on the fifth pad's lane, and
+// the fifth pad is left out.
+ChordReadOrder converted_read_order(const TickPads& raw, const Chord& converted) {
+    std::optional<NoteColor> fifth_lane;
+    for (const ChordNote& note : converted.note_list())
+        if (!raw.four.at(note.colortype).has_value()) fifth_lane = note.colortype;
+    ChordReadOrder order;
+    for (uint8_t i = 0; i < raw.read_count; ++i) {
+        const TickPads::LaneRead& read = raw.read[i];
+        if (!read.fifth_pad) {
+            if (raw.four.at(read.lane).has_value()) order.push_back(read.lane);
+        } else if (fifth_lane) {
+            order.push_back(*fifth_lane);
+        }
+    }
+    return order;
+}
+
+// The order once the flam step (Chord::apply_flam_conversion) has turned the
+// chord's one pad into two. Clone Hero 1.0's flam step leaves the flammed
+// note in its place, on the pad it moves it to, and puts the added note right
+// after it (code/4045/note_order.cs lines 116 to 167, the insert at line 165).
+// For each of the seven pads that step flams, the moved note's pad is below
+// the added note's in lane order, so the pad's place takes the flammed
+// chord's two pads in note_list's order. A kick keeps its place.
+ChordReadOrder flammed_read_order(const ChordReadOrder& order, const Chord& flammed) {
+    ChordReadOrder out;
+    for (NoteColor lane : order) {
+        if (lane == NoteColor::Kick) out.push_back(lane);
+        else
+            for (const ChordNote& note : flammed.note_list())
+                if (note.colortype != NoteColor::Kick) out.push_back(note.colortype);
+    }
+    return out;
+}
+
+// The order once the disco flip (Chord::apply_disco_flip) has run: each note
+// keeps its place and takes the lane the flip moved it to. The flip moves each
+// note by its own lane alone, so the lane is asked of the flip itself, on a
+// chord holding that one note.
+ChordReadOrder disco_flipped_read_order(const ChordReadOrder& order) {
+    ChordReadOrder out;
+    for (NoteColor lane : order) {
+        Chord probe;
+        probe.add_note(lane);
+        probe.apply_disco_flip();
+        out.push_back(probe.note_list()[0].colortype);
+    }
+    return out;
+}
+
+// Throws std::logic_error unless `order` holds each note of `chord` once, by
+// its lane: a step in emit_chord_timestamp moved the chord's notes without
+// moving the order's.
+void require_read_order_matches(const ChordReadOrder& order, const Chord& chord) {
+    const Chord::NoteList notes = chord.note_list();
+    bool matches = order.size() == notes.size();
+    for (const ChordNote& note : notes)
+        matches = matches && std::count(order.begin(), order.end(), note.colortype) == 1;
+    if (!matches) throw std::logic_error("a chord's file order does not hold its notes");
+}
+
 // Emit the tick's chord as a sequence timestamp, shared by both parsers. The
 // raw pads are converted first (convert_drum_pads), by the chart's `flags`.
 // `flam` is the rule the chart is read under when a flam marker covers the
@@ -828,12 +919,31 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
 // here, once, for both parsers (finding 250): `pro` is the Pro Drums setting
 // and `in_disco` says whether a disco section of this difficulty covers the
 // tick (DiscoSections).
+//
+// `rule` is the game version the chart is read under. Under Clone Hero 1.0's
+// the chord's file order is kept too (Song::chord_file_order), because only
+// 1.0's Note Shuffle walks it (NL-91 on docs/clone-hero/02-note-list.md).
+// Each step below moves the order's notes as it moves the chord's.
 void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags& flags,
                           int64_t tick, std::optional<FillDeadlineRule> flam, bool pro,
-                          bool in_disco, bool solo) {
+                          bool in_disco, bool solo, FillDeadlineRule rule) {
+    const bool keep_file_order = rule == FillDeadlineRule::Ch10;
     Chord chord = convert_drum_pads(raw, flags, pro);
-    if (flam) chord.apply_flam_conversion(*flam);
-    if (pro && in_disco) chord.apply_disco_flip();
+    ChordReadOrder order;
+    if (keep_file_order) order = converted_read_order(raw, chord);
+    if (flam) {
+        const int before = chord.count();
+        chord.apply_flam_conversion(*flam);
+        if (keep_file_order && chord.count() != before) order = flammed_read_order(order, chord);
+    }
+    if (pro && in_disco) {
+        chord.apply_disco_flip();
+        if (keep_file_order) order = disco_flipped_read_order(order);
+    }
+    if (keep_file_order) {
+        require_read_order_matches(order, chord);
+        song.chord_file_order.push_back(order);
+    }
     SongTimestamp ts;
     ts.chord = std::move(chord);
     ts.timecode = song.timecode(tick);
@@ -1323,6 +1433,7 @@ private:
     // a tom whatever the markers say (convert_drum_pads).
     void op_note(NoteColor color, NoteDynamicType dyn, bool fifth_pad) {
         ChordNote& note = pads_.pads(fifth_pad).add_note(color);  // may throw ChartFileError
+        pads_.note_read(color, fifth_pad);
         note.dynamictype = dynamics_enabled_ ? dyn : NoteDynamicType::Normal;
         // A ghost or accent velocity before the tag: Clone Hero prices it as
         // plain, and the Dynamics tab reports how many there were.
@@ -1335,6 +1446,7 @@ private:
     // once for it, as for any other note.
     void op_kick(NoteDynamicType dyn, bool is2x) {
         pads_.four.add_kick(is2x, dynamics_enabled_ ? dyn : NoteDynamicType::Normal);  // may throw
+        pads_.note_read(NoteColor::Kick, false);
         if (!dynamics_enabled_ && dyn != NoteDynamicType::Normal && !kick_mark_before_tag_) {
             ++marks_before_tag_;
             kick_mark_before_tag_ = true;
@@ -1549,7 +1661,7 @@ void MidiParser::push_timestamp(int64_t tick) {
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick,
                              flag_flam_ ? std::optional<FillDeadlineRule>(fills_rule_) : std::nullopt,
-                             mode_pro_, disco_->covers(tick), flag_solo_);
+                             mode_pro_, disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_ops(post_delayed_);
 
@@ -1956,8 +2068,14 @@ private:
         sp_end_tick_.reset();
     }
     void op_solo(bool on) { flag_solo_ = on; }
-    void op_note(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).add_note(color); }
-    void op_kick(bool is2x) { pads_.four.add_kick(is2x, NoteDynamicType::Normal); }
+    void op_note(NoteColor color, bool fifth_pad) {
+        pads_.pads(fifth_pad).add_note(color);  // may throw ChartFileError
+        pads_.note_read(color, fifth_pad);
+    }
+    void op_kick(bool is2x) {
+        pads_.four.add_kick(is2x, NoteDynamicType::Normal);  // may throw ChartFileError
+        pads_.note_read(NoteColor::Kick, false);
+    }
     void op_accent(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).apply_accent(color); }
     void op_ghost(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).apply_ghost(color); }
     void op_cymbal(NoteColor color) { pads_.four.apply_cymbal(color); }
@@ -2390,7 +2508,7 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
 
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick, /*flam=*/std::nullopt, mode_pro_,
-                             disco_->covers(tick), flag_solo_);
+                             disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_phase(CPhase::Post);
     run_phase(CPhase::PostDelayed);
