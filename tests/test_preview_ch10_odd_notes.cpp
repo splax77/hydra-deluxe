@@ -6,7 +6,7 @@
 // box ends a solo with 1.0's message for the notes hit.
 //
 // The chart is Rush - YYZ from the test charts, read as the loader's own test
-// reads it (tests/test_ch10_shuffle_load.cpp), with its id from
+// reads it (tests/yyz_load.h), with its id from
 // hash_chart_file.
 
 #include "doctest.h"
@@ -29,6 +29,7 @@
 #include "render/highway_draw.h"
 #include "render/track_state.h"
 #include "testdata_dirs.h"
+#include "yyz_load.h"
 
 using namespace hydra;
 using app::PreviewLane;
@@ -39,15 +40,8 @@ using app::PreviewScene;
 // meet another test file's in a unity batch.
 namespace preview_ch10_odd_notes_test {
 
-// YYZ under `fills`, with its id as the app reads it (hash_chart_file).
-Song load_yyz(FillDeadlineRule fills, bool noteshuffle) {
-    const std::string path =
-        corpus::root() + "/common/Summer Blast _25 Setlist/Tier 4/Rush - YYZ/notes.mid";
-    ChartReading reading;
-    reading.noteshuffle = noteshuffle;
-    const std::string id = app::hash_chart_file(path).text();
-    return load_songpath(path, reading, core::default_rules(), fills, id);
-}
+using testyyz::load_yyz;
+
 
 std::vector<PreviewNote> gems_at_tick(const PreviewScene& scene, int64_t tick) {
     std::vector<PreviewNote> out;

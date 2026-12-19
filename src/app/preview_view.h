@@ -525,12 +525,6 @@ PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double
 inline constexpr double kSoloResultMs = 1500.0;
 inline constexpr double kSoloTailMs = 2.0 * kSoloResultMs;
 
-// The percent of a solo's notes the game's box shows with `hit` of `total`
-// notes hit: the game's own sum, done in 32-bit float and truncated, so it
-// can read one below the exact percent (53 of 100 shows 52). 0 when `total`
-// is 0.
-int solo_percent(int hit, int total);
-
 // The message the game's solo box shows at a solo's end, with `hit` of
 // `total` notes hit. A Hydra path hits every note it can, so `hit` is below
 // `total` only for a solo holding a note on no pad, which only Clone Hero

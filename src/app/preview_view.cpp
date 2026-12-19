@@ -14,7 +14,7 @@
 #include "app/display_format.h"  // clock_str, kFactSeparator
 #include "app/user_messages.h"   // plain_error_line, kScoreNoWindow, kScoreTotalsDiffer
 #include "core/replay.h"
-#include "core/scoring.h"  // solo_figures
+#include "core/scoring.h"  // solo_figures, solo_percent
 
 namespace hydra::app {
 
@@ -820,20 +820,14 @@ PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double
     return box;
 }
 
-int solo_percent(int hit, int total) {
-    if (total <= 0) return 0;
-    // Each step in float, as the game does it: the quotient is rounded to
-    // float before the multiply, and the product before the truncation.
-    const float share = static_cast<float>(hit) / static_cast<float>(total);
-    const float percent = share * 100.0f;
-    return static_cast<int>(percent);
-}
-
 // The ladder's steps are 1.0's (code/4045/missed_note.cs lines 419 to 447),
-// and its texts are slots 0 to 7 of the message array 1.0's SoloCounter
-// fills. One note short of the whole solo replaces the message (lines 448 to
-// 451). Below 60 the game also pays 0, which the engine's solo figures
-// already hold (missed_solo_bonus in core/scoring.cpp).
+// and its texts are slots 0 to 7 of the message array 1.0's SoloCounter fills
+// (the string[9] filled at build 4045's Assembly-CSharp.decompiled.cs lines
+// 60593 to 60602, the field its ladder at lines 60452 to 60484 indexes). One
+// note short of the whole solo replaces the message (missed_note.cs lines 448
+// to 451). The step where pay starts is core's kCh10SoloPaysFromPercent; the
+// engine's solo figures already hold the pay (missed_solo_bonus in
+// core/scoring.cpp).
 std::string solo_end_message(int hit, int total) {
     if (hit == total - 1) return "Awesome Choke!";
     const int percent = solo_percent(hit, total);
@@ -842,7 +836,7 @@ std::string solo_end_message(int hit, int total) {
     if (percent >= 90) return "Great Solo!";
     if (percent >= 80) return "Good Solo!";
     if (percent >= 70) return "Solid Solo!";
-    if (percent >= 60) return "Okay Solo...";
+    if (percent >= kCh10SoloPaysFromPercent) return "Okay Solo...";
     return "Messy Solo...";
 }
 

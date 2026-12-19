@@ -83,13 +83,6 @@ SoloCount solo_count(const Song& song, const SoloSection& s) {
     return out;
 }
 
-// The percent a Clone Hero 1.0 solo must reach to pay anything. The game
-// works its bonus out at 50 percent or more, then its message ladder sets the
-// bonus to 0 below 60 (SC-45 on docs/clone-hero/06-scoring.md,
-// code/4045/missed_note.cs lines 411 to 418 and 439 to 446), so 60 is where
-// pay starts.
-constexpr int kCh10SoloPaysFromPercent = 60;
-
 // What a solo pays, when not every one of its notes can be hit: Clone Hero
 // 1.0's bonus at the solo's end, from its notes hit and its size (SC-45),
 // in the game's float arithmetic (code/4045/missed_note.cs lines 413 and
@@ -102,12 +95,20 @@ std::optional<int64_t> missed_solo_bonus(const SoloCount& count) {
     if (count.hits == count.notes) return std::nullopt;
     const float h = static_cast<float>(count.hits);
     const float n = static_cast<float>(count.notes);
-    const int percent = static_cast<int>(h / n * 100.0f);
-    if (percent < kCh10SoloPaysFromPercent) return int64_t{0};
+    if (solo_percent(count.hits, count.notes) < kCh10SoloPaysFromPercent) return int64_t{0};
     return int64_t{static_cast<int>(h * ((h / n - 0.5f) * 2.0f) * 10.0f) * 10};
 }
 
 }  // namespace
+
+int solo_percent(int hit, int total) {
+    if (total <= 0) return 0;
+    // Each step in float, as the game does it: the quotient is rounded to
+    // float before the multiply, and the product before the truncation.
+    const float share = static_cast<float>(hit) / static_cast<float>(total);
+    const float percent = share * 100.0f;
+    return static_cast<int>(percent);
+}
 
 // The activation note is a note on a pad (Chord::activation_note), and of two
 // notes on its pad the first placed, which note_list(true) lists first
