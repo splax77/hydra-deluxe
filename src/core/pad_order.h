@@ -21,7 +21,9 @@
 namespace hydra {
 
 // Whether two drum notes are on one pad. The game's lane bit is its pad, so
-// lane_bit (core/model.h) answers this; nothing here adds a pad test.
+// lane_bit (core/model.h) answers this; nothing here adds a pad test. A note
+// on no pad (has_pad, core/model.h) is on one pad with no note, so it never
+// joins a same-pad walk or a hit_before list, and the walks below skip it.
 bool same_pad(const ChordNote& a, const ChordNote& b);
 
 // Whether the chords at places `a` and `b` of `chords` have a note on one pad
@@ -109,8 +111,13 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& move
 // of every press on one pad. Taken in chart order (by chord place), it returns
 // the place of the first chord whose press is outside its own window
 // (first_judge_ms to last_judge_ms, equal is inside) or is not strictly after
-// the press before it; unset when every press passes. Each press's `notes` is
-// not read. Throws std::out_of_range when a place is not in `chords`.
+// the press before it; unset when every press passes. Two presses of one
+// chord, for two of its notes on this pad (a chord 1.0's Note Shuffle left
+// with one pad twice, NL-95), are each held to their window and to the chords
+// before, not to each other, since every hit is judged at its chord's time;
+// the next chord's press must fall strictly after the later of them. Each
+// press's `notes` is not read. Throws std::out_of_range when a place is not
+// in `chords`.
 std::optional<int> pad_press_order_failure(const ChordTimes& chords, std::vector<PlacedHit> presses);
 
 }  // namespace hydra
