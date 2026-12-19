@@ -22,7 +22,7 @@ The script runs `hydra_uitest`, so the main session runs it, never an agent (age
 
 Run it before each release, so the pictures match the app that ships. Also run it after any change to a label or a layout that one of the pictures shows. Then open every changed picture and check it still shows what its caption says, and that no hover tooltip or version text crept in. Commit the changed pictures on a branch and get them reviewed like any other change.
 
-The runner's scratch settings are not all defaults (they keep a smaller score range, for one). The first lines of `tools/doc_shots/shots.txt` open the settings popup and click `Reset to defaults`, then check that the settings button reads `Analysis settings: defaults`, so every picture shows default settings. The runner itself stays as it is.
+The runner's scratch settings are not all defaults (they keep a smaller score range, for one). The first lines of `tools/doc_shots/shots.txt` open the settings column (`//Hydra/##settingscolumn`) with the settings button, click `Reset to defaults`, fold the column with a second click on the button, then check that the button reads `Analysis settings: defaults`, so every picture shows default settings. The column's open state is saved in `hydra_ui.ini`, and the run's reset saves it folded, so nothing needs closing before the first click; the list's first line checks that. The runner itself stays as it is.
 
 ## The one list of pictures
 
