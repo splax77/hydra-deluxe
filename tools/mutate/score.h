@@ -1,8 +1,9 @@
 // One bug run's verdict, the time a bug run may take, and a run folder scored
 // again from the files it holds.
 //
-// A bug run is one hydra_tests process with one planted bug's switch on. Only
-// two things decide its verdict: doctest's own pass or fail for each test,
+// A bug run is one or more hydra_tests processes, its parts, each with one
+// planted bug's switch on (PartRun says more). Only two things decide each
+// part's verdict: doctest's own pass or fail for each test,
 // read from the listener's file (map.h reads it), and a crash that the run's
 // files and exit code prove together (find_crash). bug_result is the one
 // owner of that verdict; sort_red_tests says which red tests the bug explains.
