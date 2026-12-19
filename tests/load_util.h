@@ -5,13 +5,19 @@
 // app's default settings do, so this header names their fill rule once,
 // kTestFillRule, and gives each loader the shorter forms the tests used
 // before. A test about another game version's fills passes its rule to the
-// full form.
+// form that ends at the fill rule.
+//
+// The loaders also take the chart's id with no default (parse/song.h says
+// which loads need it). Every form here passes no id, so a test load that
+// needs one throws, exactly as a production load with no id does. A test of
+// 1.0's Note Shuffle passes the id to the full form.
 
 #ifndef HYDRA_TESTS_LOAD_UTIL_H
 #define HYDRA_TESTS_LOAD_UTIL_H
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/rules.h"
@@ -25,6 +31,10 @@ namespace hydra {
 inline constexpr FillDeadlineRule kTestFillRule = FillDeadlineRule::Ch11;
 
 #define HYDRA_TEST_LOADER(name, Source)                                                        \
+    inline Song name(Source src, const ChartReading& reading, const core::Rules& rules,       \
+                     FillDeadlineRule fills) {                                                \
+        return name(src, reading, rules, fills, std::string_view{});                         \
+    }                                                                                         \
     inline Song name(Source src, const ChartReading& reading, const core::Rules& rules) {     \
         return name(src, reading, rules, kTestFillRule);                                     \
     }                                                                                         \
@@ -53,20 +63,22 @@ inline Song load_songtext_chart(const std::string& text) {
 
 inline Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t>& bytes,
                                      const ChartReading& reading, const core::Rules& rules) {
-    return load_songpath_from_bytes(path, bytes, reading, rules, kTestFillRule);
+    return load_songpath_from_bytes(path, bytes, reading, rules, kTestFillRule, std::string_view{});
 }
 inline Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t>& bytes,
                                      const ChartReading& reading) {
-    return load_songpath_from_bytes(path, bytes, reading, core::default_rules(), kTestFillRule);
+    return load_songpath_from_bytes(path, bytes, reading, core::default_rules(), kTestFillRule,
+                                    std::string_view{});
 }
 
 inline Song load_songpath_reading(const ByteSource& src, const std::string& path,
                                   const ChartReading& reading, const core::Rules& rules) {
-    return load_songpath_reading(src, path, reading, rules, kTestFillRule);
+    return load_songpath_reading(src, path, reading, rules, kTestFillRule, std::string_view{});
 }
 inline Song load_songpath_reading(const ByteSource& src, const std::string& path,
                                   const ChartReading& reading) {
-    return load_songpath_reading(src, path, reading, core::default_rules(), kTestFillRule);
+    return load_songpath_reading(src, path, reading, core::default_rules(), kTestFillRule,
+                                 std::string_view{});
 }
 
 // Each chord's code (core/model.h's Chord::code), in song order.

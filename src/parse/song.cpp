@@ -2686,13 +2686,25 @@ void apply_shuffle_switch(Song& song, bool pro, bool noteshuffle) {
         throw KindedError(ErrorKind::NoteShuffleFreezes, kNoteShuffleFreezeDetail);
 }
 
+// Whether a load needs the chart's id: only Clone Hero 1.0's Note Shuffle
+// reads it (NL-85). Throws when it does and `chart_id` is empty, since 1.0
+// has no other seed. The two public byte loaders, which every loader ends at,
+// ask here before they parse, so a load with no id fails before any work.
+void require_chart_id_for_shuffle(const ChartReading& reading, FillDeadlineRule fills,
+                                  std::string_view chart_id) {
+    if (reading.noteshuffle && fills == FillDeadlineRule::Ch10 && chart_id.empty())
+        throw KindedError(ErrorKind::HashFailed, kNoteShuffleNoIdDetail);
+}
+
 // The tail both public byte loaders end with, whichever parser read the
 // chart. The drum lanes are lit here, after the Note Shuffle switch, because
 // the game's lanes hold notes and its shuffle recolours them (see
 // light_drum_lanes; D112's 2026-10-17 correction says what was and was not
 // read in the game). The switch is passed on too, because with Note Shuffle
-// on the lanes deliberately leave the game's rule (D254).
-void finish_loaded_song(Song& song, const ChartReading& reading) {
+// on the lanes deliberately leave the game's rule (D254). `chart_id` is the
+// loader's, already checked by require_chart_id_for_shuffle.
+void finish_loaded_song(Song& song, const ChartReading& reading,
+                        [[maybe_unused]] std::string_view chart_id) {
     apply_shuffle_switch(song, reading.prodrums, reading.noteshuffle);
     song.drum_lanes = light_drum_lanes(std::move(song.drum_lanes), song.sequence,
                                        reading.noteshuffle, *song.game_rules);
@@ -2806,44 +2818,50 @@ ChartDrumKeys chart_drum_keys_beside(const std::string& notespath) {
 
 Song load_songbytes_mid(const std::vector<uint8_t>& data, const ChartDrumKeys& keys,
                         const ChartReading& reading, const core::Rules& rules,
-                        FillDeadlineRule fills) {
+                        FillDeadlineRule fills, std::string_view chart_id) {
+    require_chart_id_for_shuffle(reading, fills, chart_id);
     // The lean file is gone once parse_mid_lean returns.
     Song song = parse_mid_lean(data, reading.prodrums, reading.bass2x, reading.difficulty, keys,
                                rules, fills, reading.speed_percent);
-    finish_loaded_song(song, reading);
+    finish_loaded_song(song, reading, chart_id);
     return song;
 }
 
 Song load_songbytes_chart(const std::vector<uint8_t>& data, const ChartDrumKeys& keys,
                           const ChartReading& reading, const core::Rules& rules,
-                          FillDeadlineRule fills) {
+                          FillDeadlineRule fills, std::string_view chart_id) {
+    require_chart_id_for_shuffle(reading, fills, chart_id);
     // The parser and its sections are gone by the end of this statement.
     Song song = ChartParser(rules, fills, reading.speed_percent)
                     .parse(data, reading.prodrums, reading.bass2x, reading.difficulty, keys);
-    finish_loaded_song(song, reading);
+    finish_loaded_song(song, reading, chart_id);
     return song;
 }
 
 Song load_songbytes_mid(const std::vector<uint8_t>& data, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songbytes_mid(data, ChartDrumKeys{}, reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_songbytes_mid(data, ChartDrumKeys{}, reading, rules, fills, chart_id);
 }
 
 Song load_songbytes_chart(const std::vector<uint8_t>& data, const ChartReading& reading,
-                          const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songbytes_chart(data, ChartDrumKeys{}, reading, rules, fills);
+                          const core::Rules& rules, FillDeadlineRule fills,
+                          std::string_view chart_id) {
+    return load_songbytes_chart(data, ChartDrumKeys{}, reading, rules, fills, chart_id);
 }
 
 Song load_songpath_mid(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
     return load_songbytes_mid(read_file_bytes(path), chart_drum_keys_beside(path), reading, rules,
-                              fills);
+                              fills, chart_id);
 }
 
 Song load_songpath_chart(const std::string& path, const ChartReading& reading,
-                         const core::Rules& rules, FillDeadlineRule fills) {
+                         const core::Rules& rules, FillDeadlineRule fills,
+                         std::string_view chart_id) {
     return load_songbytes_chart(read_file_bytes(path), chart_drum_keys_beside(path), reading,
-                                rules, fills);
+                                rules, fills, chart_id);
 }
 
 namespace {
@@ -2853,17 +2871,19 @@ namespace {
 // once and shares it; its notes are picked out the same way). A .sng carries
 // its song.ini keys in its metadata block, so the drum keys come from there.
 Song load_container_sng(const ByteSource& src, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
     const std::vector<uint8_t> head = sng_read_head(src);
     const ChartDrumKeys keys = chart_drum_keys(sng_read_metadata(head));
     const SngNotes notes = sng_read_notes(src, head);
     if (notes.format == ChartFormat::Mid)
-        return load_songbytes_mid(notes.bytes, keys, reading, rules, fills);
-    return load_songbytes_chart(notes.bytes, keys, reading, rules, fills);
+        return load_songbytes_mid(notes.bytes, keys, reading, rules, fills, chart_id);
+    return load_songbytes_chart(notes.bytes, keys, reading, rules, fills, chart_id);
 }
 
 Song load_container_srb(const ByteSource& src, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
     // Stream 1 (metadata) names the notes file; stream 2 is its bytes.
     // srb_read_metadata reads stream 1 and refuses a source too short for it.
     const SrbMetadataRead read = srb_read_metadata(src);
@@ -2886,42 +2906,48 @@ Song load_container_srb(const ByteSource& src, const ChartReading& reading,
         is_mid = is_midi_header(notebytes.data(), notebytes.size());
 
     // SrbMetadata holds no song.ini drum keys, so both read as unset here.
-    if (is_mid) return load_songbytes_mid(notebytes, reading, rules, fills);
-    return load_songbytes_chart(notebytes, reading, rules, fills);
+    if (is_mid) return load_songbytes_mid(notebytes, reading, rules, fills, chart_id);
+    return load_songbytes_chart(notebytes, reading, rules, fills, chart_id);
 }
 
 }  // namespace
 
 Song load_songbytes_sng(const std::vector<uint8_t>& buf, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_sng(memory_byte_source(buf), reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_container_sng(memory_byte_source(buf), reading, rules, fills, chart_id);
 }
 
 Song load_songbytes_srb(const std::vector<uint8_t>& buf, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_srb(memory_byte_source(buf), reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_container_srb(memory_byte_source(buf), reading, rules, fills, chart_id);
 }
 
 // A container on disk is read in pieces: its header, then only the notes. The
 // rest is audio and art, which the notes never need. ADR 0024 records how large
 // a container can be: about 1 GB each for three .sng files in the library.
 Song load_songpath_sng(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_sng(file_byte_source(path), reading, rules, fills);
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
+    return load_container_sng(file_byte_source(path), reading, rules, fills, chart_id);
 }
 
 Song load_songpath_srb(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_srb(file_byte_source(path), reading, rules, fills);
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
+    return load_container_srb(file_byte_source(path), reading, rules, fills, chart_id);
 }
 
 Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t>& bytes,
-                              const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songpath_reading(memory_byte_source(bytes), path, reading, rules, fills);
+                              const ChartReading& reading, const core::Rules& rules,
+                              FillDeadlineRule fills, std::string_view chart_id) {
+    return load_songpath_reading(memory_byte_source(bytes), path, reading, rules, fills, chart_id);
 }
 
 Song load_songpath_reading(const ByteSource& src, const std::string& path,
-                           const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills,
+                           const ChartReading& reading, const core::Rules& rules,
+                           FillDeadlineRule fills, std::string_view chart_id,
                            const std::optional<ChartDrumKeys>& known_keys) {
     // Only a loose .mid or .chart reads a song.ini; the two containers below
     // carry their own keys.
@@ -2930,20 +2956,23 @@ Song load_songpath_reading(const ByteSource& src, const std::string& path,
     };
     switch (chart_format_of(path)) {
         case ChartFormat::Mid:
-            return load_songbytes_mid(read_all(src), loose_keys(), reading, rules, fills);
+            return load_songbytes_mid(read_all(src), loose_keys(), reading, rules, fills,
+                                      chart_id);
         case ChartFormat::Chart:
-            return load_songbytes_chart(read_all(src), loose_keys(), reading, rules, fills);
-        case ChartFormat::Sng: return load_container_sng(src, reading, rules, fills);
-        case ChartFormat::Srb: return load_container_srb(src, reading, rules, fills);
+            return load_songbytes_chart(read_all(src), loose_keys(), reading, rules, fills,
+                                        chart_id);
+        case ChartFormat::Sng: return load_container_sng(src, reading, rules, fills, chart_id);
+        case ChartFormat::Srb: return load_container_srb(src, reading, rules, fills, chart_id);
         case ChartFormat::None: break;
     }
     throw KindedError(ErrorKind::ChartUnreadable, "unexpected chart type: " + path);
 }
 
 Song load_songpath(const std::string& path, const ChartReading& reading,
-                   const core::Rules& rules, FillDeadlineRule fills,
+                   const core::Rules& rules, FillDeadlineRule fills, std::string_view chart_id,
                    const std::optional<ChartDrumKeys>& known_keys) {
-    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills, known_keys);
+    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills, chart_id,
+                                 known_keys);
 }
 
 void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
@@ -2952,8 +2981,9 @@ void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
 
 Song load_songpath_with_notes(const std::string& path, const ChartReading& reading,
                               const core::Rules& rules, FillDeadlineRule fills,
+                              std::string_view chart_id,
                               const std::optional<ChartDrumKeys>& known_keys) {
-    Song song = load_songpath(path, reading, rules, fills, known_keys);
+    Song song = load_songpath(path, reading, rules, fills, chart_id, known_keys);
     require_notes(song, reading.difficulty, reading.prodrums);
     return song;
 }

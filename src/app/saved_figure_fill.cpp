@@ -96,7 +96,8 @@ ChartFigures chart_figures(size_t chart, const AnalysisSettings& settings,
     try {
         if (!chart_still_there(*first)) return out;
         const Song song = load_songpath(first->notespath, settings.reading(), settings.rules,
-                                        settings.fill_rule);
+                                        settings.fill_rule,
+                                        hash_chart_file(first->notespath).text());
         const ScoreGraph graph = search_graph(song, settings);
         out.found = replayed_figures(song, graph, replay, first, last);
     } catch (...) {
