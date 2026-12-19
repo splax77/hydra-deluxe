@@ -37,6 +37,22 @@ unsigned monitor_dpi(HMONITOR monitor)
     return dpi > 0 ? static_cast<unsigned>(dpi) : 0;
 }
 
+std::optional<PixelSize> maximized_client_size()
+{
+    // WS_MAXIMIZE without WS_VISIBLE: Windows gives the window its maximized
+    // size and nothing shows. Its corner is (0, 0), which is always on the
+    // primary monitor, so it maximizes there. STATIC is a class Windows
+    // registers in every process, so nothing needs registering.
+    const HWND probe = ::CreateWindowExW(0, L"STATIC", L"", kMainWindowStyle | WS_MAXIMIZE, 0, 0, 0, 0,
+                                         nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!probe) return std::nullopt;
+    RECT client{};
+    const bool measured = ::IsZoomed(probe) && ::GetClientRect(probe, &client);
+    ::DestroyWindow(probe);
+    if (!measured || client.right <= 0 || client.bottom <= 0) return std::nullopt;
+    return PixelSize{ static_cast<int>(client.right), static_cast<int>(client.bottom) };
+}
+
 namespace {
 
 void create_render_target(WindowDevice& w)

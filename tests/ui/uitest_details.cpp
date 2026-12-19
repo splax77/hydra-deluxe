@@ -40,7 +40,7 @@
 #include "ui/library_jobs.h"  // set_view_analyzer_for_test
 #include "ui/library_parts.h"  // settings_at_defaults
 #include "ui/fonts.h"  // px()
-#include "ui/library_view.h"  // library_split_width
+#include "ui/library_view.h"  // library_split_width, library_split_bounds
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"  // PreviewLoadJob::Progress, the load bar's step names
 #include "ui/text_role.h"
@@ -898,16 +898,21 @@ void test_panel_split(ImGuiTestContext* ctx) {
     IM_CHECK_GE_NO_RET(panel()->Size.x, min_panel - 1.0f);
     if (ctx->IsError()) return;
 
-    // Drag the library's right edge 80 px left.
+    // Drag the library's right edge left, halfway from where it opened to the
+    // narrowest the split allows, so the drag stays inside the split's bounds
+    // at any frame size. With no room to drag, the test fails rather than
+    // dragging nothing.
+    const float drag = (opened - hydra::ui::library_split_bounds(room).min_w) * 0.5f;
+    IM_CHECK_GT(drag, 0.0f);
     ImGuiWindow* lib = library();
     const ImVec2 edge(lib->Pos.x + lib->Size.x, lib->Pos.y + lib->Size.y * 0.5f);
     ctx->MouseMoveToPos(edge);
     ctx->MouseDown(ImGuiMouseButton_Left);
-    ctx->MouseMoveToPos(ImVec2(edge.x - 80.0f, edge.y));
+    ctx->MouseMoveToPos(ImVec2(edge.x - drag, edge.y));
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(2);
     const float dragged = library()->Size.x;
-    IM_CHECK_FLOAT_NEAR_EQ(dragged, opened - 80.0f, 2.0f);
+    IM_CHECK_FLOAT_NEAR_EQ(dragged, opened - drag, 2.0f);
     IM_CHECK_FLOAT_NEAR_EQ(hydra::ui::library_share(), dragged / room, 0.002f);
 
     // Closing gives the library the full width; reopening puts the drag back.

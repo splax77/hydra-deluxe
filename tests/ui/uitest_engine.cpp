@@ -12,6 +12,7 @@
 #include <cstring>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -28,6 +29,7 @@
 
 #include "app/allocator.h"
 #include "core/winstr.h"
+#include "ui/win32_window.h"  // maximized_client_size
 
 namespace fs = std::filesystem;
 
@@ -116,6 +118,7 @@ bool Engine::init_attached(ID3D11Device* dev, ID3D11DeviceContext* ctx, IDXGISwa
     device = dev;
     context = ctx;
     swapchain = sc;
+    capture_source(*this);  // the frame's size, from the real window's back buffer
     init_temp(*this);
     init_engine(*this, ImGuiTestRunSpeed_Normal);
     return true;
@@ -168,6 +171,15 @@ bool Engine::init(const hydra::ui::ImGuiSetupOptions& options) {
         std::fprintf(stderr, "hydra_uitest: could not create a WARP D3D11 device\n");
         return false;
     }
+    // The frame is the area a maximized main window draws in on this
+    // computer's screen, read once, here.
+    const std::optional<hydra::ui::PixelSize> frame_size = hydra::ui::maximized_client_size();
+    if (!frame_size) {
+        std::fprintf(stderr, "hydra_uitest: could not read the size of a maximized window on this screen\n");
+        return false;
+    }
+    width = frame_size->width;
+    height = frame_size->height;
     D3D11_TEXTURE2D_DESC td{};
     td.Width = width;
     td.Height = height;

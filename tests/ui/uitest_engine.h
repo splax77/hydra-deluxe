@@ -109,8 +109,12 @@ struct Engine {
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> rt;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
-    int width = 1280;
-    int height = 800;
+    // The frame's size. Headless, init sets it to the area a maximized main
+    // window draws in on this computer's screen (maximized_client_size in
+    // ui/win32_window.h); attached, it follows the real window's back buffer
+    // (capture_source in uitest_engine.cpp).
+    int width = 0;
+    int height = 0;
 
     // The scratch folder, made by init and deleted by shutdown unless
     // keep_temp is set.
