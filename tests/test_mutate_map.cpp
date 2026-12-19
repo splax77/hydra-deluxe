@@ -1,7 +1,8 @@
 // The mutation tool's listener-file reader and map (tools/mutate/map.h) on
 // the files a real mutation run left: the mapping run's listener file and
 // console output, the mutants.json its build was made from, and two bug runs'
-// listener files. Every check states a property each test, switch or argument
+// listener files, and one short listener file a test writes for the reader.
+// Every check states a property each test, switch or argument
 // must have; none pins a count from that run.
 
 #include "doctest.h"
@@ -213,6 +214,43 @@ TEST_CASE("mutate map: the mapping run asks for each test's time, then filters t
     REQUIRE(some.size() == 2);
     CHECK(some[0] == mutate::duration_arg());
     CHECK(some[1] == mutate::filter_arg(run_test_files()).front());
+}
+
+TEST_CASE("mutate map: a --test-files name with backslashes gives the forward-slash filter the listener's paths match") {
+    const mutate::TestFiles given =
+        mutate::given_test_files(std::vector<std::string>{"tests\\test_a.cpp", "tests/test_b.cpp"});
+    REQUIRE(given.has_value());
+    CHECK(*given == std::vector<std::string>{"tests/test_a.cpp", "tests/test_b.cpp"});
+    CHECK(mutate::filter_arg(given) == std::vector<std::string>{"-sf=tests/test_a.cpp,tests/test_b.cpp"});
+    CHECK_FALSE(mutate::given_test_files(std::nullopt).has_value());
+
+    // A mapping run whose listener recorded the forward-slash path: the
+    // backslash name as typed matches nothing, and the name given_test_files
+    // gives passes the check and filters the mapping run to that path.
+    const mutate::TestMap m = mutate::build_map(
+        mutate::parse_listener("start\tA\ttests/test_a.cpp\t10\ntest\tA\ttests/test_a.cpp\t10\tpassed\t3\n"),
+        std::set<int>{3});
+    const std::vector<std::string> typed = {"tests\\test_a.cpp"};
+    CHECK_THROWS_AS(mutate::check_test_files(typed, m), mutate::MapError);
+    const mutate::TestFiles named = mutate::given_test_files(typed);
+    CHECK_NOTHROW(mutate::check_test_files(named, m));
+    CHECK(mutate::run_args(std::nullopt, m, named) ==
+          std::vector<std::string>{mutate::duration_arg(), "-sf=tests/test_a.cpp"});
+}
+
+TEST_CASE("mutate map: a later part of a bug run takes the same filter and doctest's --first at its place") {
+    const mutate::TestMap& m = test_map();
+    const mutate::TestFiles given = run_test_files();
+    REQUIRE_FALSE(mutate::reached_switches(m).empty());
+    const int n = mutate::reached_switches(m).front();
+    const std::vector<std::string> whole = mutate::run_args(n, m, given);
+    // The first part starts at place 1, which is the run with no --first.
+    CHECK(mutate::run_args(n, m, given, 1) == whole);
+    std::vector<std::string> later = whole;
+    later.push_back("--first=3");
+    CHECK(mutate::run_args(n, m, given, 3) == later);
+    CHECK_THROWS_AS(mutate::run_args(n, m, given, 0), mutate::MapError);
+    CHECK_THROWS_AS(mutate::run_args(std::nullopt, m, given, 2), mutate::MapError);
 }
 
 TEST_CASE("mutate map: every test of the mapping run gets its own time from the console output") {

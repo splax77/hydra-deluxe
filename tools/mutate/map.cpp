@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "gate.h"
 #include "shared.h"
 
 namespace mutate {
@@ -290,8 +291,12 @@ const std::string& duration_arg() {
     return arg;
 }
 
-std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files) {
+std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files,
+                                  size_t first) {
+    if (first == 0) throw MapError("map: a part's starting place counts from 1, and was 0");
     if (!n) {
+        if (first != 1)
+            throw MapError("map: the mapping run has no parts, so it starts at place 1, not " + std::to_string(first));
         std::vector<std::string> args = {duration_arg()};
         TestFiles named;
         if (test_files) {
@@ -302,7 +307,16 @@ std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const 
         args.insert(args.end(), filter.begin(), filter.end());
         return args;
     }
-    return filter_arg(files_for(*n, m, test_files));
+    std::vector<std::string> args = filter_arg(files_for(*n, m, test_files));
+    if (first != 1) args.push_back("--first=" + std::to_string(first));
+    return args;
+}
+
+TestFiles given_test_files(const TestFiles& names) {
+    if (!names) return std::nullopt;
+    std::vector<std::string> out;
+    for (const std::string& name : *names) out.push_back(gate_path(name));
+    return out;
 }
 
 std::vector<std::string> expected_tests(const TestFiles& files, const TestMap& m) {

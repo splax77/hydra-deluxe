@@ -104,6 +104,12 @@ std::vector<int> reached_switches(const TestMap& m);
 // The run's --test-files, or none when every test file runs.
 using TestFiles = std::optional<std::vector<std::string>>;
 
+// --test-files as the user gave them, in the form a run compares with the
+// paths the listener recorded: each name through gate_path in gate.h, the one
+// owner of the slash rule that gate --files follows too. run() in runner.cpp
+// calls it once, where the names enter a run.
+TestFiles given_test_files(const TestFiles& names);
+
 // The test files switch n's run takes, sorted, or none for every test file.
 // A switch noted outside any test is set before any test starts, so no one
 // file can be named for it: its run takes every file the whole run takes.
@@ -129,8 +135,14 @@ void check_test_files(const TestFiles& test_files, const TestMap& m);
 const std::string& duration_arg();
 
 // One hydra_tests run's doctest arguments: the mapping run when `n` is none,
-// else switch n's bug run, whose files come from files_for on `m`.
-std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files);
+// else switch n's bug run, whose files come from files_for on `m`. `first` is
+// the place a part of a bug's run starts at (PartRun in score.h): a part after
+// the first also gives doctest's --first, which counts the tests that pass
+// the filter from 1 (third_party/doctest/doctest.h), as expected_from in
+// score.h counts the bug's expected tests. Throws MapError on place 0, and on
+// any place but 1 for the mapping run, which has no parts.
+std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files,
+                                  size_t first = 1);
 
 // The mapping run's tests, in order, that a run on these files must report.
 std::vector<std::string> expected_tests(const TestFiles& files, const TestMap& m);
