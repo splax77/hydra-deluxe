@@ -488,7 +488,9 @@ void test_batch_confirm_layout(ImGuiTestContext* ctx) {
         IM_CHECK_EQ_NO_RET(t->Flags & ImGuiTableFlags_BordersOuter, 0);
         IM_CHECK_EQ_NO_RET(t->ColumnsCount, 2);
         if (ctx->IsError()) return;
-        IM_CHECK_EQ_NO_RET(t->Columns[1].MinX, tables.front()->Columns[1].MinX);
+        // Each name cell is its text plus a spacer, so the edges can differ by
+        // float rounding; a group fitted to its own names differs by px.
+        IM_CHECK_LE_NO_RET(ImFabs(t->Columns[1].MinX - tables.front()->Columns[1].MinX), 0.01f);
     }
     if (ctx->IsError()) return;
 
@@ -529,7 +531,7 @@ void test_batch_confirm_layout(ImGuiTestContext* ctx) {
     // T3-A4: the groups evenly spaced.
     const float first_gap = tables[1]->OuterRect.Min.y - tables[0]->OuterRect.Max.y;
     const float second_gap = tables[2]->OuterRect.Min.y - tables[1]->OuterRect.Max.y;
-    IM_CHECK_EQ_NO_RET(first_gap, second_gap);
+    IM_CHECK_LE_NO_RET(ImFabs(first_gap - second_gap), 0.01f);  // within float rounding
     if (ctx->IsError()) return;
 
     ctx->KeyPress(ImGuiKey_Escape);
