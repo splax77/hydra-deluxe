@@ -161,6 +161,11 @@ jobs:
 
       # The GUI tests draw offscreen on the software GPU and never touch sound
       # or the network (docs/agents/ui-testing.md).
+      # The runner draws at the size of a maximized window on this desktop,
+      # which starts too narrow for the app's two panes (tools/ci_set_screen.ps1).
+      - name: Set the desktop to 1920 x 1080
+        run: .\tools\ci_set_screen.ps1
+
       - name: Run hydra_uitest
         run: .\build-cpp\Release\hydra_uitest.exe --all
 
@@ -296,6 +301,11 @@ jobs:
           & $env:CC collect --session-id $env:COVERAGE_SESSION --settings tools\coverage.settings.xml
           --output "$env:COVERAGE_OUT\hydra_tests.coverage" --nologo --
           ctest --test-dir build-coverage-ninja -C Release -j 3 ${{ env.HOSTED_CTEST_FILTER }} --output-on-failure
+
+      # The runner draws at the size of a maximized window on this desktop,
+      # which starts too narrow for the app's two panes (tools/ci_set_screen.ps1).
+      - name: Set the desktop to 1920 x 1080
+        run: .\tools\ci_set_screen.ps1
 
       - name: Run hydra_uitest
         timeout-minutes: 8

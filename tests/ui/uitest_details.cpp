@@ -1769,7 +1769,7 @@ void check_open_column_room(ImGuiTestContext* ctx, const char* where) {
 // and the song panel, covering neither; they split the room left by the one
 // split rule; the open button is the column's width; the column is as wide as
 // what it holds; folding it gives the library its width and share back. At
-// the harness's width and at 1920 (P18).
+// the harness's width and at three quarters of it (P18).
 void test_settings_column_room(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -1797,12 +1797,15 @@ void test_settings_column_room(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->details_open());
     if (ctx->IsError()) return;
 
-    const DisplayWidth full_hd(h, 1920);
-    IM_CHECK_RETV(wait_until(ctx, [] { return ImGui::GetMainViewport()->Size.x == 1920.0f; }, 5), );
+    // A second width, three quarters of the frame's: the render target keeps
+    // its size, so a test never lays the program out wider than the frame.
+    const int second_width = h.width * 3 / 4;
+    const DisplayWidth narrower(h, second_width);
+    IM_CHECK_RETV(wait_until(ctx, [&] { return ImGui::GetMainViewport()->Size.x == static_cast<float>(second_width); }, 5), );
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    check_open_column_room(ctx, "1920");
+    check_open_column_room(ctx, "three quarters of the frame's width");
     if (ctx->IsError()) return;
     close_settings_panel(ctx);
 }
