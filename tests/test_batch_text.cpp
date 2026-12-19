@@ -1,10 +1,13 @@
 // The batch strip's and confirm's text helpers: counts with real plurals and
-// thousands grouping, durations, and the settings lines the confirm lists.
+// thousands grouping, durations, the settings lines the confirm lists and the
+// groups the settings sit in.
 // Also hydra_batch's choice of which charts a run reads.
 
 #include "doctest.h"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "app/analysis.h"  // batch_cant_analyze_text
 #include "app/config.h"
@@ -72,6 +75,113 @@ TEST_CASE("batch text: the confirm lists the settings a batch runs with") {
     CHECK(d.sp_cap == "1 bar (a what-if)");
     CHECK(d.score_range == "2,000 points");
     CHECK(d.path_limit == "off");
+}
+
+// The settings column's three groups, each setting stated where the column
+// draws it: the chart, the game's rules, the paths kept.
+TEST_CASE("settings groups: each panel setting sits in its group") {
+    using hydra::app::AnalysisSetting;
+    CHECK(setting_group(AnalysisSetting::Difficulty) == SettingGroup::Chart);
+    CHECK(setting_group(AnalysisSetting::ProDrums) == SettingGroup::Chart);
+    CHECK(setting_group(AnalysisSetting::Bass2x) == SettingGroup::Chart);
+    CHECK(setting_group(AnalysisSetting::NoteShuffle) == SettingGroup::Chart);
+    CHECK(setting_group(AnalysisSetting::SpCap) == SettingGroup::Rules);
+    CHECK(setting_group(AnalysisSetting::Fills) == SettingGroup::Rules);
+    CHECK(setting_group(AnalysisSetting::EarlyFillWindow) == SettingGroup::Rules);
+    CHECK(setting_group(AnalysisSetting::SongSpeed) == SettingGroup::Rules);
+    CHECK(setting_group(AnalysisSetting::ScoreRange) == SettingGroup::PathsKept);
+    CHECK(setting_group(AnalysisSetting::PathLimit) == SettingGroup::PathsKept);
+    CHECK(setting_group(AnalysisSetting::SafePaths) == SettingGroup::PathsKept);
+}
+
+// The panel's order keeps each group's rows together: walking it, the group
+// never goes back to one it has left.
+TEST_CASE("settings groups: the panel's order never splits a group") {
+    const hydra::app::AnalysisField* previous = nullptr;
+    for (const hydra::app::AnalysisField& field : hydra::app::kAnalysisFields) {
+        if (previous) {
+            INFO(static_cast<int>(previous->setting) << " then " << static_cast<int>(field.setting));
+            CHECK(static_cast<int>(setting_group(previous->setting)) <=
+                  static_cast<int>(setting_group(field.setting)));
+        }
+        previous = &field;
+    }
+}
+
+// The confirm's lines in each game: which settings get a line and in what
+// order, each line's name and value, and the groups they sit under.
+TEST_CASE("batch confirm: the lines in each game, in order, under their groups") {
+    using hydra::app::AnalysisSetting;
+    using hydra::app::GameMode;
+    const Settings s;
+    // The value each line shows, stated per setting.
+    const auto field = [](const BatchSettingsSummary& d, AnalysisSetting setting) -> std::string {
+        switch (setting) {
+        case AnalysisSetting::Difficulty: return d.difficulty;
+        case AnalysisSetting::SpCap: return d.sp_cap;
+        case AnalysisSetting::Fills: return d.fills;
+        case AnalysisSetting::EarlyFillWindow: return d.early_fill;
+        case AnalysisSetting::SongSpeed: return d.speed;
+        case AnalysisSetting::ScoreRange: return d.score_range;
+        case AnalysisSetting::PathLimit: return d.path_limit;
+        case AnalysisSetting::SafePaths: return d.safe_paths;
+        default: return "(no line of its own)";
+        }
+    };
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+        INFO("Stage Tour: " << (game == GameMode::StageTour));
+        const bool early_fills = hydra::has_early_fill(hydra::app::game_rules(game));
+        // The box's lines: Difficulty, the cap in every game, the two fill
+        // lines only in a game with an early fill, then the rest.
+        std::vector<AnalysisSetting> expected{AnalysisSetting::Difficulty, AnalysisSetting::SpCap};
+        if (early_fills) {
+            expected.push_back(AnalysisSetting::Fills);
+            expected.push_back(AnalysisSetting::EarlyFillWindow);
+        }
+        for (const AnalysisSetting rest : {AnalysisSetting::SongSpeed, AnalysisSetting::ScoreRange,
+                                           AnalysisSetting::PathLimit, AnalysisSetting::SafePaths})
+            expected.push_back(rest);
+
+        const std::vector<BatchConfirmLine> lines = batch_confirm_lines(s, game);
+        const std::vector<std::string> names = batch_confirm_names(game);
+        const BatchSettingsSummary d = batch_settings_summary(s, game);
+        REQUIRE(lines.size() == expected.size());
+        REQUIRE(names.size() == lines.size());
+        for (size_t i = 0; i < lines.size(); ++i) {
+            INFO(lines[i].name << ": " << lines[i].value);
+            CHECK(lines[i].setting == expected[i]);
+            CHECK(lines[i].name == names[i]);
+            CHECK(lines[i].name == batch_confirm_name(lines[i].setting, game));
+            // The confirm names a line as the column names its setting, but
+            // for the fill rule's line.
+            if (lines[i].setting != AnalysisSetting::Fills)
+                CHECK(lines[i].name == setting_name(lines[i].setting, game));
+            CHECK(lines[i].value == field(d, lines[i].setting));
+            // Each value differs from every other, so a line showing another
+            // line's value is caught above.
+            for (size_t j = 0; j < i; ++j) CHECK(lines[j].value != lines[i].value);
+            if (i > 0)
+                CHECK(static_cast<int>(setting_group(lines[i - 1].setting)) <=
+                      static_cast<int>(setting_group(lines[i].setting)));
+        }
+        // The fill rule and the early fill window have a line exactly where
+        // the game has an early fill.
+        const auto count = [&lines](AnalysisSetting setting) {
+            return std::count_if(lines.begin(), lines.end(),
+                                 [setting](const BatchConfirmLine& l) { return l.setting == setting; });
+        };
+        CHECK(count(AnalysisSetting::Fills) == (early_fills ? 1 : 0));
+        CHECK(count(AnalysisSetting::EarlyFillWindow) == (early_fills ? 1 : 0));
+        // The summary's cap name is the cap line's name.
+        CHECK(d.sp_cap_name == batch_confirm_name(AnalysisSetting::SpCap, game));
+    }
+    // A setting named on another setting's line sits in that line's group, so
+    // the Difficulty line's switches stay under the Chart heading.
+    for (const hydra::app::AnalysisField& f : hydra::app::kAnalysisFields)
+        CHECK(setting_group(batch_confirm_line_of(f.setting)) == setting_group(f.setting));
+    CHECK(batch_confirm_line_of(AnalysisSetting::ProDrums) == AnalysisSetting::Difficulty);
+    CHECK(batch_confirm_line_of(AnalysisSetting::Bass2x) == AnalysisSetting::Difficulty);
+    CHECK(batch_confirm_line_of(AnalysisSetting::NoteShuffle) == AnalysisSetting::Difficulty);
 }
 
 TEST_CASE("settings button: lists only the settings that differ from the defaults") {

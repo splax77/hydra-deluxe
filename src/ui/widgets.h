@@ -75,6 +75,14 @@ inline void help_marker(const char* text) {
         wrapped_tooltip(text);
 }
 
+// A group's heading: its title in the dimmed text colour, on a separator
+// line, for a form whose rows are split into groups (setting_group).
+inline void group_heading(const char* title) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::SeparatorText(title);
+    ImGui::PopStyleColor();
+}
+
 // Warning-colored text for the current scope — RAII so the Pop can't drift
 // away from its Push as lines get added between them.
 struct WarnColor {

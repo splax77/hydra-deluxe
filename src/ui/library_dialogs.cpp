@@ -79,41 +79,117 @@ std::string strip_time_text(double elapsed_s, const std::optional<double>& left_
     return time;
 }
 
-// The setting values both summaries print, worded by app::describe_settings:
-// the batch confirm and the settings button wrap them in their own words.
-app::SettingsText setting_values(const app::Settings& s) {
-    return app::describe_settings(s.to_analysis_settings());
+// The setting values both summaries print in `game`, worded by
+// app::describe_settings: the batch confirm and the settings button wrap
+// them in their own words.
+app::SettingsText setting_values(const app::Settings& s, app::GameMode game) {
+    return app::describe_settings(s.to_analysis_settings(game));
 }
 
-// Whether the open mode's game has an early fill, and so a fill rule and an
-// early fill window to name. The summaries take no mode, so they read the
-// open one (app::game_mode), as the batch run's header asks its game.
-bool open_game_has_early_fill() {
-    return has_early_fill(app::game_rules(app::game_mode()));
-}
-
-// Whether the open mode's game offers the 2x Bass and Note Shuffle choices
-// (GameRules::chart_modifier_rows), and so has them to name. Read like
-// open_game_has_early_fill.
-bool open_game_has_chart_modifiers() {
-    return app::game_rules(app::game_mode()).chart_modifier_rows;
+// The summary's field that holds a confirm line's value.
+const std::string& summary_value(const BatchSettingsSummary& d, app::AnalysisSetting setting) {
+    using app::AnalysisSetting;
+    switch (setting) {
+    case AnalysisSetting::Difficulty: return d.difficulty;
+    case AnalysisSetting::SpCap: return d.sp_cap;
+    case AnalysisSetting::Fills: return d.fills;
+    case AnalysisSetting::EarlyFillWindow: return d.early_fill;
+    case AnalysisSetting::SongSpeed: return d.speed;
+    case AnalysisSetting::ScoreRange: return d.score_range;
+    case AnalysisSetting::PathLimit: return d.path_limit;
+    case AnalysisSetting::SafePaths: return d.safe_paths;
+    case AnalysisSetting::ProDrums:
+    case AnalysisSetting::Bass2x:
+    case AnalysisSetting::NoteShuffle: break;  // named on the Difficulty line
+    }
+    // A setting batch_confirm_line_of gives a line of its own, with no field
+    // here; the confirm-lines test in tests/test_batch_text.cpp fails on it.
+    throw std::logic_error("batch confirm: a line has no value");
 }
 
 }  // namespace
 
-BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
-    BatchSettingsSummary out;
-    out.difficulty = difficulty_name(s.difficulty());
-    if (s.view_prodrums) out.difficulty += app::kFactSeparator + std::string(kProDrumsName);
-    if (open_game_has_chart_modifiers()) {
-        if (s.effective_bass2x()) out.difficulty += app::kFactSeparator + std::string(kBass2xName);
-        if (s.view_noteshuffle)
-            out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
+SettingGroup setting_group(app::AnalysisSetting setting) {
+    using app::AnalysisSetting;
+    switch (setting) {
+    case AnalysisSetting::Difficulty:
+    case AnalysisSetting::ProDrums:
+    case AnalysisSetting::Bass2x:
+    case AnalysisSetting::NoteShuffle: return SettingGroup::Chart;
+    case AnalysisSetting::SpCap:
+    case AnalysisSetting::Fills:
+    case AnalysisSetting::EarlyFillWindow:
+    case AnalysisSetting::SongSpeed: return SettingGroup::Rules;
+    case AnalysisSetting::ScoreRange:
+    case AnalysisSetting::PathLimit:
+    case AnalysisSetting::SafePaths: return SettingGroup::PathsKept;
     }
-    const app::SettingsText values = setting_values(s);
-    out.sp_cap_name = app::cap_name(app::game_mode());
-    out.sp_cap = app::cap_value_text(s.sp_cap, app::game_mode());
-    out.fill_lines = open_game_has_early_fill();
+    throw std::logic_error("settings groups: a panel setting has no group");
+}
+
+std::string setting_group_title(SettingGroup group, app::GameMode game) {
+    switch (group) {
+    case SettingGroup::Chart: return "Chart";
+    case SettingGroup::Rules: return std::string(app::game_name(game)) + " rules";
+    case SettingGroup::PathsKept: return "Paths kept";
+    }
+    throw std::logic_error("settings groups: a group has no title");
+}
+
+std::string setting_name(app::AnalysisSetting setting, app::GameMode game) {
+    using app::AnalysisSetting;
+    switch (setting) {
+    case AnalysisSetting::Difficulty: return kDifficultyName;
+    case AnalysisSetting::ProDrums: return kProDrumsName;
+    case AnalysisSetting::Bass2x: return kBass2xName;
+    case AnalysisSetting::NoteShuffle: return kNoteShuffleName;
+    case AnalysisSetting::SpCap: return app::cap_name(game);
+    case AnalysisSetting::Fills: return kLegacyFillsName;
+    case AnalysisSetting::EarlyFillWindow: return kEarlyFillWindowName;
+    case AnalysisSetting::SongSpeed: return kSongSpeedName;
+    case AnalysisSetting::ScoreRange: return kScoreRangeName;
+    case AnalysisSetting::PathLimit: return kPathLimitName;
+    case AnalysisSetting::SafePaths: return kSafePathsName;
+    }
+    throw std::logic_error("settings names: a panel setting has no name");
+}
+
+bool game_offers_setting(app::AnalysisSetting setting, app::GameMode game) {
+    using app::AnalysisSetting;
+    const GameRules& rules = app::game_rules(game);
+    switch (setting) {
+    case AnalysisSetting::Bass2x:
+    case AnalysisSetting::NoteShuffle: return rules.chart_modifier_rows;
+    case AnalysisSetting::SpCap: return rules.sp_cap_row;
+    case AnalysisSetting::Fills:
+    case AnalysisSetting::EarlyFillWindow: return has_early_fill(rules);
+    case AnalysisSetting::Difficulty:
+    case AnalysisSetting::ProDrums:
+    case AnalysisSetting::SongSpeed:
+    case AnalysisSetting::ScoreRange:
+    case AnalysisSetting::PathLimit:
+    case AnalysisSetting::SafePaths: return true;
+    }
+    throw std::logic_error("settings column: a panel setting has no offer rule");
+}
+
+bool summary_names_setting(app::AnalysisSetting setting, app::GameMode game) {
+    return setting == app::AnalysisSetting::SpCap || game_offers_setting(setting, game);
+}
+
+BatchSettingsSummary batch_settings_summary(const app::Settings& s, app::GameMode game) {
+    using app::AnalysisSetting;
+    BatchSettingsSummary out;
+    out.difficulty = difficulty_name(s.difficulty(game));
+    if (s.view_prodrums) out.difficulty += app::kFactSeparator + std::string(kProDrumsName);
+    if (summary_names_setting(AnalysisSetting::Bass2x, game) && s.effective_bass2x())
+        out.difficulty += app::kFactSeparator + std::string(kBass2xName);
+    if (summary_names_setting(AnalysisSetting::NoteShuffle, game) && s.view_noteshuffle)
+        out.difficulty += app::kFactSeparator + std::string(kNoteShuffleName);
+    const app::SettingsText values = setting_values(s, game);
+    out.sp_cap_name = batch_confirm_name(AnalysisSetting::SpCap, game);
+    out.sp_cap = app::cap_value_text(s.sp_cap, game);
+    out.fill_lines = summary_names_setting(AnalysisSetting::Fills, game);
     if (out.fill_lines) {
         out.fills = fill_rule_name(s.fill_rule, FillRuleNameStyle::Long);
         out.early_fill = values.early_fill;
@@ -125,30 +201,75 @@ BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     return out;
 }
 
+BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
+    return batch_settings_summary(s, app::game_mode());
+}
+
+app::AnalysisSetting batch_confirm_line_of(app::AnalysisSetting setting) {
+    using app::AnalysisSetting;
+    switch (setting) {
+    case AnalysisSetting::ProDrums:
+    case AnalysisSetting::Bass2x:
+    case AnalysisSetting::NoteShuffle: return AnalysisSetting::Difficulty;
+    default: return setting;
+    }
+}
+
+std::string batch_confirm_name(app::AnalysisSetting setting, app::GameMode game) {
+    if (setting == app::AnalysisSetting::Fills) return "Fills";
+    return setting_name(setting, game);
+}
+
+std::vector<app::AnalysisSetting> batch_confirm_settings(app::GameMode game) {
+    std::vector<app::AnalysisSetting> out;
+    for (const app::AnalysisField& field : app::kAnalysisFields) {
+        const app::AnalysisSetting line = batch_confirm_line_of(field.setting);
+        if (!summary_names_setting(line, game)) continue;
+        if (std::find(out.begin(), out.end(), line) != out.end()) continue;
+        out.push_back(line);
+    }
+    return out;
+}
+
+std::vector<std::string> batch_confirm_names(app::GameMode game) {
+    std::vector<std::string> out;
+    for (const app::AnalysisSetting setting : batch_confirm_settings(game))
+        out.push_back(batch_confirm_name(setting, game));
+    return out;
+}
+
+std::vector<BatchConfirmLine> batch_confirm_lines(const app::Settings& s, app::GameMode game) {
+    const BatchSettingsSummary d = batch_settings_summary(s, game);
+    std::vector<BatchConfirmLine> out;
+    for (const app::AnalysisSetting setting : batch_confirm_settings(game))
+        out.push_back({setting, batch_confirm_name(setting, game), summary_value(d, setting)});
+    return out;
+}
+
 namespace {
 
 // A switch's phrase: its name when on, its name and " off" when off.
-std::string switch_phrase(const char* name, bool on) {
-    return on ? std::string(name) : std::string(name) + " off";
+std::string switch_phrase(const std::string& name, bool on) {
+    return on ? name : name + " off";
 }
 
-// One panel setting in the summary's words, as `s` has it.
+// One panel setting in the summary's words, as `s` has it in the open mode.
 std::string change_phrase(const app::Settings& s, const app::SettingsText& values,
                           app::AnalysisSetting setting) {
     using app::AnalysisSetting;
+    const std::string name = setting_name(setting, app::game_mode());
     switch (setting) {
     case AnalysisSetting::Difficulty: return difficulty_name(s.difficulty());
-    case AnalysisSetting::ProDrums: return switch_phrase(kProDrumsName, s.view_prodrums);
-    case AnalysisSetting::Bass2x: return switch_phrase(kBass2xName, s.effective_bass2x());
-    case AnalysisSetting::NoteShuffle: return switch_phrase(kNoteShuffleName, s.view_noteshuffle);
-    case AnalysisSetting::SpCap: return app::cap_name(app::game_mode()) + " " + values.cap;
-    case AnalysisSetting::Fills:
-        return switch_phrase(kLegacyFillsName, legacy_fills_for(s.fill_rule));
-    case AnalysisSetting::EarlyFillWindow: return std::string(kEarlyFillWindowName) + " " + values.early_fill;
-    case AnalysisSetting::SongSpeed: return std::string(kSongSpeedName) + " " + values.speed;
-    case AnalysisSetting::ScoreRange: return "Score range " + values.depth;
-    case AnalysisSetting::PathLimit: return "Path limit " + values.timing;
-    case AnalysisSetting::SafePaths: return switch_phrase(kSafePathsName, s.safe_paths);
+    case AnalysisSetting::ProDrums: return switch_phrase(name, s.view_prodrums);
+    case AnalysisSetting::Bass2x: return switch_phrase(name, s.effective_bass2x());
+    case AnalysisSetting::NoteShuffle: return switch_phrase(name, s.view_noteshuffle);
+    case AnalysisSetting::SpCap: return name + " " + values.cap;
+    case AnalysisSetting::Fills: return switch_phrase(name, legacy_fills_for(s.fill_rule));
+    case AnalysisSetting::EarlyFillWindow: return name + " " + values.early_fill;
+    case AnalysisSetting::SongSpeed: return name + " " + values.speed;
+    case AnalysisSetting::ScoreRange: return name + " " + values.depth;
+    case AnalysisSetting::PathLimit: return name + " " + values.timing;
+    case AnalysisSetting::SafePaths: return switch_phrase(name, s.safe_paths);
     }
     // A panel setting added to app::AnalysisSetting without words here; the
     // Reset test in tests/test_config.cpp walks every one and fails on this.
@@ -158,21 +279,13 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
 // One phrase per panel setting that differs from its default, in panel order
 // (Settings::analysis_changes, which is what a reset undoes).
 // settings_changes_summary words it; settings_at_defaults asks if it's empty.
-// A game with no early fill names neither the fill rule nor the early fill
-// window, as the batch confirm leaves out their lines. A game with no 2x Bass
-// or Note Shuffle choice names neither of those, as the batch confirm does.
+// It names the settings the batch confirm names (summary_names_setting).
 std::vector<std::string> settings_change_phrases(const app::Settings& s) {
-    const app::SettingsText values = setting_values(s);
-    const bool fill_settings = open_game_has_early_fill();
-    const bool chart_modifiers = open_game_has_chart_modifiers();
+    const app::GameMode game = app::game_mode();
+    const app::SettingsText values = setting_values(s, game);
     std::vector<std::string> out;
     for (const app::AnalysisSetting setting : s.analysis_changes()) {
-        const bool fill_setting = setting == app::AnalysisSetting::Fills ||
-                                  setting == app::AnalysisSetting::EarlyFillWindow;
-        if (fill_setting && !fill_settings) continue;
-        const bool modifier_setting = setting == app::AnalysisSetting::Bass2x ||
-                                      setting == app::AnalysisSetting::NoteShuffle;
-        if (modifier_setting && !chart_modifiers) continue;
+        if (!summary_names_setting(setting, game)) continue;
         out.push_back(change_phrase(s, values, setting));
     }
     return out;

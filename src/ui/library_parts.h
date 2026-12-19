@@ -72,6 +72,11 @@ using app::kSafePathsName;
 inline constexpr const char* kProDrumsName = "Pro Drums";
 inline constexpr const char* kBass2xName = "2x Bass";
 inline constexpr const char* kNoteShuffleName = "Note Shuffle";
+// The Difficulty, Score range and Path limit names, as the panel row, the
+// settings button's phrase and the batch confirm's line print them.
+inline constexpr const char* kDifficultyName = "Difficulty";
+inline constexpr const char* kScoreRangeName = "Score range";
+inline constexpr const char* kPathLimitName = "Path limit";
 // The help text beside the kNoteShuffleName checkbox.
 std::string note_shuffle_help_text();
 // The help text beside the "Early fill window" box. Its top edge is the
@@ -142,13 +147,33 @@ inline constexpr const char* kScanCancelledText = "Scan cancelled. The library w
 // first line: the strip and the GUI tests.
 std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, int64_t total);
 
+// The groups of the settings column, in the order it draws them: the chart,
+// the game's rules, and the paths kept. The batch confirm lists its lines
+// under the same groups.
+enum class SettingGroup { Chart, Rules, PathsKept };
+// The group a panel setting sits in. The settings column and the batch
+// confirm both ask here.
+SettingGroup setting_group(app::AnalysisSetting setting);
+// A group's heading in `game`'s words.
+std::string setting_group_title(SettingGroup group, app::GameMode game);
+// A setting's name in the settings column, in `game`'s words: the constants
+// above, and app::cap_name for the cap.
+std::string setting_name(app::AnalysisSetting setting, app::GameMode game);
+// Whether `game`'s settings column offers a setting. It asks the game's
+// GameRules::chart_modifier_rows, GameRules::sp_cap_row and has_early_fill
+// (core/model.h) about the settings each one covers.
+bool game_offers_setting(app::AnalysisSetting setting, app::GameMode game);
+// Whether the batch confirm and the settings button's summary name a setting
+// in `game`: what game_offers_setting says, except that they name the cap in
+// every game, where the column has no cap row.
+bool summary_names_setting(app::AnalysisSetting setting, app::GameMode game);
+
 // The settings lines the batch confirm lists, in the confirm's order. A game
-// with no early fill (has_early_fill, core/model.h, asked of the open mode
-// app::game_mode()) has no Fills or Early fill window line: `fill_lines` is
-// false and those two strings stay empty.
+// with no early fill (summary_names_setting) has no Fills or Early fill
+// window line: `fill_lines` is false and those two strings stay empty.
 struct BatchSettingsSummary {
     std::string difficulty;   // "Expert · Pro Drums · 2x Bass"
-    std::string sp_cap_name;  // the row's name: app::cap_name, "SP cap"
+    std::string sp_cap_name;  // the line's name: batch_confirm_name
     std::string sp_cap;       // app::cap_value_text, "4 bars (Clone Hero's rule)"
     bool fill_lines = true;
     std::string fills;        // "Clone Hero 1.1" or "Clone Hero 1.0"
@@ -158,7 +183,33 @@ struct BatchSettingsSummary {
     std::string path_limit;   // "10 ms" or "off"
     std::string safe_paths;   // "on" or "off"
 };
+// The summary in `game`'s words, or in the open mode's (app::game_mode).
+BatchSettingsSummary batch_settings_summary(const app::Settings& s, app::GameMode game);
 BatchSettingsSummary batch_settings_summary(const app::Settings& s);
+
+// The setting whose batch confirm line shows `setting`: Pro Drums, 2x Bass
+// and Note Shuffle are named on the Difficulty line, and every other setting
+// has a line of its own.
+app::AnalysisSetting batch_confirm_line_of(app::AnalysisSetting setting);
+// A line's name in the batch confirm, in `game`'s words. It is setting_name's
+// but for the fill rule's line, which names the rule it shows.
+std::string batch_confirm_name(app::AnalysisSetting setting, app::GameMode game);
+// The settings the batch confirm gives a line in `game`, in its order: each
+// line once (batch_confirm_line_of), in app::kAnalysisFields' order, where
+// summary_names_setting names it.
+std::vector<app::AnalysisSetting> batch_confirm_settings(app::GameMode game);
+// The names of those lines in `game`, in the same order.
+std::vector<std::string> batch_confirm_names(app::GameMode game);
+// One line of the batch confirm's settings list. Its group is
+// setting_group(setting).
+struct BatchConfirmLine {
+    app::AnalysisSetting setting;
+    std::string name;
+    std::string value;
+};
+// The batch confirm's lines for `s` in `game`, in order, each value the
+// matching field of batch_settings_summary.
+std::vector<BatchConfirmLine> batch_confirm_lines(const app::Settings& s, app::GameMode game);
 
 // The panel settings that differ from the defaults
 // (app::Settings::with_analysis_defaults), one phrase each in the panel's
