@@ -59,3 +59,17 @@ build	typedef_index	class	member	name	what
 4045		ʼʹʵˁʸʳʾʺˁʳʽ		Tempo	A tempo change: milli-BPM and its start second; read from fill_generator.cs F9.
 4045		ʼʺˀʲʺˀʼˁʽʸʸ		ChartObject	The base class of chart objects: tick and its second; read from fill_generator.cs F9.
 4045		ʿʺʶʹʲʳʶʺʶʸʶ	ʶʷʽʺʿʹʻʼʴʶʽ<T, TList>	LastAtOrBeforeTick	Binary search for the last item at or before a tick; read from fill_generator.cs F9.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ		ChartModifiers	The static class of the steps the play-data builder runs on a note list (flam, 2x-kick removal, cymbal fold, disco swap, the modifiers); read from note_shuffle.cs lines 1 to 76.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ʾʿʺʶʼʵʽʽʻʾʹ	Shuffle	The Note Shuffle step: seeds Unity's generator from the song checksum and redraws each note's pad; read from note_shuffle.cs lines 116 to 209.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ʹʴʳʽˁˁʽʷʲʽʸ	DrawPads	Draws a given number of distinct lane bits, each 1 << Random.Range(0, range); read from note_shuffle.cs lines 217 to 233.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ˁʾʿʲʽʵʽʻʸˀʷ	ShuffleSkipMask	The lane bits the shuffle never moves, by instrument (0x180 for drums); read from note_shuffle.cs lines 87 to 108.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ʹʾʷˀˀʾˁʲʲʲʹ	ColourMask	Both the tom and the cymbal of every colour a pad mask uses; read from note_shuffle.cs lines 235 to 239.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ʽʹʷʽʹʲʳʿʹʲʸ	FoldCymbals	Moves the cymbal bits onto their toms; read from note_shuffle.cs lines 110 to 114.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ	ˀʽʹʷʵʿʲʶʾʹʵ	ExpandColour	Adds each yellow, blue or green tom's cymbal; read from note_shuffle.cs lines 211 to 215.
+4045		ʶʺʹʻʽʷʿʷʸʶʽ.ʹʼʼʺˁˁˀʹʼʽʾ		ShuffleRange	The struct holding the shuffle's pad count; read from note_shuffle.cs lines 78 to 85.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ	ˀʴʹˀʾʵʺʶʸʶʽ	BitCount	Counts the set bits of a value; read from note_shuffle.cs lines 275 to 284.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ	ʾʻʶʷʸˀʿʵˀʶʶ	NthSetBit	Returns the set bit of a given rank, lowest first, or 0; read from note_shuffle.cs lines 260 to 273.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ	ˁʿʸʲʺʳʴʳˁʼʾ	Bits	Starts a walk over a value's set bits; read from note_shuffle.cs lines 286 to 289.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ.ˀʿʷʺʶʺʲʴʵʸʹ		BitWalker	Walks a value's set bits, lowest first; read from note_shuffle.cs lines 241 to 258.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ.ˀʿʷʺʶʺʲʴʵʸʹ	ʿʵʷʻʵʻʷʵʶʺʼ	Next	Clears the lowest set bit and says whether a bit was left; read from note_shuffle.cs lines 249 to 258.
+4045		ʵʼʴʿʼʷʷˀʶˁʷ.ˀʿʷʺʶʺʲʴʵʸʹ	ʹʺʻʴˀʴʶʲʹʳʿ	Current	The bit the last Next cleared; read from note_shuffle.cs line 247.
