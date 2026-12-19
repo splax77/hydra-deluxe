@@ -758,6 +758,7 @@ add_library(hydra_uitest_harness STATIC
     tests/ui/uitest_batch_reports.cpp
     tests/ui/uitest_pacing.cpp
     tests/ui/uitest_waits.cpp
+    tests/ui/uitest_waits_settings.cpp
     tests/ui/uitest_paths.cpp
     tests/ui/uitest_report_windows.cpp
     tests/ui/uitest_stagetour.cpp
