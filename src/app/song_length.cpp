@@ -82,7 +82,7 @@ double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scann
         // in store/record_store.cpp), so a row with none was never read from
         // the library. The scan is what gives a Stage Tour row its length.
         throw KindedError(ErrorKind::NoSongLength,
-                          "The library holds no length for this song. Scanning the library reads it "
+                          "The library holds no length for this song. Click Scan library to read it "
                           "from the game's song list.");
     }
     const store::ChartTimingMeta meta = chart_timing_meta(scanned, notespath);
