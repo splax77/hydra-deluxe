@@ -452,7 +452,7 @@ Rule: both the game and Hydra copy the source note whole, so the copy keeps the 
 Label: Proven in the game's code
 Evidence: in docs/audit/note-shuffle/step0/open2/drum_pretransforms_20ef450_20eff60_20f0320_20f1420_20f16e0_20efee0.asm, line 85 ORs 3 into the source's flag word at +0x7C, and then line 97 builds the copy by calling 0x214BE70 with the source note. That call's listing, docs/audit/note-shuffle/step0/open1-refute/gamenote_clone_214BE70.asm, copies the lane mask at +0x80 (lines 18 and 19) and the whole flag word at +0x7C (lines 20 and 21). The ghost and accent bits live in that word (DrumsGhostHit 0x40000 and DrumsAccentHit 0x80000, dump.cs lines 548215 and 548216, cleared from +0x7C by NL-62's listing). The flam step then sets only the lane mask (NL-37), and a cymbal is a lane-mask bit (NL-50), so the green cymbal pair is blue cymbal plus green cymbal.
 Game code (6142): the flam step, RVA `0x20EF450`, and the note copy, RVA 0x214BE70, the listings above.
-Hydra: `Chord::apply_flam_conversion` in src/core/model.cpp lines 229 to 240.
+Hydra: `Chord::apply_flam_conversion` in src/core/model.cpp lines 282 to 293.
 Ruling: none needed: same rule.
 Found: 2026-10-30, session b02ab3e6 (the reference build); the copy read 2026-11-08, session 77057df2 (docs-gaps search).
 
