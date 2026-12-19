@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/winstr.h"  // read_file_bytes
+#include "expert_pitch.h"
 #include "midi_util.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
@@ -25,13 +26,9 @@
 #include "temp_util.h"
 
 using namespace hydra;
+using namespace hydra::test::midi_pitches;
 
 namespace {
-
-uint8_t expert_pitch(NoteColor lane) {
-    const int kick = difficulty_chart_codes(Difficulty::Expert).kick_pitch;
-    return static_cast<uint8_t>(kick + static_cast<int>(lane) - static_cast<int>(NoteColor::Kick));
-}
 
 // Three single notes, red, yellow and blue, a beat apart. No chord holds four
 // colours, so neither game's shuffle hangs on it.

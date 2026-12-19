@@ -14,6 +14,7 @@
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/song.h"
+#include "expert_pitch.h"
 #include "load_util.h"  // the loaders with no chart id
 #include "midi_util.h"
 #include "parse/chart_reading.h"
@@ -21,15 +22,9 @@
 #include "testdata_dirs.h"  // corpus::root
 
 using namespace hydra;
+using namespace hydra::test::midi_pitches;
 
 namespace {
-
-// The Expert pitch of a lane: the kick's pitch, then red, yellow, blue and
-// green in NoteColor order (DifficultyChartCodes).
-uint8_t expert_pitch(NoteColor lane) {
-    const int kick = difficulty_chart_codes(Difficulty::Expert).kick_pitch;
-    return static_cast<uint8_t>(kick + static_cast<int>(lane) - static_cast<int>(NoteColor::Kick));
-}
 
 // A .mid drum track's flam marker and blue tom marker, as the chart format
 // writes them: a note on 109 covers the notes it spans with a flam, and a note
