@@ -28,6 +28,7 @@
 #include "core/rules.h"
 #include "stagetour/install.h"  // InstallSearch
 #include "store/record_store.h"
+#include "ui/app_shell.h"  // settings_column_open_saved
 #include "ui/background_jobs.h"
 #include "ui/column_widths.h"
 #include "ui/dm_jobs.h"
@@ -197,9 +198,26 @@ struct LibraryViewState {
     // Song folders: a folder was added or removed since the dialog opened,
     // so it offers "Scan now".
     bool folders_changed = false;
-    // The Analysis settings panel was open at the end of last frame, so an
-    // Esc that closed it this frame can be told apart (render_settings_button).
-    bool settings_panel_was_open = false;
+    // The one owner of "is the Analysis settings column open". Its button
+    // flips it (render_settings_button), and it starts as hydra_ui.ini left
+    // it (settings_column_open_saved).
+    bool settings_column_open = settings_column_open_saved();
+    // How far the column has slid open: 0 folded, 1 open. It steps toward
+    // settings_column_open each frame (render_settings_button).
+    float settings_column_slide = settings_column_open ? 1.0f : 0.0f;
+    // The column's full width, read from what it drew on an earlier frame
+    // (render_settings_column); 0 until it has drawn once.
+    float settings_column_w = 0.0f;
+    // How wide the action row is after the settings button, read from what
+    // it drew last frame (render_actions_row); 0 until it has drawn once.
+    float actions_rest_w = 0.0f;
+    // A list the column's form opened (Difficulty, the score range's unit)
+    // was open at the end of last frame, so an Esc that closed it this frame
+    // can be told apart (render_settings_button).
+    bool settings_list_was_open = false;
+    // The lock render_settings_button read this frame, which the column
+    // draws from, so the button and the form never disagree.
+    bool settings_lock_this_frame = false;
     // The table's column widths, from the one width rule (ui/column_widths.h):
     // the columns as the rule sees them and their measure (which keeps the UI
     // scale it was taken at). The room the table had this frame is kept too,

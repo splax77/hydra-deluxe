@@ -6,7 +6,7 @@ It covers Hydra Deluxe only. The public Hydra by DragonDelgar has a different sc
 
 ## The main screen
 
-Hydra Deluxe has one main screen. The version bar runs along the top of the window, with the toolbar under it, and the library fills the rest. The toolbar's `Analysis settings` button opens the settings panel.
+Hydra Deluxe has one main screen. The version bar runs along the top of the window, with the toolbar under it, and the library fills the rest. The `Analysis settings` button, at the toolbar's left end, opens the settings panel in a column down the left edge of the window.
 
 ![The toolbar, the library and Burnout open in the song panel on its Paths tab](images/main-screen.png)
 
@@ -68,7 +68,9 @@ While an update downloads or installs, the bar shows that step instead, with its
 
 ### Toolbar
 
-The toolbar holds, from left to right, `Manage folders... (N)`, `Scan library`, `Analyze library...`, `Compare with dmleaderboards...` and the `Analysis settings` button. `Open path report` sits at the right edge whenever your library has songs and neither `hydra_settings.ini` nor `hydra_rules.ini` has an error.
+The toolbar starts with the `Analysis settings` button, at its left end. After it come `Manage folders... (N)`, `Scan library`, `Analyze library...` and `Compare with dmleaderboards...`. `Open path report` sits at the right edge whenever your library has songs and neither `hydra_settings.ini` nor `hydra_rules.ini` has an error.
+
+`Analysis settings: ...` shows the settings your analyses run under, and opens the panel where you change them. See [Analysis settings](#analysis-settings).
 
 `Manage folders... (N)` opens the `Song folders` window, where you choose which folders Hydra Deluxe reads. N is how many folders you have. Click `Add folder...` and pick your Clone Hero song folder, or any folder of charts. Hydra Deluxe finds every chart in its subfolders too. Each folder in the list has a red `X` that removes it, after you confirm. `Close` closes the window. After you add or remove a folder, and while at least one folder is left, a `Scan now` button appears beside `Close`. It closes the window and starts a scan, because a changed list only takes effect when you scan.
 
@@ -91,8 +93,6 @@ If one of your song folders can't be read, nothing is scanned, and your songs an
 `Analyze library...` analyzes many songs at once, in the background. While a search or a chip other than `All` narrows the list, the button reads `Analyze shown (N)...` and analyzes only the N songs the table shows. A filter Hydra Deluxe can't read narrows nothing, so with only `stars:9` typed and the `All` chip on, the button still reads `Analyze library...`. See [Analyzing the whole library](#analyzing-the-whole-library).
 
 `Compare with dmleaderboards...` compares a player's leaderboard scores with your stored results at SP cap 4, Clone Hero's rule, whatever your `SP cap` setting says. It works only under Expert, with `1.0 rules` off and Note Shuffle off. With any other settings the button is greyed out, and hovering it says which setting is in the way. See [Reports](#reports).
-
-`Analysis settings: ...` shows the settings your analyses run under, and opens the panel where you change them. See [Analysis settings](#analysis-settings).
 
 `Open path report` opens the path report in its own window. When the report has to be built, Hydra Deluxe first analyzes every song that has no current result. The button appears whenever your library has songs and neither `hydra_settings.ini` nor `hydra_rules.ini` has an error, and it stays while a report is open or building. While a report builds, it reads `Building path report...`. You can still click it, and the window shows that the report is building. See [Reports](#reports).
 
@@ -124,15 +124,17 @@ When the latest release is no newer than the version you run, the bar reads `Up 
 
 ## Analysis settings
 
-The `Analysis settings` button sits on the toolbar, after `Compare with dmleaderboards...`. Click it to open the settings panel, which holds every setting that shapes an analysis.
+The `Analysis settings` button sits at the left end of the toolbar. Click it to open the settings panel, which holds every setting that shapes an analysis. The panel opens as a column down the left edge of the window, straight under the button, and the button stretches to the column's width. The column pushes the library and the song panel to the right, so it covers nothing, but both get narrower while it is open. Click the button again to fold the column away.
 
-![The settings panel with every setting at its default](images/analysis-settings.png)
+![The settings column with every setting at its default](images/analysis-settings.png)
 
-*The settings panel with every setting at its default. `Reset to defaults` sits at the bottom.*
+*The settings column with every setting at its default. `Reset to defaults` sits at the bottom.*
 
-The button's label names only the settings you have changed from their defaults, joined with ` · `, for example `Analysis settings: Hard · Note Shuffle`. With every setting at its default it reads `Analysis settings: defaults`. When the window is too narrow for the whole label, the label is cut short; hover over the button to read all of it.
+The button's label names only the settings you have changed from their defaults, joined with ` · `, for example `Analysis settings: Hard · Note Shuffle`. With every setting at its default it reads `Analysis settings: defaults`. When the toolbar has no room for the whole label, or the open column is narrower than the label, the label is cut short; hover over the button to read all of it.
 
-The panel has three groups. A change applies the moment you make it, and there is no Apply button. Checking a box leaves the panel open. Click outside the panel or press `Escape` to close it.
+The panel has three groups. A change applies the moment you make it, and there is no Apply button. The column stays open while you change settings, open songs and use the rest of the window. Only a click on the button folds it. `Escape` doesn't fold it: with a song open, `Escape` closes the song and leaves the column open. In an open list, such as `Difficulty`, `Escape` closes only the list.
+
+While the column is open, the line under the toolbar and the scan and batch strips sit to its right, above the library. `Hide library` gives the song panel all the room to the right of the column. Hydra Deluxe remembers whether you left the column open, and opens it again at the next start if you did.
 
 | Group | Setting | Default |
 |---|---|---|

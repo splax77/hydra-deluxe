@@ -1054,6 +1054,43 @@
       "note": "The library's floor beside the panel, or the panel's floor taken off the room. The Paths tests' check that the panel sits at its own minimum is a different question."
     },
     {
+      "question": "Is the Analysis settings column open?",
+      "owner": "LibraryViewState::settings_column_open in src/ui/app_state.h",
+      "owner_file": "src/ui/app_state.h",
+      "owner_symbol": "settings_column_open",
+      "date": "2026-12-19",
+      "decision": "plan docs/plans/2026-12-18-settings-side-column.md, task T1 (session dc76922a: the settings move from a popup to a side column)",
+      "added_by": "settings-column-T1",
+      "pattern": "bool\\s+\\w*settings_(panel|column)\\w*open\\w*\\s*[=;{]|OpenPopup\\(\\s*\"##settings",
+      "must_match": [
+        "bool settings_panel_was_open = false;",
+        "if (clicked) ImGui::OpenPopup(\"##settingspanel\");",
+        "bool settings_column_is_open;"
+      ],
+      "must_not_match": [
+        "bool settings_column_open_saved();",
+        "const bool open = ui.settings_column_open;",
+        "void remember_settings_column_open(bool open);"
+      ],
+      "exempt": [
+        {
+          "file": "src/ui/app_shell.h",
+          "why": "Layout's copy is what hydra_ui.ini holds between launches; AppState reads it once, when it is made, and the button writes each flip back"
+        }
+      ],
+      "owner_names": [
+        {
+          "file": "src/ui/app_state.h",
+          "name": "LibraryViewState::settings_column_open",
+          "why": "LibraryViewState::settings_column_open, the owner"
+        }
+      ],
+      "scope": [
+        "src"
+      ],
+      "note": "A second flag for whether the settings are showing, or the form opened as a popup again. Reading settings_column_open is not a copy and passes."
+    },
+    {
       "question": "Which position does each of the library's six columns sit at, which user ID does it carry, and how many columns are there?",
       "owner": "kColumnTitle to kColumnBestPath, kLibraryColumnCount, sort_of and column_of in src/ui/library_model.h",
       "owner_file": "src/ui/library_model.h",

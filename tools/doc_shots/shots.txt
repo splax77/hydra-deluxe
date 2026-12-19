@@ -13,12 +13,18 @@ wait-idle
 
 # The runner's scratch settings are not all defaults, so put every panel
 # setting back first. The button then reads its defaults wording, and the
-# pictures show default settings.
+# pictures show default settings. The settings column is remembered in
+# hydra_ui.ini, and the run's reset folds it (reset_app); the first line
+# stops the run if it starts open, because the first click would then fold
+# it. A second click on the button folds it again.
+expect-not-text Reset to defaults
 click ###analysissettings
 wait 0.5
 click Reset to defaults
 wait 0.2
-key Escape
+click ###analysissettings
+wait 0.5
+expect-not-text Reset to defaults
 expect-text Analysis settings: defaults
 
 # Scan and analyze the corpus once, then put the done strip away.
@@ -78,13 +84,16 @@ wait 0.5
 expect-text Dynamics enabled: yes
 screenshot dynamics-tab.png | //Hydra/##songpanel
 
-# The settings popup.
+# The settings column. Escape closes the song and leaves the column alone;
+# the second click on the button folds the column before the next picture.
 key Escape
 click ###analysissettings
 wait 0.5
 expect-text Reset to defaults
-screenshot analysis-settings.png | //$FOCUSED
-key Escape
+screenshot analysis-settings.png | //Hydra/##settingscolumn
+click ###analysissettings
+wait 0.5
+expect-not-text Reset to defaults
 
 # The search box with a squeeze search and its tips.
 type **/##search | squeeze<=20

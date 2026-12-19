@@ -29,9 +29,11 @@ void render_library_pane(AppState& app) {
     if (!message.empty()) ImGui::TextUnformatted(message.c_str());
 }
 
-// The library and, when a song is open, the song panel beside it. The
-// library's right edge drags (ImGuiChildFlags_ResizeX); with no song open the
-// library takes the full width. The panel's "Hide library" button
+// The library and, when a song is open, the song panel beside it, in the
+// room right of the settings column (render_main_window draws the column
+// first, so the width read here is what it leaves). The library's right edge
+// drags (ImGuiChildFlags_ResizeX); with no song open the library takes the
+// full room. The panel's "Hide library" button
 // (library_hidden()) gives the panel the full width instead, and the library
 // comes back at its remembered share.
 //
@@ -197,6 +199,15 @@ void render_main_window(AppState& app) {
     // The version bar is the window's first row, above the toolbar.
     detail::render_version_bar(app);
     detail::render_actions_row(app);
+    // The settings column, while open, starts straight under its button on
+    // the left edge. Everything else under the toolbar goes in one group on
+    // its line, so it shares the room to the column's right; with the column
+    // folded that room is the full width. A group keeps the Hydra window's
+    // ID stack, which the folder manager's modal needs (its button opened it
+    // from this window).
+    detail::render_settings_column(app);
+    ImGui::BeginGroup();
+    detail::render_toolbar_notices(app);
     // The scan and batch strips sit between the toolbar and the library (the
     // Batch mockup).
     detail::render_scan_strip(app);
@@ -209,6 +220,7 @@ void render_main_window(AppState& app) {
     const bool had_scan = app.scan_held();
     render_library_and_panel(app);
     if (had_scan && !app.scan_held()) detail::announce_finished_scan(app);
+    ImGui::EndGroup();
     render_store_open_box(app, box_top, box_room);
 
     detail::render_batch_confirm(app);

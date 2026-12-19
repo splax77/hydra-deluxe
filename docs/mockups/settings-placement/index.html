@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analysis settings: where the panel goes</title>
+<style>
+  :root {
+    --win: rgb(37,37,38); --panel: rgb(40,40,42); --frame: rgb(51,51,55); --border: rgb(78,78,78);
+    --bar: rgb(30,30,31); --btn: rgb(0,122,122); --btn-h: rgb(0,104,104); --sel: rgb(0,48,48);
+    --text: rgb(250,250,250); --subtle: rgb(200,200,200); --dim: rgb(160,160,160);
+    --gold: rgb(250,210,0); --warn: rgb(255,127,0); --accent: rgb(0,180,180); --ok: rgb(80,190,120);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: var(--text); font: 13px/1.35 "Segoe UI", system-ui, sans-serif; }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; }
+
+  /* The mock's own chrome, not part of Hydra */
+  #chooser { display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: #1a1a1a; border-bottom: 1px solid #333; flex-wrap: wrap; }
+  #chooser b { margin-right: 6px; }
+  #chooser button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  #chooser button.on { background: #3b3b10; border-color: var(--gold); color: #fff; }
+  #note { padding: 8px 14px; background: #1a1a1a; color: #bbb; border-bottom: 1px solid #333; }
+
+  /* Hydra */
+  #app { position: relative; background: var(--win); height: calc(100vh - 92px); min-height: 640px; display: flex; flex-direction: column; overflow: hidden; }
+  .verbar { background: var(--bar); padding: 5px 10px; display: flex; gap: 10px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .toolbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+  .b { background: var(--btn); color: var(--text); border: 0; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .b:hover { background: var(--btn-h); }
+  .b.mode { background: var(--frame); }
+  .b.mode.on { background: rgb(80,80,84); }
+  .divider { width: 1px; align-self: stretch; background: var(--border); margin: 0 8px; }
+  .sbtn { background: var(--frame); border: 1px solid var(--border); color: var(--text); font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .sbtn:hover { background: rgb(0,104,104); }
+  .sbtn.open { background: rgb(0,88,88); }
+  .tri { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--subtle); }
+  .spacer { flex: 1; }
+
+  .body { flex: 1; display: flex; min-height: 0; }
+  .lib { width: 40%; min-width: 360px; display: flex; flex-direction: column; border-right: 1px solid #2c2c2c; }
+  .lib .hdr { padding: 2px 8px; color: var(--subtle); }
+  .lib .search { margin: 2px 8px; background: var(--frame); padding: 3px 6px; }
+  .chips { display: flex; gap: 5px; padding: 6px 8px; flex-wrap: wrap; }
+  .chip { background: rgb(70,70,72); border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+  .chip.on { background: var(--btn); }
+  table.lt { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.lt th { text-align: left; font-weight: normal; color: var(--subtle); padding: 3px 6px; border-bottom: 1px solid #333; }
+  table.lt td { padding: 2px 6px; vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; }
+  table.lt tr.sel td { background: var(--sel); }
+  .hl { background: #6b5a00; }
+  .path { color: var(--gold); }
+  .sub { color: var(--dim); font-size: 11px; }
+
+  .song { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .songtop { display: flex; align-items: center; gap: 6px; padding: 6px 8px; justify-content: flex-end; }
+  .songhead { padding: 0 12px; }
+  .songhead .t { font-size: 16px; }
+  .songhead .score { color: var(--gold); font-size: 20px; letter-spacing: 3px; }
+  .tabs { display: flex; gap: 2px; padding: 4px 10px 0; border-bottom: 1px solid var(--btn); }
+  .tab { background: rgb(40,70,110); padding: 2px 8px; font-size: 12px; }
+  .tab.on { background: rgb(47,111,176); }
+  .songbody { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+  .plist { width: 270px; padding: 8px; font-size: 12px; border-right: 1px solid #2c2c2c; overflow: hidden; }
+  .plist .g { margin-top: 6px; }
+  .plist .r { padding: 2px 0 2px 18px; }
+  .plist .r.sel { background: var(--sel); }
+  .detail { flex: 1; padding: 8px 12px; font-size: 12px; overflow: hidden; min-width: 0; }
+  .timeline { position: relative; height: 26px; margin: 6px 4px 2px; border-bottom: 1px solid #555; }
+  .tick { position: absolute; bottom: -4px; width: 4px; height: 12px; background: var(--gold); }
+  .act { display: flex; gap: 20px; padding: 6px 4px; align-items: center; }
+  .act.open { background: var(--sel); }
+  .pill { border: 1px solid #7a4a1a; color: var(--warn); border-radius: 10px; padding: 1px 12px; margin-left: auto; }
+  table.bt { border-collapse: collapse; margin: 4px 0 8px 30px; }
+  table.bt td, table.bt th { padding: 1px 10px 1px 4px; text-align: left; font-weight: normal; }
+  table.bt th { color: var(--subtle); border-bottom: 1px solid #444; }
+  .unc { color: var(--dim); }
+
+  /* The settings panel's content, shared by all three options */
+  .sp { background: var(--win); border: 1px solid var(--border); padding: 6px 8px 8px; width: 266px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+  .sp .grp { color: var(--dim); display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; }
+  .sp .grp::before { content: ""; width: 10px; height: 1px; background: var(--border); }
+  .sp .grp::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .sp .row { display: grid; grid-template-columns: 98px 1fr; align-items: center; min-height: 22px; }
+  .sp .q { color: var(--dim); font-size: 10px; }
+  .num { display: inline-flex; align-items: center; gap: 3px; }
+  .num .v { background: var(--frame); width: 38px; padding: 1px 4px; }
+  .num .pm { background: var(--btn); width: 16px; text-align: center; cursor: pointer; user-select: none; }
+  .ck { width: 15px; height: 15px; background: var(--frame); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--accent); font-size: 12px; user-select: none; }
+  .combo { display: inline-flex; background: var(--frame); }
+  .combo span { padding: 1px 6px; }
+  .combo i { background: var(--btn); width: 16px; display: inline-flex; justify-content: center; align-items: center; }
+  .reset { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .reset span { background: rgb(100,100,100); padding: 2px 6px; color: rgb(235,235,235); }
+
+  /* Option 1: floating window */
+  .fwin { position: absolute; z-index: 20; }
+  .fwin .title { background: rgb(0,88,88); padding: 3px 6px; display: flex; align-items: center; cursor: move; user-select: none; border: 1px solid var(--border); border-bottom: 0; width: 266px; }
+  .fwin .title .x { margin-left: auto; cursor: pointer; padding: 0 4px; }
+  .fwin .title .x:hover { background: rgb(180,5,5); }
+  .fwin .sp { box-shadow: 0 6px 20px rgba(0,0,0,.6); }
+
+  /* Option 2: side column */
+  .side { width: 0; overflow: hidden; transition: width .15s; border-right: 1px solid #2c2c2c; background: var(--panel); flex: none; }
+  .side.on { width: 284px; }
+  .side .sp { border: 0; box-shadow: none; background: transparent; width: 284px; padding: 6px 10px; }
+  /* In option 2 the button is the column's top: first on the row, and as wide
+     as the column while it is open, with its arrow pointing left to fold it. */
+  .sbtn.docked { margin-left: -8px; margin-right: 6px; flex: none; }
+  .sbtn.docked.open { width: 284px; justify-content: space-between; border-bottom-color: var(--panel); }
+  .sbtn.docked .tri { border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--subtle); border-right: 0; }
+  .sbtn.docked.open .tri { border-left: 0; border-right: 5px solid var(--subtle); }
+
+  /* Option 3: popup */
+  .pop { position: absolute; z-index: 20; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="chooser">
+  <b>Where the Analysis settings panel goes:</b>
+  <button data-opt="1" class="on">1. Floating window</button>
+  <button data-opt="2">2. Side column</button>
+  <button data-opt="3">3. Popup over the library</button>
+</div>
+<div id="note"></div>
+
+<div id="app">
+  <div class="verbar">Hydra Deluxe 3.7.1 <span class="dot"></span> <span style="font-size:12px">Up to date</span></div>
+  <div class="toolbar">
+    <span class="b mode on">Clone Hero</span><span class="b mode">Stage Tour</span>
+    <span class="b">Manage folders... (1)</span>
+    <span class="b">Scan library</span>
+    <span class="b">Analyze shown (5)...</span>
+    <span class="b">Compare with dmleaderboards...</span>
+    <span class="divider"></span>
+    <button class="sbtn" id="sbtn">Analysis settings: defaults <span class="tri"></span></button>
+    <span class="spacer"></span>
+    <span class="b">Open path report</span>
+  </div>
+
+  <div class="body">
+    <div class="side" id="side">
+      <div class="slot"></div>
+    </div>
+
+    <div class="lib">
+      <div class="hdr">Library <span class="sub">5 of 19,943 charts</span></div>
+      <div class="search">headles</div>
+      <div class="sub" style="padding:2px 8px">Type any words, or narrow it down. <span style="color:#4ea1ff;text-decoration:underline">Search tips</span></div>
+      <div class="chips"><span class="chip on">All (5)</span><span class="chip">Not analyzed (0)</span><span class="chip">Stale (0)</span><span class="chip">Analyzed (5)</span><span class="chip">Can't analyze (0)</span></div>
+      <table class="lt">
+        <colgroup><col style="width:38%"><col style="width:27%"><col style="width:35%"></colgroup>
+        <tr><th>Title ▴</th><th>Artist</th><th>Best path</th></tr>
+        <tr><td>10,000 <span class="hl">Headles</span>s Horses<div class="sub">songs\synchotic\Sync Charts\Rock Band\Rock Ban…</div></td><td>Our Last Enemy<div class="sub">Fallen Empires</div></td><td class="mono path">505,225 &nbsp;2 2 0</td></tr>
+        <tr><td>Another <span class="hl">Headles</span>s Ruler of the Used<div class="sub">songs\synchotic\Sync Charts\BirdmanExe Drive\Co…</div></td><td>Darkest Hour<div class="sub">Godless Prophets and the Mi…</div></td><td class="mono path">370,915 &nbsp;(No activations.)</td></tr>
+        <tr><td>Another <span class="hl">Headles</span>s Ruler of the Used<div class="sub">songs\synchotic\Sync Charts\Drummer's Monthly D…</div></td><td>Darkest Hour<div class="sub">Godless Prophets and the Mi…</div></td><td class="mono path">370,915 &nbsp;(No activations.)</td></tr>
+        <tr class="sel"><td><span class="hl">Headles</span>s<div class="sub">songs\synchotic\Sync Charts\Drummer's Monthly D…</div></td><td>Hella<div class="sub">Tripper</div></td><td class="mono path">1,174,690 &nbsp;0- 5 4 0 0</td></tr>
+        <tr><td>Portrait of a <span class="hl">Headles</span>s Man<div class="sub">songs\synchotic\Sync Charts\BirdmanExe Drive\M…</div></td><td>Septicflesh<div class="sub">Codex Omega</div></td><td class="mono path">411,570 &nbsp;(No activations.)</td></tr>
+      </table>
+    </div>
+
+    <div class="song">
+      <div class="songtop"><span class="b">Open in Path Builder</span><span class="b">Hide library</span><span class="b">&lt;</span><span class="b">&gt;</span><span class="b">X</span></div>
+      <div class="songhead"><div class="t">Headless <span class="sub">Hella</span></div><div class="score mono">1,174,690 &nbsp;0- 5 4 0 0</div></div>
+      <div class="tabs"><span class="tab on">Paths</span><span class="tab">Preview</span><span class="tab">Dynamics</span><span class="tab">Stars</span></div>
+      <div class="songbody">
+        <div class="plist mono">
+          <div class="g">▾ 1,174,690</div>
+          <div class="r sel">0- 5 4 0 0 &nbsp;<span class="sub">best</span></div>
+          <div class="g sub" style="font-family:Segoe UI,sans-serif">… the rows between were hidden under the panel in your screenshot, so the mock leaves them out …</div>
+          <div class="g">▾ 1,171,830 <span class="sub">2 paths</span></div>
+          <div class="r">0+ 3 4 0 1 &nbsp;0.0 ms</div>
+          <div class="r">0+ 3 3 0 1 &nbsp;0.0 ms</div>
+          <div class="g">▾ 1,170,930 <span class="sub">1 path</span></div>
+          <div class="r">0+ 4 1 1 0 &nbsp;0.0 ms</div>
+          <div class="g sub" style="margin-top:14px">Best all-0 path</div>
+          <div>1,126,250 · 0+ 0 0 0 0 0 0 &nbsp;0.0 ms</div>
+          <div class="sub">48,440 below optimal</div>
+        </div>
+        <div class="detail">
+          <div style="display:flex">Activations &nbsp;<span class="sub">5 · no SP left over</span><span class="spacer"></span><span class="sub">Effective figures</span>&nbsp;<span class="b">Expand all</span></div>
+          <div class="timeline"><span class="tick" style="left:12%"></span><span class="tick" style="left:29%"></span><span class="tick" style="left:58%"></span><span class="tick" style="left:75%"></span><span class="tick" style="left:87%"></span></div>
+          <div class="sub mono" style="display:flex;justify-content:space-between"><span>m1</span><span>m167</span></div>
+          <div class="act mono">▸ 1 &nbsp;<span class="path">0-</span> <span>m24.1.0</span> <span class="sub">2 bars</span><span class="pill">squeeze out 0.0 ms</span></div>
+          <div class="act mono open">▾ 2 &nbsp;<span class="path">5</span> <span>m62.1.0</span> <span class="sub">4 bars</span></div>
+          <div style="padding-left:30px" class="mono"><span class="sub">Chord</span> [Kick - Blue cymbal]</div>
+          <div style="padding-left:30px;color:var(--warn)">SP overfilled at m63.7.0</div>
+          <div style="padding-left:30px">▾ Backend timings <span class="sub">· 13 notes near the SP end</span></div>
+          <table class="bt mono">
+            <tr><th>Timing</th><th>Chord</th><th>Points</th><th>Rating</th></tr>
+            <tr><td>-417.1</td><td>[ Y ]</td><td>260</td><td>Normal</td></tr>
+            <tr><td>-333.7</td><td>[ R ]</td><td>400</td><td>Normal</td></tr>
+            <tr><td>-250.3</td><td>[ Y ]</td><td>260</td><td>Normal</td></tr>
+            <tr><td>-187.7</td><td>[ R ]</td><td>400</td><td>Normal</td></tr>
+            <tr><td>-125.1</td><td>[ R ]</td><td>400</td><td>Normal</td></tr>
+            <tr><td>-62.6</td><td>[ Y ]</td><td>260</td><td>Normal</td></tr>
+            <tr><td>0.0</td><td>[KR ]</td><td>400</td><td>Normal</td></tr>
+            <tr class="unc"><td>83.4</td><td>[ Y ]</td><td>0</td><td>Extreme (uncounted)</td></tr>
+            <tr class="unc"><td>166.8</td><td>[ R ]</td><td>0</td><td>Insane+ (uncounted)</td></tr>
+            <tr class="unc"><td>250.3</td><td>[ Y ]</td><td>0</td><td>Beyond (uncounted)</td></tr>
+          </table>
+          <div class="act mono">▸ 3 &nbsp;<span class="path">4</span> <span>m105.1.0</span> <span class="sub">4 bars</span></div>
+          <div class="act mono">▸ 4 &nbsp;<span class="path">0</span> <span>m130.1.0</span> <span class="sub">2 bars</span></div>
+          <div class="act mono">▸ 5 &nbsp;<span class="path">0</span> <span>m146.1.0</span> <span class="sub">2 bars</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option 1 -->
+  <div class="fwin hidden" id="fwin">
+    <div class="title" id="ftitle">Analysis settings <span class="x" id="fx" title="Close">✕</span></div>
+    <div class="slot"></div>
+  </div>
+  <!-- Option 3 -->
+  <div class="pop hidden" id="pop"><div class="slot"></div></div>
+</div>
+
+<template id="panel">
+  <div class="sp">
+    <div class="grp">Chart</div>
+    <div class="row"><span>Difficulty <span class="q">(?)</span></span><span class="combo"><span style="width:56px">Expert</span><i class="tri" style="border-top-color:#fff"></i></span></div>
+    <div class="row"><span>Pro Drums <span class="q">(?)</span></span><span class="ck">✔</span></div>
+    <div class="row"><span>2x Bass <span class="q">(?)</span></span><span class="ck">✔</span></div>
+    <div class="row"><span>Note Shuffle <span class="q">(?)</span></span><span class="ck"></span></div>
+    <div class="grp">Clone Hero rules</div>
+    <div class="row"><span>SP cap <span class="q">(?)</span></span><span><span class="num"><span class="v">4</span><span class="pm">-</span><span class="pm">+</span></span> bars</span></div>
+    <div class="row"><span>1.0 rules <span class="q">(?)</span></span><span class="ck"></span></div>
+    <div class="row"><span>Early fill window <span class="q">(?)</span></span><span><span class="num"><span class="v">60</span><span class="pm">-</span><span class="pm">+</span></span> ms</span></div>
+    <div class="row"><span>Song speed <span class="q">(?)</span></span><span><span class="num"><span class="v">100</span><span class="pm">-</span><span class="pm">+</span></span> %</span></div>
+    <div class="grp">Paths kept</div>
+    <div class="row"><span>Score range <span class="q">(?)</span></span><span><span class="num"><span class="v">4</span><span class="pm">-</span><span class="pm">+</span></span> <span class="combo"><span>scores</span><i class="tri" style="border-top-color:#fff"></i></span></span></div>
+    <div class="row"><span>Path limit <span class="q">(?)</span></span><span><span class="ck">✔</span> <span class="num"><span class="v">10</span><span class="pm">-</span><span class="pm">+</span></span> ms</span></div>
+    <div class="row"><span>Safe paths <span class="q">(?)</span></span><span class="ck">✔</span></div>
+    <div class="reset"><span>Reset to defaults</span></div>
+  </div>
+</template>
+
+<script>
+  const notes = {
+    1: "Option 1. The button opens a small window that stays open while you click anywhere else. Drag it by its title bar. Close it with its ✕ or the button. In the real app it reopens where you last left it, and you can drag it outside Hydra's window.",
+    2: "Option 2. The button moves to the left end of the action row. It opens a column straight down from itself, on the left edge, and stretches to the column's width so it reads as the column's header. The column pushes the library over: nothing is covered, but everything to its right gets narrower while it is open. Click the button again to fold it away.",
+    3: "Option 3. Still a popup, but it opens leftward over the library list instead of over the paths list. Any click outside it closes it, as today.",
+  };
+  const panel = document.getElementById('panel');
+  document.querySelectorAll('.slot').forEach(s => s.appendChild(panel.content.cloneNode(true)));
+
+  // Settings controls click like the real ones, but the mock tests only where the panel sits.
+  document.querySelectorAll('.ck').forEach(c => c.onclick = () => { c.textContent = c.textContent ? '' : '✔'; });
+  document.querySelectorAll('.num').forEach(n => {
+    const v = n.querySelector('.v'), [m, p] = n.querySelectorAll('.pm');
+    m.onclick = () => v.textContent = +v.textContent - 1;
+    p.onclick = () => v.textContent = +v.textContent + 1;
+  });
+
+  const app = document.getElementById('app'), sbtn = document.getElementById('sbtn');
+  const fwin = document.getElementById('fwin'), side = document.getElementById('side'), pop = document.getElementById('pop');
+  let opt = 1, fpos = null;
+
+  function closeAll() { fwin.classList.add('hidden'); side.classList.remove('on'); pop.classList.add('hidden'); sbtn.classList.remove('open'); }
+  function isOpen() { return !fwin.classList.contains('hidden') || side.classList.contains('on') || !pop.classList.contains('hidden'); }
+  function below() {
+    const a = app.getBoundingClientRect(), b = sbtn.getBoundingClientRect();
+    return { left: b.left - a.left, right: b.right - a.left, top: b.bottom - a.top };
+  }
+  function open() {
+    sbtn.classList.add('open');
+    const p = below();
+    if (opt === 1) {
+      if (!fpos) fpos = { x: Math.min(p.left, app.clientWidth - 270), y: p.top + 2 };
+      fwin.style.left = fpos.x + 'px'; fwin.style.top = fpos.y + 'px';
+      fwin.classList.remove('hidden');
+    } else if (opt === 2) {
+      side.classList.add('on');
+    } else {
+      pop.classList.remove('hidden');
+      pop.style.top = p.top + 'px';
+      pop.style.left = (p.right - pop.offsetWidth) + 'px';
+    }
+  }
+  sbtn.onclick = e => { e.stopPropagation(); isOpen() ? closeAll() : open(); };
+  document.getElementById('fx').onclick = closeAll;
+  const toolbar = document.querySelector('.toolbar'), divider = toolbar.querySelector('.divider');
+  // Option 3 only: a click outside the popup closes it.
+  app.addEventListener('mousedown', e => {
+    if (opt === 3 && !pop.classList.contains('hidden') && !pop.contains(e.target) && e.target !== sbtn && !sbtn.contains(e.target)) closeAll();
+  });
+
+  // Drag the floating window by its title bar.
+  const ftitle = document.getElementById('ftitle');
+  ftitle.addEventListener('mousedown', e => {
+    if (e.target.id === 'fx') return;
+    const a = app.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = fwin.offsetLeft, oy = fwin.offsetTop;
+    const move = ev => {
+      const x = Math.max(0, Math.min(a.width - fwin.offsetWidth, ox + ev.clientX - sx));
+      const y = Math.max(0, Math.min(a.height - 30, oy + ev.clientY - sy));
+      fwin.style.left = x + 'px'; fwin.style.top = y + 'px'; fpos = { x, y };
+    };
+    const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); };
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+    e.preventDefault();
+  });
+
+  function choose(n) {
+    opt = n; closeAll();
+    // Option 2 docks the button at the row's left end; the others keep today's spot.
+    sbtn.classList.toggle('docked', n === 2);
+    divider.classList.toggle('hidden', n === 2);
+    if (n === 2) toolbar.prepend(sbtn); else divider.after(sbtn);
+    document.querySelectorAll('#chooser button').forEach(b => b.classList.toggle('on', +b.dataset.opt === n));
+    document.getElementById('note').textContent = notes[n] + " The settings boxes click, but the song's numbers don't change in the mock.";
+    open();
+  }
+  document.querySelectorAll('#chooser button').forEach(b => b.onclick = () => choose(+b.dataset.opt));
+  choose(1);
+</script>
+</body>
+</html>

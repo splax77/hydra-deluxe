@@ -299,13 +299,22 @@ ReportPlacement report_placement(const std::optional<ScreenRect>& saved_client,
 }
 
 std::string format_layout(const Layout& layout) {
-    char text[64];
-    std::snprintf(text, sizeof(text), "LibraryShare=%.4f\nLibraryHidden=%d\n",
-                  layout.library_share, layout.library_hidden ? 1 : 0);
+    char text[96];
+    std::snprintf(text, sizeof(text), "LibraryShare=%.4f\nLibraryHidden=%d\nSettingsColumnOpen=%d\n",
+                  layout.library_share, layout.library_hidden ? 1 : 0,
+                  layout.settings_column_open ? 1 : 0);
     return text;
 }
 
 void parse_layout_line(std::string_view line, Layout& layout) {
+    if (line == "SettingsColumnOpen=1") {
+        layout.settings_column_open = true;
+        return;
+    }
+    if (line == "SettingsColumnOpen=0") {
+        layout.settings_column_open = false;
+        return;
+    }
     if (line == "LibraryHidden=1") {
         layout.library_hidden = true;
         return;
@@ -338,6 +347,14 @@ bool library_hidden() { return g_layout.library_hidden; }
 void remember_library_hidden(bool hidden) {
     if (hidden == g_layout.library_hidden) return;
     g_layout.library_hidden = hidden;
+    mark_ini_dirty();
+}
+
+bool settings_column_open_saved() { return g_layout.settings_column_open; }
+
+void remember_settings_column_open(bool open) {
+    if (open == g_layout.settings_column_open) return;
+    g_layout.settings_column_open = open;
     mark_ini_dirty();
 }
 
