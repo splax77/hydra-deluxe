@@ -717,7 +717,12 @@
 - 2026-12-18 57524ec6 Single-owner-by-name handoff wave 4 (2026-12-18) | agents, record, profile, lens, review | The session ended with every wave 4 task except Z4 reviewed and signed, and its last question, whether to write a handoff for Z4, was not answered.
 - 2026-12-18 00bbff9a Build single owner by name handoff wave 5 (2026-12-18) | agents, review, tests, layering-rule, planning | Ended at 01:46 UTC with wave 5's code reviewed and joined, but with three saved-rule scan checks still failing and Z5 waiting for a choice of rules format.
 - 2026-12-18 3438fc3d Single-owner-by-name handoff wave 6 (2026-12-18) | planning, agents, review, tests | The session ended while the wave 6 join's test run was still reporting failures; the record stops with a CMake fix brief being written.
-- 2026-12-18 6375b101 Single owner by name handoff (2026-12-18) | agents, review, tests, layering-rule | Stopped before the one build, at the user's request: all six waves and their rules tasks are now in one join branch with a signed resolution review, and a handoff was written for the next session.
+- 2026-12-18 6375b101 Single owner by name handoff (2026-12-18) | agents, review, tests, layering-rule | Stopped before the one build, at the user's request: all six waves and their rules tasks are now in one join branch with a signed resolution review, and a handoff was written for the next session. [stale]
+- 2026-12-18 4bca4342 Combined single-owner join handoff (2026-12-18) | agents, tests, review, docs | The join went into main as 216d355ec without a push, and the session then cleaned up the branches, worktrees and scratch folders.
+- 2026-12-18 a505b79b Auto scan triggering on game switch (2026-12-18) | scan, library, agents, review | Ended with the change merged into main as eaf389955: the automatic scan now runs only when the window first opens, and a switch between modes never starts one.
+- 2026-12-18 5166132d Cymbal flams in stage tour charts (2026-12-18) | chart, lane, tests, review | Ended with the count fixed and merged into main as d13d749bb. Only one Stage Tour chart, the song Identify by Ando San, has cymbal flams: 12 of them, all on the yellow cymbal, on Expert.
+- 2026-12-18 99ff015e 3.7.0 release (2026-12-18) | release, installer, docs, review | Ended with release 3.7.0 published on GitHub as the latest release, so the app's update bar now offers it to players.
+- 2026-12-19 efc72dd3 Precheck tool purpose (2026-12-19) | tests, planning, agents, performance | Ended with nothing built or changed: the planner stopped before writing a plan, and the user said the session's estimates read as checked results when they were guesses.
 
 ## Proposed tags
 
