@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -192,10 +193,16 @@ const std::string& time_limit_rule() {
     return rule;
 }
 
-double clean_seconds(const TestFiles& files, const TestMap& m, double map_seconds) {
-    if (!files) return map_seconds;
+std::vector<std::string> expected_from(const std::vector<std::string>& expected, size_t first) {
+    if (first == 0) throw ScoreError("score: a part's starting place counts from 1, and was 0");
+    if (first - 1 >= expected.size()) return {};
+    return std::vector<std::string>(expected.begin() + static_cast<std::ptrdiff_t>(first - 1), expected.end());
+}
+
+double clean_seconds(const TestFiles& files, const TestMap& m, double map_seconds, size_t first) {
+    if (!files && first == 1) return map_seconds;
     double sum = 0;
-    for (const std::string& tid : expected_tests(files, m)) {
+    for (const std::string& tid : expected_from(expected_tests(files, m), first)) {
         const auto it = m.tests.find(tid);
         if (it == m.tests.end() || !it->second.seconds)
             throw ScoreError("score: the mapping run gives no time for " + tid);
@@ -282,16 +289,25 @@ RedTests sort_red_tests(int n, const TestMap& m, const ListenerFile& parsed, con
     return out;
 }
 
-BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const ListenerFile* parsed,
-                     std::optional<int64_t> exit_code, double seconds, bool timed_out,
-                     const std::optional<std::string>& log_text, const std::optional<std::string>& parse_error) {
+namespace {
+
+// One part's verdict on its own, in a BugResult's first-part fields. `expected`
+// is the tests the part had to report (expected_from).
+BugResult score_part(int n, const TestMap& m, const TestFiles& files, const std::vector<std::string>& expected,
+                     const PartRun& part) {
+    const ListenerFile* parsed = part.parsed ? &*part.parsed : nullptr;
+    const std::optional<int64_t>& exit_code = part.exit_code;
+    const std::optional<std::string>& log_text = part.log_text;
+    const std::optional<std::string>& parse_error = part.parse_error;
     BugResult out;
     out.number = n;
     out.files = files;
     out.exit_code = exit_code;
-    out.seconds = round_ms(seconds);
-    out.timed_out = timed_out;
-    if (timed_out) {
+    out.seconds = round_ms(part.seconds);
+    out.timed_out = part.timed_out;
+    out.clean_seconds = part.clean_seconds;
+    out.time_limit_seconds = part.time_limit_seconds;
+    if (part.timed_out) {
         out.state = "timed_out";
         if (parsed != nullptr) {
             out.red_in_file = red_in(*parsed);
@@ -300,7 +316,6 @@ BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const List
         }
         return out;
     }
-    const std::vector<std::string> expected = expected_tests(files, m);
     if (!parse_error) {
         if (std::optional<Crash> crash = find_crash(parsed, exit_code, log_text, expected)) {
             out.state = "crashed";
@@ -354,25 +369,206 @@ BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const List
     return out;
 }
 
+// The tests a part started: every test its file shows starting, ended or not.
+// None for a part whose files the scorer could not read.
+std::set<std::string> started_tests(const PartRun& part) {
+    std::set<std::string> out;
+    if (part.parse_error || !part.parsed) return out;
+    out.insert(part.parsed->order.begin(), part.parsed->order.end());
+    out.insert(part.parsed->unended.begin(), part.parsed->unended.end());
+    return out;
+}
+
+void append(std::vector<std::string>& to, const std::vector<std::string>& from) {
+    to.insert(to.end(), from.begin(), from.end());
+}
+
+ojson part_json(const LaterPart& p) {
+    ojson j;
+    j["first"] = p.first;
+    j["first_test"] = p.first_test;
+    j["exit_code"] = p.exit_code ? ojson(*p.exit_code) : ojson(nullptr);
+    j["seconds"] = p.seconds;
+    j["timed_out"] = p.timed_out;
+    j["state"] = p.state;
+    j["why"] = p.why;
+    j["crash"] = p.crash ? crash_json(*p.crash) : ojson(nullptr);
+    if (p.red_in_file) j["red_in_file"] = *p.red_in_file;
+    if (p.has_running_at_limit) j["running_at_limit"] = optional_json(p.running_at_limit);
+    if (p.clean_seconds) j["clean_seconds"] = *p.clean_seconds;
+    if (p.time_limit_seconds) j["time_limit_seconds"] = *p.time_limit_seconds;
+    return j;
+}
+
+}  // namespace
+
+std::optional<size_t> next_part_start(const PartRun& part, const std::vector<std::string>& expected) {
+    if (part.first == 0 || part.parse_error || !part.parsed) return std::nullopt;
+    const ListenerFile& parsed = *part.parsed;
+    const std::vector<std::string> left = expected_from(expected, part.first);
+    // The tests the part started, in the order it started them: the ones that
+    // ended, then the one it stopped inside, if any.
+    std::vector<std::string> started = parsed.order;
+    if (part.timed_out) {
+        if (parsed.running_at_end) {
+            if (parsed.unended != std::vector<std::string>{*parsed.running_at_end}) return std::nullopt;
+            started.push_back(*parsed.running_at_end);
+        } else if (!parsed.unended.empty()) {
+            return std::nullopt;
+        }
+    } else {
+        const std::optional<Crash> crash = find_crash(&parsed, part.exit_code, part.log_text, left);
+        if (!crash) return std::nullopt;
+        if (parsed.tests.count(crash->test) == 0) started.push_back(crash->test);
+    }
+    if (started.empty() || !starts_expected(started, left) || started.size() >= left.size()) return std::nullopt;
+    return part.first + started.size();
+}
+
+BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const std::vector<PartRun>& parts) {
+    const std::string bug = "score: bug " + std::to_string(n);
+    if (parts.empty()) throw ScoreError(bug + " has no part to score");
+    if (parts.front().first != 1)
+        throw ScoreError(bug + "'s first part starts at place " + std::to_string(parts.front().first) + ", not 1");
+    const std::vector<std::string> expected = expected_tests(files, m);
+    for (size_t i = 1; i < parts.size(); ++i) {
+        const std::optional<size_t> next = next_part_start(parts[i - 1], expected);
+        if (next != parts[i].first)
+            throw ScoreError(bug + "'s part " + std::to_string(i + 1) + " starts at place " +
+                             std::to_string(parts[i].first) + ", but the part before it gives " +
+                             (next ? "place " + std::to_string(*next) : std::string("no next part")) +
+                             "; its parts are not a run the current rules give");
+    }
+
+    BugResult out = score_part(n, m, files, expected, parts.front());
+    std::set<std::string> started = started_tests(parts.front());
+    for (size_t i = 1; i < parts.size(); ++i) {
+        const PartRun& part = parts[i];
+        const BugResult scored = score_part(n, m, files, expected_from(expected, part.first), part);
+        LaterPart later;
+        later.first = part.first;
+        later.first_test = expected.at(part.first - 1);
+        later.exit_code = scored.exit_code;
+        later.seconds = scored.seconds;
+        later.timed_out = scored.timed_out;
+        later.state = scored.state;
+        later.why = scored.why;
+        later.crash = scored.crash;
+        later.red_in_file = scored.red_in_file;
+        later.has_running_at_limit = scored.has_running_at_limit;
+        later.running_at_limit = scored.running_at_limit;
+        later.clean_seconds = scored.clean_seconds;
+        later.time_limit_seconds = scored.time_limit_seconds;
+        out.later_parts.push_back(std::move(later));
+        out.red.caught_by.insert(out.red.caught_by.end(), scored.red.caught_by.begin(), scored.red.caught_by.end());
+        append(out.red.caught_through_shared_state, scored.red.caught_through_shared_state);
+        append(out.red.red_unexplained, scored.red.red_unexplained);
+        // A part scored incomplete is not counted, as a bug whose first part is
+        // incomplete is not (state_words in report.cpp), so its tests count as
+        // not run.
+        if (scored.state != "incomplete") {
+            const std::set<std::string> here = started_tests(part);
+            started.insert(here.begin(), here.end());
+        }
+    }
+    for (const std::string& t : expected)
+        if (started.count(t) == 0) out.never_ran.push_back(t);    return out;
+}
+
+BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const ListenerFile* parsed,
+                     std::optional<int64_t> exit_code, double seconds, bool timed_out,
+                     const std::optional<std::string>& log_text, const std::optional<std::string>& parse_error) {
+    PartRun part;
+    if (parsed != nullptr) part.parsed = *parsed;
+    part.log_text = log_text;
+    part.parse_error = parse_error;
+    part.exit_code = exit_code;
+    part.seconds = seconds;
+    part.timed_out = timed_out;
+    return bug_result(n, m, files, std::vector<PartRun>{std::move(part)});
+}
+
+std::string part_file_stem(int n, size_t k) {
+    if (k == 0) throw ScoreError("score: parts count from 1, and part 0 was asked for");
+    return k == 1 ? std::to_string(n) : std::to_string(n) + ".p" + std::to_string(k);
+}
+
+PartFiles part_paths(const std::string& bugs_dir, int n, size_t k, size_t first) {
+    const std::string stem = part_file_stem(n, k);
+    PartFiles part;
+    part.first = first;
+    part.out_path = utf8_of(as_path(bugs_dir) / (stem + ".out"));
+    part.log_path = utf8_of(as_path(bugs_dir) / (stem + ".log"));
+    return part;
+}
+
+std::vector<PartFiles> stored_part_files(const std::string& bugs_dir, int n, const ojson& stored,
+                                         const std::string& path) {
+    // Part 1's facts sit at the json's top level; each later part's in its
+    // entry of later_parts.
+    std::vector<const ojson*> held = {&stored};
+    if (stored.contains("later_parts")) {
+        const ojson& later = stored.at("later_parts");
+        if (!later.is_array()) throw ScoreError("score: " + path + " later_parts is not a list");
+        for (const ojson& p : later) held.push_back(&p);
+    }
+    std::vector<PartFiles> parts;
+    for (size_t i = 0; i < held.size(); ++i) {
+        const ojson& p = *held[i];
+        const std::string where = i == 0 ? path : path + " later_parts";
+        PartFiles part =
+            part_paths(bugs_dir, n, i + 1, i == 0 ? 1 : field_or_score_error(p, "first", where).get<size_t>());
+        const ojson& code = field_or_score_error(p, "exit_code", where);
+        part.exit_code = code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>());
+        part.seconds = field_or_score_error(p, "seconds", where).get<double>();
+        part.timed_out = field_or_score_error(p, "timed_out", where).get<bool>();
+        if (p.contains("clean_seconds")) part.clean_seconds = p.at("clean_seconds").get<double>();
+        if (p.contains("time_limit_seconds")) part.time_limit_seconds = p.at("time_limit_seconds").get<double>();
+        parts.push_back(std::move(part));
+    }
+    return parts;
+}
+
+PartRun part_from_files(const PartFiles& files, const ReadRunFile& read) {
+    PartRun part;
+    part.first = files.first;
+    part.exit_code = files.exit_code;
+    part.seconds = files.seconds;
+    part.timed_out = files.timed_out;
+    part.clean_seconds = files.clean_seconds;
+    part.time_limit_seconds = files.time_limit_seconds;
+    try {
+        if (std::optional<std::string> text = read(files.out_path)) part.parsed = parse_listener(*text);
+    } catch (const std::exception& e) {
+        part.parsed.reset();
+        part.parse_error = e.what();
+    }
+    try {
+        part.log_text = read(files.log_path);
+    } catch (const std::exception& e) {
+        part.log_text.reset();
+        if (!part.parse_error) part.parse_error = e.what();
+    }
+    return part;
+}
+
+BugResult result_from_files(int n, const TestMap& m, const TestFiles& files, const std::vector<PartFiles>& parts,
+                            const ReadRunFile& read) {
+    std::vector<PartRun> runs;
+    for (const PartFiles& p : parts) runs.push_back(part_from_files(p, read));
+    return bug_result(n, m, files, runs);
+}
+
 BugResult result_from_files(int n, const TestMap& m, const TestFiles& files, const std::string& out_path,
                             const std::string& log_path, std::optional<int64_t> exit_code, double seconds,
                             bool timed_out, const ReadRunFile& read) {
-    std::optional<ListenerFile> parsed;
-    std::optional<std::string> parse_error;
-    try {
-        if (std::optional<std::string> text = read(out_path)) parsed = parse_listener(*text);
-    } catch (const std::exception& e) {
-        parsed.reset();
-        parse_error = e.what();
-    }
-    std::optional<std::string> log;
-    try {
-        log = read(log_path);
-    } catch (const std::exception& e) {
-        log.reset();
-        if (!parse_error) parse_error = e.what();
-    }
-    return bug_result(n, m, files, parsed ? &*parsed : nullptr, exit_code, seconds, timed_out, log, parse_error);
+    PartFiles part;
+    part.out_path = out_path;
+    part.log_path = log_path;
+    part.exit_code = exit_code;
+    part.seconds = seconds;
+    part.timed_out = timed_out;
+    return result_from_files(n, m, files, std::vector<PartFiles>{part}, read);
 }
 
 ojson to_json(const BugResult& r) {
@@ -398,6 +594,14 @@ ojson to_json(const BugResult& r) {
     if (r.has_running_at_limit) j["running_at_limit"] = optional_json(r.running_at_limit);
     if (r.clean_seconds) j["clean_seconds"] = *r.clean_seconds;
     if (r.time_limit_seconds) j["time_limit_seconds"] = *r.time_limit_seconds;
+    // Each list is written only when it holds something, so a bug whose one
+    // part ran every test is stored with the fields above alone.
+    if (!r.later_parts.empty()) {
+        ojson parts = ojson::array();
+        for (const LaterPart& p : r.later_parts) parts.push_back(part_json(p));
+        j["later_parts"] = parts;
+    }
+    if (!r.never_ran.empty()) j["never_ran"] = r.never_ran;
     return j;
 }
 
@@ -451,6 +655,7 @@ ojson summarize(const ListingCounts& listing, const TestMap& m, double map_secon
         for (const std::string& t : r.red.red_unexplained)
             unexplained.push_back(ojson{{"number", r.number}, {"test", t}});
         run_seconds += r.seconds;
+        for (const LaterPart& p : r.later_parts) run_seconds += p.seconds;
     }
     ojson j;
     j["switches_listed"] = listing.numbers.size();
@@ -540,16 +745,8 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
     std::vector<BugResult> results;
     for (const auto& [n, old] : olds) {
         const std::string path = utf8_of(bugs / (std::to_string(n) + ".json"));
-        const ojson& code = field_or_score_error(old, "exit_code", path);
-        const std::optional<int64_t> exit_code =
-            code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>());
         const TestFiles files = files_of_json(old.at("files"), path + " files");
-        BugResult r = result_from_files(n, m, files, utf8_of(bugs / (std::to_string(n) + ".out")),
-                                        utf8_of(bugs / (std::to_string(n) + ".log")), exit_code,
-                                        field_or_score_error(old, "seconds", path).get<double>(),
-                                        field_or_score_error(old, "timed_out", path).get<bool>(), read);
-        if (old.contains("clean_seconds")) r.clean_seconds = old.at("clean_seconds").get<double>();
-        if (old.contains("time_limit_seconds")) r.time_limit_seconds = old.at("time_limit_seconds").get<double>();
+        BugResult r = result_from_files(n, m, files, stored_part_files(utf8_of(bugs), n, old, path), read);
         write_run_file(path, json_file_text(to_json(r)));
         results.push_back(std::move(r));
     }

@@ -11,15 +11,30 @@ namespace mutate {
 
 namespace {
 
-// The bugs a test reaches whose run counted: one with a stored result that is
-// not "incomplete", the one state score.h says is not counted.
-std::vector<int> counted_bugs(const Report& r, const ReportTest& t) {
+// The bugs a test reaches whose run counted for it: one with a stored result
+// that is not "incomplete", the one state score.h says is not counted, and
+// with the test not in BugResult::never_ran. `unrun` counts the bugs left out for that alone.
+std::vector<int> counted_bugs(const Report& r, const ReportTest& t, const std::string& id, size_t& unrun) {
     std::vector<int> out;
+    unrun = 0;
     for (const int n : t.reaches) {
         const auto it = r.bugs.find(n);
-        if (it != r.bugs.end() && it->second.state != "incomplete") out.push_back(n);
+        if (it == r.bugs.end() || it->second.state == "incomplete") continue;
+        const std::vector<std::string>& never = it->second.never_ran;
+        if (std::find(never.begin(), never.end(), id) != never.end()) {
+            ++unrun;
+            continue;
+        }
+        out.push_back(n);
     }
     return out;
+}
+
+// The gate's words for bugs left out because the test is in their never_ran,
+// or nothing when there were none.
+std::string unrun_words(size_t unrun) {
+    if (unrun == 0) return std::string();
+    return "; " + std::to_string(unrun) + " more left out, because no counted part of their run started it";
 }
 
 std::string test_words(const TestRecord& t) {
@@ -115,7 +130,8 @@ GateResult judge(const Report& r, const AddedByFile& added, const std::vector<st
                 ++g.not_judged;
                 continue;
             }
-            const std::vector<int> counted = counted_bugs(r, t);
+            size_t unrun = 0;
+            const std::vector<int> counted = counted_bugs(r, t, id, unrun);
             if (!t.caught.empty()) {
                 g.test_lines.push_back("passed: " + words + ": planted bugs caught " +
                                        std::to_string(t.caught.size()) + ", reached " +
@@ -125,13 +141,15 @@ GateResult judge(const Report& r, const AddedByFile& added, const std::vector<st
             }
             if (counted.empty()) {
                 g.test_lines.push_back("not judged: " + words + ": planted bugs reached " +
-                                       std::to_string(t.reaches.size()) + ", none with a run that counted");
+                                       std::to_string(t.reaches.size()) + ", none with a run that counted and ran it" +
+                                       unrun_words(unrun));
                 ++g.not_judged;
                 continue;
             }
             RefusedTest refused;
-            refused.line = "refused: " + words + ": planted bugs with a counted run reached " +
-                           std::to_string(counted.size()) + ", caught none; gate.txt lists them";
+            refused.line = "refused: " + words + ": planted bugs with a counted run that ran it reached " +
+                           std::to_string(counted.size()) + ", caught none" + unrun_words(unrun) +
+                           "; gate.txt lists them";
             refused.bugs = counted;
             g.test_lines.push_back(refused.line);
             g.refused.push_back(std::move(refused));

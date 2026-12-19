@@ -23,6 +23,7 @@
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "report.h"
 #include "rewrite.h"
 #include "score.h"
 #include "shared.h"
@@ -189,19 +190,38 @@ struct MappedRun {
     int64_t map_exit = 0;
 };
 
-// Switch n's bug run, written to bugs/<n>.json.
+double rounded_ms(double seconds) { return std::round(seconds * 1000.0) / 1000.0; }
+
+// Switch n's bug run, written to bugs/<n>.json. Each part runs from its
+// starting place with the limit test_timeout_seconds gives for the clean time
+// of the tests from there (clean_seconds); next_part_start in score.h says
+// whether another part follows it and where it starts.
 BugResult run_bug(int n, const MappedRun& mapped, const std::string& exe, const fs::path& bugs_dir,
-                  const std::string& cwd, double clean) {
+                  const std::string& cwd) {
     const TestFiles files = files_for(n, mapped.m, mapped.test_files);
-    const double limit = test_timeout_seconds(clean);
-    const std::string out_file = utf8_of(bugs_dir / (std::to_string(n) + ".out"));
-    const std::string log_file = utf8_of(bugs_dir / (std::to_string(n) + ".log"));
-    const ProcessRun p =
-        run_tests(exe, run_args(n, mapped.m, mapped.test_files), out_file, log_file, cwd, n, limit);
-    BugResult r = result_from_files(n, mapped.m, files, out_file, log_file, p.exit_code, p.seconds, p.timed_out,
-                                    read_run_file);
-    r.clean_seconds = std::round(clean * 1000.0) / 1000.0;
-    r.time_limit_seconds = std::round(limit * 1000.0) / 1000.0;
+    const std::vector<std::string> expected = expected_tests(files, mapped.m);
+    std::vector<PartRun> parts;
+    for (std::optional<size_t> first = size_t{1}; first;) {
+        const double clean = clean_seconds(files, mapped.m, mapped.map_seconds, *first);
+        const double limit = test_timeout_seconds(clean);
+        PartFiles part = part_paths(utf8_of(bugs_dir), n, parts.size() + 1, *first);
+        const ProcessRun p = run_tests(exe, run_args(n, mapped.m, mapped.test_files, *first), part.out_path,
+                                       part.log_path, cwd, n, limit);
+        part.exit_code = p.exit_code;
+        part.seconds = p.seconds;
+        part.timed_out = p.timed_out;
+        part.clean_seconds = rounded_ms(clean);
+        part.time_limit_seconds = rounded_ms(limit);
+        parts.push_back(part_from_files(part, read_run_file));
+        first = next_part_start(parts.back(), expected);
+        // Each part must start past the one before it, or the loop would
+        // never end.
+        if (first && *first <= part.first)
+            throw RunError("runner: bug " + std::to_string(n) + "'s part " + std::to_string(parts.size()) +
+                           " started at place " + std::to_string(part.first) + " and gives place " +
+                           std::to_string(*first) + " for the next part, which is not past it");
+    }
+    BugResult r = bug_result(n, mapped.m, files, parts);
     write_run_file(utf8_of(bugs_dir / (std::to_string(n) + ".json")), json_file_text(to_json(r)));
     return r;
 }
@@ -210,8 +230,7 @@ BugResult run_bug(int n, const MappedRun& mapped, const std::string& exe, const 
 // first run that throws stops the others from starting, and its error is
 // thrown once the running ones end.
 std::vector<BugResult> run_bugs(const std::vector<int>& numbers, const MappedRun& mapped, const std::string& exe,
-                                const fs::path& bugs_dir, const std::string& cwd,
-                                const std::map<int, double>& cleans, int processes) {
+                                const fs::path& bugs_dir, const std::string& cwd, int processes) {
     std::vector<BugResult> results;
     std::mutex results_mutex;
     std::atomic<size_t> next{0};
@@ -222,7 +241,7 @@ std::vector<BugResult> run_bugs(const std::vector<int>& numbers, const MappedRun
             const size_t i = next++;
             if (i >= numbers.size()) return;
             try {
-                BugResult r = run_bug(numbers[i], mapped, exe, bugs_dir, cwd, cleans.at(numbers[i]));
+                BugResult r = run_bug(numbers[i], mapped, exe, bugs_dir, cwd);
                 std::lock_guard<std::mutex> lock(results_mutex);
                 results.push_back(std::move(r));
             } catch (...) {
@@ -448,6 +467,9 @@ std::string run(const RunOptions& options) {
     fs::create_directories(hydra::os_path(run_dir), ec);
     if (ec) throw RunError("runner: cannot make " + utf8_of(run_dir) + ": " + ec.message());
     const std::string cwd = utf8_of(as_path(build).parent_path());
+    // The names as given; the mapping run's filter takes either slash, and
+    // once it ran, the files are carried as the listener recorded them.
+    const TestFiles test_files = given_test_files(options.test_files);
 
     std::printf("runner: mapping run of %s, every switch off\n", exe.c_str());
     std::fflush(stdout);
@@ -455,7 +477,7 @@ std::string run(const RunOptions& options) {
     const std::string map_log = utf8_of(run_dir / "map.log");
     // The tests' stderr goes to its own file, so it never breaks into the
     // lines parse_durations reads.
-    const ProcessRun mapping = run_tests(exe, run_args(std::nullopt, TestMap{}, options.test_files), map_out, map_log,
+    const ProcessRun mapping = run_tests(exe, run_args(std::nullopt, TestMap{}, test_files), map_out, map_log,
                                          cwd, std::nullopt, std::nullopt, utf8_of(run_dir / "map.err"));
     const std::optional<std::string> out_text = read_run_file(map_out);
     if (!out_text) throw RunError("runner: the mapping run wrote no result file; see " + map_log);
@@ -464,12 +486,12 @@ std::string run(const RunOptions& options) {
         throw RunError("runner: the mapping run was cut short; see " + map_log);
 
     MappedRun mapped;
-    mapped.test_files = options.test_files;
     mapped.map_seconds = mapping.seconds;
     mapped.map_exit = mapping.exit_code.value_or(-1);
     const std::set<int> listed(listing.numbers.begin(), listing.numbers.end());
     mapped.m = build_map(parsed, listed);
-    check_test_files(options.test_files, mapped.m);
+    check_test_files(test_files, mapped.m);
+    mapped.test_files = recorded_test_files(test_files, mapped.m);
     const bool any_red = !mapped.m.red_with_no_bug.empty();
     if (!mapping.exit_code || (*mapping.exit_code != kExitPassed && *mapping.exit_code != kExitFailed) ||
         (*mapping.exit_code == kExitFailed) != any_red)
@@ -490,10 +512,7 @@ std::string run(const RunOptions& options) {
     ojson reach = ojson::object();
     for (const auto& [n, ids] : mapped.m.reach) reach[std::to_string(n)] = ids;
     stored["reach"] = reach;
-    if (options.test_files) {
-        const std::set<std::string> unique(options.test_files->begin(), options.test_files->end());
-        stored["test_files"] = std::vector<std::string>(unique.begin(), unique.end());
-    }
+    if (mapped.test_files) stored["test_files"] = *mapped.test_files;
     write_run_file(utf8_of(run_dir / "map.json"), json_file_text(stored));
     std::string red_text;
     for (const std::string& t : mapped.m.red_with_no_bug) red_text += t + "\n";
@@ -524,7 +543,7 @@ std::string run(const RunOptions& options) {
         }
         std::fflush(stdout);
         const Clock::time_point t0 = Clock::now();
-        results = run_bugs(reached, mapped, exe, bugs_dir, cwd, cleans, processes);
+        results = run_bugs(reached, mapped, exe, bugs_dir, cwd, processes);
         wall = std::chrono::duration<double>(Clock::now() - t0).count();
     }
     const ojson summary = summarize(listing, mapped.m, mapped.map_seconds, mapped.map_exit, processes, results, wall,
@@ -586,26 +605,21 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
         const int n = number.get<int>();
         if (utf8_of(as_path(e.name).stem()) != std::to_string(n))
             throw RunError("runner: " + path + " holds bug " + std::to_string(n));
-        const ojson& stored_files = field_or_run_error(old, "files", path);
-        TestFiles files;
-        if (!stored_files.is_null()) files = stored_files.get<std::vector<std::string>>();
+        const BugResult old_result = stored_result(old, path);
         const TestFiles now = files_for(n, mapped.m, mapped.test_files);
-        if (files != now)
-            throw RunError("runner: bug " + std::to_string(n) + " was run on " + files_list_text(files) +
+        if (old_result.files != now)
+            throw RunError("runner: bug " + std::to_string(n) + " was run on " + files_list_text(old_result.files) +
                            ", but the map now gives " + files_list_text(now) + "; the run cannot be finished");
         // The kept verdict counts only when bug_result gives it again from the
-        // files that run left, so the summary and the bug json agree.
-        const ojson& code = field_or_run_error(old, "exit_code", path);
-        BugResult r = result_from_files(
-            n, mapped.m, files, utf8_of(bugs_dir / (std::to_string(n) + ".out")),
-            utf8_of(bugs_dir / (std::to_string(n) + ".log")),
-            code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>()),
-            field_or_run_error(old, "seconds", path).get<double>(), field_or_run_error(old, "timed_out", path).get<bool>(), read_run_file);
-        if (old.contains("clean_seconds")) r.clean_seconds = old.at("clean_seconds").get<double>();
-        if (old.contains("time_limit_seconds")) r.time_limit_seconds = old.at("time_limit_seconds").get<double>();
+        // files every part of that run left, so the summary and the bug json
+        // agree.
+        BugResult r =
+            result_from_files(n, mapped.m, old_result.files, stored_part_files(utf8_of(bugs_dir), n, old, path),
+                              read_run_file);
         if (nlohmann::json::parse(to_json(r).dump()) != nlohmann::json::parse(old.dump()))
-            throw RunError("runner: " + path + " is not the result the current rules give for its run; score " + run_text +
-                           " again first");
+            throw RunError("runner: " + path + " is not the result the current rules give for its run; run "
+                           "hydra_mutate rescore " + run_text + " first, which scores every bug of it again with "
+                           "the current rules, then resume it");
         kept.emplace(n, std::move(r));
     }
 
@@ -621,7 +635,7 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
     std::fflush(stdout);
     const std::string cwd = utf8_of(as_path(build).parent_path());
     const Clock::time_point t0 = Clock::now();
-    std::vector<BugResult> results = run_bugs(left, mapped, exe, bugs_dir, cwd, cleans, processes);
+    std::vector<BugResult> results = run_bugs(left, mapped, exe, bugs_dir, cwd, processes);
     const double wall = std::chrono::duration<double>(Clock::now() - t0).count();
     for (auto& [n, r] : kept) results.push_back(std::move(r));
     std::sort(results.begin(), results.end(), [](const BugResult& a, const BugResult& b) { return a.number < b.number; });

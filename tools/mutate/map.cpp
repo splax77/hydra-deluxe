@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "gate.h"
 #include "shared.h"
 
 namespace mutate {
@@ -248,7 +249,13 @@ TestFiles files_for(int n, const TestMap& m, const TestFiles& test_files) {
     return std::vector<std::string>(holding.begin(), holding.end());
 }
 
-std::vector<std::string> filter_arg(const TestFiles& files) {
+namespace {
+
+// The filter text for `files`. With `any_slash`, each slash of either kind
+// becomes doctest's one-character wildcard, so the name selects the file whichever
+// slash doctest registered it with; a name the caller typed with a wildcard is
+// still refused, so no wildcard in the filter is one the user wrote.
+std::vector<std::string> filter_text(const TestFiles& files, bool any_slash) {
     if (!files) return {};
     if (files->empty()) throw MapError("map: a run with no test file to run");
     std::string arg = "-sf=";
@@ -258,6 +265,10 @@ std::vector<std::string> filter_arg(const TestFiles& files) {
             throw MapError("map: the test file " + f + " holds a doctest wildcard, so no filter names it alone");
         if (i > 0) arg += ',';
         for (const char c : f) {
+            if (any_slash && (c == '/' || c == '\\')) {
+                arg += '?';
+                continue;
+            }
             if (c == '\\' || c == ',') arg += '\\';
             arg += c;
         }
@@ -265,18 +276,23 @@ std::vector<std::string> filter_arg(const TestFiles& files) {
     return {arg};
 }
 
+}  // namespace
+
+std::vector<std::string> filter_arg(const TestFiles& files) { return filter_text(files, false); }
+
 void check_test_files(const TestFiles& test_files, const TestMap& m) {
     if (!test_files) return;
-    const std::set<std::string> named(test_files->begin(), test_files->end());
+    // Both sides go through gate_path, the one owner of the slash rule.
+    std::set<std::string> named;
+    for (const std::string& f : *test_files) named.insert(gate_path(f));
     std::set<std::string> recorded;
-    for (const std::string& id : m.order) recorded.insert(m.tests.at(id).file);
+    for (const std::string& id : m.order) recorded.insert(gate_path(m.tests.at(id).file));
     std::vector<std::string> empty;
     for (const std::string& f : named)
         if (recorded.count(f) == 0) empty.push_back(f);
     if (!empty.empty())
         throw MapError("map: the mapping run recorded no test from " + sorted_list(empty) +
-                       "; give each file as the path doctest registered for it, as a test header in map.log "
-                       "prints it");
+                       "; give each file as a test header in map.log prints it, with either slash");
     std::vector<std::string> unnamed;
     for (const std::string& f : recorded)
         if (named.count(f) == 0) unnamed.push_back(f);
@@ -285,24 +301,51 @@ void check_test_files(const TestFiles& test_files, const TestMap& m) {
                        ", which --test-files does not name");
 }
 
+TestFiles recorded_test_files(const TestFiles& test_files, const TestMap& m) {
+    if (!test_files) return std::nullopt;
+    std::set<std::string> named;
+    for (const std::string& f : *test_files) named.insert(gate_path(f));
+    std::set<std::string> recorded;
+    for (const std::string& id : m.order) {
+        const std::string& file = m.tests.at(id).file;
+        if (named.count(gate_path(file)) != 0) recorded.insert(file);
+    }
+    return std::vector<std::string>(recorded.begin(), recorded.end());
+}
+
 const std::string& duration_arg() {
     static const std::string arg = "--duration=true";
     return arg;
 }
 
-std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files) {
+std::vector<std::string> run_args(std::optional<int> n, const TestMap& m, const TestFiles& test_files,
+                                  size_t first) {
+    if (first == 0) throw MapError("map: a part's starting place counts from 1, and was 0");
     if (!n) {
+        if (first != 1)
+            throw MapError("map: the mapping run has no parts, so it starts at place 1, not " + std::to_string(first));
         std::vector<std::string> args = {duration_arg()};
         TestFiles named;
         if (test_files) {
             const std::set<std::string> unique(test_files->begin(), test_files->end());
             named = std::vector<std::string>(unique.begin(), unique.end());
         }
-        const std::vector<std::string> filter = filter_arg(named);
+        // The listener's paths come from this build, which may record either
+        // slash; the bug runs name the recorded paths, this run cannot.
+        const std::vector<std::string> filter = filter_text(named, true);
         args.insert(args.end(), filter.begin(), filter.end());
         return args;
     }
-    return filter_arg(files_for(*n, m, test_files));
+    std::vector<std::string> args = filter_arg(files_for(*n, m, test_files));
+    if (first != 1) args.push_back("--first=" + std::to_string(first));
+    return args;
+}
+
+TestFiles given_test_files(const TestFiles& names) {
+    if (!names) return std::nullopt;
+    std::vector<std::string> out;
+    for (const std::string& name : *names) out.push_back(gate_path(name));
+    return out;
 }
 
 std::vector<std::string> expected_tests(const TestFiles& files, const TestMap& m) {

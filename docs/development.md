@@ -994,13 +994,13 @@ $env:HYDRA_BUILD_PASS='<pass>'; & '<checkout>\tools\build_slot.ps1' -Repo '<fold
 
 Fourth, run the mapping run and the bug runs on those test files only.
 `--test-files` names them, so the mapping run takes only them and the bug
-runs cover only the switches they reach. Each name is the path doctest
-registered, with backslashes as doctest prints it on Windows, for example
-`tests\test_run_guard.cpp`. The precheck prints the same path with forward
-slashes, so swap them.
+runs cover only the switches they reach. Pass each path as the precheck
+prints it, for example `tests/test_run_guard.cpp`. Either slash is taken:
+`--test-files` reads its names the same way `gate --files` does
+(`given_test_files` in `tools/mutate/map.h`).
 
 ```
-build-cpp\Release\hydra_mutate.exe run --test-files tests\test_a.cpp [more test files...]
+build-cpp\Release\hydra_mutate.exe run --test-files tests/test_a.cpp [more test files...]
 ```
 
 Last, run the gate on the run folder, the change's range and the same test
@@ -1030,8 +1030,11 @@ these words:
   the test, how many bugs it reached, and `gate.txt`, which lists them.
 - `not judged:` The gate has nothing to say about the test, and the line
   gives the reason. The reasons are these: the test reaches no planted bug;
-  it reaches bugs but none has a run that counted; it was red with no bug in
-  the mapping run; or the run holds no test from the file. A test in
+  it reaches bugs but none has a run that counted and ran it; it was red
+  with no bug in the mapping run; or the run holds no test from the file. A
+  bug's run ran a test when one of its parts started it ("Its limits" says
+  what a part is), so a bug whose run never got to the test is left out for
+  it, and the line says how many were. A test in
   `hydra_uitest` is in that last group, because the mutation build builds
   only `hydra_tests`. A test the gate did not judge never reads `passed:`.
 - `unchanged:` The file is a named test file, but the range added no line
@@ -1077,6 +1080,8 @@ the bugs in lists, one bug per line with its file, line and change. The
 lists are these. Survivors are bugs some test reaches that no test caught.
 Timed-out bugs count as caught but are listed apart. Crashed bugs are ones
 where the test program crashed; the line names the test that was running.
+A crash or a time-out does not end a bug's run: the runner runs the rest of
+its tests in a new part, as "Its limits" says.
 Incomplete runs are runs whose files were missing, cut short, stayed locked
 by Windows for 10 s after the run, or did not agree with the exit code; they
 are not counted either way. Caught bugs are
@@ -1091,7 +1096,9 @@ before or during it.
 
 `bugs.txt` has one entry per bug run. It gives the verdict, the seconds the
 run took, and every test that caught the bug, with the check lines that
-failed. A test can catch a bug it does not reach itself, "through state an
+failed. A run of more than one part also gets a line for each later part,
+with the test it started from and how it ended, and a line counting the
+tests no part started. A test can catch a bug it does not reach itself, "through state an
 earlier test left". That happens when an earlier test in the same process
 ran the bug and left something behind that the later test reads, such as the
 corpus cache in `tests/corpus_util.h`. `sort_red_tests` in `tools/mutate/score.h` decides
@@ -1116,8 +1123,9 @@ The mapping run runs with doctest's `--duration=true`, so its console
 output gives each test's own time, and `clean_seconds` adds up the times of
 the tests in the bug's files. A bug that runs every file uses the whole
 mapping run's time. Each bug's json holds its `clean_seconds` and
-`time_limit_seconds`, and `summary.json` gives the rule and the lowest and
-highest limit.
+`time_limit_seconds` for its first part, and `summary.json` gives the rule
+and the lowest and highest limit of the first parts (a later part has its
+own, in its entry of the bug's `later_parts`).
 
 The clean times come from the mapping run, one process alone, but bug runs
 go side by side, and a test runs slower when others share the machine. On
@@ -1135,6 +1143,25 @@ such slowdown.
 A crash counts as caught too. `find_crash` in `tools/mutate/score.h` says what proves a
 crash. The test the program died in is sorted by `sort_red_tests` like any
 other red test, so it is credited the same way a test that failed would be.
+
+A crash or a time-out stops the process, but not the bug's run. The runner
+starts a fresh `hydra_tests` with the same bug on, from the test after the
+last one the stopped process started, and does so again until every test of
+the bug's files has run. Each process is one part of the bug's run.
+`next_part_start` in `tools/mutate/score.h` decides whether another part
+follows and where it starts. A later part's time limit is the clean time of
+the tests it runs, plus the same 5 seconds. The bug keeps its first part's
+state, so a crashed bug is still a crashed bug, and its red tests come from
+every part. When no part can follow, for example after a part that started
+no test, the tests after it never ran with that bug on. The bug's json
+lists them as `never_ran`, and the gate does not count the bug for them.
+`part_file_stem` in `tools/mutate/score.h` names each later part's files
+in the `bugs` folder.
+
+`resume` checks every part of a kept bug. A run folder written before parts
+existed can hold bug jsons the current rules no longer give, such as a
+crashed bug's, which now lists the tests that never ran. `resume` refuses
+such a folder and asks you to run `rescore` on it first.
 
 A test that caught nothing has shown no way to fail against these bugs.
 That is a question to look at, not proof the test is empty. A check that
