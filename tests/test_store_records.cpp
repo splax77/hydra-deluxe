@@ -84,7 +84,7 @@ const ChartHash kElsewhere = ChartHash::from_digest_hex("elsewhere");
 const ChartHash kKept = ChartHash::from_digest_hex("kept");
 const ChartHash kGone = ChartHash::from_digest_hex("gone");
 const ChartHash kBroken = ChartHash::from_digest_hex("broken");
-const ChartHash kAfter = ChartHash::from_digest_hex("after");
+const ChartHash kAfterChart = ChartHash::from_digest_hex("after");
 const ChartHash kChart = ChartHash::from_digest_hex("chart");
 const ChartHash kOld = ChartHash::from_digest_hex("old");
 const ChartHash kBeforeDisco = ChartHash::from_digest_hex("before_disco");
@@ -1466,11 +1466,11 @@ TEST_CASE("store: a save inside a save group is one SAVEPOINT; a failed one undo
     }
     CHECK(threw);
     CHECK_FALSE(store.save_group_lost());
-    store.save(prepare_record(kAfter, at4(), fixture().record));
+    store.save(prepare_record(kAfterChart, at4(), fixture().record));
     RecordStoreTestDoor::commit_save_group(store);
 
     CHECK(store.lookup_one(kKept, at4()).status == RecordStatus::Ready);
-    CHECK(store.lookup_one(kAfter, at4()).status == RecordStatus::Ready);
+    CHECK(store.lookup_one(kAfterChart, at4()).status == RecordStatus::Ready);
     CHECK(store.lookup_one(kBroken, at4()).status == RecordStatus::NotAnalyzed);
 }
 

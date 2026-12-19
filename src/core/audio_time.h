@@ -12,7 +12,7 @@
 // app/preview_source.h (audio_ms_of_chart_ms, chart_ms_of_audio_ms,
 // played_ms_of_chart_ms) and the frame conversion in audio/frames.h
 // (ms_of_frames, frames_of_ms). They read a value with ms() or count() and
-// build the answer's type by name. tests/test_audio_time_types.cpp holds the
+// build the answer's type by name. tests/test_audio_player.cpp holds the
 // compile checks that say which conversions stay refused.
 //
 // This file sits in core, below both hydra_app and hydra_audio, because both
