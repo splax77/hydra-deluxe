@@ -17,6 +17,7 @@
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/winstr.h"  // read_file_bytes
+#include "load_util.h"     // the loaders with no chart id
 #include "parse/chart_reading.h"
 #include "parse/midi.h"
 #include "parse/song.h"

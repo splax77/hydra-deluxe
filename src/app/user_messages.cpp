@@ -61,6 +61,9 @@ constexpr const char* kChartUnreadable =
     "support; try downloading the song again.";
 constexpr const char* kNoteShuffleFreezes =
     "Clone Hero freezes loading this chart with Note Shuffle on.";
+constexpr const char* kNoPadNoteUnmodelled =
+    "Hydra can't yet work out how Clone Hero 1.0 plays this chart with Note Shuffle on. "
+    "Turn Note Shuffle off to analyze it.";
 std::atomic<Program> g_program{Program::Hydra};
 
 // The song file's sentence. The Scan advice is Hydra's alone: the Path Builder
@@ -215,6 +218,7 @@ std::optional<KindSentence> kind_sentence(const KindedError& e) {
         case ErrorKind::ChartUnreadable: return KindSentence{kChartUnreadable};
         case ErrorKind::ChartTimingRefused: return quoting(timing_refusal_sentence(e.what()));
         case ErrorKind::NoteShuffleFreezes: return KindSentence{kNoteShuffleFreezes};
+        case ErrorKind::NoPadNoteUnmodelled: return KindSentence{kNoPadNoteUnmodelled};
         case ErrorKind::NoNotes: return quoting(e.what());
         case ErrorKind::AlreadyPlain: return quoting(e.what());
         case ErrorKind::SearchBroken: return KindSentence{kSearchBroken};

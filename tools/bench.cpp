@@ -118,11 +118,14 @@ static void folder_breakdown(const std::string& folder, const core::Rules& rules
     for (const app::ScanItem& it : items) {
         std::printf("%s\n", it.notespath.c_str());
 
+        // The chart's id is read before the clock starts, so the load time
+        // is the parse's alone.
+        const store::ChartHash id = app::hash_chart_file(it.notespath);
         auto t = clk::now();
         std::optional<Song> song_opt;
         try {
             song_opt.emplace(load_songpath(it.notespath, settings.reading(), settings.rules,
-                                           settings.fill_rule));
+                                           settings.fill_rule, id.text()));
         } catch (const std::exception& e) {
             std::printf("  (skipped: %s)\n\n", e.what());
             continue;
@@ -245,7 +248,8 @@ static void corpus_bench() {
     for (const std::string& path : corpus::chart_paths()) {
         try {
             songs.push_back(
-                load_songpath(path, ChartReading{}, g_rules, g_fill_rule));
+                load_songpath(path, ChartReading{}, g_rules, g_fill_rule,
+                              app::hash_chart_file(path).text()));
         } catch (const std::exception&) {
         }
     }
@@ -314,12 +318,14 @@ static void engine_mode(const std::string& folder, const app::Settings& st,
     std::optional<std::ofstream> out;
     if (!outpath.empty()) out.emplace(hydra::os_path(outpath), std::ios::binary | std::ios::trunc);
     for (const app::ScanItem& it : app::plan_batch(items, {}).todo) {
+        // Read before the clock starts, as in the loop above.
+        const store::ChartHash id = app::hash_chart_file(it.notespath);
         auto t = clk::now();
         std::optional<Song> song;
         try {
             song.emplace(
                 load_songpath_with_notes(it.notespath, settings.reading(), settings.rules,
-                                         settings.fill_rule));
+                                         settings.fill_rule, id.text()));
         } catch (const std::exception&) {
             ++failed;
             continue;
@@ -391,11 +397,13 @@ static void parse_mode(const std::string& arg, const app::Settings& st, int reps
         uint64_t h = 0;
         double best = 1e30;
         std::string fail;
+        // Read once, before any timed load.
+        const store::ChartHash id = app::hash_chart_file(p);
         for (int r = 0; r < reps; ++r) {
             auto t = clk::now();
             try {
                 Song song = load_songpath_with_notes(p, settings.reading(), settings.rules,
-                                                     settings.fill_rule);
+                                                     settings.fill_rule, id.text());
                 best = std::min(best, secs_since(t));
                 if (r == 0) {
                     h = digest::song_digest(song);
@@ -457,7 +465,8 @@ static void dump_db(const std::string& dbpath, const std::string& outpath,
 // the scores-only one and one with no windows. That the scores-only replay
 // matches the full one is test_replay.cpp's job.
 static void replay_mode(const std::string& chart) {
-    const Song song = load_songpath(chart, ChartReading{}, g_rules, g_fill_rule);
+    const Song song = load_songpath(chart, ChartReading{}, g_rules, g_fill_rule,
+                                    app::hash_chart_file(chart).text());
     if (song.is_empty()) {
         std::printf("no notes in %s\n", chart.c_str());
         return;
