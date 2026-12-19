@@ -35,3 +35,14 @@ build	kind	typedef_index	class	member	rva	offset	cited
 4045	field	276	SongEntry	checksum			SongEntry.checksum
 4045	method	8	SongHash	ToString			SongHash.ToString
 4045	method	8	SongHash	ComputeHash			SongHash.ComputeHash
+4045	method	369		ʿʹʿʸʹʽʾʻʸʵʵ			TrackBuilder.BuildPlayNotes
+4045	method	480	BasePlayer	ʹˀʲʺʹʿʾʾʽʴʷ			BasePlayer.CheckWindow
+4045	method	480	BasePlayer	ʻʴʵʹʷʵˁˀʶˁʽ			BasePlayer.AddNoteScore
+4045	method	480	BasePlayer	ʶʹʼˀʶʾʴʺʼʻˁ			BasePlayer.EndStreak
+4045	method	480	BasePlayer	ʳʶˀˁʶʶʽʽʷʼʼ			BasePlayer.MissNote
+4045	method	480	BasePlayer	ʵʲʼʾʾʲʼʽʶʵʳ			BasePlayer.BuildStats
+4045	method	480	BasePlayer	ʾʼʺʻˀʵʶʸʶʻʳ			BasePlayer.HitNote
+4045	method	628	DrumsPlayer	ʿʶʲʳʲʴʴʵʴʲʷ			DrumsPlayer.CheckHits
+4045	method	628	DrumsPlayer	ʾʼʺʻˀʵʶʸʶʻʳ			DrumsPlayer.HitNote
+4045	method	628	DrumsPlayer	ʻʴʵʹʷʵˁˀʶˁʽ			DrumsPlayer.AddNoteScore
+4045	method	635		ʴʻʷʽʺʹʽʲʲʿʾ			ChartModifiers.Flam
