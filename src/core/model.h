@@ -339,7 +339,7 @@ public:
     // basescore, which the scoring tie-break depends on, and never moves a
     // note ahead of an earlier note on its own pad: two notes on one pad keep
     // the order they were placed in, the order Clone Hero 1.0 pays them in
-    // (owner map O34 of docs/plans/2026-12-19-ch10-note-shuffle.md). The one
+    // (docs/clone-hero/02-note-list.md, NL-96). The one
     // owner of a chord's note order.
     NoteList note_list(bool basesorted = false) const;
     // note_list copied into a vector.
