@@ -55,6 +55,7 @@ std::string color_notationstr(NoteColor c) {
 }
 
 std::string note_label(const ChordNote& note, bool pro) {
+    if (!has_pad(note)) return "No pad";
     if (note.colortype == NoteColor::Kick) return lane_flag(note) ? "2x kick" : "Kick";
     const std::string colour = color_str(note.colortype);
     if (!allows_cymbals(note.colortype)) return pro ? colour + " snare" : colour;  // red
@@ -161,13 +162,40 @@ std::string Chord::code() const {
     std::string out(kLanes, '.');
     for (size_t i = 0; i < kLanes; ++i)
         if (notemap_[i].has_value()) out[i] = code_char(*notemap_[i]);
-    if (second_count_ == 0) return out;
-    std::string seconds(kLanes, '.');
-    for (size_t i = 0; i < kLanes; ++i) {
-        const NoteColor c = static_cast<NoteColor>(i + 1);
-        if (allows_cymbals(c) && second_note(c).has_value()) seconds[i] = code_char(*second_note(c));
+    if (second_count_ != 0) {
+        std::string seconds(kLanes, '.');
+        for (size_t i = 0; i < kLanes; ++i) {
+            const NoteColor c = static_cast<NoteColor>(i + 1);
+            if (allows_cymbals(c) && second_note(c).has_value()) seconds[i] = code_char(*second_note(c));
+        }
+        out += "+" + seconds;
     }
-    return out + "+" + seconds;
+    if (odd_count_ == 0) return out;
+    // The odd notes on pads: the k-th "=" group holds each lane's k-th odd
+    // note, so a lane's odd notes keep the order they were placed in.
+    for (size_t group = 0;; ++group) {
+        std::string further(kLanes, '.');
+        bool any = false;
+        for (size_t i = 0; i < kLanes; ++i) {
+            const NoteColor c = static_cast<NoteColor>(i + 1);
+            size_t seen = 0;
+            for (size_t k = 0; k < odd_count_; ++k) {
+                if (odd_notes_[k].colortype != c) continue;
+                if (seen++ == group) {
+                    further[i] = code_char(odd_notes_[k]);
+                    any = true;
+                    break;
+                }
+            }
+        }
+        if (!any) break;
+        out += "=" + further;
+    }
+    std::string no_pad;
+    for (size_t k = 0; k < odd_count_; ++k)
+        if (!has_pad(odd_notes_[k])) no_pad += code_char(odd_notes_[k]);
+    if (!no_pad.empty()) out += "-" + no_pad;
+    return out;
 }
 
 // ---- Chord: rest --------------------------------------------------------
@@ -182,11 +210,24 @@ bool Chord::operator==(const Chord& o) const {
     }
     if (second_count_ != o.second_count_) return false;
     if (second_count_ != 0 && second_notes_ != o.second_notes_) return false;
-    // Odd notes are compared in the order they were placed, which is the
-    // order two notes on one pad are paid in (note_list).
+    // Odd notes are compared in the order note_list lists them (and code
+    // spells them): the notes on no pad in the order placed, then each pad's
+    // own notes in the order placed. Two odd notes on different pads keep no
+    // order between them.
     if (odd_count_ != o.odd_count_) return false;
-    for (size_t i = 0; i < odd_count_; ++i)
-        if (odd_notes_[i] != o.odd_notes_[i]) return false;
+    const NoteColor groups[] = {NoteColor::NoPad, NoteColor::Kick, NoteColor::Red,
+                                NoteColor::Yellow, NoteColor::Blue, NoteColor::Green};
+    for (NoteColor group : groups) {
+        size_t mine = 0;
+        size_t theirs = 0;
+        for (;;) {
+            while (mine < odd_count_ && odd_notes_[mine].colortype != group) ++mine;
+            while (theirs < o.odd_count_ && o.odd_notes_[theirs].colortype != group) ++theirs;
+            if ((mine == odd_count_) != (theirs == o.odd_count_)) return false;
+            if (mine == odd_count_) break;
+            if (odd_notes_[mine++] != o.odd_notes_[theirs++]) return false;
+        }
+    }
     return true;
 }
 
@@ -301,13 +342,32 @@ std::string Chord::rowstr(bool pro) const {
     return "[" + inner + "]";
 }
 
+static bool keeps_second_note(const GameRules& game, const ChordNote& held, const ChordNote& fresh);
+
 std::string Chord::notationstr() const {
     std::string krybg = "[";
+    for (size_t k = 0; k < odd_count_; ++k)
+        if (!has_pad(odd_notes_[k])) krybg += "-";
     const NoteColor order[kLanes] = {NoteColor::Kick, NoteColor::Red,
                                 NoteColor::Yellow, NoteColor::Blue,
                                 NoteColor::Green};
-    for (NoteColor c : order)
-        krybg += at(c).has_value() ? color_notationstr(c) : " ";
+    for (NoteColor c : order) {
+        if (!at(c).has_value()) {
+            krybg += " ";
+            continue;
+        }
+        size_t letters = 1;
+        // A pad and its cymbal held as two notes: the game that keeps them
+        // apart (keeps_second_note) gets them from the chart, and its slot
+        // keeps one letter. A game that refuses them gets them only from
+        // place_shuffled_note, and they are written as one more letter.
+        if (second_count_ != 0 && allows_cymbals(c) && second_note(c).has_value() &&
+            !keeps_second_note(*game_rules_, *at(c), *second_note(c)))
+            ++letters;
+        for (size_t k = 0; k < odd_count_; ++k)
+            if (odd_notes_[k].colortype == c) ++letters;
+        for (size_t n = 0; n < letters; ++n) krybg += color_notationstr(c);
+    }
     return krybg + "]";
 }
 
