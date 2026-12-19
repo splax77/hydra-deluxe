@@ -1172,10 +1172,13 @@ void test_preview_path_list_height(ImGuiTestContext* ctx) {
 }
 
 // "Preview failed: …" wraps inside the panel. On one line, a long error would
-// run past the panel's edge, cut off with no way to read it.
+// run past the panel's edge, cut off with no way to read it. The panel is at
+// its narrowest (narrowest_panel), so the room the sentence has does not
+// follow the frame's width.
 void test_preview_error_wraps(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;
+    if (!narrowest_panel(ctx)) return;
     auto& pc = *h.app->preview;
     // The selection now names a chart whose resolution is 0, so the Preview
     // reloads and fails. The panel prints the plain sentence for it, which

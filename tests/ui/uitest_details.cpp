@@ -1187,16 +1187,20 @@ void test_long_error_wraps(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
+    // Folders are added until the path alone is wider than the screen, so
+    // unwrapped it runs off any frame, however wide.
     std::string long_path = "C:\\Songs";
-    for (int i = 0; i < 8; ++i)
+    const float screen_w = ImGui::GetIO().DisplaySize.x;
+    for (int i = 0; ImGui::CalcTextSize(long_path.c_str()).x <= screen_w; ++i) {
+        const float before = ImGui::CalcTextSize(long_path.c_str()).x;
         long_path += "\\A Rather Long Folder Name Kept For Testing " + std::to_string(i);
+        IM_CHECK_GT(ImGui::CalcTextSize(long_path.c_str()).x, before);  // each folder adds width
+    }
     long_path += "\\notes.chart";
     FailingAnalyzer failing("could not read " + long_path);
     open_titled(ctx, "burnout", "Burnout");
     if (ctx->IsError()) return;
-    hydra::ui::remember_library_share(0.99f);  // the narrowest panel
-    h.app->library_ui.panel_was_open = false;
-    ctx->Yield(3);
+    if (!narrowest_panel(ctx)) return;
     set_panel_ref(ctx);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/##DetailsTabs/Paths");

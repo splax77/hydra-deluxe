@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +37,8 @@
 #include "core/winstr.h"
 #include "net/dmbot_client.h"
 #include "ui/app_state.h"
+#include "ui/details_view.h"  // kMinSongPanelW
+#include "ui/fonts.h"         // px
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
 #include "ui/library_parts.h"  // detail::library_table_id
@@ -886,6 +889,18 @@ bool open_preview(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     IM_CHECK_RETV(wait_until(ctx, [&] { return !h.app->preview->loading(); }, 120), false);
     IM_CHECK_RETV(h.app->preview->error().empty(), false);
+    return true;
+}
+
+bool narrowest_panel(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    hydra::ui::remember_library_share(0.99f);
+    h.app->library_ui.panel_was_open = false;  // the split sets its width next frame
+    ctx->Yield(3);
+    ImGuiWindow* panel = ctx->WindowInfo("//Hydra/##songpanel").Window;
+    IM_CHECK_RETV(panel != nullptr, false);
+    IM_CHECK_RETV(std::fabs(panel->Size.x - hydra::ui::px(hydra::ui::kMinSongPanelW)) <= 1.0f,
+                  false);
     return true;
 }
 

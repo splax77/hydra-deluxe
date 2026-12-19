@@ -707,11 +707,57 @@ void test_activations_row_never_drags(ImGuiTestContext* ctx) {
     move_off_timeline(ctx);
 }
 
+// Clicks the fill on `tick` where no activation band covers its item. A band
+// is its own item, submitted before the fills', so it takes the hover and the
+// click over the part of a fill's box under it (preview_timeline.cpp, the
+// bands' items), and a taken fill's own band starts inside its box. So the
+// click goes to the middle of the widest stretch of the box no band's item
+// covers, not to the box's middle. False, with the check failed, when no such
+// stretch is left or the pointer there is not on the fill.
+bool click_fill_off_bands(ImGuiTestContext* ctx, int64_t tick) {
+    Harness& h = harness(ctx);
+    const ImGuiTestItemInfo fill = ctx->ItemInfo(fill_ref(tick).c_str());
+    IM_CHECK_RETV(fill.ID != 0, false);
+    const ImRect box = fill.RectClipped;
+    // Each band item's x span over the box; the band's index is its
+    // activation's in the scene.
+    std::vector<std::pair<float, float>> covered;
+    const size_t acts = h.app->preview()->scene().activations.size();
+    for (size_t i = 0; i < acts; ++i) {
+        const ImGuiTestItemInfo band =
+            ctx->ItemInfo(any_ref("##band_" + std::to_string(i)).c_str(), ImGuiTestOpFlags_NoError);
+        if (band.ID != 0 && band.RectClipped.Overlaps(box))
+            covered.emplace_back(band.RectClipped.Min.x, band.RectClipped.Max.x);
+    }
+    std::sort(covered.begin(), covered.end());
+    float widest = 0.0f;
+    float aim_x = 0.0f;
+    auto take = [&](float x0, float x1) {
+        if (x1 - x0 > widest) {
+            widest = x1 - x0;
+            aim_x = (x0 + x1) * 0.5f;
+        }
+    };
+    float from = box.Min.x;
+    for (const std::pair<float, float>& c : covered) {
+        take(from, (std::min)(c.first, box.Max.x));
+        from = (std::max)(from, c.second);
+    }
+    take(from, box.Max.x);
+    IM_CHECK_RETV(widest > 0.0f, false);
+    ctx->MouseMoveToPos(ImVec2(aim_x, box.GetCenter().y));
+    ctx->Yield();
+    IM_CHECK_RETV(ctx->UiContext->HoveredIdPreviousFrame == fill.ID, false);
+    ctx->MouseClick(ImGuiMouseButton_Left);
+    return true;
+}
+
 // A click on a fill leaves the clock on that fill's dot (clock_on_fill) with
 // the pointer still on it, and it stays when the pointer leaves: on the first
 // fill the player can activate on, on the taken fill the click made, and on
 // the next fill the player can activate on, clicked while the Preview plays,
-// which stops there.
+// which stops there. Once a fill is taken its band lies over part of the fill
+// boxes, so those clicks go where no band does (click_fill_off_bands).
 void test_fill_click_moves_clock(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     IM_CHECK_RETV(open_burnout_parked(ctx), );
@@ -730,7 +776,7 @@ void test_fill_click_moves_clock(ImGuiTestContext* ctx) {
     // The same fill, taken now.
     h.app->preview()->seek_ms(kParkedMs);
     ctx->Yield(2);
-    ctx->ItemClick(fill_ref(*first).c_str());
+    IM_CHECK_RETV(click_fill_off_bands(ctx, *first), );
     ctx->Yield(2);
     IM_CHECK_STR_EQ(burnout_clock(h).c_str(), first_dot.c_str());
     move_off_timeline(ctx);
@@ -744,7 +790,7 @@ void test_fill_click_moves_clock(ImGuiTestContext* ctx) {
     ctx->ItemClick(any_ref("Play").c_str());
     ctx->Yield(2);
     IM_CHECK_RETV(reads_playing(h), );
-    ctx->ItemClick(fill_ref(*second).c_str());
+    IM_CHECK_RETV(click_fill_off_bands(ctx, *second), );
     IM_CHECK_RETV(wait_for_edit(ctx), );
     move_off_timeline(ctx);
     IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), second_dot.c_str());
