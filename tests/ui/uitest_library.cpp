@@ -3507,6 +3507,7 @@ void test_settings_grid(ImGuiTestContext* ctx) {
 // draws at (the user kept today's values), and a group heading has no side
 // padding, so no short line is drawn before any heading's text.
 void test_theme_spacing(ImGuiTestContext* ctx) {
+    (void)ctx;
     const ImGuiStyle fresh = hydra::ui::scaled_style(ImGuiStyle(), hydra::ui::g_ui_scale);
     const ImGuiStyle& app = ImGui::GetStyle();
     // T2-A6
