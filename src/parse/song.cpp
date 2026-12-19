@@ -726,12 +726,36 @@ namespace {
 // means a tick holding both the fourth and the fifth pad never puts two notes
 // on one lane before the conversion decides where the fifth pad goes. Each
 // holds its pads' ghost, accent and cymbal marks as the reader read them.
+//
+// `read` holds the tick's notes in the order the reader added them, each as
+// its lane and whether it is the fifth pad: the start of the chord's file
+// order (ChordReadOrder in core/song.h), which emit_chord_timestamp carries
+// through the conversion, the flam and the disco flip.
 struct TickPads {
+    // One read note: its lane in `four`, or the fifth pad's lane in `fifth`.
+    struct LaneRead {
+        NoteColor lane = NoteColor::Kick;
+        bool fifth_pad = false;
+    };
+
     Chord four;
     Chord fifth;
+    // The kick and the four pad lanes of `four`, and the fifth pad: the most
+    // notes one tick's pads can hold.
+    std::array<LaneRead, Chord::kLanes + 1> read{};
+    uint8_t read_count = 0;
 
     Chord& pads(bool fifth_pad) { return fifth_pad ? fifth : four; }
     int count() const { return four.count() + fifth.count(); }
+
+    // Records that the reader added a note on `lane`, once it is in the
+    // chord. A second kick that Chord::add_kick merged into the first adds
+    // no note, so a lane already recorded is not recorded again.
+    void note_read(NoteColor lane, bool fifth_pad) {
+        for (uint8_t i = 0; i < read_count; ++i)
+            if (read[i].lane == lane && read[i].fifth_pad == fifth_pad) return;
+        read[read_count++] = LaneRead{lane, fifth_pad};
+    }
 
     // Makes this a fresh TickPads, built where it stands. Each parser's
     // push_timestamp calls it before reading a tick. Assigning TickPads()
@@ -818,6 +842,73 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
     return chord;
 }
 
+// The tick's read notes (TickPads::read) as lanes of the chord
+// convert_drum_pads made from them. The conversion leaves each note of `four`
+// on its lane, so a note `four` no longer holds is a kick the 2x Bass setting
+// took out (Chord::apply_2x_bass), and it is left out. The fifth pad is on
+// the one lane `converted` holds and `four` does not. When there is no such
+// lane, the conversion kept the chart's own note on the fifth pad's lane, and
+// the fifth pad is left out.
+ChordReadOrder converted_read_order(const TickPads& raw, const Chord& converted) {
+    std::optional<NoteColor> fifth_lane;
+    for (const ChordNote& note : converted.note_list())
+        if (!raw.four.at(note.colortype).has_value()) fifth_lane = note.colortype;
+    ChordReadOrder order;
+    for (uint8_t i = 0; i < raw.read_count; ++i) {
+        const TickPads::LaneRead& read = raw.read[i];
+        if (!read.fifth_pad) {
+            if (raw.four.at(read.lane).has_value()) order.push_back(read.lane);
+        } else if (fifth_lane) {
+            order.push_back(*fifth_lane);
+        }
+    }
+    return order;
+}
+
+// The order once the flam step (Chord::apply_flam_conversion) has turned the
+// chord's one pad into two. Clone Hero 1.0's flam step leaves the flammed
+// note in its place, on the pad it moves it to, and puts the added note right
+// after it (code/4045/note_order.cs lines 116 to 167, the insert at line 165).
+// For each of the seven pads that step flams, the moved note's pad is below
+// the added note's in lane order, so the pad's place takes the flammed
+// chord's two pads in note_list's order. A kick keeps its place.
+ChordReadOrder flammed_read_order(const ChordReadOrder& order, const Chord& flammed) {
+    ChordReadOrder out;
+    for (NoteColor lane : order) {
+        if (lane == NoteColor::Kick) out.push_back(lane);
+        else
+            for (const ChordNote& note : flammed.note_list())
+                if (note.colortype != NoteColor::Kick) out.push_back(note.colortype);
+    }
+    return out;
+}
+
+// The order once the disco flip (Chord::apply_disco_flip) has run: each note
+// keeps its place and takes the lane the flip moved it to. The flip moves each
+// note by its own lane alone, so the lane is asked of the flip itself, on a
+// chord holding that one note.
+ChordReadOrder disco_flipped_read_order(const ChordReadOrder& order) {
+    ChordReadOrder out;
+    for (NoteColor lane : order) {
+        Chord probe;
+        probe.add_note(lane);
+        probe.apply_disco_flip();
+        out.push_back(probe.note_list()[0].colortype);
+    }
+    return out;
+}
+
+// Throws std::logic_error unless `order` holds each note of `chord` once, by
+// its lane: a step in emit_chord_timestamp moved the chord's notes without
+// moving the order's.
+void require_read_order_matches(const ChordReadOrder& order, const Chord& chord) {
+    const Chord::NoteList notes = chord.note_list();
+    bool matches = order.size() == notes.size();
+    for (const ChordNote& note : notes)
+        matches = matches && std::count(order.begin(), order.end(), note.colortype) == 1;
+    if (!matches) throw std::logic_error("a chord's file order does not hold its notes");
+}
+
 // Emit the tick's chord as a sequence timestamp, shared by both parsers. The
 // raw pads are converted first (convert_drum_pads), by the chart's `flags`.
 // `flam` is the rule the chart is read under when a flam marker covers the
@@ -828,12 +919,31 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
 // here, once, for both parsers (finding 250): `pro` is the Pro Drums setting
 // and `in_disco` says whether a disco section of this difficulty covers the
 // tick (DiscoSections).
+//
+// `rule` is the game version the chart is read under. Under Clone Hero 1.0's
+// the chord's file order is kept too (Song::chord_file_order), because only
+// 1.0's Note Shuffle walks it (NL-91 on docs/clone-hero/02-note-list.md).
+// Each step below moves the order's notes as it moves the chord's.
 void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags& flags,
                           int64_t tick, std::optional<FillDeadlineRule> flam, bool pro,
-                          bool in_disco, bool solo) {
+                          bool in_disco, bool solo, FillDeadlineRule rule) {
+    const bool keep_file_order = rule == FillDeadlineRule::Ch10;
     Chord chord = convert_drum_pads(raw, flags, pro);
-    if (flam) chord.apply_flam_conversion(*flam);
-    if (pro && in_disco) chord.apply_disco_flip();
+    ChordReadOrder order;
+    if (keep_file_order) order = converted_read_order(raw, chord);
+    if (flam) {
+        const int before = chord.count();
+        chord.apply_flam_conversion(*flam);
+        if (keep_file_order && chord.count() != before) order = flammed_read_order(order, chord);
+    }
+    if (pro && in_disco) {
+        chord.apply_disco_flip();
+        if (keep_file_order) order = disco_flipped_read_order(order);
+    }
+    if (keep_file_order) {
+        require_read_order_matches(order, chord);
+        song.chord_file_order.push_back(order);
+    }
     SongTimestamp ts;
     ts.chord = std::move(chord);
     ts.timecode = song.timecode(tick);
@@ -1323,6 +1433,7 @@ private:
     // a tom whatever the markers say (convert_drum_pads).
     void op_note(NoteColor color, NoteDynamicType dyn, bool fifth_pad) {
         ChordNote& note = pads_.pads(fifth_pad).add_note(color);  // may throw ChartFileError
+        pads_.note_read(color, fifth_pad);
         note.dynamictype = dynamics_enabled_ ? dyn : NoteDynamicType::Normal;
         // A ghost or accent velocity before the tag: Clone Hero prices it as
         // plain, and the Dynamics tab reports how many there were.
@@ -1335,6 +1446,7 @@ private:
     // once for it, as for any other note.
     void op_kick(NoteDynamicType dyn, bool is2x) {
         pads_.four.add_kick(is2x, dynamics_enabled_ ? dyn : NoteDynamicType::Normal);  // may throw
+        pads_.note_read(NoteColor::Kick, false);
         if (!dynamics_enabled_ && dyn != NoteDynamicType::Normal && !kick_mark_before_tag_) {
             ++marks_before_tag_;
             kick_mark_before_tag_ = true;
@@ -1549,7 +1661,7 @@ void MidiParser::push_timestamp(int64_t tick) {
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick,
                              flag_flam_ ? std::optional<FillDeadlineRule>(fills_rule_) : std::nullopt,
-                             mode_pro_, disco_->covers(tick), flag_solo_);
+                             mode_pro_, disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_ops(post_delayed_);
 
@@ -1956,8 +2068,14 @@ private:
         sp_end_tick_.reset();
     }
     void op_solo(bool on) { flag_solo_ = on; }
-    void op_note(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).add_note(color); }
-    void op_kick(bool is2x) { pads_.four.add_kick(is2x, NoteDynamicType::Normal); }
+    void op_note(NoteColor color, bool fifth_pad) {
+        pads_.pads(fifth_pad).add_note(color);  // may throw ChartFileError
+        pads_.note_read(color, fifth_pad);
+    }
+    void op_kick(bool is2x) {
+        pads_.four.add_kick(is2x, NoteDynamicType::Normal);  // may throw ChartFileError
+        pads_.note_read(NoteColor::Kick, false);
+    }
     void op_accent(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).apply_accent(color); }
     void op_ghost(NoteColor color, bool fifth_pad) { pads_.pads(fifth_pad).apply_ghost(color); }
     void op_cymbal(NoteColor color) { pads_.four.apply_cymbal(color); }
@@ -2390,7 +2508,7 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
 
     if (pads_.count())
         emit_chord_timestamp(*song_, pads_, flags_, tick, /*flam=*/std::nullopt, mode_pro_,
-                             disco_->covers(tick), flag_solo_);
+                             disco_->covers(tick), flag_solo_, fills_rule_);
 
     run_phase(CPhase::Post);
     run_phase(CPhase::PostDelayed);
@@ -2568,13 +2686,25 @@ void apply_shuffle_switch(Song& song, bool pro, bool noteshuffle) {
         throw KindedError(ErrorKind::NoteShuffleFreezes, kNoteShuffleFreezeDetail);
 }
 
+// Whether a load needs the chart's id: only Clone Hero 1.0's Note Shuffle
+// reads it (NL-85). Throws when it does and `chart_id` is empty, since 1.0
+// has no other seed. The two public byte loaders, which every loader ends at,
+// ask here before they parse, so a load with no id fails before any work.
+void require_chart_id_for_shuffle(const ChartReading& reading, FillDeadlineRule fills,
+                                  std::string_view chart_id) {
+    if (reading.noteshuffle && fills == FillDeadlineRule::Ch10 && chart_id.empty())
+        throw KindedError(ErrorKind::HashFailed, kNoteShuffleNoIdDetail);
+}
+
 // The tail both public byte loaders end with, whichever parser read the
 // chart. The drum lanes are lit here, after the Note Shuffle switch, because
 // the game's lanes hold notes and its shuffle recolours them (see
 // light_drum_lanes; D112's 2026-10-17 correction says what was and was not
 // read in the game). The switch is passed on too, because with Note Shuffle
-// on the lanes deliberately leave the game's rule (D254).
-void finish_loaded_song(Song& song, const ChartReading& reading) {
+// on the lanes deliberately leave the game's rule (D254). `chart_id` is the
+// loader's, already checked by require_chart_id_for_shuffle.
+void finish_loaded_song(Song& song, const ChartReading& reading,
+                        [[maybe_unused]] std::string_view chart_id) {
     apply_shuffle_switch(song, reading.prodrums, reading.noteshuffle);
     song.drum_lanes = light_drum_lanes(std::move(song.drum_lanes), song.sequence,
                                        reading.noteshuffle, *song.game_rules);
@@ -2688,44 +2818,50 @@ ChartDrumKeys chart_drum_keys_beside(const std::string& notespath) {
 
 Song load_songbytes_mid(const std::vector<uint8_t>& data, const ChartDrumKeys& keys,
                         const ChartReading& reading, const core::Rules& rules,
-                        FillDeadlineRule fills) {
+                        FillDeadlineRule fills, std::string_view chart_id) {
+    require_chart_id_for_shuffle(reading, fills, chart_id);
     // The lean file is gone once parse_mid_lean returns.
     Song song = parse_mid_lean(data, reading.prodrums, reading.bass2x, reading.difficulty, keys,
                                rules, fills, reading.speed_percent);
-    finish_loaded_song(song, reading);
+    finish_loaded_song(song, reading, chart_id);
     return song;
 }
 
 Song load_songbytes_chart(const std::vector<uint8_t>& data, const ChartDrumKeys& keys,
                           const ChartReading& reading, const core::Rules& rules,
-                          FillDeadlineRule fills) {
+                          FillDeadlineRule fills, std::string_view chart_id) {
+    require_chart_id_for_shuffle(reading, fills, chart_id);
     // The parser and its sections are gone by the end of this statement.
     Song song = ChartParser(rules, fills, reading.speed_percent)
                     .parse(data, reading.prodrums, reading.bass2x, reading.difficulty, keys);
-    finish_loaded_song(song, reading);
+    finish_loaded_song(song, reading, chart_id);
     return song;
 }
 
 Song load_songbytes_mid(const std::vector<uint8_t>& data, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songbytes_mid(data, ChartDrumKeys{}, reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_songbytes_mid(data, ChartDrumKeys{}, reading, rules, fills, chart_id);
 }
 
 Song load_songbytes_chart(const std::vector<uint8_t>& data, const ChartReading& reading,
-                          const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songbytes_chart(data, ChartDrumKeys{}, reading, rules, fills);
+                          const core::Rules& rules, FillDeadlineRule fills,
+                          std::string_view chart_id) {
+    return load_songbytes_chart(data, ChartDrumKeys{}, reading, rules, fills, chart_id);
 }
 
 Song load_songpath_mid(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
     return load_songbytes_mid(read_file_bytes(path), chart_drum_keys_beside(path), reading, rules,
-                              fills);
+                              fills, chart_id);
 }
 
 Song load_songpath_chart(const std::string& path, const ChartReading& reading,
-                         const core::Rules& rules, FillDeadlineRule fills) {
+                         const core::Rules& rules, FillDeadlineRule fills,
+                         std::string_view chart_id) {
     return load_songbytes_chart(read_file_bytes(path), chart_drum_keys_beside(path), reading,
-                                rules, fills);
+                                rules, fills, chart_id);
 }
 
 namespace {
@@ -2735,17 +2871,19 @@ namespace {
 // once and shares it; its notes are picked out the same way). A .sng carries
 // its song.ini keys in its metadata block, so the drum keys come from there.
 Song load_container_sng(const ByteSource& src, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
     const std::vector<uint8_t> head = sng_read_head(src);
     const ChartDrumKeys keys = chart_drum_keys(sng_read_metadata(head));
     const SngNotes notes = sng_read_notes(src, head);
     if (notes.format == ChartFormat::Mid)
-        return load_songbytes_mid(notes.bytes, keys, reading, rules, fills);
-    return load_songbytes_chart(notes.bytes, keys, reading, rules, fills);
+        return load_songbytes_mid(notes.bytes, keys, reading, rules, fills, chart_id);
+    return load_songbytes_chart(notes.bytes, keys, reading, rules, fills, chart_id);
 }
 
 Song load_container_srb(const ByteSource& src, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
     // Stream 1 (metadata) names the notes file; stream 2 is its bytes.
     // srb_read_metadata reads stream 1 and refuses a source too short for it.
     const SrbMetadataRead read = srb_read_metadata(src);
@@ -2768,42 +2906,48 @@ Song load_container_srb(const ByteSource& src, const ChartReading& reading,
         is_mid = is_midi_header(notebytes.data(), notebytes.size());
 
     // SrbMetadata holds no song.ini drum keys, so both read as unset here.
-    if (is_mid) return load_songbytes_mid(notebytes, reading, rules, fills);
-    return load_songbytes_chart(notebytes, reading, rules, fills);
+    if (is_mid) return load_songbytes_mid(notebytes, reading, rules, fills, chart_id);
+    return load_songbytes_chart(notebytes, reading, rules, fills, chart_id);
 }
 
 }  // namespace
 
 Song load_songbytes_sng(const std::vector<uint8_t>& buf, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_sng(memory_byte_source(buf), reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_container_sng(memory_byte_source(buf), reading, rules, fills, chart_id);
 }
 
 Song load_songbytes_srb(const std::vector<uint8_t>& buf, const ChartReading& reading,
-                        const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_srb(memory_byte_source(buf), reading, rules, fills);
+                        const core::Rules& rules, FillDeadlineRule fills,
+                        std::string_view chart_id) {
+    return load_container_srb(memory_byte_source(buf), reading, rules, fills, chart_id);
 }
 
 // A container on disk is read in pieces: its header, then only the notes. The
 // rest is audio and art, which the notes never need. ADR 0024 records how large
 // a container can be: about 1 GB each for three .sng files in the library.
 Song load_songpath_sng(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_sng(file_byte_source(path), reading, rules, fills);
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
+    return load_container_sng(file_byte_source(path), reading, rules, fills, chart_id);
 }
 
 Song load_songpath_srb(const std::string& path, const ChartReading& reading,
-                       const core::Rules& rules, FillDeadlineRule fills) {
-    return load_container_srb(file_byte_source(path), reading, rules, fills);
+                       const core::Rules& rules, FillDeadlineRule fills,
+                       std::string_view chart_id) {
+    return load_container_srb(file_byte_source(path), reading, rules, fills, chart_id);
 }
 
 Song load_songpath_from_bytes(const std::string& path, const std::vector<uint8_t>& bytes,
-                              const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills) {
-    return load_songpath_reading(memory_byte_source(bytes), path, reading, rules, fills);
+                              const ChartReading& reading, const core::Rules& rules,
+                              FillDeadlineRule fills, std::string_view chart_id) {
+    return load_songpath_reading(memory_byte_source(bytes), path, reading, rules, fills, chart_id);
 }
 
 Song load_songpath_reading(const ByteSource& src, const std::string& path,
-                           const ChartReading& reading, const core::Rules& rules, FillDeadlineRule fills,
+                           const ChartReading& reading, const core::Rules& rules,
+                           FillDeadlineRule fills, std::string_view chart_id,
                            const std::optional<ChartDrumKeys>& known_keys) {
     // Only a loose .mid or .chart reads a song.ini; the two containers below
     // carry their own keys.
@@ -2812,20 +2956,23 @@ Song load_songpath_reading(const ByteSource& src, const std::string& path,
     };
     switch (chart_format_of(path)) {
         case ChartFormat::Mid:
-            return load_songbytes_mid(read_all(src), loose_keys(), reading, rules, fills);
+            return load_songbytes_mid(read_all(src), loose_keys(), reading, rules, fills,
+                                      chart_id);
         case ChartFormat::Chart:
-            return load_songbytes_chart(read_all(src), loose_keys(), reading, rules, fills);
-        case ChartFormat::Sng: return load_container_sng(src, reading, rules, fills);
-        case ChartFormat::Srb: return load_container_srb(src, reading, rules, fills);
+            return load_songbytes_chart(read_all(src), loose_keys(), reading, rules, fills,
+                                        chart_id);
+        case ChartFormat::Sng: return load_container_sng(src, reading, rules, fills, chart_id);
+        case ChartFormat::Srb: return load_container_srb(src, reading, rules, fills, chart_id);
         case ChartFormat::None: break;
     }
     throw KindedError(ErrorKind::ChartUnreadable, "unexpected chart type: " + path);
 }
 
 Song load_songpath(const std::string& path, const ChartReading& reading,
-                   const core::Rules& rules, FillDeadlineRule fills,
+                   const core::Rules& rules, FillDeadlineRule fills, std::string_view chart_id,
                    const std::optional<ChartDrumKeys>& known_keys) {
-    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills, known_keys);
+    return load_songpath_reading(file_byte_source(path), path, reading, rules, fills, chart_id,
+                                 known_keys);
 }
 
 void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
@@ -2834,8 +2981,9 @@ void require_notes(const Song& song, Difficulty difficulty, bool prodrums) {
 
 Song load_songpath_with_notes(const std::string& path, const ChartReading& reading,
                               const core::Rules& rules, FillDeadlineRule fills,
+                              std::string_view chart_id,
                               const std::optional<ChartDrumKeys>& known_keys) {
-    Song song = load_songpath(path, reading, rules, fills, known_keys);
+    Song song = load_songpath(path, reading, rules, fills, chart_id, known_keys);
     require_notes(song, reading.difficulty, reading.prodrums);
     return song;
 }

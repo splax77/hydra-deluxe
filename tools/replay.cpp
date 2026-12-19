@@ -468,7 +468,8 @@ const std::string& named_chart(const Args& a) { return is_stage_tour(a) ? a.song
 // folder, which has no build id of its own here, opens under an empty one.
 Song load_run_song(const Args& a, const app::Settings& s) {
     if (!is_stage_tour(a))
-        return load_songpath(a.chart, s.reading(), s.rules, s.fill_rule);
+        return load_songpath(a.chart, s.reading(), s.rules, s.fill_rule,
+                             app::hash_chart_file(a.chart).text());
     stagetour::InstallSearch install;
     if (a.install.empty())
         install = app::require_stage_tour_install();
@@ -696,7 +697,7 @@ int cmd_target(const Args& a, const app::Settings& s) {
     const store::ChartHash hyhash = app::hash_chart_file(a.chart);
     const std::vector<int64_t> ticks = parse_ticks(a.ticks);
 
-    Song song = load_songpath(a.chart, s.reading(), s.rules, s.fill_rule);
+    Song song = load_songpath(a.chart, s.reading(), s.rules, s.fill_rule, hyhash.text());
     if (song.is_empty()) {
         std::fprintf(stderr, "chart has no notes: %s\n", a.chart.c_str());
         return 1;
@@ -779,7 +780,8 @@ void check_chart(const std::string& path, const core::Rules& rules, FillDeadline
 
     std::optional<Song> song_opt;
     try {
-        song_opt.emplace(load_songpath(path, cfg.reading(), cfg.rules, cfg.fill_rule));
+        song_opt.emplace(load_songpath(path, cfg.reading(), cfg.rules, cfg.fill_rule,
+                                       app::hash_chart_file(path).text()));
     } catch (const std::exception& e) {
         std::printf("SKIP %s (%s)\n", path.c_str(), e.what());
         ++tally->skipped;

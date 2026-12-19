@@ -397,7 +397,8 @@ const ChartDrumKeys kFiveLaneKey{true, false};
 const ChartDrumKeys kNeitherKey{};
 
 Song load_known(const std::string& path, const std::optional<ChartDrumKeys>& known) {
-    return load_songpath(path, kPro, core::default_rules(), kTestFillRule, known);
+    return load_songpath(path, kPro, core::default_rules(), kTestFillRule, std::string_view{},
+                         known);
 }
 
 }  // namespace
