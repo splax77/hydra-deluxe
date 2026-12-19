@@ -1,8 +1,9 @@
 // The wait limits (uitest_engine.h, "how long a wait may last"): the rule
 // that says when a wait has run out, and the waits that ask it, under frames
-// made slow on purpose (FrameStall). Headless only: these tests need the
-// headless runner's frame clock, which moves by a fixed step per frame
-// however long the frame really took.
+// made slow on purpose (FrameStall). wait-slow-frames needs the headless
+// runner's frame clock, which moves by a fixed step per frame however long
+// the frame really took, so it logs a skip and returns in the window run
+// (Engine::attached); wait-rule runs in both.
 
 #include <atomic>
 #include <chrono>
@@ -98,6 +99,13 @@ void test_wait_slow_frames(ImGuiTestContext* ctx) {
     static_assert(kStall < std::chrono::duration<double>(kSlowLimit),
                   "one stall must be shorter than the limit");
     Engine& e = engine_of(ctx);
+    if (e.attached) {
+        // The window run's frame clock is the real clock, so no frame can be
+        // slow in real time and short in frame time there: the case this test
+        // forces does not exist in that run.
+        ctx->LogInfo("skipped: needs the headless runner's fixed frame step");
+        return;
+    }
     const FrameStall stall(e, kStall);
 
     // The control: the real-only rule gives up before the frames have run.
@@ -183,6 +191,14 @@ void test_wait_gives_up(ImGuiTestContext* ctx) {
     frame = ImGui::GetTime() - frame_from;
     ctx->LogInfo("wait_frames_until gave up: real %.3f s, frame %.3f s", real, frame);
     IM_CHECK_GE(frame, kLimit);
+    // The frame wait ends on its frame time, so it ends within a few frame
+    // steps of the limit. A wait that counted real time instead would, on a
+    // fast machine, run on to six times the limit in frame time (the headless
+    // step is a sixtieth of a second, a frame takes a few milliseconds), and
+    // on a slow one end short of the limit; this bound and the one above
+    // catch either. The window run's frames are paced by the real clock, so
+    // the bound holds only headless.
+    if (!engine_of(ctx).attached) IM_CHECK_LT(frame, kLimit + 0.1);
 }
 
 }  // namespace
