@@ -89,7 +89,7 @@ int main()
 
     hydra::ui::WindowStartup startup{ &g_window, &wc, show_startup_error };
     startup.hwnd = ::CreateWindowW(
-        wc.lpszClassName, kPathBuilderTitleW, WS_OVERLAPPEDWINDOW, 100, 100,
+        wc.lpszClassName, kPathBuilderTitleW, hydra::ui::kMainWindowStyle, 100, 100,
         (int)(1280 * main_scale), (int)(720 * main_scale), nullptr, nullptr, wc.hInstance, nullptr);
     const HWND hwnd = startup.hwnd;
     if (!startup.create_device())

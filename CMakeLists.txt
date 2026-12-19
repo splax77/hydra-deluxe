@@ -1226,8 +1226,8 @@ add_dependencies(hydra_tests hydra_check_handoff)
 
 # ---- hydra_doc_shrink: shrinks the public pages' screenshots -------------
 # tools/doc_shots.ps1 runs it on the pictures it takes. It re-saves each PNG
-# losslessly, crops the ones it is told to, and checks the sizes against the
-# user's limits. It links no Hydra library but hydra_platform, whose owners it
+# losslessly, crops the ones it is told to, and prints each file's size. It
+# links no Hydra library but hydra_platform, whose owners it
 # calls for the command line, file paths and the unknown-option line; so it
 # sees no chart and no engine. The re-save core is a library, so a test can
 # call the same code the exe runs. png_shrink.cpp holds its own static

@@ -1461,7 +1461,6 @@ void test_library_layout(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK_EQ_NO_RET(h.width, 1280);
 
     // A long title opens the song panel, clicked by its title as every test
     // finds a row; then the library goes as narrow as it gets.

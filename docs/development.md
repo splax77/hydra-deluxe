@@ -1433,8 +1433,8 @@ publish. That is practice, not a rule any page states.
 The pictures in `docs/images/` are taken from the test charts by one command,
 `pwsh -NoProfile -File tools\doc_shots.ps1`. Run it before each release, read
 the pictures it saves, and commit the changed ones on a branch for review like
-any other change. `docs/agents/doc-screenshots.md` explains the command, the
-shot list and the size limits.
+any other change. `docs/agents/doc-screenshots.md` explains the command and
+the shot list.
 
 ### Every release: build and sign
 
