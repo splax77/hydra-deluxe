@@ -25,7 +25,7 @@ double seconds_since(Clock::time_point from) {
 
 // Each leg of wait_run_out, called directly. The limit is 5 seconds; "past"
 // is 6 and "short" is 1, on whichever clock the case names.
-void test_wait_rule(ImGuiTestContext* ctx) {
+void test_wait_rule(ImGuiTestContext*) {
     constexpr double kLimit = 5.0;
     constexpr double kPast = 6.0;
     constexpr double kShort = 1.0;
