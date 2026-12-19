@@ -1204,7 +1204,7 @@
         "ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable |",
         "ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable, specs, a.backends.size(),",
         "table_flags() | ImGuiTableFlags_SortMulti, ImVec2(0.0f, height),",
-        "if (!ImGui::BeginTable(\"##settingsform\", kFormColumns, ImGuiTableFlags_SizingFixedFit)) return false;"
+        "return ImGui::BeginTable(\"##settingsform\", kFormColumns, ImGuiTableFlags_SizingFixedFit);"
       ],
       "owner_names": [
         {

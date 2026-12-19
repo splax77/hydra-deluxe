@@ -101,12 +101,12 @@ enum FormColumn : int {
     kFormColumns
 };
 
-// The name column's width: the widest name of any panel setting in any game
-// (setting_name), so the column, and every box after it, sits in the same
-// place whichever game is open.
-float name_column_width() {
+// The name column's width: the widest name of any panel setting in the open
+// game or the other one (setting_name), so the column, and every box after
+// it, sits in the same place whichever game is open.
+float name_column_width(app::GameMode open) {
     float widest = 0.0f;
-    for (const app::GameMode game : {app::GameMode::CloneHero, app::GameMode::StageTour})
+    for (const app::GameMode game : {open, app::other_game(open)})
         for (const app::AnalysisField& field : app::kAnalysisFields)
             widest = std::max(widest, ImGui::CalcTextSize(setting_name(field.setting, game).c_str()).x);
     return widest;
@@ -125,14 +125,10 @@ float control_width() {
 
 // A group of the panel: its heading (group_heading), then the five-column
 // form. The three groups' tables share one ID, so Dear ImGui keeps their
-// columns one width (synced tables).
+// columns one width (synced tables), each fitted to its widest cell.
 bool begin_group(SettingGroup group, app::GameMode game) {
     group_heading(setting_group_title(group, game).c_str());
-    if (!ImGui::BeginTable("##settingsform", kFormColumns, ImGuiTableFlags_SizingFixedFit)) return false;
-    for (int column = 0; column < kFormColumns; ++column)
-        ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthFixed,
-                                column == kNameColumn ? name_column_width() : 0.0f);
-    return true;
+    return ImGui::BeginTable("##settingsform", kFormColumns, ImGuiTableFlags_SizingFixedFit);
 }
 
 // A new form row, with the cursor in its on/off cell. A row with a checkbox
@@ -142,11 +138,19 @@ void begin_row() {
     ImGui::TableSetColumnIndex(kOnOffColumn);
 }
 
-// The row's name and its (?), each in its own column.
+// The row's name and its (?), each in its own column. The name's cell keeps
+// room for the widest name (name_column_width), so ImGui fits the name column
+// to that whichever game is open.
 void name_cells(app::AnalysisSetting setting, app::GameMode game, const std::string& help) {
     ImGui::TableSetColumnIndex(kNameColumn);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(setting_name(setting, game).c_str());
+    const std::string name = setting_name(setting, game);
+    ImGui::TextUnformatted(name.c_str());
+    const float rest = name_column_width(game) - ImGui::CalcTextSize(name.c_str()).x;
+    if (rest > 0.0f) {
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(rest, 0.0f));
+    }
     ImGui::TableSetColumnIndex(kHelpColumn);
     ImGui::AlignTextToFramePadding();
     help_marker(help.c_str());
