@@ -129,11 +129,12 @@ void test_batch_strip_drift(ImGuiTestContext* ctx) {
         // held. Every frame until then (and two after, so the screen shows
         // it), Stop and the strip stay put.
         gate.allow(step);
-        // A test limit the user approved (D43), not an app setting.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        // A test limit the user approved (D43), not an app setting. The batch
+        // runs on a worker thread, so it is a real-work limit (WaitLimit).
+        const WaitLimit limit(WaitKind::RealWork, 60);
         int frames_after = 2;
         while (frames_after > 0) {
-            IM_CHECK(std::chrono::steady_clock::now() < deadline);
+            IM_CHECK(!limit.run_out());
             ctx->Yield();
             if (gate.started() > step &&
                 BackgroundJobsTestDoor::jobs(*h.app).batch_snapshot()->completed >= step)
