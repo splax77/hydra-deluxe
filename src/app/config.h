@@ -17,6 +17,7 @@
 
 #include "app/analysis.h"
 #include "search/engine.h"  // DepthMode
+#include "search/graph.h"   // fill_rule_name
 #include "core/app_version.h"
 #include "core/error_kind.h"
 #include "core/fill_rule.h"  // FillDeadlineRule
@@ -259,10 +260,10 @@ struct Settings {
     std::string view_difficulty = "Expert";
     bool view_prodrums = true;
     bool view_bass2x = true;
-    // Score the chart as Clone Hero 1.1's Note Shuffle modifier rearranges
-    // it (D104). Off by default. Part of a result's key through
-    // chartmode_key(), like Pro Drums and 2x Bass, in a game that offers
-    // it. INI line:
+    // Score the chart as Note Shuffle rearranges it (D104), in the game
+    // version note_shuffle_version_text names. Off by default. Part of a
+    // result's key through chartmode_key(), like Pro Drums and 2x Bass, in a
+    // game that offers it. INI line:
     // view_noteshuffle=0.
     bool view_noteshuffle = false;
 
@@ -541,6 +542,17 @@ inline constexpr const char* kSafePathsName = "Safe paths";
 // The Settings::fill_rule switch's name, as the panel row, the settings
 // button's phrase and the leaderboard comparison's refusal all print it.
 inline constexpr const char* kLegacyFillsName = "1.0 rules";
+
+// The one sentence that says which game version's Note Shuffle a shuffled
+// chart follows: the fill rule picks it (Settings::fill_rule), so it names
+// both versions by fill_rule_name and the switch by kLegacyFillsName. The
+// Settings panel's Note Shuffle row and hydra_replay's --noteshuffle help
+// both print it.
+inline std::string note_shuffle_version_text() {
+    return std::string(fill_rule_name(FillDeadlineRule::Ch10, FillRuleNameStyle::Long)) +
+           " rearranges it under the \"" + kLegacyFillsName + "\" setting, and " +
+           fill_rule_name(FillDeadlineRule::Ch11, FillRuleNameStyle::Long) + " without it.";
+}
 
 // One field of the analysis set: the Settings member, the panel setting it
 // belongs to and the key part it is filed under. Its default is the one

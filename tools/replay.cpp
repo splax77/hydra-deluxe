@@ -182,9 +182,9 @@ void usage() {
         "same as the app's \"Early fill window\" setting; without it the run\n"
         "uses that setting's default. A number outside the setting's range is\n"
         "pulled to its nearest edge, as the app's box does.\n"
-        "score, dump and target take --noteshuffle 0|1: price the chart as Clone\n"
-        "Hero 1.1's Note Shuffle modifier rearranges it, the same as the app's\n"
-        "\"Note Shuffle\" setting.\n"
+        "score, dump and target take --noteshuffle 0|1: price the chart as the\n"
+        "Note Shuffle modifier rearranges it, the same as the app's \"Note Shuffle\"\n"
+        "setting. %s\n"
         "Every command but selfcheck takes --speed N: time the chart at a song\n"
         "speed of N percent, the same as the app's \"Song speed\" setting; without\n"
         "it the run uses that setting's default. A number outside the setting's\n"
@@ -198,7 +198,8 @@ void usage() {
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
         "JSON is printed compact by default; --pretty indents it.\n",
-        hydra::find_usage(), hydra::far_usage(), kSqueezeWindowMs);
+        hydra::find_usage(), hydra::far_usage(), kSqueezeWindowMs,
+        hydra::app::note_shuffle_version_text().c_str());
 }
 
 // ---- strict flag numbers -------------------------------------------------

@@ -247,6 +247,32 @@ TEST_CASE("batch text: the 1.0 rules help text is two sentences at most and name
               std::string::npos);
 }
 
+// The "1.0 rules" setting also picks which game's Note Shuffle a chart gets,
+// so its help names that setting by the Note Shuffle row's own label.
+TEST_CASE("batch text: the 1.0 rules help text names the Note Shuffle setting") {
+    const std::string help = legacy_fills_help_text();
+    CAPTURE(help);
+    CHECK(help.find(kNoteShuffleName) != std::string::npos);
+}
+
+// The Note Shuffle row's help follows the version the fill rule picks, so it
+// names both game versions, never 1.1 alone, and the setting that picks.
+TEST_CASE("batch text: the Note Shuffle row's help names both game versions") {
+    const std::string help = note_shuffle_help_text();
+    CAPTURE(help);
+    for (hydra::FillDeadlineRule rule : {hydra::FillDeadlineRule::Ch10, hydra::FillDeadlineRule::Ch11})
+        CHECK(help.find(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long)) !=
+              std::string::npos);
+    CHECK(help.find(hydra::app::kLegacyFillsName) != std::string::npos);
+}
+
+// hydra_replay's --noteshuffle help prints the same sentence the row does.
+TEST_CASE("batch text: the Note Shuffle row's help holds the shared version sentence") {
+    const std::string help = note_shuffle_help_text();
+    CAPTURE(help);
+    CHECK(help.find(hydra::app::note_shuffle_version_text()) != std::string::npos);
+}
+
 TEST_CASE("batch text: the empty library says what to do next") {
     Settings s;
     s.chartfolders.clear();

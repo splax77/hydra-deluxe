@@ -72,6 +72,8 @@ using app::kSafePathsName;
 inline constexpr const char* kProDrumsName = "Pro Drums";
 inline constexpr const char* kBass2xName = "2x Bass";
 inline constexpr const char* kNoteShuffleName = "Note Shuffle";
+// The help text beside the kNoteShuffleName checkbox.
+std::string note_shuffle_help_text();
 // The help text beside the "Early fill window" box. Its top edge is the
 // timing step, as report::timing_step_text prints it.
 std::string early_fill_window_help_text();
