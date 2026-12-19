@@ -78,12 +78,12 @@ double preview_song_length_ms(const std::optional<store::ChartTimingMeta>& scann
     // A song that ends by its stated audio has no chart files to read it from.
     const bool by_stated_audio = ends_by_stated_audio(song);
     if (by_stated_audio && !scanned) {
-        // A row read with no timing is one whose scan stamp this build does
-        // not read timing from (store::RecordStore::list_chart_library).
+        // Every row the store reads carries its timing (read_library_entries
+        // in store/record_store.cpp), so a row with none was never read from
+        // the library. The scan is what gives a Stage Tour row its length.
         throw KindedError(ErrorKind::NoSongLength,
-                          "The library's saved song list has no length for this song, because the scan "
-                          "that saved it is one this version of Hydra does not read lengths from. A "
-                          "library scan reads it again.");
+                          "The library holds no length for this song. Scanning the library reads it "
+                          "from the game's song list.");
     }
     const store::ChartTimingMeta meta = chart_timing_meta(scanned, notespath);
     if (const std::optional<double> length = song_length_ms(meta, song)) return *length;
