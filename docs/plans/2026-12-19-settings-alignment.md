@@ -77,7 +77,7 @@ These three readings are the planner's, not the user's words. Each one picks bet
 
 **The confirm box's one gap between blocks (O23).** The answer says every gap between blocks is one size, "using today's spacing values". Today every block of the box follows the one before it at Dear ImGui's ordinary item gap, except the buttons, which get one extra `ImGui::Spacing()` (premise P11). The plan keeps the ordinary gap and removes the extra one. The mockup draws 8 px there; under the user's spacing answer the mockup's numbers do not stand, so the plan does not copy it.
 
-**The border on a greyed checkbox (O25).** The mockup draws it 1 px wide in the page's border colour (`index.html:97`), which is the theme's own border colour (premise P13). The plan uses that width and that theme colour.
+**The border on a greyed checkbox (O25).** The mockup draws it 1 px wide in the page's border colour (`index.html:97`), which is the theme's own border colour (premise P13). The plan uses that theme colour and a width of `px(1.0f)`, so the border grows with the app's scale like every other size (a pushed style value is not scaled by `ScaleAllSizes`, premise P15).
 
 ## Global constraints
 
@@ -139,7 +139,7 @@ Path limit becomes an ordinary row. Its checkbox goes in column 1 and its ms box
 
 **No dash before a heading (O24).** `apply_theme` sets the heading text's side padding to zero and leaves its other axis at the default. This is the one style value every `SeparatorText` reads, so it covers the column, the confirm box and the Dynamics tab's four headings (P16).
 
-**A border on a greyed checkbox (O25).** `begin_disabled_checkbox` also pushes a 1 px frame border, and `end_disabled_checkbox` pops it. The border takes the theme's border colour. Both callers get it: the column's checkboxes while a batch runs, and the confirm box's re-analyze checkbox.
+**A border on a greyed checkbox (O25).** `begin_disabled_checkbox` also pushes a frame border `px(1.0f)` wide, and `end_disabled_checkbox` pops it. The border takes the theme's border colour. Both callers get it: the column's checkboxes while a batch runs, and the confirm box's re-analyze checkbox.
 
 **What the change makes false, fixed here.** The finders `settings_control` and `settings_combo_pick` and their four callers (P18) are kept working against the new tables. The Score range check in `library-layout` (P18) still holds its two requirements. The single-owner rule that quotes the old two-column `BeginTable` line as a sample gets the new line (P19). `docs/agents/ui-testing.md` line 126 says each row has "the setting's name and its `(?)` on the left and only the control on the right"; it is rewritten to describe the five columns (P20).
 
