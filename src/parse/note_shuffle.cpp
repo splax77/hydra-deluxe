@@ -39,7 +39,14 @@ ChordNote moved_to(const ChordNote& note, uint32_t bit) {
     }
     return out;
 }
-
+}  // namespace
+// The reference's `pads`: the lanes the lanes in m block, each colour in both
+// its tom and its cymbal form.
+uint32_t colour_pads(uint32_t m) {
+    const uint32_t cx = ((((m >> 3) & 0xFFFDu) | m) & 0x1Eu) & 0xFFFFu;
+    return (cx | ((cx & 0x1Cu) << 3)) & 0xFFFFu;
+}
+namespace {
 // The reference's lane index generator (xorshift128+, `lane_index`).
 class LaneGenerator {
 public:
@@ -64,23 +71,7 @@ private:
     uint64_t s1_;
     int n_lanes_;
 };
-
-struct GameNote {
-    size_t ts;  // index into the sequence
-    ChordNote note;
-    uint32_t mask;
-    int64_t tick;
-};
-
 }  // namespace
-
-// The reference's `pads`: the lanes the lanes in m block, each colour in both
-// its tom and its cymbal form.
-uint32_t colour_pads(uint32_t m) {
-    const uint32_t cx = ((((m >> 3) & 0xFFFDu) | m) & 0x1Eu) & 0xFFFFu;
-    return (cx | ((cx & 0x1Cu) << 3)) & 0xFFFFu;
-}
-
 // The reference's bits_low_to_high, indexed: the idx-th set bit of x counting
 // from the lowest, or 0 when x has fewer.
 uint32_t nth_bit_low_to_high(uint32_t x, size_t idx) {
@@ -93,7 +84,8 @@ uint32_t nth_bit_low_to_high(uint32_t x, size_t idx) {
 }
 
 // Where `bit` sits among the set bits of x, counting from the lowest;
-// kNoIndex when x lacks it.
+// kNoIndex when x lacks it. Both are declared in note_shuffle.h, which
+// 1.0's shuffle shares.
 size_t index_low_to_high(uint32_t x, uint32_t bit) {
     for (size_t i = 0; x != 0; ++i) {
         const uint32_t low = x & (~x + 1u);
@@ -102,6 +94,15 @@ size_t index_low_to_high(uint32_t x, uint32_t bit) {
     }
     return kNoIndex;
 }
+namespace {
+struct GameNote {
+    size_t ts;  // index into the sequence
+    ChordNote note;
+    uint32_t mask;
+    int64_t tick;
+};
+
+}  // namespace
 
 NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool pro) {
     // The game's note list: one note per lane, chords in tick order, each
