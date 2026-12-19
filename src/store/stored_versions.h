@@ -55,7 +55,7 @@ struct StampRule {
 // example: the store saves the engine's own figure (engine_hardest_ms,
 // core/model.h) and the screens apply shown_timing when they show it. The
 // stamp is only compared as a whole string, never parsed.
-inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.6.2+discorules", {"3.6.2+discorules"}};
+inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.7.2+ch10shuffle", {"3.7.2+ch10shuffle"}};
 
 // The Stage Tour analysis version: kResultsStamp's twin for Stage Tour's own
 // database (app::database_file_name), which holds only Stage Tour results.
