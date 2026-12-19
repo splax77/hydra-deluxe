@@ -129,6 +129,36 @@ void read_mutants(const std::string& path, const std::string& text, Report& r) {
         r.skip_reason_words = field_as<std::map<std::string, std::string>>(j, "skip_reasons", path);
 }
 
+// A stored crash, or none when the field is null.
+std::optional<Crash> stored_crash(const ojson& j, const std::string& path) {
+    const ojson& crash = field_or_report_error(j, "crash", path);
+    if (crash.is_null()) return std::nullopt;
+    return Crash{field_as<std::string>(crash, "test", path + " crash"), field_as<std::string>(crash, "how", path + " crash")};
+}
+
+// One entry of a bug json's later_parts, every field score.cpp's to_json
+// writes for it.
+LaterPart stored_part(const ojson& j, const std::string& path) {
+    LaterPart p;
+    p.first = field_as<size_t>(j, "first", path);
+    p.first_test = field_as<std::string>(j, "first_test", path);
+    const ojson& code = field_or_report_error(j, "exit_code", path);
+    if (!code.is_null()) p.exit_code = field_as<int64_t>(j, "exit_code", path);
+    p.seconds = field_as<double>(j, "seconds", path);
+    p.timed_out = field_as<bool>(j, "timed_out", path);
+    p.state = field_as<std::string>(j, "state", path);
+    p.why = strings_of(j, "why", path);
+    p.crash = stored_crash(j, path);
+    if (j.contains("red_in_file")) p.red_in_file = strings_of(j, "red_in_file", path);
+    if (j.contains("running_at_limit")) {
+        p.has_running_at_limit = true;
+        if (!j.at("running_at_limit").is_null()) p.running_at_limit = field_as<std::string>(j, "running_at_limit", path);
+    }
+    if (j.contains("clean_seconds")) p.clean_seconds = field_as<double>(j, "clean_seconds", path);
+    if (j.contains("time_limit_seconds")) p.time_limit_seconds = field_as<double>(j, "time_limit_seconds", path);
+    return p;
+}
+
 std::vector<std::string> lines_of(const std::string& text) {
     std::vector<std::string> out;
     size_t at = 0;
@@ -175,10 +205,7 @@ BugResult stored_result(const ojson& j, const std::string& path) {
     r.seconds = field_as<double>(j, "seconds", path);
     r.timed_out = field_as<bool>(j, "timed_out", path);
     r.why = strings_of(j, "why", path);
-    const ojson& crash = field_or_report_error(j, "crash", path);
-    if (!crash.is_null())
-        r.crash = Crash{field_as<std::string>(crash, "test", path + " crash"),
-                        field_as<std::string>(crash, "how", path + " crash")};
+    r.crash = stored_crash(j, path);
     const ojson& caught = field_or_report_error(j, "caught_by", path);
     if (!caught.is_array()) throw ReportError("report: " + path + " caught_by is not a list");
     for (const ojson& c : caught) {
@@ -204,6 +231,13 @@ BugResult stored_result(const ojson& j, const std::string& path) {
     }
     if (j.contains("clean_seconds")) r.clean_seconds = field_as<double>(j, "clean_seconds", path);
     if (j.contains("time_limit_seconds")) r.time_limit_seconds = field_as<double>(j, "time_limit_seconds", path);
+    if (j.contains("later_parts")) {
+        const ojson& parts = j.at("later_parts");
+        if (!parts.is_array()) throw ReportError("report: " + path + " later_parts is not a list");
+        const std::string where = path + " later_parts";
+        for (const ojson& p : parts) r.later_parts.push_back(stored_part(p, where));
+    }
+    if (j.contains("never_ran")) r.never_ran = strings_of(j, "never_ran", path);
     return r;
 }
 
@@ -399,6 +433,21 @@ std::string bugs_text(const Report& r) {
                 out.push_back("  red in its file, not sorted because the run " + spaced(bug.state) + ": " + t);
         if (bug.running_at_limit && !bug.running_at_limit->empty())
             out.push_back("  running at the time limit: " + *bug.running_at_limit);
+        for (size_t i = 0; i < bug.later_parts.size(); ++i) {
+            const LaterPart& p = bug.later_parts[i];
+            out.push_back("  part " + std::to_string(i + 2) + ", from " + p.first_test + ": " +
+                          spaced(p.state) + ", " + seconds_text(p.seconds) + " s");
+            if (p.state == "crashed" && p.crash) out.push_back("    crash: " + crash_words(*p.crash));
+            for (const std::string& why : p.why) out.push_back("    why: " + why);
+            if (p.red_in_file)
+                for (const std::string& t : *p.red_in_file)
+                    out.push_back("    red in its file, not sorted because the part " + spaced(p.state) + ": " + t);
+            if (p.running_at_limit && !p.running_at_limit->empty())
+                out.push_back("    running at the time limit: " + *p.running_at_limit);
+        }
+        if (!bug.never_ran.empty())
+            out.push_back("  tests no counted part of its run started, not counted for it: " +
+                          std::to_string(bug.never_ran.size()) + ", first " + bug.never_ran.front());
         out.push_back("");
     }
     return join(out, "\n");

@@ -358,3 +358,211 @@ TEST_CASE("mutate score: a rescore stops on a bug run on other files than the ma
     fs::remove(copy / "map.out", ec);
     CHECK_THROWS_AS(mutate::rescore(copy_utf8, listing, reader()), mutate::ScoreError);
 }
+
+namespace {
+
+// A bug's run in parts, on listener files these tests write in the listener's
+// own record shapes (tools/mutate/listener.cpp): three tests in one file, each
+// reaching switch 7 in the mapping run.
+constexpr int kPartsBug = 7;
+const char* const kPartsFile = "tests/test_mutate_parts.cpp";
+const char* const kCrashMessage = "SIGSEGV - Segmentation violation signal";
+
+struct PartsTest {
+    const char* name;
+    int line;
+};
+const PartsTest kPartsTests[] = {{"first", 10}, {"second", 20}, {"third", 30}};
+
+std::string parts_id(size_t i) { return mutate::test_id(kPartsTests[i].name, kPartsFile, kPartsTests[i].line); }
+
+std::string start_record(size_t i) {
+    return std::string("start\t") + kPartsTests[i].name + "\t" + kPartsFile + "\t" + std::to_string(kPartsTests[i].line) + "\n";
+}
+
+std::string test_record(size_t i, bool passed) {
+    return std::string("test\t") + kPartsTests[i].name + "\t" + kPartsFile + "\t" + std::to_string(kPartsTests[i].line) +
+           "\t" + (passed ? "passed" : "failed") + "\t" + std::to_string(kPartsBug) + "\n";
+}
+
+// A test doctest's crash handler ended: its start, the crash as an exception
+// record, and its failed ending, as a run that exits with doctest's failed
+// code leaves them.
+std::string crash_records(size_t i) {
+    return start_record(i) + "exception\t" + kPartsTests[i].name + "\t" + kCrashMessage + "\n" + test_record(i, false);
+}
+
+// The console line doctest's reporter prints for that crash.
+std::string crash_log(size_t i) {
+    return std::string(kPartsFile) + "(" + std::to_string(kPartsTests[i].line) + "): ERROR: test case CRASHED: " +
+           kCrashMessage + "\n";
+}
+
+const mutate::TestMap& parts_map() {
+    static const mutate::TestMap m = [] {
+        std::string text;
+        for (size_t i = 0; i < 3; ++i) text += test_record(i, true);
+        return mutate::build_map(mutate::parse_listener(text), {kPartsBug});
+    }();
+    return m;
+}
+
+mutate::TestFiles parts_files() { return mutate::files_for(kPartsBug, parts_map(), std::nullopt); }
+
+std::vector<std::string> parts_expected() { return mutate::expected_tests(parts_files(), parts_map()); }
+
+mutate::PartRun part_of(size_t first, const std::string& records, std::optional<int64_t> exit_code, bool timed_out,
+                        const std::optional<std::string>& log = std::nullopt) {
+    mutate::PartRun p;
+    p.first = first;
+    p.parsed = mutate::parse_listener(records);
+    p.exit_code = exit_code;
+    p.timed_out = timed_out;
+    p.log_text = log;
+    p.seconds = 1.0;
+    return p;
+}
+
+// Part 1 of the bug's run: it crashed in the first of the three tests.
+mutate::PartRun crashed_in_first() { return part_of(1, crash_records(0), mutate::kExitFailed, false, crash_log(0)); }
+
+}  // namespace
+
+TEST_CASE("mutate score: a part that crashed or timed out in a test starts the next part at the test after it") {
+    const std::vector<std::string> expected = parts_expected();
+    REQUIRE(expected.size() == 3);
+
+    const mutate::PartRun crashed = crashed_in_first();
+    REQUIRE(mutate::bug_result(kPartsBug, parts_map(), parts_files(), {crashed}).state == "crashed");
+    CHECK(mutate::next_part_start(crashed, expected) == std::optional<size_t>(2));
+
+    // The time limit stopped it while the first test ran.
+    const mutate::PartRun stopped = part_of(1, start_record(0), std::nullopt, true);
+    CHECK(mutate::next_part_start(stopped, expected) == std::optional<size_t>(2));
+
+    // The place counts in the whole list: a part from place 2 that crashed in
+    // its first test is followed at place 3.
+    const mutate::PartRun second = part_of(2, crash_records(1), mutate::kExitFailed, false, crash_log(1));
+    CHECK(mutate::next_part_start(second, expected) == std::optional<size_t>(3));
+}
+
+TEST_CASE("mutate score: no next part follows a part that started no test, started others, ran to the end or finished") {
+    const std::vector<std::string> expected = parts_expected();
+
+    // Stopped before any test started: the next part would stop the same way.
+    CHECK_FALSE(mutate::next_part_start(part_of(1, "", std::nullopt, true), expected).has_value());
+    // Its file could not be read.
+    mutate::PartRun unread = part_of(1, start_record(0), std::nullopt, true);
+    unread.parse_error = "the listener file could not be read";
+    CHECK_FALSE(mutate::next_part_start(unread, expected).has_value());
+    // It started the second test first, so its tests are not the expected ones
+    // in order.
+    const std::string second_first = start_record(1);
+    CHECK_FALSE(mutate::next_part_start(part_of(1, second_first, std::nullopt, true), expected).has_value());
+    // It was stopped in the last expected test.
+    const std::string up_to_last = start_record(0) + test_record(0, true) + start_record(1) + test_record(1, true) +
+                                   start_record(2);
+    CHECK_FALSE(mutate::next_part_start(part_of(1, up_to_last, std::nullopt, true), expected).has_value());
+    // It ended the way doctest ends a run, with every test reported.
+    const std::string whole = up_to_last + test_record(2, true);
+    CHECK_FALSE(mutate::next_part_start(part_of(1, whole, mutate::kExitPassed, false), expected).has_value());
+}
+
+TEST_CASE("mutate score: a bug's later part credits the tests it catches, and tests no part started never ran") {
+    const mutate::TestMap& m = parts_map();
+    const mutate::TestFiles files = parts_files();
+    const std::vector<std::string> expected = parts_expected();
+    const mutate::PartRun first = crashed_in_first();
+    const mutate::PartRun rest =
+        part_of(2, start_record(1) + test_record(1, false) + start_record(2) + test_record(2, true), mutate::kExitFailed,
+                false);
+
+    const auto caught = [](const mutate::BugResult& r, const std::string& id) {
+        return std::count_if(r.red.caught_by.begin(), r.red.caught_by.end(),
+                             [&](const mutate::CaughtBy& c) { return c.test == id; });
+    };
+
+    // One part: the bug crashed in the first test, and the other two never ran.
+    const mutate::BugResult alone = mutate::bug_result(kPartsBug, m, files, {first});
+    CHECK(alone.state == "crashed");
+    CHECK(alone.later_parts.empty());
+    CHECK(alone.never_ran == std::vector<std::string>{expected[1], expected[2]});
+    CHECK(caught(alone, expected[1]) == 0);
+
+    // Both parts: the second credits the second test, every test ran, and the
+    // bug keeps its first part's state.
+    const mutate::BugResult both = mutate::bug_result(kPartsBug, m, files, {first, rest});
+    CHECK(both.state == "crashed");
+    CHECK(caught(both, expected[0]) == 1);
+    CHECK(caught(both, expected[1]) == 1);
+    CHECK(caught(both, expected[2]) == 0);
+    CHECK(both.never_ran.empty());
+    REQUIRE(both.later_parts.size() == 1);
+    CHECK(both.later_parts[0].first == 2);
+    CHECK(both.later_parts[0].first_test == expected[1]);
+    CHECK(both.later_parts[0].state == "caught");
+
+    // A later part that does not start where next_part_start puts it is no
+    // run the rules give.
+    mutate::PartRun misplaced = rest;
+    misplaced.first = 3;
+    const std::vector<mutate::PartRun> misplaced_run = {first, misplaced};
+    CHECK_THROWS_AS(mutate::bug_result(kPartsBug, m, files, misplaced_run), mutate::ScoreError);
+}
+
+TEST_CASE("mutate score: a later part scored incomplete counts none of its tests as run") {
+    const mutate::TestMap& m = parts_map();
+    const mutate::TestFiles files = parts_files();
+    const std::vector<std::string> expected = parts_expected();
+    // Its exit code is not doctest's own, so the part is incomplete.
+    const mutate::PartRun rest = part_of(
+        2, start_record(1) + test_record(1, false) + start_record(2) + test_record(2, true), 7, false);
+    const mutate::BugResult r = mutate::bug_result(kPartsBug, m, files, {crashed_in_first(), rest});
+    REQUIRE(r.later_parts.size() == 1);
+    CHECK(r.later_parts[0].state == "incomplete");
+    CHECK(r.never_ran == std::vector<std::string>{expected[1], expected[2]});
+}
+
+TEST_CASE("mutate score: a part's clean time sums the clean times of its tests from its starting place on") {
+    mutate::TestMap m = parts_map();
+    const std::vector<std::string> expected = parts_expected();
+    mutate::add_test_seconds(m, {{expected[0], 1.0}, {expected[1], 2.0}, {expected[2], 4.0}});
+    const double map_seconds = 100.0;
+    const mutate::TestFiles files = parts_files();
+    const double whole = mutate::clean_seconds(files, m, map_seconds);
+    CHECK(whole == *m.tests.at(expected[0]).seconds + *m.tests.at(expected[1]).seconds + *m.tests.at(expected[2]).seconds);
+    CHECK(mutate::clean_seconds(files, m, map_seconds, 2) == *m.tests.at(expected[1]).seconds + *m.tests.at(expected[2]).seconds);
+    CHECK(mutate::clean_seconds(files, m, map_seconds, 3) == *m.tests.at(expected[2]).seconds);
+    // A run of every file from place 1 takes the mapping run's own time; from
+    // a later place, the times of the tests left.
+    CHECK(mutate::clean_seconds(std::nullopt, m, map_seconds) == map_seconds);
+    CHECK(mutate::clean_seconds(std::nullopt, m, map_seconds, 3) == *m.tests.at(m.order.back()).seconds);
+    CHECK(mutate::expected_from(expected, 2) == std::vector<std::string>{expected[1], expected[2]});
+    CHECK(mutate::expected_from(expected, 4).empty());
+}
+
+TEST_CASE("mutate score: a stored bug json gives each part's files and the facts its process gave") {
+    using ojson = nlohmann::ordered_json;
+    ojson later = {{"first", 4}, {"exit_code", nullptr}, {"seconds", 2.5}, {"timed_out", true}};
+    ojson stored = {{"number", 7}, {"exit_code", 3}, {"seconds", 1.5}, {"timed_out", false},
+                    {"later_parts", ojson::array({later})}};
+    const std::vector<mutate::PartFiles> parts = mutate::stored_part_files("bugs", 7, stored, "bugs/7.json");
+    REQUIRE(parts.size() == 2);
+    for (size_t k = 0; k < parts.size(); ++k) {
+        const std::string stem = mutate::part_file_stem(7, k + 1);
+        REQUIRE(parts[k].out_path.size() >= stem.size() + 4);
+        CHECK(parts[k].out_path.substr(parts[k].out_path.size() - stem.size() - 4) == stem + ".out");
+        CHECK(parts[k].log_path.substr(parts[k].log_path.size() - stem.size() - 4) == stem + ".log");
+    }
+    CHECK(parts[0].first == 1);
+    CHECK(parts[0].exit_code == std::optional<int64_t>(3));
+    CHECK(parts[0].seconds == 1.5);
+    CHECK_FALSE(parts[0].timed_out);
+    CHECK(parts[1].first == 4);
+    CHECK_FALSE(parts[1].exit_code.has_value());
+    CHECK(parts[1].seconds == 2.5);
+    CHECK(parts[1].timed_out);
+    // A later part with no starting place is a json this reader refuses.
+    stored["later_parts"][0].erase("first");
+    CHECK_THROWS_AS(mutate::stored_part_files("bugs", 7, stored, "bugs/7.json"), mutate::ScoreError);
+}

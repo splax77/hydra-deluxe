@@ -131,6 +131,55 @@ TEST_CASE("mutate gate: a file with no added line inside a test is unchanged; on
     CHECK(g.passed == 0);
 }
 
+TEST_CASE("mutate gate: a bug no part of whose run started a test is not counted for it") {
+    const mutate::AddedByFile added = mutate::parse_added_lines(gate_range_added().listing_text());
+    // The kept run, with the first judged test's catches taken away and every
+    // bug it reaches stored as a survivor, so the gate's verdict rests on the
+    // bugs it counts.
+    mutate::Report r = gate_report();
+    const mutate::GateResult before = mutate::judge(r, added, {"tests/test_replay.cpp"});
+    REQUIRE_FALSE(before.test_lines.empty());
+    std::string id;
+    for (const auto& [tid, t] : r.map.tests)
+        if (before.test_lines.front().find(":" + std::to_string(t.line) + " ") != std::string::npos &&
+            mutate::gate_path(t.file) == "tests/test_replay.cpp")
+            id = tid;
+    REQUIRE_FALSE(id.empty());
+    mutate::ReportTest& t = r.tests.at(id);
+    t.caught.clear();
+    // The bugs it reaches that have a run in the folder.
+    std::vector<int> run;
+    for (const int n : t.reaches) {
+        const auto it = r.bugs.find(n);
+        if (it == r.bugs.end()) continue;
+        it->second.state = "survived";
+        it->second.never_ran.clear();
+        run.push_back(n);
+    }
+    REQUIRE_FALSE(run.empty());
+
+    // Every bug it reaches ran it: the test caught none of them and is refused.
+    const mutate::GateResult ran = mutate::judge(r, added, {"tests/test_replay.cpp"});
+    REQUIRE(ran.refused.size() == 1);
+    CHECK(ran.refused.front().bugs == run);
+
+    // No part of any of their runs started it: none is counted, so it is not
+    // judged, and its line says why.
+    for (const int n : run) r.bugs.at(n).never_ran = {id};
+    const mutate::GateResult unrun = mutate::judge(r, added, {"tests/test_replay.cpp"});
+    CHECK(unrun.refused.empty());
+    CHECK(unrun.not_judged == 1);
+    CHECK(unrun.test_lines.front().find(std::to_string(run.size()) +
+                                        " more left out, because no counted part of their run started it") !=
+          std::string::npos);
+
+    // One bug ran it: only that one is counted.
+    r.bugs.at(run.front()).never_ran.clear();
+    const mutate::GateResult one = mutate::judge(r, added, {"tests/test_replay.cpp"});
+    REQUIRE(one.refused.size() == 1);
+    CHECK(one.refused.front().bugs == std::vector<int>{run.front()});
+}
+
 TEST_CASE("mutate gate: spoiled added-lines text and a file named twice are refused") {
     const std::string text = gate_range_added().listing_text();
     CHECK_THROWS_AS((void)mutate::parse_added_lines(hydra::replace_all(text, "\t", " ")), mutate::GateError);

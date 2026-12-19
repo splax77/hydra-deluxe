@@ -11,14 +11,19 @@
 //    every switch is off, with HYDRA_MUTANT_OUT naming its listener file and
 //    with duration_arg() (map.h), so its console output gives each test's own
 //    time. With --test-files it takes only those files (run_args in map.h),
-//    and check_test_files stops a run whose named file recorded no test. A
-//    test that fails here is red with no bug (build_map).
+//    named in the form given_test_files (map.h) gives, and check_test_files
+//    stops a run whose named file recorded no test. From then on the files are
+//    carried as the listener recorded them (recorded_test_files). A test that
+//    fails here is red with no bug (build_map).
 // 2. The bug runs. Each reached switch (reached_switches) gets its own fresh
 //    hydra_tests.exe with HYDRA_MUTANT set to its number, on the files
 //    files_for names. `processes` of them run side by side; the default is the
-//    machine's physical core count. Each run is stopped at the limit
+//    machine's physical core count. Each process is stopped at the limit
 //    test_timeout_seconds gives for its clean time (clean_seconds, score.h),
-//    with every process it started, and bug_result (score.h) gives its verdict.
+//    with every process it started. When a process crashes or is stopped,
+//    next_part_start (score.h) says whether a fresh one runs the rest of the
+//    bug's tests as the run's next part, and from which test. bug_result
+//    (score.h) gives the verdict from every part.
 //
 // What a run writes, in its run folder (default <build>/runs/<date-time>):
 //
@@ -29,7 +34,9 @@
 //                                code, and "test_files" with --test-files
 //                                (stored_test_files in score.h reads it back)
 //     red_with_no_bug.txt        the tests that failed in the mapping run
-//     bugs/<n>.out, .log         each bug run's listener file and console output
+//     bugs/<n>.out, .log         each bug run's first part's listener file and
+//                                console output; a later part's files are
+//                                named by part_file_stem in score.h
 //     bugs/<n>.json              each bug's result (to_json in score.h)
 //     summary.json               the counts (summarize in score.h)
 //
@@ -130,9 +137,12 @@ struct ResumeOptions {
 //
 // It stops (RunError) when hydra_tests.exe was built after the run's map.out,
 // when a kept bug was run on other files than files_for names now, and when a
-// kept bug json is not what bug_result gives today for the files that run
-// left, so summary.json never counts a verdict its bug json does not hold
-// (score such a folder again with rescore first). summary.json is written from
+// kept bug json is not what bug_result gives today for the files every part
+// of that run left, so summary.json never counts a verdict its bug json does
+// not hold. That refusal tells the user to score the folder again with
+// rescore first, as a folder written before a rule change needs. A kept bug
+// json is read with stored_result (report.h), which throws ReportError on one
+// it cannot read. summary.json is written from
 // every result, kept and new; its processes and bug_phase_wall_seconds are the
 // resumed part's, and resumed_bug_runs counts the bugs it ran. Returns every
 // result by number.

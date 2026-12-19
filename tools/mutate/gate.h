@@ -49,7 +49,8 @@ AddedByFile parse_added_lines(const std::string& text);
 // forward ones.
 std::string gate_path(const std::string& path);
 
-// One refused test and the bugs it reached that have a counted run.
+// One refused test and the bugs it reached that have a counted run that ran
+// it (counted_bugs in gate.cpp).
 struct RefusedTest {
     std::string line;  // its "refused:" line
     std::vector<int> bugs;
