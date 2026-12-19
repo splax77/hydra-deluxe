@@ -674,9 +674,11 @@ AnalysisResult analyze_chart_file(const std::string& filepath,
     // A chart with no charting at the asked difficulty (no Hard charting is
     // the common case) throws NoNotesError, which names that difficulty.
     // With Note Shuffle on, a chart the game freezes on throws
-    // NoteShuffleFreezes here, and gets no path (D104 item 5).
+    // NoteShuffleFreezes here, and gets no path (D104 item 5). The chart's id
+    // goes to the loader, which needs it for 1.0's Note Shuffle.
     Song song = load_songpath_with_notes(filepath, settings.reading(), settings.rules,
-                                         settings.fill_rule, known_keys);
+                                         settings.fill_rule, hash_chart_file(filepath).text(),
+                                         known_keys);
     HydraRecord record = analyze_chart(song, settings, on_progress);
     return AnalysisResult{std::move(record), std::move(song)};
 }

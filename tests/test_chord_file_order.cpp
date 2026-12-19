@@ -14,6 +14,7 @@
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/song.h"
+#include "load_util.h"  // the loaders with no chart id
 #include "midi_util.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"

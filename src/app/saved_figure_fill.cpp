@@ -95,8 +95,10 @@ ChartFigures chart_figures(size_t chart, const AnalysisSettings& settings,
     out.chart = chart;
     try {
         if (!chart_still_there(*first)) return out;
+        // chart_still_there just found the file still has the row's id, so
+        // that id is the loader's and the file is not read for it again.
         const Song song = load_songpath(first->notespath, settings.reading(), settings.rules,
-                                        settings.fill_rule);
+                                        settings.fill_rule, first->song_id.text());
         const ScoreGraph graph = search_graph(song, settings);
         out.found = replayed_figures(song, graph, replay, first, last);
     } catch (...) {

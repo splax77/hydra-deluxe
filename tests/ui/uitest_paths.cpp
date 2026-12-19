@@ -1457,7 +1457,8 @@ void test_paths_length_from_click(ImGuiTestContext* ctx) {
     if (!open) return;
     const hydra::Song song =
         hydra::load_songpath(open->notespath, app.settings.reading(), app.settings.rules,
-                             app.settings.fill_rule);
+                             app.settings.fill_rule,
+                             hydra::app::hash_chart_file(open->notespath).text());
     const hydra::store::SongLength owner =
         hydra::app::analysis_song_length(open->timing, open->notespath, song);
     IM_CHECK_NO_RET(owner.ms().has_value());
