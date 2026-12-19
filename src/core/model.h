@@ -59,7 +59,13 @@ public:
 // One byte each, so a ChordNote is four bytes and a Chord, which holds up to
 // eight of them (Chord::kMostNotes), stays small: Chord and NoteList sit in
 // the search's hot path.
-enum class NoteColor : uint8_t { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
+//
+// NoPad is a note on no pad at all: Clone Hero 1.0's Note Shuffle can leave a
+// note with lane 0 (NL-95 on docs/clone-hero/02-note-list.md), and the game
+// keeps it as a note that is never hit (NL-96). It has no lane in a chord, so
+// it is not one of Chord::kLanes; has_pad is the one answer to whether a note
+// has one. Only Chord::place_shuffled_note puts such a note in a chord.
+enum class NoteColor : uint8_t { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5, NoPad = 6 };
 enum class NoteDynamicType : uint8_t { Normal = 1, Ghost = 2, Accent = 3 };
 enum class NoteCymbalType : uint8_t { Normal = 1, Cymbal = 2 };
 
@@ -81,8 +87,14 @@ bool lane_flag(const ChordNote& note);
 // and of their order (every cymbal bit above every tom bit): the note shuffle
 // (parse/note_shuffle.cpp), a drum lane's lowest and highest pads (lane_pads
 // in parse/song.cpp), Chord::activation_note and same_pad (core/pad_order.h)
-// all read it. Throws std::logic_error for a note with no lane.
+// all read it. Throws std::logic_error for a note with no lane, a note on no
+// pad (has_pad) among them: the game gives that note no bit at all.
 uint32_t lane_bit(const ChordNote& note);
+// Whether a note sits on one of a chord's lanes (the kick's included), or is
+// a note on no pad (NoteColor::NoPad). The one answer to that question: ask
+// it before lane_bit or Chord::at for a note that may have come out of 1.0's
+// shuffle.
+bool has_pad(const ChordNote& note);
 std::string color_str(NoteColor c);         // "Kick"/"Red"/...
 std::string dynamic_str(NoteDynamicType t); // "none"/"ghost"/"accent"
 // The display word for a dynamic: dynamic_str capitalised, and "" for
@@ -269,8 +281,9 @@ public:
     bool operator==(const Chord& o) const;
     bool operator!=(const Chord& o) const { return !(*this == o); }
 
-    // How many lanes a chord has: one per NoteColor. Every array and loop
-    // over a chord's lanes is sized by it.
+    // How many lanes a chord has: one per NoteColor that has a lane (every
+    // colour but NoPad). Every array and loop over a chord's lanes is sized
+    // by it.
     static constexpr size_t kLanes = 5;
     // How many lanes can carry a cymbal (allows_cymbals). Under a game whose
     // GameRules::same_colour_notes keeps a pad and its cymbal apart, each of
@@ -278,12 +291,21 @@ public:
     static constexpr size_t kCymbalLanes =
         cymbal_lanes_below(static_cast<int>(NoteColor::Kick) + static_cast<int>(kLanes));
     // The most notes a chord can hold: one per lane, and a second on each
-    // lane that can carry a cymbal.
+    // lane that can carry a cymbal. A chord with odd notes
+    // (place_shuffled_note) holds no more than this either: the writers
+    // refuse a note past it.
     static constexpr size_t kMostNotes = kLanes + kCymbalLanes;
+    // The most odd notes a chord can hold: the hand notes a chord read under
+    // Clone Hero's rules can have, one per lane that is not the kick. Every
+    // odd note is one of those notes moved by 1.0's shuffle, which never
+    // moves the kick (NL-86).
+    static constexpr size_t kMostOddNotes = kLanes - 1;
 
     // notemap access (KRYBG order), mirroring __getitem__/__setitem__. When
     // the lane holds a pad and its cymbal as two notes (add_note), this is
-    // the pad.
+    // the pad. When it holds further notes (place_shuffled_note), this is
+    // still the lane's first note. Throws std::logic_error for NoPad, which
+    // has no lane.
     std::optional<ChordNote>& at(NoteColor c);
     const std::optional<ChordNote>& at(NoteColor c) const;
 
@@ -303,9 +325,15 @@ public:
     };
 
     // Non-empty notes, in lane order (KRYBG), a lane's cymbal straight after
-    // its pad when the lane holds both. basesorted uses a *stable* sort on
-    // basescore, which the scoring tie-break depends on. The one owner of a
-    // chord's note order.
+    // its pad when the lane holds both. A chord with odd notes
+    // (place_shuffled_note) lists its notes on no pad first, in the order
+    // they were placed, and each lane's further notes after that lane's own,
+    // in the order they were placed. basesorted uses a *stable* sort on
+    // basescore, which the scoring tie-break depends on, and never moves a
+    // note ahead of an earlier note on its own pad: two notes on one pad keep
+    // the order they were placed in, the order Clone Hero 1.0 pays them in
+    // (owner map O34 of docs/plans/2026-12-19-ch10-note-shuffle.md). The one
+    // owner of a chord's note order.
     NoteList note_list(bool basesorted = false) const;
     // note_list copied into a vector.
     std::vector<ChordNote> notes(bool basesorted = false) const;
@@ -319,8 +347,9 @@ public:
     std::string rowstr(bool pro = true) const;
     std::string notationstr() const;
 
-    // Throws std::logic_error on a chord holding a pad and its cymbal as two
-    // notes: Clone Hero's flip has no reading for that chord.
+    // Throws std::logic_error on a chord whose red or yellow holds more than
+    // one note (a pad and its cymbal, or an odd note): Clone Hero's flip has
+    // no reading for that chord.
     void apply_disco_flip();
     // The flam step on a chord the chart marks with a flam. `rule` is the
     // game version the chart is read under: the pads each version gives are
@@ -337,8 +366,20 @@ public:
     // raises ChartFileError otherwise.
     ChordNote& add_note(NoteColor color, NoteCymbalType cymbal = NoteCymbalType::Normal);
     // Puts `note` in its colour's lane, replacing what is there. Throws
-    // std::logic_error when the lane holds a pad and its cymbal as two notes.
+    // std::logic_error when the lane holds more than one note.
     void insert_note(const ChordNote& note);
+    // The one way a note that Clone Hero 1.0's Note Shuffle moved enters a
+    // chord, odd notes included (NL-95, NL-96): each note stays a note. A
+    // note goes in its lane when the lane is free; beside its lane's note in
+    // the second-note slot when one is the colour's pad and the other its
+    // cymbal (the pad stays in the lane, as add_note keeps it); and otherwise,
+    // a further note on a pad the chord already holds or a note on no pad,
+    // in the chord's odd notes, in the order placed. It reads no
+    // GameRules::same_colour_notes, so a chart file's duplicate note is still
+    // add_note's to refuse. Throws std::logic_error for a second kick (the
+    // shuffle never moves the kick), for a note on no pad that carries a lane
+    // flag, and for a note past kMostNotes or kMostOddNotes.
+    void place_shuffled_note(const ChordNote& note);
     // Adds a kick, a 2x kick when `is2x`, with the dynamic `dyn`. A 2x kick
     // and a normal kick on one tick become one 2x kick, as Clone Hero merges
     // them (D105), and their ghost or accent marks combine by
@@ -353,14 +394,16 @@ public:
     // Each raises ChartFileError when the colour has no note (a stray marker).
     // A ghost or accent mark on a note that already has one combines by
     // add_dynamic_mark in model.cpp. Each throws std::logic_error when the
-    // colour holds a pad and its cymbal as two notes, since a marker names a
-    // colour and not which of the two it marks.
+    // colour holds more than one note, since a marker names a colour and not
+    // which of its notes it marks.
     void apply_cymbal(NoteColor color);
     void apply_ghost(NoteColor color);
     void apply_accent(NoteColor color);
 
     // The note Clone Hero flags to activate Star Power on this chord; the
-    // rank and its sources are in model.cpp. Throws if the chord is empty.
+    // rank and its sources are in model.cpp. Of two notes on that pad, the
+    // first placed. Throws if the chord has no note on a pad and no kick:
+    // an empty chord, or one whose only notes are on no pad.
     const ChordNote& activation_note() const;
 
 private:
@@ -368,9 +411,12 @@ private:
     // cymbal, held beside the pad in notemap_ (add_note).
     std::optional<ChordNote>& second_note(NoteColor c);
     const std::optional<ChordNote>& second_note(NoteColor c) const;
-    // Throws std::logic_error when the colour holds two notes. Every
-    // writer that names a colour and not a note asks it.
+    // Throws std::logic_error when the colour holds more than one note: a
+    // pad and its cymbal, or an odd note of that colour. Every writer that
+    // names a colour and not a note asks it.
     void refuse_if_two_notes(NoteColor c, const char* what) const;
+    // Appends `note` to odd_notes_; throws std::logic_error when it is full.
+    void add_odd_note(const ChordNote& note);
 
     // Index = color value - 1 (Kick..Green), preserving KRYBG iteration order.
     std::array<std::optional<ChordNote>, kLanes> notemap_{};
@@ -380,6 +426,12 @@ private:
     // How many second_notes_ slots are full. A chord with none, every Clone
     // Hero chord, reads only notemap_.
     uint8_t second_count_ = 0;
+    // The chord's odd notes, the first odd_count_ of them, in the order
+    // place_shuffled_note placed them: notes on no pad, and further notes on
+    // a pad the lane or second-note slots already hold. Empty on every chord
+    // a chart file gives, so a chord with none reads only the slots above.
+    std::array<ChordNote, kMostOddNotes> odd_notes_{};
+    uint8_t odd_count_ = 0;
     // Never null: one of the two tables, never a copy.
     const GameRules* game_rules_ = &kCloneHeroRules;
 };
