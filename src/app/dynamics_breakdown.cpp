@@ -1,6 +1,7 @@
 #include "app/dynamics_breakdown.h"
 
 #include <cstring>
+#include <stdexcept>
 
 #include "app/analysis.h"  // hash_chart_file
 #include "app/display_format.h"
@@ -27,6 +28,19 @@ bool kick_row_counts(DynamicsRow r, bool bass2x) {
     return !dynamics_row_info(r).is2x || bass2x;
 }
 
+std::vector<DynamicsRow> dynamics_pad_rows_shown(const DynamicsBreakdown& bd, bool pro) {
+    std::vector<DynamicsRow> shown;
+    for (size_t i = 0; i < bd.rows.size(); ++i) {
+        const auto r = static_cast<DynamicsRow>(i);
+        if (!is_pad_row(r)) continue;
+        const DynamicsRowInfo& info = dynamics_row_info(r);
+        if (!pro && info.cymbal) continue;
+        if (info.hidden_when_empty && bd.rows[i].all() == 0) continue;
+        shown.push_back(r);
+    }
+    return shown;
+}
+
 DynamicsCounts DynamicsBreakdown::kicks_total(bool bass2x) const {
     DynamicsCounts t;
     for (size_t i = 0; i < rows.size(); ++i) {
@@ -46,18 +60,20 @@ DynamicsCounts DynamicsBreakdown::played_total(bool bass2x) const {
 
 namespace {
 
-// The nine rows in DynamicsRow order, each with the notes it holds. Red has
-// no cymbal row: a red note always counts as the snare.
+// Every row in DynamicsRow order, each with the notes it holds. Red has no
+// cymbal row: a red note always counts as the snare. The no-pad row hides
+// on a chart that has no note on no pad.
 constexpr DynamicsRowInfo kDynamicsRows[] = {
-    {DynamicsRow::RedSnare,     NoteColor::Red,    false, false},
-    {DynamicsRow::YellowCymbal, NoteColor::Yellow, true,  false},
-    {DynamicsRow::YellowTom,    NoteColor::Yellow, false, false},
-    {DynamicsRow::BlueCymbal,   NoteColor::Blue,   true,  false},
-    {DynamicsRow::BlueTom,      NoteColor::Blue,   false, false},
-    {DynamicsRow::GreenCymbal,  NoteColor::Green,  true,  false},
-    {DynamicsRow::GreenTom,     NoteColor::Green,  false, false},
-    {DynamicsRow::Kick,         NoteColor::Kick,   false, false},
-    {DynamicsRow::Kick2x,       NoteColor::Kick,   false, true},
+    {DynamicsRow::RedSnare,     NoteColor::Red,    false, false, false},
+    {DynamicsRow::YellowCymbal, NoteColor::Yellow, true,  false, false},
+    {DynamicsRow::YellowTom,    NoteColor::Yellow, false, false, false},
+    {DynamicsRow::BlueCymbal,   NoteColor::Blue,   true,  false, false},
+    {DynamicsRow::BlueTom,      NoteColor::Blue,   false, false, false},
+    {DynamicsRow::GreenCymbal,  NoteColor::Green,  true,  false, false},
+    {DynamicsRow::GreenTom,     NoteColor::Green,  false, false, false},
+    {DynamicsRow::Kick,         NoteColor::Kick,   false, false, false},
+    {DynamicsRow::Kick2x,       NoteColor::Kick,   false, true,  false},
+    {DynamicsRow::NoPad,        NoteColor::NoPad,  false, false, true},
 };
 static_assert(std::size(kDynamicsRows) == static_cast<size_t>(DynamicsRow::Count),
               "one table entry per Dynamics row");
@@ -83,13 +99,14 @@ const DynamicsRowInfo& dynamics_row_info(DynamicsRow r) {
 bool is_pad_row(DynamicsRow r) { return dynamics_row_info(r).color != NoteColor::Kick; }
 
 DynamicsRow dynamics_row_for(const ChordNote& note) {
-    // A row is a lane with its flag on or off (lane_flag). A flag the lane
-    // cannot carry (a red cymbal, if a chart ever set one) counts as off, so
-    // that note still counts as the snare.
+    // A row is a lane with its flag on or off (lane_flag), or the notes on no
+    // pad, which have no flag. A flag the lane cannot carry (a red cymbal, if
+    // a chart ever set one) counts as off, so that note still counts as the
+    // snare.
     const bool flag = lane_allows_flag(note.colortype) && lane_flag(note);
     for (const DynamicsRowInfo& info : kDynamicsRows)
         if (info.color == note.colortype && row_has_flag(info) == flag) return info.row;
-    return DynamicsRow::Kick;  // unreachable: every lane has a row
+    throw std::logic_error("dynamics_row_for: a note colour with no Dynamics row");
 }
 
 // ---- labels -------------------------------------------------------------
@@ -197,9 +214,12 @@ DynamicsBreakdown dynamics_for_settings(const std::string& notespath, const Char
                                         FillDeadlineRule fills, const Song* analysis_song) {
     if (analysis_song && analysis_parse_counts_dynamics(reading.bass2x))
         return count_dynamics(*analysis_song);
-    // The shuffle's seed reads the first notes, kicks included, so with 2x
-    // Bass off a shuffled chart's pads can differ from the count's own
-    // 2x-kept parse. Kicks never move, so the kick rows still come from it.
+    // Whether the 2x kicks change where a shuffled chart's notes land is the
+    // shuffle's own question (parse/note_shuffle.h for Clone Hero 1.1,
+    // parse/note_shuffle_ch10.h for 1.0), so with 2x Bass off the pad rows
+    // come from a parse under the click's own reading, never from the
+    // count's 2x-kept one. Neither shuffle moves a kick, so the kick rows
+    // still come from the count's own parse.
     const bool pads_differ = reading.noteshuffle && !analysis_parse_counts_dynamics(reading.bass2x);
     ChartReading counted = reading;
     counted.noteshuffle = reading.noteshuffle && !pads_differ;
