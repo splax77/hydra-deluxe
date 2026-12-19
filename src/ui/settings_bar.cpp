@@ -65,6 +65,14 @@ std::string song_speed_help_text(app::GameMode mode) {
            "% to " + std::to_string(rules.max_speed_percent) + "%.";
 }
 
+// Which game version's shuffle it follows is app::note_shuffle_version_text's
+// sentence.
+std::string note_shuffle_help_text() {
+    return std::string("Score the chart as the ") + kNoteShuffleName +
+           " modifier rearranges it. " + app::note_shuffle_version_text() +
+           " The rearrangement is the same every time for a given chart and drum setting.";
+}
+
 std::string default_settings_button_label() {
     return settings_button_label(app::Settings::defaults(app::game_mode()), false);
 }
@@ -134,14 +142,6 @@ void render_difficulty_rows(AppState& app, bool locked) {
                             app::game_name(app.game_mode()) + " scores Pro Drums.")
                                .c_str());
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
-}
-
-// The help text beside the Note Shuffle checkbox. Which game version's
-// shuffle it follows is app::note_shuffle_version_text's sentence.
-std::string note_shuffle_help_text() {
-    return std::string("Score the chart as the ") + kNoteShuffleName +
-           " modifier rearranges it. " + app::note_shuffle_version_text() +
-           " The rearrangement is the same every time for a given chart and drum setting.";
 }
 
 // The 2x Bass and Note Shuffle rows, drawn where the open game's table says

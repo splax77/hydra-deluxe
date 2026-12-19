@@ -255,16 +255,22 @@ TEST_CASE("batch text: the 1.0 rules help text names the Note Shuffle setting") 
     CHECK(help.find(kNoteShuffleName) != std::string::npos);
 }
 
-// The sentence the Note Shuffle row's help and hydra_replay's --noteshuffle
-// help both print: the shuffle follows the version the fill rule picks, so
-// it names both, never 1.1 alone.
-TEST_CASE("batch text: the Note Shuffle help names both game versions") {
-    const std::string sentence = hydra::app::note_shuffle_version_text();
-    CAPTURE(sentence);
+// The Note Shuffle row's help follows the version the fill rule picks, so it
+// names both game versions, never 1.1 alone, and the setting that picks.
+TEST_CASE("batch text: the Note Shuffle row's help names both game versions") {
+    const std::string help = note_shuffle_help_text();
+    CAPTURE(help);
     for (hydra::FillDeadlineRule rule : {hydra::FillDeadlineRule::Ch10, hydra::FillDeadlineRule::Ch11})
-        CHECK(sentence.find(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long)) !=
+        CHECK(help.find(hydra::fill_rule_name(rule, hydra::FillRuleNameStyle::Long)) !=
               std::string::npos);
-    CHECK(sentence.find(hydra::app::kLegacyFillsName) != std::string::npos);
+    CHECK(help.find(hydra::app::kLegacyFillsName) != std::string::npos);
+}
+
+// hydra_replay's --noteshuffle help prints the same sentence the row does.
+TEST_CASE("batch text: the Note Shuffle row's help holds the shared version sentence") {
+    const std::string help = note_shuffle_help_text();
+    CAPTURE(help);
+    CHECK(help.find(hydra::app::note_shuffle_version_text()) != std::string::npos);
 }
 
 TEST_CASE("batch text: the empty library says what to do next") {
