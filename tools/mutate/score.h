@@ -50,11 +50,19 @@ double test_timeout_seconds(double clean_seconds);
 // The summary's words for the rule test_timeout_seconds applies.
 const std::string& time_limit_rule();
 
-// How long a run on these test files took with every switch off: the mapping
-// run's own seconds for a run of every file (`files` none), else the sum of
-// the mapping run's own times of the tests in those files (add_test_seconds
-// in map.h puts them in). Throws ScoreError when such a test has no time.
-double clean_seconds(const TestFiles& files, const TestMap& m, double map_seconds);
+// The tests of `expected` from the place `first` on. A place counts from 1
+// in the whole list, the way doctest's --first counts the tests that pass the
+// filter (third_party/doctest/doctest.h), so a part of a bug's run that starts
+// at `first` must report these. Throws ScoreError on place 0.
+std::vector<std::string> expected_from(const std::vector<std::string>& expected, size_t first);
+
+// How long a run on these test files took with every switch off, from the
+// place `first` of their expected tests (expected_tests in map.h) on: the
+// mapping run's own seconds for a run of every file from place 1 (`files`
+// none), else the sum of the mapping run's own times of those tests
+// (add_test_seconds in map.h puts them in). Throws ScoreError when such a test
+// has no time.
+double clean_seconds(const TestFiles& files, const TestMap& m, double map_seconds, size_t first = 1);
 
 // The crash a run's files and exit code prove.
 struct Crash {
@@ -109,20 +117,73 @@ struct RedTests {
 RedTests sort_red_tests(int n, const TestMap& m, const ListenerFile& parsed,
                         const std::optional<std::string>& crashed = std::nullopt);
 
+// A bug's run is one or more parts, each one hydra_tests process with the
+// bug's switch on. The first part runs every test of the bug's files. When a
+// part crashes or its time limit stops it, the next part starts at the test
+// after the last one it started (next_part_start), until every test has run
+// or no next part can start. A test "ran" in a part when the part started it.
+
+// What one part of a bug's run left: the place it started at (from 1, as
+// expected_from counts), its parsed listener file (none when it wrote none),
+// its console output, the refusal of its file by parse_listener or by the file
+// read if there was one, its exit code (none when there is none), its seconds,
+// whether the time limit stopped it, and the clean time and limit the runner
+// gave it.
+struct PartRun {
+    size_t first = 1;
+    std::optional<ListenerFile> parsed;
+    std::optional<std::string> log_text;
+    std::optional<std::string> parse_error;
+    std::optional<int64_t> exit_code;
+    double seconds = 0;
+    bool timed_out = false;
+    std::optional<double> clean_seconds;
+    std::optional<double> time_limit_seconds;
+};
+
+// Where the part after `part` starts, as a place in the bug's whole expected
+// list `expected` (expected_tests in map.h), or none when no part follows.
+// It is the one owner of that rule: the runner asks it after each part and
+// never works the place out itself, and bug_result checks every later part's
+// place against it.
+std::optional<size_t> next_part_start(const PartRun& part, const std::vector<std::string>& expected);
+
+// A part after the first of a bug's run, as bugs/<n>.json holds it. Each
+// field means what BugResult's field of the same name means for the first
+// part; its red tests are in the bug's own lists.
+struct LaterPart {
+    size_t first = 0;        // its starting place
+    std::string first_test;  // the test at that place
+    std::optional<int64_t> exit_code;
+    double seconds = 0;  // rounded to the millisecond
+    bool timed_out = false;
+    std::string state;
+    std::vector<std::string> why;
+    std::optional<Crash> crash;
+    std::optional<std::vector<std::string>> red_in_file;
+    bool has_running_at_limit = false;
+    std::optional<std::string> running_at_limit;
+    std::optional<double> clean_seconds;
+    std::optional<double> time_limit_seconds;
+};
+
 // One bug run's result. bugs/<n>.json holds it (to_json).
 struct BugResult {
     int number = 0;
     TestFiles files;
+    // The fields from here to time_limit_seconds are its first part's.
     std::optional<int64_t> exit_code;
     double seconds = 0;  // rounded to the millisecond
     bool timed_out = false;
     // "timed_out" (stopped at its time limit; found, D82 item 3), "crashed"
     // (found; `crash` says where and how), "incomplete" (not counted; `why`
     // says what was wrong), "caught" (a test went red that the bug explains)
-    // or "survived".
+    // or "survived". The bug's state is its first part's.
     std::string state;
     std::vector<std::string> why;
     std::optional<Crash> crash;
+    // Every part's red tests, each part's sorted by what its own process
+    // shows (sort_red_tests), in part order.
     RedTests red;
     // The red tests in the file, for a timed-out or incomplete run whose file
     // was read.
@@ -134,10 +195,22 @@ struct BugResult {
     // The run's clean time and the limit it was given; the runner sets them.
     std::optional<double> clean_seconds;
     std::optional<double> time_limit_seconds;
+    // The parts after the first, in order.
+    std::vector<LaterPart> later_parts;
+    // The bug's expected tests that no part started, in order. The gate does
+    // not count the bug for them.
+    std::vector<std::string> never_ran;
 };
 
-// Switch n's result, from its run's parsed file (null when it wrote none), its
-// exit code (none when there is none), its seconds, whether the time limit
+// Switch n's result from every part its run made, in order. Throws
+// ScoreError when there is no part, when the first does not start at place 1,
+// or when a later part does not start where next_part_start puts it after the
+// part before: then the parts are not a run the current rules give. A last
+// part that next_part_start would follow leaves the tests after it never run.
+BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const std::vector<PartRun>& parts);
+
+// bug_result on a run of one part: its parsed file (null when it wrote none),
+// its exit code (none when there is none), its seconds, whether the time limit
 // stopped it, its console output and the refusal of its file by
 // parse_listener or by the file read, if there was one.
 BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const ListenerFile* parsed,
@@ -151,9 +224,32 @@ BugResult bug_result(int n, const TestMap& m, const TestFiles& files, const List
 // the process ends.
 using ReadRunFile = std::function<std::optional<std::string>(const std::string& utf8_path)>;
 
-// bug_result on a run's listener file and console output, read with `read`.
-// A file that cannot be read or parsed makes the run incomplete, with the
-// refusal as its reason.
+// The name, before its extension, of part k's files of bug n in the run
+// folder's bugs folder: "<n>" for part 1, else "<n>.p<k>". Each part has a
+// .out (the listener file) and a .log (the console output).
+std::string part_file_stem(int n, size_t k);
+
+// One part's file paths and the facts its process gave, which no file holds.
+struct PartFiles {
+    size_t first = 1;
+    std::string out_path;
+    std::string log_path;
+    std::optional<int64_t> exit_code;
+    double seconds = 0;
+    bool timed_out = false;
+    std::optional<double> clean_seconds;
+    std::optional<double> time_limit_seconds;
+};
+
+// A part as its files hold it, read with `read`. A file that cannot be read
+// or parsed is the part's refusal (PartRun::parse_error).
+PartRun part_from_files(const PartFiles& files, const ReadRunFile& read);
+
+// bug_result on every part's files, read with part_from_files.
+BugResult result_from_files(int n, const TestMap& m, const TestFiles& files, const std::vector<PartFiles>& parts,
+                            const ReadRunFile& read);
+
+// result_from_files on a run of one part.
 BugResult result_from_files(int n, const TestMap& m, const TestFiles& files, const std::string& out_path,
                             const std::string& log_path, std::optional<int64_t> exit_code, double seconds,
                             bool timed_out, const ReadRunFile& read);
@@ -207,10 +303,11 @@ std::map<std::string, StoredMapTest> stored_map_tests(const std::string& run_dir
 
 // Scores a run folder again from its files with the current rules, and starts
 // no process. The map is read again from map.out. Each bugs/<n>.json is
-// rewritten by result_from_files, given that run's .out and .log and the exit
-// code, seconds and timed-out flag its old json stored: those are what the
-// process gave and no file holds. The clean time and time limit it was run
-// with are kept, so the map needs no test times. A bug whose stored test files
+// rewritten by result_from_files, given each of its parts' files
+// (part_file_stem) and the starting place, exit code, seconds and timed-out
+// flag its old json stored for that part: those are what the process gave and
+// no file holds. The clean time and time limit each part was run with are
+// kept, so the map needs no test times. A bug whose stored test files
 // are not the ones files_for names now stops the rescore (ScoreError), because
 // its run did not run what the current rules would. summary.json, which only a
 // finished run has, is written again from the new results, keeping the

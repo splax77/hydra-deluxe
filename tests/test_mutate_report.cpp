@@ -89,6 +89,96 @@ TEST_CASE("mutate report: a bug file read back writes out as the same json") {
     }
 }
 
+namespace {
+
+// A bug's run of three parts over three tests that reach switch 7, scored by
+// bug_result from listener files written in the listener's own record shapes
+// (tools/mutate/listener.cpp): part 1 crashed in the first test, the time
+// limit stopped part 2 in the second, and part 3 ran the third.
+mutate::BugResult three_part_bug() {
+    const std::string file = "tests/test_mutate_parts.cpp";
+    const std::vector<std::pair<std::string, int>> tests = {{"first", 10}, {"second", 20}, {"third", 30}};
+    const auto start = [&](size_t i) {
+        return "start\t" + tests[i].first + "\t" + file + "\t" + std::to_string(tests[i].second) + "\n";
+    };
+    const auto ended = [&](size_t i, bool passed) {
+        return "test\t" + tests[i].first + "\t" + file + "\t" + std::to_string(tests[i].second) + "\t" +
+               (passed ? "passed" : "failed") + "\t7\n";
+    };
+    const std::string crash = "SIGSEGV - Segmentation violation signal";
+    std::string map_text;
+    for (size_t i = 0; i < tests.size(); ++i) map_text += ended(i, true);
+    const mutate::TestMap m = mutate::build_map(mutate::parse_listener(map_text), {7});
+    const mutate::TestFiles files = mutate::files_for(7, m, std::nullopt);
+
+    std::vector<mutate::PartRun> parts(3);
+    parts[0].first = 1;
+    parts[0].parsed = mutate::parse_listener(start(0) + "exception\tfirst\t" + crash + "\n" + ended(0, false));
+    parts[0].exit_code = mutate::kExitFailed;
+    parts[0].log_text = file + "(10): ERROR: test case CRASHED: " + crash + "\n";
+    parts[1].first = 2;
+    parts[1].parsed = mutate::parse_listener(start(1));
+    parts[1].timed_out = true;
+    parts[2].first = 3;
+    parts[2].parsed = mutate::parse_listener(start(2) + ended(2, true));
+    parts[2].exit_code = mutate::kExitPassed;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        parts[i].seconds = 1.5 + static_cast<double>(i);
+        parts[i].clean_seconds = 0.25 + static_cast<double>(i);
+        parts[i].time_limit_seconds = *parts[i].clean_seconds + 5.0;
+    }
+    return mutate::bug_result(7, m, files, parts);
+}
+
+}  // namespace
+
+TEST_CASE("mutate report: a bug file with later parts reads back as the same parts") {
+    const mutate::BugResult bug = three_part_bug();
+    REQUIRE(bug.later_parts.size() == 2);
+    REQUIRE(bug.later_parts[0].has_running_at_limit);
+    const nlohmann::ordered_json stored = mutate::to_json(bug);
+    REQUIRE(stored.contains("later_parts"));
+    const mutate::BugResult back = mutate::stored_result(stored, "7.json");
+    CHECK(nlohmann::json::parse(mutate::to_json(back).dump()) == nlohmann::json::parse(stored.dump()));
+    REQUIRE(back.later_parts.size() == bug.later_parts.size());
+    for (size_t i = 0; i < bug.later_parts.size(); ++i) {
+        CAPTURE(i);
+        CHECK(back.later_parts[i].first == bug.later_parts[i].first);
+        CHECK(back.later_parts[i].first_test == bug.later_parts[i].first_test);
+        CHECK(back.later_parts[i].state == bug.later_parts[i].state);
+        CHECK(back.later_parts[i].running_at_limit == bug.later_parts[i].running_at_limit);
+        CHECK(back.later_parts[i].clean_seconds == bug.later_parts[i].clean_seconds);
+    }
+    CHECK(back.never_ran == bug.never_ran);
+}
+
+TEST_CASE("mutate report: a bug file with no parts reads back as a run of one part that ran every test") {
+    for (const int n : kept_bug_numbers()) {
+        CAPTURE(n);
+        const std::string path = report_run_path("bugs/" + std::to_string(n) + ".json");
+        const nlohmann::ordered_json stored = nlohmann::ordered_json::parse(hydra::read_file_text(path));
+        REQUIRE_FALSE(stored.contains("later_parts"));
+        const mutate::BugResult r = mutate::stored_result(stored, path);
+        CHECK(r.later_parts.empty());
+        CHECK(r.never_ran.empty());
+    }
+}
+
+TEST_CASE("mutate report: bugs.txt names each later part's first test and how it ended") {
+    mutate::Report r;
+    const mutate::BugResult bug = three_part_bug();
+    r.bugs.emplace(bug.number, bug);
+    r.mutant_by_number[bug.number] = mutate::ReportMutant{bug.number, "src/core/model.cpp", 1, "a change"};
+    r.catches.emplace(bug.number, mutate::catches(bug));
+    const std::string text = mutate::bugs_text(r);
+    for (size_t i = 0; i < bug.later_parts.size(); ++i) {
+        const mutate::LaterPart& p = bug.later_parts[i];
+        CAPTURE(i);
+        CHECK(text.find("part " + std::to_string(i + 2) + ", from " + p.first_test + ": ") != std::string::npos);
+    }
+    CHECK(text.find("running at the time limit: " + *bug.later_parts[0].running_at_limit) != std::string::npos);
+}
+
 TEST_CASE("mutate report: every bug sits in the list of the state its file stores, and nowhere else") {
     const mutate::Report& r = kept_report();
     REQUIRE_FALSE(r.bugs.empty());
