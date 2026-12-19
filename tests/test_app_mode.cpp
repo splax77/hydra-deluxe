@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "app/config.h"
+#include "app/stagetour_song.h"  // find_stage_tour_install
 #include "app/user_messages.h"  // library_scan_blocked_notice, ini_file_tool_text
 #include "app_state_fixtures.h"    // seeded_store, kChartCount
 #include "audio_chart_fixtures.h"  // write_text_file
