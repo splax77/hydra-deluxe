@@ -6,7 +6,7 @@
 // decodes the PNG, keeps the rows from a given row down when asked, encodes
 // the pixels again with the vendored miniz PNG writer at its strongest
 // setting, and checks the new file decodes to exactly the pixels it was given.
-// Reading and writing files, the size limits and the printed lines belong to
+// Reading and writing files and the printed lines belong to
 // the program that calls it. It links nothing of Hydra's and knows nothing of
 // the game.
 

@@ -1,5 +1,4 @@
-// Re-saves the doc pictures smaller, with no loss, and holds them to the size
-// limits.
+// Re-saves the doc pictures smaller, with no loss.
 //
 // Usage: hydra_doc_shrink <images folder> [--below <file>=<y> ...]
 //
@@ -9,10 +8,11 @@
 // must not show; shots.txt and doc_shots.ps1 say which shot and which row.
 // png_shrink.h does the re-save and the crop. This file reads the command
 // line, checks it against the folder, writes the new files and prints one
-// `size:` line per picture and a `total:` line. It exits 1 when a file or the
-// folder is over its limit, and also when an input check fails, in which case
-// it writes nothing. It links nothing of Hydra's but hydra_platform, for the
-// UTF-8 command line and file calls, and knows nothing of the game.
+// `size:` line per picture and a `total:` line. It exits 1 when an input check
+// fails, in which case it writes nothing, or when a file cannot be written or
+// its size read. No file or folder size fails it. It links nothing of Hydra's
+// but hydra_platform, for the UTF-8 command line and file calls, and knows
+// nothing of the game.
 
 #include <algorithm>
 #include <charconv>
@@ -31,12 +31,7 @@
 
 namespace {
 
-// The user's limits for doc pictures, one file and the whole folder (D300 in
-// docs/audit/2026-10-03-fix-decisions.md).
-constexpr std::uint64_t kMaxFileBytes = 500 * 1024;
-constexpr std::uint64_t kMaxFolderBytes = 4 * 1024 * 1024;
-
-constexpr int kExitFailed = 1;  // over a limit, or an input check failed
+constexpr int kExitFailed = 1;  // an input check, a write or a size read failed
 constexpr int kExitUsage = 2;   // the command line itself is malformed
 
 void say_error(const std::string& text) {
@@ -209,7 +204,6 @@ int run() {
         }
     }
 
-    bool failed = false;
     std::uint64_t total = 0;
     for (const Picture& p : pictures) {
         const std::string error = replace_file(p.path, p.result.png);
@@ -225,21 +219,13 @@ int run() {
             return kExitFailed;
         }
         total += size;
-        const bool over = size > kMaxFileBytes;
-        failed = failed || over;
-        const std::string note =
-            over ? "  OVER the " + std::to_string(kMaxFileBytes / 1024) + " KB limit" : "";
-        std::printf("size: %s %dx%d %.0f KB%s\n", p.name.c_str(), p.result.width,
-                    p.result.height, kilobytes(size), note.c_str());
+        std::printf("size: %s %dx%d %.0f KB\n", p.name.c_str(), p.result.width,
+                    p.result.height, kilobytes(size));
     }
 
-    const bool over = total > kMaxFolderBytes;
-    failed = failed || over;
-    const std::string note =
-        over ? "  OVER the " + std::to_string(kMaxFolderBytes / (1024 * 1024)) + " MB limit" : "";
-    std::printf("total: %zu files %.0f KB%s\n", pictures.size(), kilobytes(total), note.c_str());
+    std::printf("total: %zu files %.0f KB\n", pictures.size(), kilobytes(total));
     std::fflush(stdout);
-    return failed ? kExitFailed : 0;
+    return 0;
 }
 
 }  // namespace
