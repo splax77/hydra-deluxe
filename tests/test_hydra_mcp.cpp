@@ -22,7 +22,6 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 #include <utility>
 #include <mutex>
@@ -533,11 +532,6 @@ hydra::app::ProgramOutput mcp_snapshot_run(const std::string& library, const std
                                    {L"--snapshot", hydra_mcp::widen(library), hydra_mcp::widen(dest)});
 }
 
-// The bytes of a file, or "" when it cannot be read.
-std::string mcp_snapshot_bytes(const std::string& path) {
-    std::ifstream f(hydra::os_path(path), std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
 
 // A window session's snapshot copies Stage Tour's library and settings beside
 // Clone Hero's, and names each copy to Hydra.exe with its seed flag, so the
@@ -584,7 +578,7 @@ TEST_CASE("hydra_mcp --snapshot copies both libraries and names each copy with i
         // The copy in dest, never the library's own file.
         std::error_code ec;
         CHECK(fs::equivalent(hydra::os_path(copy), hydra::os_path(hydra::join_folder(dest, name)), ec));
-        CHECK(mcp_snapshot_bytes(copy) == mcp_snapshot_bytes(hydra::join_folder(lib, name)));
+        CHECK(hydra::read_file_bytes(copy) == hydra::read_file_bytes(hydra::join_folder(lib, name)));
     }
     // No layout file in the library, so no --ui-ini.
     CHECK(std::find(args.begin(), args.end(), "--ui-ini") == args.end());
