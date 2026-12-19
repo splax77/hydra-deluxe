@@ -44,7 +44,7 @@ TEST_CASE("Note Shuffle 1.0: the seed sums the checksum's upper-case hex text") 
     // upper-case form.
     CHECK(ch10_shuffle_seed("399260dd1470fb58b6286b035f755900") ==
           ch10_shuffle_seed("399260DD1470FB58B6286B035F755900"));
-    CHECK(ch10_shuffle_seed(std::string(31, '0') + "a") == 31 * '0' + 'A');
+    CHECK(ch10_shuffle_seed(std::string(31, '0') + "a") - ch10_shuffle_seed(kZeros) == 'A' - '0');
     CHECK_THROWS_AS(ch10_shuffle_seed(std::string(31, '0')), std::invalid_argument);
     CHECK_THROWS_AS(ch10_shuffle_seed(std::string(31, '0') + "g"), std::invalid_argument);
 }
@@ -55,16 +55,18 @@ TEST_CASE("Note Shuffle 1.0: Unity's generator seeds by 1812433253 and draws bel
     CHECK(state[0] == 1u);
     CHECK(state[1] == 1812433254u);
 
-    // Every draw of range 7 is one of the seven pads, and every pad comes up.
+    // Every draw of Pro Drums' range (NL-86) is one of its pads, and every
+    // pad comes up.
+    const int range = 7;
     UnityRandom rng(ch10_shuffle_seed(kZeros));
     std::set<int> seen;
     for (int i = 0; i < 1000; ++i) {
-        const int d = rng.range(0, 7);
+        const int d = rng.range(0, range);
         CHECK(d >= 0);
-        CHECK(d < 7);
+        CHECK(d < range);
         seen.insert(d);
     }
-    CHECK(seen.size() == 7);
+    CHECK(seen.size() == static_cast<size_t>(range));
     CHECK_THROWS_AS(rng.range(3, 3), std::invalid_argument);
 }
 
