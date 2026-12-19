@@ -34,7 +34,7 @@ Places count in the bug's whole expected list (`expected_tests`), from 1, the wa
 
 The one new function that owns the next start finds the last started test's place in the part's own expected list. It gives a next place only when the tests the part started (`order`, plus the running test) are exactly the first tests of that list, the check `find_crash` already makes, and at least one test remains after it. Otherwise it gives none: a part that started no test (the next part would begin at the very same place and stop the same way), a part whose files the scorer cannot read (today's "incomplete"), a part whose tests are not the expected ones in order, and a part that stopped at the last expected test. The time-out path of `bug_result` makes no such check today, so the function makes it itself. In each of those cases the tests no part started are written down as never run for that bug. A part that has a next part started at least one test, and the next place is strictly past it, so a bug has at most as many parts as expected tests and the loop ends.
 
-A test "ran" in a part when the part started it. The crashed test and the test running at the time limit started, so they ran.
+A test "ran" in a part when the part started it. The crashed test and the test running at the time limit started, so they ran. A later part scored "incomplete" is not counted, as a bug whose first part is incomplete is not, so its tests count as not run.
 
 The bug's state stays the state of its first part, so a bug that crashed is still "crashed" and counted as found. Its red tests (`caught_by`, `caught_through_shared_state`, `red_unexplained`) gather every part's red tests. Each part's red tests are sorted only by what happened in its own process, the way one run's are sorted today, so a timed-out part lists red tests in its file only (`red_in_file`) and credits none.
 
@@ -72,7 +72,7 @@ That one mutation build gives two runs. The first is the gate's run on the chang
 
 | Item | Chosen by |
 |---|---|
-| A part that started no test, or whose files the scorer cannot read, or whose started tests are not the expected ones, gets no next part; its tests are written down as never run and the gate does not judge them | blocked `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\mutate-continue\tools\mutate\score.cpp:294-301` `out.running_at_limit = parsed->running_at_end;` removed by nothing the runner can do: with no test started, or no readable record of which test stopped it, the next part would begin at the same place and stop the same way |
+| A part that started no test, or whose files the scorer cannot read, or whose started tests are not the expected ones, gets no next part; its tests are written down as never run and the gate does not judge them | blocked `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\mutate-continue\tools\mutate\score.cpp:424` `if (started.empty() || !starts_expected(started, left) || started.size() >= left.size()) return std::nullopt;` removed by nothing the runner can do: with no test started, or no readable record of which test stopped it, the next part would begin at the same place and stop the same way |
 
 ## Promise map
 
