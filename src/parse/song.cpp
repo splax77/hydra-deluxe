@@ -820,17 +820,19 @@ Chord convert_drum_pads(const TickPads& raw, const DrumChartFlags& flags, bool p
 
 // Emit the tick's chord as a sequence timestamp, shared by both parsers. The
 // raw pads are converted first (convert_drum_pads), by the chart's `flags`.
-// apply_flam is true only on the .mid path: MIDI charts carry a flam marker
-// that converts the chord, while the .chart format has no such marker, so
-// ChartParser always passes false.
+// `flam` is the rule the chart is read under when a flam marker covers the
+// tick, and nothing when none does. Only the .mid path can pass a rule: MIDI
+// charts carry a flam marker that converts the chord, while the .chart format
+// has no such marker, so ChartParser always passes nothing.
 // A disco section swaps red and yellow only under Pro Drums. That rule lives
 // here, once, for both parsers (finding 250): `pro` is the Pro Drums setting
 // and `in_disco` says whether a disco section of this difficulty covers the
 // tick (DiscoSections).
 void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags& flags,
-                          int64_t tick, bool apply_flam, bool pro, bool in_disco, bool solo) {
+                          int64_t tick, std::optional<FillDeadlineRule> flam, bool pro,
+                          bool in_disco, bool solo) {
     Chord chord = convert_drum_pads(raw, flags, pro);
-    if (apply_flam) chord.apply_flam_conversion();
+    if (flam) chord.apply_flam_conversion(*flam);
     if (pro && in_disco) chord.apply_disco_flip();
     SongTimestamp ts;
     ts.chord = std::move(chord);
@@ -1545,8 +1547,9 @@ void MidiParser::push_timestamp(int64_t tick) {
     apply_2x_bass(tick);
 
     if (pads_.count())
-        emit_chord_timestamp(*song_, pads_, flags_, tick, flag_flam_, mode_pro_,
-                             disco_->covers(tick), flag_solo_);
+        emit_chord_timestamp(*song_, pads_, flags_, tick,
+                             flag_flam_ ? std::optional<FillDeadlineRule>(fills_rule_) : std::nullopt,
+                             mode_pro_, disco_->covers(tick), flag_solo_);
 
     run_ops(post_delayed_);
 
@@ -2386,7 +2389,7 @@ void ChartParser::push_timestamp(int64_t tick, const ChartLine* first, const Cha
     run_phase(CPhase::Pre);
 
     if (pads_.count())
-        emit_chord_timestamp(*song_, pads_, flags_, tick, /*apply_flam=*/false, mode_pro_,
+        emit_chord_timestamp(*song_, pads_, flags_, tick, /*flam=*/std::nullopt, mode_pro_,
                              disco_->covers(tick), flag_solo_);
 
     run_phase(CPhase::Post);
