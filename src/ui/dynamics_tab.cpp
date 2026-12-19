@@ -1,6 +1,7 @@
 #include "ui/details_parts.h"
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,7 +37,9 @@ namespace {
 
 // ---- Dynamics tab ----------------------------------------------------------
 
-// A lane's dot colour: Clone Hero's standard lane colours.
+// A lane's dot colour: Clone Hero's standard lane colours, and a neutral grey
+// for the notes on no pad, which Clone Hero 1.0 draws uncoloured (NL-95 on
+// docs/clone-hero/02-note-list.md).
 ImVec4 lane_color(NoteColor color) {
     switch (color) {
         case NoteColor::Red:    return ImVec4(0.85f, 0.15f, 0.15f, 1.0f);
@@ -44,8 +47,9 @@ ImVec4 lane_color(NoteColor color) {
         case NoteColor::Blue:   return ImVec4(0.20f, 0.45f, 0.90f, 1.0f);
         case NoteColor::Green:  return ImVec4(0.15f, 0.75f, 0.20f, 1.0f);
         case NoteColor::Kick:   return ImVec4(0.90f, 0.55f, 0.10f, 1.0f);
+        case NoteColor::NoPad:  return ImVec4(0.50f, 0.50f, 0.50f, 1.0f);
     }
-    return ImVec4(0.50f, 0.50f, 0.50f, 1.0f);  // unreachable
+    throw std::logic_error("lane_color: a note colour with no dot colour");
 }
 
 // A Dynamics row's dot colour: its lane's colour, read off the row table.
@@ -206,14 +210,9 @@ void render_dynamics_panel(AppState& app) {
     ImGui::SeparatorText("Pads");
 
     {
-        // The pad rows (app::is_pad_row), in DynamicsRow order.
-        // With Pro Drums off, skip the three Cymbal rows.
+        // The pad rows the settings show (app::dynamics_pad_rows_shown).
         std::vector<DynamicsTableRow> rows;
-        for (int i = 0; i < static_cast<int>(app::DynamicsRow::Count); ++i) {
-            auto r = static_cast<app::DynamicsRow>(i);
-            if (!app::is_pad_row(r)) continue;
-            // Skip cymbal rows when not pro.
-            if (!pro && app::dynamics_row_info(r).cymbal) continue;
+        for (const app::DynamicsRow r : app::dynamics_pad_rows_shown(bd, pro)) {
             const app::DynamicsCounts& c = bd.row(r);
             rows.push_back(dynamics_table_row(app::dynamics_row_label(r, pro), c,
                                               !c.has_dynamics(), pad_color(r)));

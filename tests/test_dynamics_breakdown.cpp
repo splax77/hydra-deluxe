@@ -83,6 +83,62 @@ Song make_test_song() {
     return song;
 }
 
+// A note with this colour, mark and cymbal flag.
+ChordNote note_of(NoteColor color, NoteDynamicType dyn = NoteDynamicType::Normal,
+                  NoteCymbalType cym = NoteCymbalType::Normal) {
+    ChordNote n{color};
+    n.dynamictype = dyn;
+    n.cymbaltype = cym;
+    return n;
+}
+
+// Append a chord whose notes go in through the shuffle's writer
+// (Chord::place_shuffled_note), the one way a note on no pad, or a second
+// note on a pad the chord holds, enters a chord.
+void add_shuffled_chord(Song& song, int64_t tick, const std::vector<ChordNote>& notes) {
+    SongTimestamp ts;
+    ts.timecode = song.timecode(tick);
+    for (const ChordNote& n : notes) ts.chord.place_shuffled_note(n);
+    song.sequence.push_back(ts);
+}
+
+// A song whose chords hold the odd notes Clone Hero 1.0's Note Shuffle can
+// leave: notes on no pad (two ghosts, one accent, one normal), two yellow
+// cymbals on one pad, and a blue tom beside a blue cymbal.
+Song make_odd_note_song() {
+    Song song(480);
+    song.bpm_changes[0] = 120.0;
+    song.build_timing();
+    song.dynamics_enabled = true;
+    const NoteDynamicType ghost = NoteDynamicType::Ghost;
+    const NoteDynamicType accent = NoteDynamicType::Accent;
+    const NoteDynamicType normal = NoteDynamicType::Normal;
+    const NoteCymbalType cymbal = NoteCymbalType::Cymbal;
+    add_shuffled_chord(song, 0,
+                       {note_of(NoteColor::Blue, normal, cymbal), note_of(NoteColor::NoPad, ghost)});
+    add_shuffled_chord(song, 480,
+                       {note_of(NoteColor::Red, accent), note_of(NoteColor::NoPad, accent)});
+    add_shuffled_chord(song, 960,
+                       {note_of(NoteColor::Kick), note_of(NoteColor::NoPad, ghost),
+                        note_of(NoteColor::NoPad, normal)});
+    add_shuffled_chord(song, 1440,
+                       {note_of(NoteColor::Yellow, normal, cymbal),
+                        note_of(NoteColor::Yellow, normal, cymbal)});
+    add_shuffled_chord(song, 1920,
+                       {note_of(NoteColor::Blue, ghost), note_of(NoteColor::Blue, normal, cymbal)});
+    return song;
+}
+
+// The Pads table's rows with Pro Drums on and off, on a chart with no note on
+// no pad: today's seven and four pad rows, which with the Kick and 2x kick
+// rows of the Kicks table make the tab's nine.
+const std::vector<DynamicsRow> kProPadRows = {
+    DynamicsRow::RedSnare,   DynamicsRow::YellowCymbal, DynamicsRow::YellowTom,
+    DynamicsRow::BlueCymbal, DynamicsRow::BlueTom,      DynamicsRow::GreenCymbal,
+    DynamicsRow::GreenTom};
+const std::vector<DynamicsRow> kPlainPadRows = {DynamicsRow::RedSnare, DynamicsRow::YellowTom,
+                                                DynamicsRow::BlueTom, DynamicsRow::GreenTom};
+
 constexpr size_t kRowCount = static_cast<size_t>(DynamicsRow::Count);
 
 // One corpus chart's Dynamics count, beside a tally taken note by note off
@@ -255,11 +311,14 @@ TEST_CASE("dynamics_breakdown: every corpus chart's rows hold each of its notes 
             if (c.bd.rows[i].all() > 0) row_filled[i] = true;
     }
     // Acid Romance and The Decade Of Statues carry the dynamics tag and mark
-    // ghosts and accents; The Decade Of Statues has notes in every row.
+    // ghosts and accents; The Decade Of Statues has notes in every row a pad
+    // has. The corpus is read here with Note Shuffle off, and only the
+    // shuffle's writer (Chord::place_shuffled_note) puts a note on no pad, so
+    // the no-pad row stays empty on every chart.
     CHECK(charts_with_dynamics > 0);
     for (size_t i = 0; i < kRowCount; ++i) {
         CAPTURE(i);
-        CHECK(row_filled[i]);
+        CHECK(row_filled[i] == has_pad(dynamics_row_note(static_cast<DynamicsRow>(i))));
     }
 }
 
@@ -444,6 +503,110 @@ TEST_CASE("dynamics_breakdown: flags a row does not have are ignored") {
     ChordNote blue_2x{NoteColor::Blue};
     blue_2x.is2x = true;
     CHECK(dynamics_row_for(blue_2x) == DynamicsRow::BlueTom);
+}
+
+// ---------------------------------------------------------------------------
+// Notes on no pad, and two notes on one pad.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("dynamics_breakdown: notes on no pad count in the No pad row, by mark") {
+    // make_odd_note_song puts two ghosts, one accent and one normal on no
+    // pad. They count there, split by mark, and never in the Kick row, which
+    // holds the song's one kick. The Totals count them: the totals are the
+    // sum of every row, and every note of the song is in it once.
+    const Song song = make_odd_note_song();
+    const DynamicsBreakdown bd = count_dynamics(song);
+    const DynamicsCounts& no_pad = bd.row(DynamicsRow::NoPad);
+    CHECK(no_pad.ghost == 2);
+    CHECK(no_pad.accent == 1);
+    CHECK(no_pad.normal == 1);
+    CHECK(bd.row(DynamicsRow::Kick).all() == 1);
+    CHECK(bd.row(DynamicsRow::Kick2x).all() == 0);
+
+    DynamicsCounts every_row;
+    for (const DynamicsCounts& row : bd.rows) every_row += row;
+    CHECK(bd.played_total(true) == every_row);
+    CHECK(bd.played_total(false) == every_row);  // the song has no 2x kick
+    int song_notes = 0;
+    for (const SongTimestamp& ts : song.sequence) song_notes += ts.chord.count();
+    CHECK(bd.played_total(true).all() == song_notes);
+    // The Totals' ghost and accent lines carry the no-pad marks: the song's
+    // other marks are one blue tom ghost and one red accent.
+    CHECK(bd.played_total(true).ghost == no_pad.ghost + 1);
+    CHECK(bd.played_total(true).accent == no_pad.accent + 1);
+}
+
+TEST_CASE("dynamics_breakdown: a doubled pad counts both its notes in its row") {
+    // Two yellow cymbals in one chord are two notes in the yellow cymbal
+    // row; a blue tom beside a blue cymbal is one note in each blue row.
+    const DynamicsBreakdown bd = count_dynamics(make_odd_note_song());
+    CHECK(bd.row(DynamicsRow::YellowCymbal).normal == 2);
+    CHECK(bd.row(DynamicsRow::YellowCymbal).all() == 2);
+    CHECK(bd.row(DynamicsRow::BlueTom).ghost == 1);
+    CHECK(bd.row(DynamicsRow::BlueTom).all() == 1);
+    // One blue cymbal beside a no-pad note, one beside the blue tom.
+    CHECK(bd.row(DynamicsRow::BlueCymbal).all() == 2);
+}
+
+TEST_CASE("dynamics_breakdown: the No pad row shows only on a chart that has such notes") {
+    // A chart with no note on no pad: the row holds nothing and the Pads
+    // table lists today's rows, with Pro Drums on and off.
+    const DynamicsBreakdown plain = count_dynamics(make_test_song());
+    CHECK(plain.row(DynamicsRow::NoPad).all() == 0);
+    CHECK(dynamics_pad_rows_shown(plain, true) == kProPadRows);
+    CHECK(dynamics_pad_rows_shown(plain, false) == kPlainPadRows);
+
+    // A chart that has them: the same rows, then the No pad row, under both
+    // Pro Drums settings, named as a note on no pad is named either way.
+    const DynamicsBreakdown odd = count_dynamics(make_odd_note_song());
+    std::vector<DynamicsRow> pro = kProPadRows;
+    pro.push_back(DynamicsRow::NoPad);
+    std::vector<DynamicsRow> not_pro = kPlainPadRows;
+    not_pro.push_back(DynamicsRow::NoPad);
+    CHECK(dynamics_pad_rows_shown(odd, true) == pro);
+    CHECK(dynamics_pad_rows_shown(odd, false) == not_pro);
+    for (const bool is_pro : {true, false}) {
+        CAPTURE(is_pro);
+        CHECK(dynamics_row_label(DynamicsRow::NoPad, is_pro) ==
+              note_label(note_of(NoteColor::NoPad), is_pro));
+    }
+}
+
+// Under "1.0 rules" with Note Shuffle on, Clone Hero 1.0's shuffle leaves
+// some of HopH2O - I Am... All Of Me (Crush 40)'s ghost and accent notes on
+// no pad, with Pro Drums on. The tab's count, read the way the click reads
+// it, holds in its No pad row exactly the song's own notes on no pad, mark
+// by mark, and its Pads table ends with that row.
+TEST_CASE("dynamics_breakdown: a real chart's notes on no pad under 1.0's shuffle") {
+    const std::string path = corpus::root() +
+                             "/common/Summer Blast _25 Setlist/Tier 5/"
+                             "HopH2O - I Am... All Of Me (Crush 40)/notes.mid";
+    const ChartReading reading{Difficulty::Expert, /*prodrums=*/true, /*bass2x=*/true,
+                               /*noteshuffle=*/true};
+    const FillDeadlineRule rule = FillDeadlineRule::Ch10;
+    const DynamicsBreakdown bd = dynamics_for_settings(path, reading, rule, nullptr);
+    const Song song = load_dynamics_song(path, reading, rule);
+
+    DynamicsCounts on_no_pad;
+    int song_notes = 0;
+    for (const SongTimestamp& ts : song.sequence) {
+        song_notes += ts.chord.count();
+        for (const ChordNote& note : ts.chord.note_list()) {
+            if (has_pad(note)) continue;
+            switch (note.dynamictype) {
+                case NoteDynamicType::Ghost:  ++on_no_pad.ghost;  break;
+                case NoteDynamicType::Accent: ++on_no_pad.accent; break;
+                case NoteDynamicType::Normal: ++on_no_pad.normal; break;
+            }
+        }
+    }
+    CHECK(on_no_pad.ghost > 0);
+    CHECK(on_no_pad.accent > 0);
+    CHECK(bd.row(DynamicsRow::NoPad) == on_no_pad);
+    CHECK(bd.played_total(true).all() == song_notes);
+    const std::vector<DynamicsRow> shown = dynamics_pad_rows_shown(bd, true);
+    REQUIRE_FALSE(shown.empty());
+    CHECK(shown.back() == DynamicsRow::NoPad);
 }
 
 // ---------------------------------------------------------------------------
