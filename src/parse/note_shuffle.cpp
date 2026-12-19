@@ -39,14 +39,14 @@ ChordNote moved_to(const ChordNote& note, uint32_t bit) {
     }
     return out;
 }
-
+}  // namespace
 // The reference's `pads`: the lanes the lanes in m block, each colour in both
 // its tom and its cymbal form.
-uint32_t pads(uint32_t m) {
+uint32_t colour_pads(uint32_t m) {
     const uint32_t cx = ((((m >> 3) & 0xFFFDu) | m) & 0x1Eu) & 0xFFFFu;
     return (cx | ((cx & 0x1Cu) << 3)) & 0xFFFFu;
 }
-
+namespace {
 // The reference's lane index generator (xorshift128+, `lane_index`).
 class LaneGenerator {
 public:
@@ -71,7 +71,7 @@ private:
     uint64_t s1_;
     int n_lanes_;
 };
-
+}  // namespace
 // The reference's bits_low_to_high, indexed: the idx-th set bit of x counting
 // from the lowest, or 0 when x has fewer.
 uint32_t nth_bit_low_to_high(uint32_t x, size_t idx) {
@@ -84,8 +84,8 @@ uint32_t nth_bit_low_to_high(uint32_t x, size_t idx) {
 }
 
 // Where `bit` sits among the set bits of x, counting from the lowest;
-// kNoIndex when x lacks it.
-constexpr size_t kNoIndex = static_cast<size_t>(-1);
+// kNoIndex when x lacks it. Both are declared in note_shuffle.h, which
+// 1.0's shuffle shares.
 size_t index_low_to_high(uint32_t x, uint32_t bit) {
     for (size_t i = 0; x != 0; ++i) {
         const uint32_t low = x & (~x + 1u);
@@ -94,7 +94,7 @@ size_t index_low_to_high(uint32_t x, uint32_t bit) {
     }
     return kNoIndex;
 }
-
+namespace {
 struct GameNote {
     size_t ts;  // index into the sequence
     ChordNote note;
@@ -140,11 +140,11 @@ NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool 
         if (prev_pat != 0 && prev_pat == pat) {
             const size_t idx = index_low_to_high(pat, nt.mask);
             if (idx != kNoIndex) out = nth_bit_low_to_high(prev_out, idx);
-            if (out == 0 || (same_chord && (out & pads(cur_out))))
+            if (out == 0 || (same_chord && (out & colour_pads(cur_out))))
                 throw std::logic_error("note shuffle: the copy rule gave tick " + std::to_string(nt.tick) +
                                        (out == 0 ? " a note with no pad" : " two notes of one colour"));
         } else {
-            const uint32_t used = pads(cur_out);
+            const uint32_t used = colour_pads(cur_out);
             if ((used & drawable) == drawable) return NoteShuffleResult::GameFreezes;
             if (gen.state_is_zero() && (used & kRedBit)) return NoteShuffleResult::GameFreezes;
             // No counter: from a non-zero state the generator reaches every
