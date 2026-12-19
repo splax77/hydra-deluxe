@@ -751,3 +751,43 @@ public abstract class ʼʺˀʲʺˀʼˁʽʸʸ
 		return (int)Math.Round(f);
 	}
 
+// ---- F14 the chord nearest a tick within limits ʷʾˀʼˀʵʹˁʻʻʷ, which F2 calls : lines 4919 to 4957 of the ilspycmd 11.0.0.9375 single-file output that note_shuffle.md names ----
+	public static T ʷʾˀʼˀʵʹˁʻʻʷ<T>(this IList<T> ʹʺʼʿʲʸʹʺʲʶʹ, uint ʺʸʻʻʿʴʴʵˁʻʹ, uint ʲʽʻʹʻʲʻʶʶʿʲ, uint ʳʹʺʴʷʺʶʽʾʷʳ, int ʻʾˁʽʺˀʽʺʻʼʺ = 0) where T : class, ʶʼˀˁʲʴʿʾʵʲʻ
+	{
+		int num = ʹʺʼʿʲʸʹʺʲʶʹ.ʼʿˀʹʵˁˁʹʽʸʹ(ʺʸʻʻʿʴʴʵˁʻʹ, ʻʾˁʽʺˀʽʺʻʼʺ);
+		int ʻʾˁʽʺˀʽʺʻʼʺ2 = ((num == -1) ? ʻʾˁʽʺˀʽʺʻʼʺ : num);
+		int num2 = ʹʺʼʿʲʸʹʺʲʶʹ.ʴʶʾˀˁʾʵʼʾʺʽ(ʺʸʻʻʿʴʴʵˁʻʹ, ʻʾˁʽʺˀʽʺʻʼʺ2, ʴʼʲʹʾʵʾʹʼʵʿ: true);
+		if (num2 == -1 && num == -1)
+		{
+			return null;
+		}
+		if (num == -1)
+		{
+			return ʹʺʼʿʲʸʹʺʲʶʹ[num2];
+		}
+		if (num2 == -1)
+		{
+			return ʹʺʼʿʲʸʹʺʲʶʹ[num];
+		}
+		T val = ʹʺʼʿʲʸʹʺʲʶʹ[num2];
+		T val2 = ʹʺʼʿʲʸʹʺʲʶʹ[num];
+		bool flag = ʲʽʻʹʻʲʻʶʶʿʲ > val.ʵʿʵʲʽʽʽʵʸˀʾ;
+		bool flag2 = ʳʹʺʴʷʺʶʽʾʷʳ < val2.ʵʿʵʲʽʽʽʵʸˀʾ;
+		if (flag & flag2)
+		{
+			return null;
+		}
+		if (flag)
+		{
+			return val2;
+		}
+		if (flag2)
+		{
+			return val;
+		}
+		if (val2.ʵʿʵʲʽʽʽʵʸˀʾ - ʺʸʻʻʿʴʴʵˁʻʹ > ʺʸʻʻʿʴʴʵˁʻʹ - val.ʵʿʵʲʽʽʽʵʸˀʾ)
+		{
+			return val;
+		}
+		return val2;
+	}

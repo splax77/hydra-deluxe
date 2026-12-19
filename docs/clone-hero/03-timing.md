@@ -2,7 +2,7 @@
 
 This page covers chart Offset and song.ini delay, the song clock, the hit window, calibration and playback speed.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-12-08.
+Last write-back: 2026-12-19.
 
 ## Offset and delay
 
@@ -451,6 +451,16 @@ Game code (6142): the drums engine constructor, RVA `0x20DF680`; the per-note wi
 Hydra: `kTimingStepMs` in src/core/model.h line 116.
 Ruling: open split: see questions page Q-32
 Found: 2026-10-30, session b02ab3e6 (the reference build); 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+### TM-78 In build 1.0, the drum hit window is 1.1's, and the window walk runs before the hit check
+
+Rule: in 1.0 a drum note's window is built as in 1.1. Each half-gap to the notes either side is clamped, the two are added, and the sum in milliseconds goes through a formula; each side of the note is half the formula's result. With Precision Mode off, the formula is TM-21's, (x x 0.0110924369747899 - x^2 x 2.628539e-05) x 170 - 20, and the clamps are 0.0375 s and 0.085 s (TM-18). With Precision Mode on, it is 13 + 12.4805915 x (0.04 x x + 0.0004 x x^2), TM-31's, and the clamps are 0.025 s and 0.04 s. For a bot or a remote player the early side is 0 and the late side is the back clamp. In each frame the drums Update first runs the base Update, whose window walk misses every note whose window has passed, and only then runs the hit check.
+Label: Proven in the game's code
+Evidence: `code/4045/drum_window.cs`, which `code/4045/drum_window.md` maps to the decompile's lines. The formula: lines 18 to 26, the input times 1000 at line 20, the precision branch at lines 21 to 24 (line 23) and the normal return at line 25; the branch's flag is the Precision Mode modifier (line 16). The clamps: lines 31 to 41 of the drums Awake, and the neighbour-gap flag at line 29. The note's window: lines 6 to 14 (the neighbours at lines 9 and 10, the clamped half-gaps at lines 11 and 12, the formula of their sum at line 13; the clamp's body was not copied, so that it clamps between the front and the back is read from its arguments only). The sides: `code/4045/drum_hits.cs` lines 72 to 75 (with the neighbour-gap flag set, the whole window from `NoteWindow`, each side half of it) and lines 77 to 81 (the bot or remote-player case, its flag set at lines 78067 and 78075 of the decompile, not copied). The frame order: `code/4045/drum_hits.cs` line 380 (the drums Update calls the base Update first) and lines 404 and 408 (the hit check after it); `code/4045/drum_window.cs` line 3 (the base Update calls the window walk, `drum_hits.cs` lines 61 to 113). What the base Update does between its start and line 1 was not read.
+Game code (4045): `BasePlayer.Update`, `BasePlayer.NoteWindow` and `DrumsPlayer.WindowFormula`, `DrumsPlayer.Awake`, `code/4045/drum_window.cs` lines 1 to 41; `BasePlayer.CheckWindow` and `DrumsPlayer.Update`, `code/4045/drum_hits.cs` lines 61 to 113 and 378 to 409.
+Hydra: `whole_window_ms` and `window_side_ms` in src/core/note_window.h, the normal-mode rule, under every setting; no Hydra code holds the precision-mode formula (TM-33).
+Ruling: open split: see questions page Q-32
+Found: 2026-12-19, session e6604113.
 
 ## The guitar hit window
 

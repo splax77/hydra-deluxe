@@ -3,7 +3,7 @@
 This page covers written fills, the fills the game generates, their deadlines, and when a fill shows up.
 It describes build 1.1 (v1.1.0.6142), and build 1.0 (v1.0.0.4045) under its own heading.
 "The decompile" on this page means Ghidra's full decompile of build 6142, which `code/README.md` describes; it is not in the repo.
-Last write-back: 2026-11-26.
+Last write-back: 2026-12-19.
 
 ## Written fills
 
@@ -423,13 +423,13 @@ Hydra: `Chord::activation_note` in src/core/model.cpp follows this order under b
 Ruling: the user, 2026-11-21, answering whether Hydra's activation note ranks pads as the game does: "Match the game".
 Found: 2026-10-30, session b02ab3e6 (the reference build); the pad order 2026-11-21, session 63088e3d.
 
-### FL-38 A 1.0 written fill lands within a 32nd note, with no +1
+### FL-38 A 1.0 written fill lands within a 128th note, with no +1
 
-Rule: A 1.0 written fill is attached to the chord nearest its end tick, no earlier than the fill start and no later than the end plus a 32nd note (resolution x 6 / 192 ticks). A tie goes to the later chord, a fill with no chord is dropped, and its length is rebuilt to end one 64th note after the activation note. Hydra places written fills the same way under 1.0 and 1.1, with 1.1's +1 tick.
+Rule: A 1.0 written fill is attached to the chord nearest its end tick, no earlier than the fill start and no later than the end plus a 128th note (resolution x 6 / 192 ticks). A tie goes to the later chord, a fill with no chord is dropped, and its length is rebuilt to end one 64th note after the activation note. Hydra places written fills the same way under 1.0 and 1.1, with 1.1's +1 tick.
 Label: Proven in the game's code
 Evidence: `code/4045/fill_generator.cs` lines 82 to 115 and the helper at lines 146 to 195. Hydra's side: `place_authored_fills` uses one landing window under both rules (src/parse/song.cpp, called by both parsers); its rule argument decides only the coda skip (FL-39).
 Game code (4045): a scrambled method of the 1.0 note builder, `code/4045/fill_generator.cs` lines 82 to 115.
-Hydra: `place_authored_fills` in src/parse/song.cpp line 383.
+Hydra: `place_authored_fills` in src/parse/song.cpp line 672.
 Ruling: open split: see questions page Q-39
 Found: 2026-10-30, session b02ab3e6 (the reference build).
 
@@ -562,6 +562,16 @@ Game code (4045): the drums player's Update, `code/4045/coda_ending.cs` lines 42
 Hydra: no owner: Hydra has no frame-by-frame input route. It models presses per note (for a squeeze, the press direction in src/core/note_window.h), and a search of src/ for coda finds it only in the parser and the fill skip, so nothing in Hydra asks whether a press falls inside the ending.
 Ruling: none filed.
 Found: 2026-11-26, session 052a4239; 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+### FL-55 In build 1.0, fills are built after Note Shuffle, so the activation note is picked from the shuffled chord
+
+Rule: 1.0 builds a drum track's fills, generated or written, after Note Shuffle has run, so FL-37's pick reads each chord's pads as the shuffle left them. The pick takes the highest pad of the chord, else its lowest kick bit, and flags the first note in the chord's order whose lane is exactly that bit. A chord whose notes are all on no pad (NL-95) has a pad mask of 0, so the pick looks for lane 0 and flags the first note with no pad as the activation note. A written fill's chord is the one nearest the fill's end, within the fill's start and a 128th note past its end (FL-38's search, now copied).
+Label: Proven in the game's code
+Evidence: the order: `code/4045/note_shuffle.cs` lines 42 to 45 (the shuffle), then lines 62 to 69 (the generator F1 when the track has no written fills, else the written-fill placement F2). The pick: `code/4045/fill_generator.cs` line 61 (F1) and line 98 (F2) call F6 with its first flag false and the kick flag true, which reaches F3, lines 119 to 143: the mask at line 121, the highest pad bit at lines 125 to 128, else the lowest kick bit at lines 129 to 132, and the first note whose lane equals that target at lines 133 to 141. With a mask of 0 both branches are skipped, the target stays 0 (line 124), and line 137 matches a note whose lane is 0. The chord's mask is read when F3 runs, from the notes' lanes as they stand (NL-94's `Chord.LaneMask`, `code/4045/note_shuffle.cs` lines 291 to 304), and the shuffle rewrites those lanes in place (line 206). The written fill's search: `code/4045/fill_generator.cs` line 95 calls F14, lines 755 to 793, with the window of line 86, `RoundToInt(6 * resolution / 192)` ticks; `code/4045/fill_generator.md` explains it under F14. What the game does in play with an activation note on no pad is NL-96. Whether any chart in testdata/input gets such a fill was not checked.
+Game code (4045): `TrackBuilder.BuildPlayData`, `code/4045/note_shuffle.cs` lines 1 to 76; `TrackBuilder.ActivationNoteFor` and `TrackBuilder.PickActivationNote`, `code/4045/fill_generator.cs` lines 260 to 267 and 119 to 143; `ChordListSearch.NearestChordInRange`, lines 755 to 793.
+Hydra: `Chord::activation_note` in src/core/model.cpp line 412 ranks the pads as FL-37 says. Hydra's shuffle cannot make a chord with a note on no pad (NL-95), so it has no case for one.
+Ruling: the 2026-12-14 ruling in docs/agents/rulings/clone-hero.md ("yes the 1.0 setting shoud accuartely model 1.0 behvaior."). Hydra does not follow it here yet.
+Found: 2026-12-19, session e6604113.
 
 ## Rows waiting on a live run
 
