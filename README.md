@@ -22,7 +22,7 @@ Hydra Deluxe started as a fork of [DragonDelgar's Hydra](https://github.com/Drag
 
 Hydra Deluxe runs on 64-bit Windows. There are no plans for Mac or Linux support.
 
-1. Download the installer (the `-setup.exe` file) from the [latest release](https://github.com/splax77/hydra-deluxe/releases/latest) and run it. It installs to `C:\Program Files\Hydra`, adds a Start Menu shortcut, and installs Microsoft C++ runtime. 
+1. Download the installer from the [latest release](https://github.com/splax77/hydra-deluxe/releases/latest) and run it.
 2. Run Hydra Deluxe from the Start Menu.
 3. Click `Manage folders...`, then `Add folder...`, and pick your Clone Hero songs folder.
 4. Click `Scan library`
