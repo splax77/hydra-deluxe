@@ -654,6 +654,16 @@ Hydra: no owner: Hydra reads only its own song folder list, `Settings::chartfold
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-12-20, session 3be0cc46.
 
+### CR-65 How the game reads one line of settings.ini
+
+Rule: The game registers `settings.ini` in its documents folder under the ini name "settings". Its ini file load reads that file's text and hands it to the same line parser that reads song.ini. So a line is trimmed at both ends, a blank line is skipped, and a line that starts with `#` or `;` is a comment. Any other line splits at its first `=`, and the key and the value are each trimmed. A `#` or `;` anywhere else in a line is part of the value, so a folder path that holds one is kept whole. When the file is not there, the load gives an empty ini, with no folder lines.
+Label: Proven in the game's code
+Evidence: `code/6142/settings_load_374D50.asm` lines 262 to 281: the documents folder (`0x307B40`) joined with "settings.ini" and registered under "settings" through `0x2112BF0`. `code/6142/ini_file_load_2114600.asm`: the name-to-path lookup (lines 27 to 34), a new empty ini object (lines 35 to 40), `File.Exists` with no file returning that empty object (lines 47 to 51 and 113), and the parser `0x21695E0` filling it from the file's text (line 112). `code/6142/ini_parse_21695E0.asm` lines 227 to 275 and the split after them give the line rule (`code/6142/ini_parse_21695E0.md`). A byte scan for direct calls found `0x21695E0` the only ini text parser with callers, and this load its only caller in the static ini class. Two pieces were not read: the delegate at the class's static +0x20 that turns the path into text (line 73), and which caller of `0x2114600` loads "settings" at start. `code/6142/ini_file_load_2114600.md` explains the lines.
+Game code (6142): the static ini class #8513, its file load RVA `0x2114600`; the settings loader RVA `0x374D50`; the parser RVA `0x21695E0`.
+Hydra: no owner: Hydra never reads the game's `settings.ini`. Hydra's own ini reader, `ini_line_text` and `split_ini_line` in src/platform/core/strutil.h lines 80 to 100, cuts a line at any `#`, unlike the game; its `IniPair::whole_value` keeps a `#` inside a value.
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-12-20, session 3be0cc46.
+
 ## Duplicate charts
 
 ### CR-53 The game hides a chart whose notes file matches one it already has
