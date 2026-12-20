@@ -727,6 +727,36 @@ void run_startup_scans(AppState& app) {
         "the other library's startup scan to start and be collected");
 }
 
+// A start in Stage Tour whose Clone Hero library is one corpus song's folder,
+// for as long as this lives: a made-up Steam folder with Stage Tour in it,
+// Clone Hero's settings naming that folder, and Stage Tour remembered as the
+// mode used last. The scan of that folder finds exactly that one chart.
+struct StageTourStartWithOneCloneHeroSong {
+    std::string steam;
+    ScopedHook steam_seam;
+    explicit StageTourStartWithOneCloneHeroSong(const ModePaths& paths)
+        : steam(write_steam_with_stage_tour(paths.folder.path, "27266962")),
+          steam_seam(hydra::ui::set_steam_folder_for_test, steam) {
+        const std::string notes = corpus::burnout_notes();
+        const std::string song_folder = notes.substr(0, notes.rfind('/'));
+        save_clone_hero_chart_folders({song_folder});
+        hydra::ui::remember_game_mode(GameMode::StageTour);
+        // A new process opens with the open mode at its default.
+        hydra::app::set_game_mode(GameMode::CloneHero);
+    }
+};
+
+// Waits for `app`'s startup open, which a StageTourStartWithOneCloneHeroSong
+// puts in Stage Tour, and runs the startup's two scans, so the other
+// library's scan is recorded.
+void open_stage_tour_and_run_startup_scans(AppState& app) {
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    run_startup_scans(app);
+    REQUIRE(app.other_library_scan().has_value());
+}
+
 }  // namespace
 
 // "why does the auto scan trigger every time i switch between clone hero and
@@ -879,23 +909,11 @@ TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no s
 TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the switch opens its rows") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_start_scans_clone_hero");
-    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
-    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    // One corpus song's folder: the scan finds exactly that one chart.
-    const std::string notes = corpus::burnout_notes();
-    const std::string song_folder = notes.substr(0, notes.rfind('/'));
-    save_clone_hero_chart_folders({song_folder});
-    hydra::ui::remember_game_mode(GameMode::StageTour);
-    // A new process opens with the open mode at its default.
-    hydra::app::set_game_mode(GameMode::CloneHero);
+    const StageTourStartWithOneCloneHeroSong start(paths);
 
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    REQUIRE(app.game_mode() == GameMode::StageTour);
-    run_startup_scans(app);
+    open_stage_tour_and_run_startup_scans(app);
 
-    REQUIRE(app.other_library_scan().has_value());
     const AppState::OtherLibraryScan& other = *app.other_library_scan();
     CHECK(other.mode == GameMode::CloneHero);
     CHECK(other.skip == AppState::OtherLibraryScanSkip::None);
@@ -921,21 +939,10 @@ TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the 
 TEST_CASE("app mode: the other library's scan result shows only on its own game's tab") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_other_scan_own_tab");
-    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
-    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    const std::string notes = corpus::burnout_notes();
-    const std::string song_folder = notes.substr(0, notes.rfind('/'));
-    save_clone_hero_chart_folders({song_folder});
-    hydra::ui::remember_game_mode(GameMode::StageTour);
-    // A new process opens with the open mode at its default.
-    hydra::app::set_game_mode(GameMode::CloneHero);
+    const StageTourStartWithOneCloneHeroSong start(paths);
 
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    REQUIRE(app.game_mode() == GameMode::StageTour);
-    run_startup_scans(app);
-    REQUIRE(app.other_library_scan().has_value());
+    open_stage_tour_and_run_startup_scans(app);
     REQUIRE(app.other_library_scan()->mode == GameMode::CloneHero);
     REQUIRE(app.other_library_scan()->result.has_value());
     REQUIRE_FALSE(app.other_library_scan()->result->cancelled);
