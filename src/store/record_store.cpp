@@ -1470,8 +1470,10 @@ void RecordStore::commit_save_group() {
         // Before the COMMIT, inside the group's own transaction: a read the
         // saving connection began after it would take one of the log's
         // reader slots just as the batch's checkpoint thread wakes, and a
-        // passive checkpoint that finds a slot taken stops short of the log's
-        // end. The next group then cannot start the log over and adds to it.
+        // passive checkpoint that cannot take a slot whose mark is behind the
+        // log's end stops at that mark. The next group then cannot start the
+        // log over and adds to it. The page count read here already holds the
+        // group's own pages, so it is the file's size once the group commits.
         raise_batch_cache_limit();
         ctl("COMMIT");
     } catch (...) {
