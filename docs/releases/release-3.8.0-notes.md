@@ -8,7 +8,7 @@ Hydra Deluxe 3.8.0 scores Note Shuffle the way Clone Hero 1.0 plays it when the 
 
 **Clone Hero 1.0's shuffle can leave notes Clone Hero 1.1's can't.** A chord can hold a tom and a cymbal of the same colour, or two notes on one pad. It can also hold a note on no pad at all. You can't hit a note on no pad: it pays nothing and ends your streak. A Star Power phrase that holds one gives no Star Power. A solo that holds one pays Clone Hero 1.0's solo bonus, which counts the notes you hit and pays nothing below 60%.
 
-**The Preview shows those notes.** A note on no pad is drawn as a grey cymbal, one lane wide, just left of the highway's left edge. It passes the strike line without being hit. At the end of a solo with a missed note, the solo box shows Clone Hero 1.0's message for how much of it you hit, from `Perfect Solo!` down to `Messy Solo...`, or `Awesome Choke!` when you missed one note. A solo you hit in full still shows `Perfect Solo!`.
+**The Preview shows those notes.** A note on no pad is drawn as a grey cymbal, one lane wide, just left of the highway's left edge. It passes the strike line without being hit. In a Star Power phrase that gives no Star Power, the notes before the first note on no pad keep their star look. At the end of a solo with a missed note, the solo box shows Clone Hero 1.0's message for how much of it you hit, from `Perfect Solo!` down to `Messy Solo...`, or `Awesome Choke!` when you missed one note. A solo you hit in full still shows `Perfect Solo!`.
 
 **The Dynamics tab counts notes on no pad.** A `No pad` row at the end of the pad list counts them, split into ghost, accent and normal notes like the other rows. It shows only when the chart has such a note.
 
