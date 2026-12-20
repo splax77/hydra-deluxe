@@ -977,9 +977,11 @@ TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the 
 // "you're defending the stage tour message showing in the clone hero tab?"
 // and "Stage Tour tab only" (session 89dc36b0-da5b-44ab-a547-79f1d61fcc9e).
 // The other library's finished scan says nothing on the open library's tab:
-// its result is kept until that library's own tab opens, which says it once.
-// This start is Stage Tour's, and Clone Hero's scan finds one chart with no
-// problem, so its news goes to the status line rather than to a strip.
+// its done sentence goes on its own game's status line, which only that
+// game's tab draws, and the result is let go with it. This start is Stage
+// Tour's, and Clone Hero's scan finds one chart with no problem, so its news
+// goes to the status line rather than to a strip. It fails if the sentence
+// lands on the open (Stage Tour) line, or is lost before Clone Hero's tab opens.
 TEST_CASE("app mode: the other library's scan result shows only on its own game's tab") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_other_scan_own_tab");
@@ -993,27 +995,25 @@ TEST_CASE("app mode: the other library's scan result shows only on its own game'
     REQUIRE(app.other_library_scan()->result->errors.empty());
     const int charts_found = app.other_library_scan()->result->charts_found;
 
-    // Stage Tour's tab, over more than one frame's call: nothing on the
-    // status line, and Clone Hero's result is still held.
+    // Stage Tour's tab, over more than one frame's call: the sentence goes on
+    // Clone Hero's own line in Clone Hero's words, the open (Stage Tour) line
+    // stays empty, and the result is let go with it.
     app.dismiss_status();
     CHECK(app.other_library_scan_result_to_show() == nullptr);
     detail::announce_other_library_scan(app);
     detail::announce_other_library_scan(app);
+    const std::string said =
+        detail::scan_done_text(charts_found, hydra::app::game_rules(GameMode::CloneHero));
     CHECK(app.status_message().empty());
-    REQUIRE(app.other_library_scan()->result.has_value());
+    CHECK(app.status_line(GameMode::CloneHero).message == said);
+    CHECK_FALSE(app.status_line(GameMode::CloneHero).is_problem);
+    CHECK_FALSE(app.other_library_scan()->result.has_value());
 
-    // Clone Hero's tab says it, in Clone Hero's words, then lets it go.
+    // Clone Hero's tab: its line is the open line, with the sentence on it.
     switch_and_wait(app, GameMode::CloneHero);
     REQUIRE(app.game_mode() == GameMode::CloneHero);
-    REQUIRE(app.other_library_scan()->result.has_value());
-    CHECK(app.other_library_scan_result_to_show() == &*app.other_library_scan()->result);
-    app.dismiss_status();
-    detail::announce_other_library_scan(app);
-    CHECK(app.status_message() ==
-          detail::scan_done_text(charts_found, hydra::app::game_rules(GameMode::CloneHero)));
+    CHECK(app.status_message() == said);
     CHECK_FALSE(app.status_is_problem());
-    CHECK_FALSE(app.other_library_scan()->result.has_value());
-    CHECK(app.other_library_scan_result_to_show() == nullptr);
 }
 
 // A side that cannot be scanned at all is recorded with its reason, and no
@@ -1106,10 +1106,13 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         CHECK(app.other_library_scan()->reason == expected_reason);
         CHECK_FALSE(app.other_library_scan()->result.has_value());
         CHECK(app.can_switch_mode());
-        // A failure fails loudly, on the status line's problem; no library
-        // on that side shows nothing.
-        CHECK(app.status_is_problem() == !expected_problem.empty());
-        if (!expected_problem.empty()) CHECK(app.status_message() == expected_problem);
+        // A failure fails loudly, on the problem line of the game whose
+        // library could not be scanned (Clone Hero's, not the open Stage Tour
+        // line); no library on that side shows nothing.
+        const AppState::StatusLine& skipped = app.status_line(GameMode::CloneHero);
+        CHECK(skipped.is_problem == !expected_problem.empty());
+        if (!expected_problem.empty()) CHECK(skipped.message == expected_problem);
+        CHECK_FALSE(app.status_is_problem());
         // The open library's own settings stay as they loaded.
         CHECK(app.settings_error.empty());
     }
@@ -1117,9 +1120,10 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
 
 // "the preview never breaks silently, it always fails loudly" (session
 // e9d7e7c6-8e21-4827-88e2-8b996d90625e). The open library's own problem and
-// the other library's both stay on the problem line, the open library's first:
-// the later one is put under the earlier, not over it.
-TEST_CASE("app mode: the other library's failure joins the open library's on the problem line") {
+// the other library's both stay, each on its own game's problem line: the
+// other library's startup failure never replaces or joins the open one's. It
+// fails if the other library's failure lands on the open line.
+TEST_CASE("app mode: the other library's failure stays on its own game's problem line") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_two_problems");
     const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
@@ -1156,7 +1160,9 @@ TEST_CASE("app mode: the other library's failure joins the open library's on the
     REQUIRE(app.other_library_scan().has_value());
     CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::SettingsFileError);
     CHECK(app.status_is_problem());
-    CHECK(app.status_message() == open_problem + "\n" + other_problem);
+    CHECK(app.status_message() == open_problem);
+    CHECK(app.status_line(GameMode::StageTour).is_problem);
+    CHECK(app.status_line(GameMode::StageTour).message == other_problem);
 }
 
 // "just dont allow the switch between clone hero and stage tour while scan is

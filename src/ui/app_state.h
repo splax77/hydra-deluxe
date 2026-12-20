@@ -150,15 +150,16 @@ struct DetailsViewState {
     HeldRow path_picker;
 };
 
-// Per-frame UI state of the main window's library view. Owned here, not as
-// statics in the draw code, for the same reason as DetailsViewState: a static
-// outlives this AppState, so the UI test runner's next app inherited the last
-// test's search text and dmleaderboards filter.
 // Each game's slot in a per-game array, such as its status line
 // (AppState::status_line) and that line's fade (LibraryViewState::status_fade).
 constexpr size_t game_slot(app::GameMode game) { return static_cast<size_t>(game); }
 constexpr size_t kGameSlots = 2;
+static_assert(game_slot(app::GameMode::StageTour) < kGameSlots, "a game added to GameMode needs a slot");
 
+// Per-frame UI state of the main window's library view. Owned here, not as
+// statics in the draw code, for the same reason as DetailsViewState: a static
+// outlives this AppState, so the UI test runner's next app inherited the last
+// test's search text and dmleaderboards filter.
 struct LibraryViewState {
     // One game's status line fade. The watcher starts at "already seen" for
     // this app's counter (0), so app startup does not start a fade. A line's
