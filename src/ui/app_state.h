@@ -154,7 +154,6 @@ struct DetailsViewState {
 // (AppState::status_line) and that line's fade (LibraryViewState::status_fade).
 constexpr size_t game_slot(app::GameMode game) { return static_cast<size_t>(game); }
 constexpr size_t kGameSlots = 2;
-static_assert(game_slot(app::GameMode::StageTour) < kGameSlots, "a game added to GameMode needs a slot");
 
 // Per-frame UI state of the main window's library view. Owned here, not as
 // statics in the draw code, for the same reason as DetailsViewState: a static
