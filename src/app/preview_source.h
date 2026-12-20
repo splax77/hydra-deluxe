@@ -154,9 +154,11 @@ inline audio::PlayedMs played_ms_of_chart_ms(double chart_ms, audio::AudioOffset
 
 // Asked between a container's audio entries; return false to stop early.
 using KeepGoing = std::function<bool()>;
-// The audio half: every stem, located but not decoded. Loose stems carry a
-// path; container stems carry their extracted bytes. If `keep_going` returns
-// false, extraction stops and the stems found so far come back.
+// The audio half: every stem the Preview plays, located but not decoded. The
+// crowd stem (is_crowd_stem) is left out, so crowd noise or a metronome a
+// charter put on it never plays in the Preview. Loose stems carry a path;
+// container stems carry their extracted bytes. If `keep_going` returns false,
+// extraction stops and the stems found so far come back.
 std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,
                                                     const SharedBytes& container,
                                                     const KeepGoing& keep_going = nullptr);
@@ -250,6 +252,11 @@ bool is_audio_filename(const std::string& filename);
 // clip, not part of the song, so every named source (a loose folder, a .sng)
 // leaves it out of the mix through this one test.
 bool is_song_stem(const std::string& filename);
+
+// True if a stem's label (its file name without the extension) is "crowd" in
+// any case. The Preview never plays this stem (resolve_preview_stems). An .srb's
+// own stems have no file names, so none of them is ever taken for the crowd.
+bool is_crowd_stem(const std::string& label);
 
 // True if the decoder can open `bytes`: it asks the decoder's own rule
 // (audio::sniff_format, core/audio_sniff.h), so what the extractor keeps is
