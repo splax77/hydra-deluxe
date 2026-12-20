@@ -1,0 +1,5 @@
+Hydra Deluxe 3.8.2 stops the Preview from playing a chart's crowd track. Results saved by 3.8.1 stay current, so there is nothing to analyze again.
+
+**Update from the app.** If you run 2.12.0 or later, the bar at the top of the window offers this release the next time Hydra Deluxe starts; click `Update`. If you run 2.11.0 or 2.11.1 with its update check on, a line under the toolbar offers it once its daily check runs. From 2.10.2 or earlier, download the `-setup.exe` file below and run it.
+
+**The Preview leaves out the crowd track.** Some charts put crowd noise or a metronome on their crowd track, the audio file named `crowd` (such as `crowd.ogg` or `crowd.opus`, in any case). The Preview used to mix that file in with the rest of the song, so you could hear the metronome while it played. Now the Preview never plays it, for a chart in a song folder or in a `.sng` file. An `.srb` file stores its own audio tracks without names, so Hydra Deluxe can't tell which one is the crowd and plays them all. If it can't read those tracks, it plays the audio files beside the `.srb` instead and leaves out the one named `crowd`. Stage Tour previews are unchanged.
