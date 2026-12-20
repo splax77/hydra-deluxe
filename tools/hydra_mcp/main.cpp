@@ -10,18 +10,12 @@
 // the filters, the timeout in force and where Hydra logs) is Hydra's C++ live
 // channel's; tests/ui/live_protocol.h holds the line shapes.
 //
-// A session runs the exes in this program's own folder and records the
+// A session runs the exes in this program's own folder, which sits in the
 // checkout two folders up. --checkout <folder> names that checkout instead,
 // and its build-cpp/Release is then the exe folder: tools/hydra_mcp.cmd runs a
 // copy of this exe from the temp folder, so a build can replace the built one
 // while a session runs. hydra_start can also name a worktree of the same
-// repo; then it runs that worktree's build-cpp/Release and records that
-// worktree's commit and cleanliness.
-//
-// --realapp-record <repo> <commands> <shots> writes one real-app record, the
-// one a window session that ran that many commands and took that many
-// screenshots writes when it stops (write_realapp_record), prints the commit
-// it names and exits. It starts no server.
+// repo; then it runs that worktree's build-cpp/Release.
 //
 // --snapshot <library folder> <dest folder> takes the snapshot a window
 // session takes (snapshot_library), prints the arguments that session would
@@ -40,7 +34,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -86,8 +79,8 @@ constexpr std::size_t kReplyCapChars = 12'000;  // the longest reply Claude is h
 // kHelloTimeoutS).
 constexpr std::size_t kLogTailLines = 20;
 constexpr DWORD kConnectRetryMs = 50;
-// The longest one git call for the record may take. A record that cannot be
-// written in time is reported as not written; the stop still finishes.
+// The longest one git call of the worktree check may take. A call that does
+// not finish in time refuses the worktree.
 constexpr DWORD kGitTimeoutMs = 60'000;
 // The build-slot script answers at once on an idle machine. This cap only
 // keeps a stuck one from holding the tool call on a machine busy with builds.
@@ -131,14 +124,6 @@ const SnapshotFile kSnapshotFiles[] = {
     {"hydra_stagetour_settings.ini", L"--stagetour-ini", false},
 };
 constexpr const char* kNoSession = "no session; call hydra_start";
-
-// The file in the repo's git common dir that a window session's record goes
-// to, one JSON line per session. The hooks' review_rules.py reads it
-// (realapp_checked), so its name and field names are a contract.
-constexpr const char* kRealappFile = "realapp.jsonl";
-// How a successful screenshot reply starts. Its owner is the screenshot verb
-// in tests/ui/uitest_commands.cpp; the record only counts such replies.
-constexpr std::string_view kShotReply = "screenshot: ";
 
 constexpr const char* kCapHint = "contains= narrows hydra_text and hydra_dump";
 
@@ -240,18 +225,6 @@ std::string cap_reply(const std::string& text) {
 
 std::string json_text(const json& v) { return v.is_string() ? v.get<std::string>() : v.dump(); }
 
-// The local time with its UTC offset, to the second.
-std::string now_stamp() {
-    const std::time_t t = std::time(nullptr);
-    std::tm tm{};
-    localtime_s(&tm, &t);
-    char buf[64];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S%z", &tm);
-    std::string s = buf;
-    if (s.size() >= 5) s.insert(s.size() - 2, ":");
-    return s;
-}
-
 std::string local_time(const FILETIME* ft) {
     SYSTEMTIME st{};
     if (ft) {
@@ -306,7 +279,7 @@ fs::path temp_root() {
 }
 
 // ---------------------------------------------------------------------------
-// git, for the real-app record and the worktree check.
+// git, for the worktree check.
 
 struct GitError {
     std::string message;
@@ -335,48 +308,6 @@ std::string git(const fs::path& repo, const std::vector<std::wstring>& args) {
 // The git common dir as git spells it, the text a message shows.
 std::string git_common_dir(const fs::path& repo) {
     return trim(git(repo, {L"rev-parse", L"--path-format=absolute", L"--git-common-dir"}));
-}
-
-// What writing one real-app record came to: the commit it names when it was
-// written, and the line a reply shows either way.
-struct RecordResult {
-    std::optional<std::string> commit;
-    std::string message;
-};
-
-// Append one real-app record for the tree `repo` to kRealappFile in its git
-// common dir, so every worktree of the repo shares one file and git never
-// tracks it. The record names the tree's HEAD, not the build: Hydra.exe
-// carries no commit. tree is the id of HEAD's tree, so a reader can compare
-// files without needing this commit. Which files count is the reader's rule,
-// never this helper's. dirty is true when git status lists anything,
-// untracked files included. started is when the session started; stopped is
-// now. A window session's stop and --realapp-record both write through here.
-RecordResult write_realapp_record(const fs::path& repo, long long commands, long long shots,
-                                  const std::string& started) {
-    try {
-        const std::string common = git_common_dir(repo);
-        const std::string commit = trim(git(repo, {L"rev-parse", L"HEAD"}));
-        const std::string tree = trim(git(repo, {L"rev-parse", L"HEAD^{tree}"}));
-        const bool dirty = !git(repo, {L"status", L"--porcelain"}).empty();
-        nlohmann::ordered_json rec;
-        rec["kind"] = "realapp";
-        rec["commit"] = commit;
-        rec["tree"] = tree;
-        rec["dirty"] = dirty;
-        rec["commands"] = commands;
-        rec["shots"] = shots;
-        rec["started"] = started;
-        rec["stopped"] = now_stamp();
-        const std::string path = hydra::join_folder(common, kRealappFile);
-        std::ofstream f(hydra::os_path(path), std::ios::app | std::ios::binary);
-        f << rec.dump() << "\n";
-        f.close();
-        if (!f) return {std::nullopt, "no real-app record written: could not write " + path};
-        return {commit, "real-app record for commit " + commit + " added to " + path};
-    } catch (const GitError& e) {
-        return {std::nullopt, "no real-app record written: " + e.message};
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -746,7 +677,6 @@ std::string seconds_text(double seconds) {
 
 struct Session {
     std::string mode;
-    fs::path repo;  // the tree whose exes run and whose record a window session writes
     std::unique_ptr<hydra_mcp::Child> proc;
     fs::path scratch;  // the helper's own folder: snapshot, shots, output
     std::wstring pipe_name;
@@ -760,11 +690,6 @@ struct Session {
     hydra_mcp::PipeClient pipe;
     json hello;           // null until the hello line came
     double timeout = 0;   // seconds; the last value Hydra reported
-    // For the real-app record: when the session started, how many lines
-    // Hydra answered and how many of the answers were a saved screenshot.
-    std::string started = now_stamp();
-    long long commands = 0;
-    long long shots = 0;
 };
 
 // The session ended under the helper; the message is the report for Claude.
@@ -798,8 +723,7 @@ DWORD to_ms(double seconds) { return seconds <= 0 ? 0 : static_cast<DWORD>(secon
 
 class Helper {
 public:
-    Helper(fs::path exe_dir, fs::path repo, mcp::Server* server)
-        : exe_dir_(std::move(exe_dir)), repo_(std::move(repo)), server_(server) {}
+    Helper(fs::path exe_dir, fs::path repo) : exe_dir_(std::move(exe_dir)), repo_(std::move(repo)) {}
 
     // Fails when it started no session; the text says why.
     Reply start(const std::string& mode, const std::optional<std::string>& library_dir,
@@ -810,10 +734,10 @@ public:
         std::vector<std::string> notes;
         if (session_) notes.push_back("stopped the running session first: " + stop_session(false));
         ever_started_ = true;
-        fs::path exe_dir, repo;
+        fs::path exe_dir;
         std::optional<std::string> tree_line;
         try {
-            std::tie(exe_dir, repo, tree_line) = session_tree(worktree);
+            std::tie(exe_dir, tree_line) = session_tree(worktree);
         } catch (const TreeRefused& e) {
             notes.push_back("refused: " + e.message);
             return failed(join(notes));
@@ -860,7 +784,6 @@ public:
         }
         auto s = std::make_unique<Session>();
         s->mode = mode;
-        s->repo = repo;
         s->scratch = scratch;
         s->pipe_name = pipe_name;
         s->stdout_path = stdout_path;
@@ -908,20 +831,12 @@ public:
         std::lock_guard lock(mu_);
         if (!session_) return;
         std::unique_ptr<Session> s = std::move(session_);
-        // A window still open when the helper exits was in use; one that
-        // already died with a nonzero code is not a check.
-        const auto code = s->proc->poll();
-        const bool clean = !code || *code == 0;
-        if (!code) {
+        if (!s->proc->poll()) {
             s->proc->kill();
             s->proc->wait(INFINITE);
         }
         s->pipe.close();
         cleanup(*s);
-        // Nobody reads a reply at exit, so the record's line goes to stderr,
-        // which Claude Code keeps in the server's log.
-        const std::string note = clean ? record(*s) : no_record(*s);
-        if (!note.empty()) server_->log(trim(note));
     }
 
     // Fails when Hydra refused the line, or the session is gone.
@@ -1015,9 +930,8 @@ public:
     }
 
 private:
-    std::tuple<fs::path, fs::path, std::optional<std::string>> session_tree(
-        const std::optional<std::string>& worktree) {
-        if (!worktree) return {exe_dir_, repo_, std::nullopt};
+    std::pair<fs::path, std::optional<std::string>> session_tree(const std::optional<std::string>& worktree) {
+        if (!worktree) return {exe_dir_, std::nullopt};
         const std::string want = "pass the absolute path of a worktree folder of " + path_utf8(repo_);
         const fs::path tree = utf8_path(*worktree);
         if (worktree->empty() || !tree.is_absolute())
@@ -1051,13 +965,8 @@ private:
         }
         if (!hydra::same_folder(theirs, mine))
             throw TreeRefused{"worktree " + *worktree + " belongs to another repo (git common dir " +
-                              theirs + "), so its record would miss " +
-                              hydra::join_folder(mine, kRealappFile) + ", the file the ref gate reads; " +
-                              want};
-        return {tree / kExeSubdir, tree,
-                "  tree: " + *worktree + ", at commit " + commit +
-                    "; a window session's real-app record names this tree's HEAD and cleanliness"
-                    " when it stops"};
+                              theirs + ", not " + mine + "); " + want};
+        return {tree / kExeSubdir, "  tree: " + *worktree + ", at commit " + commit};
     }
 
     void connect(Session& s) {
@@ -1106,38 +1015,21 @@ private:
             // The pipe stays open: the live test ends on disconnect, so the
             // window lives until the user closes it or this helper exits.
             const std::string out = "left the window open (pid " + std::to_string(s->proc->pid()) +
-                                    "); its files stay in " + path_utf8(s->scratch) + record(*s);
+                                    "); its files stay in " + path_utf8(s->scratch);
             detached_.push_back(std::move(s));
             return out;
         }
         s->pipe.write("quit\n", to_ms(kReplyMarginS));
-        bool clean = false;
         std::string msg;
         if (auto code = s->proc->wait(to_ms(kReplyMarginS))) {
             msg = "Hydra exited with code " + describe_exit(*code);
-            clean = *code == 0;
         } else {
             s->proc->kill();
             s->proc->wait(INFINITE);
             msg = "Hydra did not exit within " + fmt_g(kReplyMarginS) + " s of quit, so the helper killed it";
         }
         s->pipe.close();
-        // A window that crashed on quit, or had to be killed, is not a check.
-        return msg + cleanup(*s) + (clean ? record(*s) : no_record(*s));
-    }
-
-    // Write the record of a window session that ended in a plain stop
-    // (write_realapp_record). Returns the line the reply adds; "" for a
-    // headless session, or one that never sent its hello line (it ran
-    // nothing).
-    std::string record(const Session& s) {
-        if (s.mode != "window" || s.hello.is_null()) return "";
-        return "\n" + write_realapp_record(s.repo, s.commands, s.shots, s.started).message;
-    }
-
-    std::string no_record(const Session& s) const {
-        if (s.mode != "window" || s.hello.is_null()) return "";
-        return "\nno real-app record written: the window did not end in a clean exit";
+        return msg + cleanup(*s);
     }
 
     std::string cleanup(const Session& s) const {
@@ -1165,21 +1057,20 @@ private:
         const std::string stopped = " The session is stopped; call hydra_start.";
         std::vector<std::string> lines;
         if (silent) {
-            lines.push_back(*silent + ", so the helper killed it." + stopped + no_record(s));
+            lines.push_back(*silent + ", so the helper killed it." + stopped);
         } else if (lingered) {
             lines.push_back("Hydra closed its live channel but kept running for " + fmt_g(kReplyMarginS) +
                             " s, so the helper killed it (exit code " + describe_exit(code.value_or(0)) +
-                            ")." + stopped + no_record(s));
+                            ")." + stopped);
         } else if (code && *code == 0 && s.mode == "window") {
             // The helper did not send quit, so a clean exit of the window is
             // the user closing it, or a quit line a tool call passed on: a
             // plain stop, not a crash. The helper does not read the lines it
             // passes on, so the message does not say which.
             lines.push_back("Hydra's window closed and Hydra exited with code 0: the user closed it,"
-                            " or a quit command was sent." + stopped + record(s));
+                            " or a quit command was sent." + stopped);
         } else {
-            lines.push_back("Hydra exited with code " + describe_exit(code.value_or(0)) + "." + stopped +
-                            no_record(s));
+            lines.push_back("Hydra exited with code " + describe_exit(code.value_or(0)) + "." + stopped);
         }
         std::ifstream f(hydra::os_path(s.log_path), std::ios::binary);
         if (!f) {
@@ -1233,7 +1124,6 @@ private:
             throw HydraGone{kill_report(*s, "Hydra did not answer within " + fmt_g(wait_s) +
                                                 " s, the timeout in force (" + fmt_g(s->timeout) +
                                                 " s) plus the helper's " + fmt_g(kReplyMarginS) + " s")};
-        ++s->commands;
         const json msg = json::parse(reply, nullptr, false);
         const auto timeout = seconds_field(msg, "timeout");
         if (!msg.is_object() || !msg.contains("text") || !msg["text"].is_string() || !timeout) {
@@ -1243,13 +1133,11 @@ private:
         s->timeout = *timeout;
         const bool ok = msg.contains("ok") && msg["ok"].is_boolean() && msg["ok"].get<bool>();
         std::string text = msg["text"].get<std::string>();
-        if (ok && text.rfind(kShotReply, 0) == 0) ++s->shots;
         return {ok, std::move(text), prefix};
     }
 
     fs::path exe_dir_;
     fs::path repo_;
-    mcp::Server* server_;
     std::recursive_mutex mu_;  // every tool call holds it, so one command runs at a time
     std::unique_ptr<Session> session_;
     bool ever_started_ = false;
@@ -1409,19 +1297,10 @@ std::string filtered(const std::string& line, const std::optional<std::string>& 
     return contains ? line + " | " + *contains : line;
 }
 
-// A count given on the command line: a whole number, 0 or more.
-std::optional<long long> count_arg(const std::string& text) {
-    long long v = 0;
-    const auto r = std::from_chars(text.data(), text.data() + text.size(), v);
-    if (r.ec != std::errc() || r.ptr != text.data() + text.size() || v < 0) return std::nullopt;
-    return v;
-}
-
 int refuse_args(const std::string& message) {
     std::fprintf(stderr, "hydra_mcp: %s\n", message.c_str());
     std::fprintf(stderr,
                  "usage: hydra_mcp [--checkout <folder>]\n"
-                 "       hydra_mcp --realapp-record <repo> <commands> <shots>\n"
                  "       hydra_mcp --snapshot <library folder> <dest folder>\n");
     return 2;
 }
@@ -1446,36 +1325,12 @@ int snapshot_main(const std::string& library, const std::string& dest) {
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
 
-// --realapp-record: the record a window session that ran `commands` commands
-// and took `shots` screenshots writes when it stops, started now.
-int realapp_record_main(const std::string& repo, const std::string& commands, const std::string& shots) {
-    hydra::binary_stdio();  // the commit line ends in a bare "\n" (core/winstr.h)
-    const auto c = count_arg(commands);
-    const auto s = count_arg(shots);
-    if (!c) return refuse_args("<commands> must be a whole number, 0 or more; got '" + commands + "'");
-    if (!s) return refuse_args("<shots> must be a whole number, 0 or more; got '" + shots + "'");
-    const fs::path tree = utf8_path(repo);
-    if (repo.empty() || !fs::is_directory(hydra::os_path(tree)))
-        return refuse_args("<repo> '" + repo + "' is not a folder");
-    const RecordResult r = write_realapp_record(tree, *c, *s, now_stamp());
-    if (!r.commit) {
-        std::fprintf(stderr, "hydra_mcp: %s\n", r.message.c_str());
-        return 1;
-    }
-    std::fprintf(stdout, "%s\n", r.commit->c_str());
-    return std::fflush(stdout) == 0 ? 0 : 1;
-}
-
 }  // namespace
 
 int main() {
     // argv[0] is this exe; the arguments are read as UTF-8 (core/winstr.h).
     const std::vector<std::string> argv = hydra::utf8_argv();
     std::optional<std::string> checkout;
-    if (argv.size() >= 2 && argv[1] == "--realapp-record") {
-        if (argv.size() != 5) return refuse_args("--realapp-record takes <repo> <commands> <shots>");
-        return realapp_record_main(argv[2], argv[3], argv[4]);
-    }
     if (argv.size() >= 2 && argv[1] == "--snapshot") {
         if (argv.size() != 4) return refuse_args("--snapshot takes <library folder> <dest folder>");
         return snapshot_main(argv[2], argv[3]);
@@ -1508,7 +1363,7 @@ int main() {
                         " hydra_state. To open a song, use hydra_open_song with its exact title,"
                         " not a click on its row. Refs below the toolbar need **/ (the search box"
                         " is **/##search). See docs/agents/ui-testing.md."});
-    Helper helper(exe_dir, repo, &server);
+    Helper helper(exe_dir, repo);
 
     add(server, "hydra_start",
         "Start a session; stops any session already running. mode is \"headless\" (hydra_uitest on"
@@ -1517,9 +1372,8 @@ int main() {
         " tools/hydra_mcp/main.cpp). keep=True keeps the helper's scratch folder, screenshots"
         " included, after hydra_stop, until the cleanup sweep removes it after a week with no"
         " writes. worktree, the absolute path of a worktree folder of this repo, runs that folder's"
-        " build-cpp/Release exes, and a window session's real-app record then names that"
-        " worktree's commit and cleanliness: use it for a branch's real-app check from the main"
-        " checkout. Without it, the session uses this checkout's.",
+        " build-cpp/Release exes: use it to run a branch's build from the main checkout. Without"
+        " it, the session uses this checkout's.",
         {{"mode", "Mode", "string", true, false},
          {"library_dir", "Library Dir", "string", false, true},
          {"keep", "Keep", "boolean", false, false},
@@ -1530,8 +1384,7 @@ int main() {
         });
     add(server, "hydra_stop",
         "End the session: send quit, wait for exit, kill if needed. In window mode,"
-        " keep_window=True leaves the window open for the user to look at, and the reply names the"
-        " real-app record written for the session.",
+        " keep_window=True leaves the window open for the user to look at.",
         {{"keep_window", "Keep Window", "boolean", false, false}},
         // A stop always ends the session, so it has no failed step.
         [&](const json& a) { return done(helper.stop(opt_bool(a, "keep_window"))); });
