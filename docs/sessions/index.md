@@ -1,6 +1,6 @@
 # Session index
 
-27 sessions are kept locally and have no line here.
+28 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -733,6 +733,18 @@
 - 2026-12-19 0e009c70 Clone Hero hit window visual (2026-12-19) | clone-hero, timing-step, drum-track | The session made a static PNG of the bottom graph, with a dark gray background, and sent it to the user. It is a scratch file, not kept.
 - 2026-12-19 470a35ff Hydra disk rebuild (2026-12-19) | installer, release | The session rebuilt the Hydra app on disk from the current main branch, and the build succeeded with no errors.
 - 2026-12-19 d2769b92 Settings layout spacing and alignment (2026-12-19) | analysis-settings, sp-cap, planning, review | Ended with the settings alignment work merged into main as a fast-forward to adc42e42a, not pushed.
+- 2026-12-19 4ee8bb60 Merge gate reliability design (2026-12-19) | hooks, review, agents, docs, tests | The session ended with the gate's deletion reviewed and tested branch by branch, and not all of it merged yet.
+- 2026-12-20 2c15704a Hydra on-disk rebuild (2026-12-20) | review, tests, memory, settings-in-words | Every unticked checkbox in Hydra and Path Builder now has the thin grey border, and the change is on main.
+- 2026-12-20 89dc36b0 Song count discrepancy: 95 songs found (2026-12-20) | library, scan, tests | The Stage Tour scan result now shows only on the Stage Tour tab, and the change was merged into main as 96a4d0f25. Nothing was pushed.
+- 2026-12-20 4397c479 Repeated failed builds in sessions (2026-12-20) | agents, planning, tests, review | The record ends while the tool was still being written, so the check is not yet in place.
+- 2026-12-20 2920c91d Trace the store test that failed once of two runs (2026-12-20) | tests, review, performance | Fixed the store race and merged the fix into main as 2792fde31. It is not pushed.
+- 2026-12-20 ee2a8707 Hdra on-disk rebuild (2026-12-20) | installer, memory | Rebuilt Hydra on disk from main's latest commit in the main checkout's build folder. The build passed with no errors, and the failed-targets list was empty.
+- 2026-12-20 e0e8732c Release 3.8.0 (2026-12-20) | release, review, installer, analysis, analysis-settings | Release 3.8.0 was published as the latest release on GitHub, built from the tested release tip (ef9fab471) and without the store fix.
+- 2026-12-20 8d88b844 Why main's build folder has unity batching off (2026-12-20) | tests, agents, performance | Found why the main checkout's build folder compiled file by file: it was set up before batching existed, and the build script never gave it the new setting.
+- 2026-12-20 12d0859a Clone Hero song visibility (2026-12-20) | library, scan, release, tests | The fix was merged into main as 06d697cb6, and release 3.8.1 was published as the latest release, with its tag on main at e6b712ea2.
+- 2026-12-20 1d530df7 Results changed to stale (2026-12-20) | result-status, analysis, fill-rule, record | Traced the Stale result to a stamp change that shipped in 3.8.0. No question box ever asked about it, and the user had not approved it. The fix was left for a later plan.
+- 2026-12-20 7c788418 Rounding discrepancy in 27.2 vs 27.1 (2026-12-20) | squeeze, frontend-squeeze, tests | The badge is rounded from the exact total, while each printed number on the row is rounded on its own, so the parts can add up to 0.1 less than the badge. The cause is in the badge's source line, which was written before anyone chose whether the number should be the exact total.
+- 2026-12-20 67646835 Miasma preview crowd metronome (2026-12-20) | preview, stem, release, review, installer | Fixed the Preview so it no longer plays the crowd track, then published release 3.8.2 on GitHub.
 
 ## Proposed tags
 
@@ -751,5 +763,7 @@
 - remote-control (1)
 - repo-analysis (2)
 - scratch-folders (1)
+- store (1)
 - ui (1)
+- wal-checkpoint (1)
 - worktrees (1)
