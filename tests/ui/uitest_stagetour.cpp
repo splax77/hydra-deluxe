@@ -776,11 +776,14 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
 // "auto scan both libraries on startup" (session
 // e9d7e7c6-8e21-4827-88e2-8b996d90625e). A start in Clone Hero scans Stage
 // Tour's library too, and that scan's strip is worded in Stage Tour's words
-// (no folders line), shows its elapsed time and Cancel, keeps the mode buttons
-// greyed while it runs, and says its result once on the status line when it
-// ends. Clone Hero starts with no chart folder, so the one scan is Stage Tour's,
-// which the test holds to read the strip. It fails if the strip shows Clone
-// Hero's folders line, if the switch stays enabled, or if the result is not
+// (no folders line), shows its elapsed time and Cancel, and keeps the mode
+// buttons greyed while it runs. "Stage Tour tab only" (session
+// 89dc36b0-da5b-44ab-a547-79f1d61fcc9e): once it ends, its result stays off
+// Clone Hero's tab and is said once on the status line when Stage Tour's tab
+// opens. Clone Hero starts with no chart folder, so the one scan is Stage
+// Tour's, which the test holds to read the strip. It fails if the strip shows
+// Clone Hero's folders line, if the switch stays enabled, if the result shows
+// on Clone Hero's tab or is let go there, or if Stage Tour's tab does not say
 // the Stage Tour sentence.
 void test_other_library_scan_strip(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
@@ -816,9 +819,21 @@ void test_other_library_scan_strip(ImGuiTestContext* ctx) {
     hold.release();
     const std::string done =
         hydra::ui::detail::scan_done_text(1, hydra::app::game_rules(GameMode::StageTour));
-    IM_CHECK(wait_until(ctx, [&] { return h.app->status_message == done; }, kSwitchWaitSeconds));
-    IM_CHECK_NO_RET(!h.app->status_is_problem);
+    IM_CHECK_RETV(wait_until(ctx, [&] { return !h.app->other_library_scan_held(); }, kSwitchWaitSeconds), );
+    ctx->Yield(3);
     IM_CHECK_NO_RET(h.app->can_switch_mode());
+    // Clone Hero's tab, frames after the scan was collected: nothing of it on
+    // the status line or in a strip, and the result is kept.
+    IM_CHECK_NO_RET(h.app->status_message != done);
+    IM_CHECK_NO_RET(!text_drawn(h, done));
+    IM_CHECK_RETV(h.app->other_library_scan()->result.has_value(), );
+
+    // Stage Tour's tab says it.
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK(wait_until(ctx, [&] { return h.app->status_message == done; }, kSwitchWaitSeconds));
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::StageTour);
+    IM_CHECK_NO_RET(!h.app->status_is_problem);
     // Said once: the result is let go with the sentence.
     IM_CHECK_NO_RET(!h.app->other_library_scan()->result.has_value());
 }

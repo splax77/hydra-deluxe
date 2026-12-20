@@ -830,13 +830,18 @@ public:
         // settings error. MissingChartFolder: the folder. Empty otherwise.
         std::string reason;
         // The finished scan's last snapshot, its errors included, until the
-        // window has shown it: its done strip's X, or its done line on the
-        // status line (dismiss_other_library_scan_result). Empty while it
-        // runs and when it was skipped.
+        // window has shown it on `mode`'s own tab: its done strip's X, or its
+        // done line on the status line (dismiss_other_library_scan_result).
+        // Empty while it runs and when it was skipped.
         std::optional<ScanProgress> result;
     };
     // Empty until the startup's other-library scan starts or is skipped.
     const std::optional<OtherLibraryScan>& other_library_scan() const { return other_library_scan_; }
+    // The other library's finished result to show now: only while that
+    // library's game is the open tab, and none otherwise, while the result
+    // is kept for that tab. Its done strip and its done line both ask here
+    // (render_scan_done, announce_other_library_scan).
+    const ScanProgress* other_library_scan_result_to_show() const;
     // True while the other library's scan job is held, running or finished
     // and not collected yet (its file stays open until it is let go).
     bool other_library_scan_held() const;

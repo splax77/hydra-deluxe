@@ -191,6 +191,14 @@ std::optional<ScanProgress> AppState::other_library_scan_progress() const {
 
 void AppState::cancel_other_library_scan() { jobs_.cancel(JobKind::OtherLibraryScan); }
 
+const ScanProgress* AppState::other_library_scan_result_to_show() const {
+    if (!other_library_scan_ || !other_library_scan_->result) return nullptr;
+    // "Stage Tour tab only" (session 89dc36b0-da5b-44ab-a547-79f1d61fcc9e):
+    // a library's scan result shows on its own game's tab.
+    if (other_library_scan_->mode != game_mode()) return nullptr;
+    return &*other_library_scan_->result;
+}
+
 void AppState::dismiss_other_library_scan_result() {
     if (other_library_scan_) other_library_scan_->result.reset();
 }
