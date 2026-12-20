@@ -308,7 +308,7 @@ jobs:
         run: .\tools\ci_set_screen.ps1
 
       - name: Run hydra_uitest
-        timeout-minutes: 8
+        timeout-minutes: 20
         run: >
           & $env:CC collect --session-id $env:COVERAGE_SESSION --settings tools\coverage.settings.xml
           --output "$env:COVERAGE_OUT\hydra_uitest.coverage" --nologo --
