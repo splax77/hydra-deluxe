@@ -14,6 +14,10 @@ Hydra Deluxe started as a fork of [DragonDelgar's Hydra](https://github.com/Drag
 * Preview any path on your charts
 * Safe Paths option to eliminate any impossible squeezes. Uses Clone Hero's dynamic hit window.
 
+<p align="center"><img src="docs/images/readme-paths.webp" alt="The Paths tab for Miasma by The Black Dahlia Murder"></p>
+
+<p align="center"><img src="docs/images/readme-preview.webp" alt="The Preview tab playing Miasma on the 3D note highway"></p>
+
 ## Getting started
 
 Hydra Deluxe runs on 64-bit Windows. There are no plans for Mac or Linux support.
