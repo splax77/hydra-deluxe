@@ -576,20 +576,13 @@ bool scan_done_strip(const ScanProgress& done, const GameRules& game) {
     return false;
 }
 
-// The other library's finished scan, while it is still to be shown
-// (AppState::OtherLibraryScan::result); none otherwise.
-const ScanProgress* other_library_scan_done(const AppState& app) {
-    const std::optional<AppState::OtherLibraryScan>& other = app.other_library_scan();
-    return other && other->result ? &*other->result : nullptr;
-}
-
 }  // namespace
 
 void render_scan_done(AppState& app) {
     if (app.last_scan && scan_leaves_strip(*app.last_scan) &&
         scan_done_strip(*app.last_scan, app::game_rules(app.game_mode())))
         app.last_scan.reset();
-    const ScanProgress* other = other_library_scan_done(app);
+    const ScanProgress* other = app.other_library_scan_result_to_show();
     if (other && scan_leaves_strip(*other)) {
         ImGui::PushID(kOtherLibraryStripId);
         const bool dismissed =
@@ -608,7 +601,7 @@ void announce_finished_scan(AppState& app) {
 }
 
 void announce_other_library_scan(AppState& app) {
-    const ScanProgress* other = other_library_scan_done(app);
+    const ScanProgress* other = app.other_library_scan_result_to_show();
     if (!other || scan_leaves_strip(*other)) return;
     // The same rule as announce_finished_scan: a problem on the line stays.
     if (!app.status_is_problem)

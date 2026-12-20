@@ -36,7 +36,9 @@
 #include "testdata_dirs.h"  // resource_root
 #include "ui/app_shell.h"
 #include "ui/app_state.h"
+#include "ui/library_parts.h"  // announce_other_library_scan, scan_done_text
 
+namespace detail = hydra::ui::detail;
 using hydra::app::GameMode;
 using hydra::ui::AppState;
 using hydra::ui::BackgroundJobsTestDoor;
@@ -725,6 +727,36 @@ void run_startup_scans(AppState& app) {
         "the other library's startup scan to start and be collected");
 }
 
+// A start in Stage Tour whose Clone Hero library is one corpus song's folder,
+// for as long as this lives: a made-up Steam folder with Stage Tour in it,
+// Clone Hero's settings naming that folder, and Stage Tour remembered as the
+// mode used last. The scan of that folder finds exactly that one chart.
+struct StageTourStartWithOneCloneHeroSong {
+    std::string steam;
+    ScopedHook steam_seam;
+    explicit StageTourStartWithOneCloneHeroSong(const ModePaths& paths)
+        : steam(write_steam_with_stage_tour(paths.folder.path, "27266962")),
+          steam_seam(hydra::ui::set_steam_folder_for_test, steam) {
+        const std::string notes = corpus::burnout_notes();
+        const std::string song_folder = notes.substr(0, notes.rfind('/'));
+        save_clone_hero_chart_folders({song_folder});
+        hydra::ui::remember_game_mode(GameMode::StageTour);
+        // A new process opens with the open mode at its default.
+        hydra::app::set_game_mode(GameMode::CloneHero);
+    }
+};
+
+// Waits for `app`'s startup open, which a StageTourStartWithOneCloneHeroSong
+// puts in Stage Tour, and runs the startup's two scans, so the other
+// library's scan is recorded.
+void open_stage_tour_and_run_startup_scans(AppState& app) {
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    run_startup_scans(app);
+    REQUIRE(app.other_library_scan().has_value());
+}
+
 }  // namespace
 
 // "why does the auto scan trigger every time i switch between clone hero and
@@ -857,6 +889,18 @@ TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no s
     // The scan opened Stage Tour's own file, not Clone Hero's.
     CHECK(std::filesystem::exists(hydra::os_path(stage_tour_db)));
     CHECK(app.can_switch_mode());
+
+    // "Stage Tour tab only" (session 89dc36b0-da5b-44ab-a547-79f1d61fcc9e):
+    // on Clone Hero's tab Stage Tour's result is not shown, and it is kept
+    // for Stage Tour's tab. (This install has no package file, so its scan
+    // ends with errors and leaves a strip, not a status line; the status-line
+    // call is tested where the scan ends clean.)
+    CHECK(app.other_library_scan_result_to_show() == nullptr);
+    REQUIRE(app.other_library_scan()->result.has_value());
+    switch_and_wait(app, GameMode::StageTour);
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    REQUIRE(app.other_library_scan()->result.has_value());
+    CHECK(app.other_library_scan_result_to_show() == &*app.other_library_scan()->result);
 }
 
 // The same from a start in Stage Tour: Clone Hero's library is scanned into
@@ -865,23 +909,11 @@ TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no s
 TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the switch opens its rows") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_start_scans_clone_hero");
-    const std::string steam = write_steam_with_stage_tour(paths.folder.path, "27266962");
-    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    // One corpus song's folder: the scan finds exactly that one chart.
-    const std::string notes = corpus::burnout_notes();
-    const std::string song_folder = notes.substr(0, notes.rfind('/'));
-    save_clone_hero_chart_folders({song_folder});
-    hydra::ui::remember_game_mode(GameMode::StageTour);
-    // A new process opens with the open mode at its default.
-    hydra::app::set_game_mode(GameMode::CloneHero);
+    const StageTourStartWithOneCloneHeroSong start(paths);
 
     AppState app;
-    app.wait_store_open();
-    REQUIRE(app.store_ready());
-    REQUIRE(app.game_mode() == GameMode::StageTour);
-    run_startup_scans(app);
+    open_stage_tour_and_run_startup_scans(app);
 
-    REQUIRE(app.other_library_scan().has_value());
     const AppState::OtherLibraryScan& other = *app.other_library_scan();
     CHECK(other.mode == GameMode::CloneHero);
     CHECK(other.skip == AppState::OtherLibraryScanSkip::None);
@@ -896,6 +928,48 @@ TEST_CASE("app mode: a Stage Tour start scans Clone Hero's library too, and the 
     CHECK_FALSE(app.request_scan);
     // The rows are the startup scan's: the switch scanned nothing.
     CHECK(app.library.rows().size() == static_cast<size_t>(other.result->charts_found));
+}
+
+// "you're defending the stage tour message showing in the clone hero tab?"
+// and "Stage Tour tab only" (session 89dc36b0-da5b-44ab-a547-79f1d61fcc9e).
+// The other library's finished scan says nothing on the open library's tab:
+// its result is kept until that library's own tab opens, which says it once.
+// This start is Stage Tour's, and Clone Hero's scan finds one chart with no
+// problem, so its news goes to the status line rather than to a strip.
+TEST_CASE("app mode: the other library's scan result shows only on its own game's tab") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_other_scan_own_tab");
+    const StageTourStartWithOneCloneHeroSong start(paths);
+
+    AppState app;
+    open_stage_tour_and_run_startup_scans(app);
+    REQUIRE(app.other_library_scan()->mode == GameMode::CloneHero);
+    REQUIRE(app.other_library_scan()->result.has_value());
+    REQUIRE_FALSE(app.other_library_scan()->result->cancelled);
+    REQUIRE(app.other_library_scan()->result->errors.empty());
+    const int charts_found = app.other_library_scan()->result->charts_found;
+
+    // Stage Tour's tab, over more than one frame's call: nothing on the
+    // status line, and Clone Hero's result is still held.
+    app.dismiss_status();
+    CHECK(app.other_library_scan_result_to_show() == nullptr);
+    detail::announce_other_library_scan(app);
+    detail::announce_other_library_scan(app);
+    CHECK(app.status_message.empty());
+    REQUIRE(app.other_library_scan()->result.has_value());
+
+    // Clone Hero's tab says it, in Clone Hero's words, then lets it go.
+    switch_and_wait(app, GameMode::CloneHero);
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    REQUIRE(app.other_library_scan()->result.has_value());
+    CHECK(app.other_library_scan_result_to_show() == &*app.other_library_scan()->result);
+    app.dismiss_status();
+    detail::announce_other_library_scan(app);
+    CHECK(app.status_message ==
+          detail::scan_done_text(charts_found, hydra::app::game_rules(GameMode::CloneHero)));
+    CHECK_FALSE(app.status_is_problem);
+    CHECK_FALSE(app.other_library_scan()->result.has_value());
+    CHECK(app.other_library_scan_result_to_show() == nullptr);
 }
 
 // A side that cannot be scanned at all is recorded with its reason, and no
