@@ -1467,6 +1467,12 @@ void RecordStore::commit_save_group() {
             throw KindedError(ErrorKind::DatabaseWrite,
                               "sqlite exec failed: the test seam failed this COMMIT");
         }
+        // Before the COMMIT, inside the group's own transaction: a read the
+        // saving connection began after it would take one of the log's
+        // reader slots just as the batch's checkpoint thread wakes, and a
+        // passive checkpoint that finds a slot taken stops short of the log's
+        // end. The next group then cannot start the log over and adds to it.
+        raise_batch_cache_limit();
         ctl("COMMIT");
     } catch (...) {
         group_lost_ = false;
@@ -1474,7 +1480,6 @@ void RecordStore::commit_save_group() {
         writer_.mutex.unlock();
         throw;
     }
-    raise_batch_cache_limit();
     writer_.mutex.unlock();
 }
 
@@ -1489,8 +1494,7 @@ void RecordStore::raise_batch_cache_limit() noexcept {
         // bookkeeping per page against it (numberOfCachePages in sqlite3.c).
         exec(("PRAGMA cache_size=" + std::to_string(pages)).c_str());
     } catch (const std::exception&) {
-        // The group is already on disk, and the old limit still works: the
-        // saver only reads more pages again.
+        // The old limit still works: the saver only reads more pages again.
     }
 }
 

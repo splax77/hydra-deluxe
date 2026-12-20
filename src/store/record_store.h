@@ -918,7 +918,7 @@ public:
     // the wait ends, one checkpoint writes every result into the
     // file and empties the log, and SQLite's own threshold comes back.
     //
-    // The page cache. After each save group commits, the saving connection's
+    // The page cache. As each save group commits, the saving connection's
     // cache limit is raised to the file's own size when the file has outgrown
     // it (raise_batch_cache_limit), so a save does not read a page again that
     // an earlier group already read. The limit the guard found comes back when
