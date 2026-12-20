@@ -130,7 +130,7 @@ function Test-SameBuildTargets([string[]]$A, [string[]]$B) {
     ($a -join "`n") -ceq ($b -join "`n")
 }
 
-# True when this run is under the gate: the same test the git ref gate uses.
+# True when this run is under the gate: Claude Code sets CLAUDECODE in the shells it starts.
 function Test-BuildPassGated { $env:CLAUDECODE -eq '1' }
 
 function Get-BuildSlotDir([string]$Dir) {

@@ -229,23 +229,23 @@ TEST_CASE("a real function name is a function, even when its call holds a path")
 }
 
 TEST_CASE("an absolute path on a real line comes out without the backtick or the sentence's end") {
-    const std::vector<std::string> lines = page_lines(read_page("CLAUDE.md"));
+    const std::vector<std::string> lines = page_lines(read_page("docs/agents/brief-preamble.md"));
     std::string line;
     for (const std::string& l : lines)
-        if (l.find("publish.ps1`") != std::string::npos) line = l;
+        if (l.find("global `CLAUDE.md`, at `") != std::string::npos) line = l;
     REQUIRE(!line.empty());
     const std::vector<std::string> paths = docnames::absolute_paths(line);
     REQUIRE(!paths.empty());
-    bool publish = false;
+    bool global = false;
     for (const std::string& p : paths) {
         CAPTURE(p);
         CHECK(line.find(p) != std::string::npos);
         CHECK(docnames::is_absolute(p));
         CHECK(p.find('`') == std::string::npos);
         CHECK(p.back() != '.');
-        if (p.size() > 11 && p.compare(p.size() - 11, 11, "publish.ps1") == 0) publish = true;
+        if (p.size() > 17 && p.compare(p.size() - 17, 17, ".claude\\CLAUDE.md") == 0) global = true;
     }
-    CHECK(publish);
+    CHECK(global);
     // The same path is also a backticked name of path shape on that line.
     bool named = false;
     for (const docnames::DocName& n : docnames::doc_names(line))
