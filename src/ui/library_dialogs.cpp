@@ -684,7 +684,7 @@ void render_batch_confirm(AppState& app) {
     const std::string redo_label =
         std::string("Also re-analyze ") + game.songs_word + " that already have a result###redo";
     begin_disabled_checkbox(with == 0);
-    ImGui::Checkbox(redo_label.c_str(), &app.batch_redo);
+    checkbox(redo_label.c_str(), &app.batch_redo);
     end_disabled_checkbox(with == 0);
     ImGui::SameLine();
     ImGui::TextDisabled("(%s)", counted(with, game.song_word, game.songs_word).c_str());
@@ -858,7 +858,7 @@ void render_batch_done(AppState& app) {
     // The strip is this setting's only home, so it shows whether or not the
     // report window is open (D103 item 28's 2026-10-09 answer).
     if (app.report_started && !building && !report_failed) {
-        if (ImGui::Checkbox("Open automatically", &app.settings.auto_open_report))
+        if (checkbox("Open automatically", &app.settings.auto_open_report))
             app.commit_settings();
         hint("Open the path report as soon as it's built.");
     }

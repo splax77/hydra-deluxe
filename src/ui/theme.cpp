@@ -5,6 +5,7 @@
 
 #include "app/html_page.h"  // kChipRgb*
 #include "app/report.h"  // ChipToken
+#include "imgui_internal.h"  // GetCurrentWindowRead, RenderFrameBorder
 #include "ui/fonts.h"  // px
 
 namespace hydra::ui {
@@ -15,6 +16,10 @@ ImVec4 opaque_rgb(uint32_t rgb) {
     return ImVec4(((rgb >> 16) & 0xff) / 255.0f, ((rgb >> 8) & 0xff) / 255.0f,
                   (rgb & 0xff) / 255.0f, 1.0f);
 }
+
+// The width of a checkbox's border, greyed or unticked: one owner, so the two
+// borders stay the same line.
+float checkbox_border_width() { return px(1.0f); }
 
 }  // namespace
 
@@ -154,7 +159,7 @@ void begin_disabled_checkbox(bool disabled) {
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, kDisabledInputBgColor);
         // The face is close to the colour behind it, so a thin border in the
         // theme's border colour (ImGuiCol_Border) shows where the box is.
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, px(1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, checkbox_border_width());
     }
 }
 
@@ -164,6 +169,32 @@ void end_disabled_checkbox(bool disabled) {
         ImGui::PopStyleColor(5);
     }
     ImGui::EndDisabled();
+}
+
+bool checkbox(const char* label, bool* value) {
+    // A window ImGui is skipping draws nothing and records no item, so the
+    // item rect read below would be another widget's.
+    const bool skipped = ImGui::GetCurrentWindowRead()->SkipItems;
+    // ImGui::Checkbox applies a click to *value before it draws the box, so
+    // the value it leaves is the state it drew this frame. Reading it after
+    // the call puts the border on the same state the box shows, on the click
+    // frame too.
+    const bool changed = ImGui::Checkbox(label, value);
+    // A frame border already in force (begin_disabled_checkbox's) was drawn
+    // by the box's own frame; a second one would double it.
+    if (skipped || *value || !ImGui::IsItemVisible() || ImGui::GetStyle().FrameBorderSize > 0.0f)
+        return changed;
+    // The box is the item's first frame-height square, the rect
+    // ImGui::Checkbox draws its frame on. RenderFrameBorder draws the same
+    // border lines that frame draws when a border is in force, so the
+    // unticked box matches a greyed one, and nothing is laid out again.
+    const ImVec2 box_min = ImGui::GetItemRectMin();
+    const float side = ImGui::GetFrameHeight();
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, checkbox_border_width());
+    ImGui::RenderFrameBorder(box_min, ImVec2(box_min.x + side, box_min.y + side),
+                             ImGui::GetStyle().FrameRounding);
+    ImGui::PopStyleVar();
+    return changed;
 }
 
 }  // namespace hydra::ui

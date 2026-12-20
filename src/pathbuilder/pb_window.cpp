@@ -26,7 +26,7 @@
 #include "ui/preview_panel.h"
 #include "ui/preview_timeline.h"
 #include "ui/text_role.h"
-#include "ui/theme.h"    // chip_color
+#include "ui/theme.h"    // chip_color, checkbox
 #include "ui/widgets.h"  // WarnColor, error_detail_line
 
 namespace hydra::pathbuilder {
@@ -554,7 +554,7 @@ void PbApp::draw_head(const OpenChart& chart) {
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", kFinishTooltip);
     ui::flow_next(ui::checkbox_slot_width(kShowBestPathLabel), rem(kBestBoxGapRem));
-    ImGui::Checkbox(kShowBestPathLabel, &show_best_);
+    ui::checkbox(kShowBestPathLabel, &show_best_);
 }
 
 void PbApp::hold_for_drag(bool held) {

@@ -21,6 +21,7 @@
 #include "imgui.h"
 #include "ui/app_state.h"  // AppState
 #include "ui/report_window.h"
+#include "ui/theme.h"  // checkbox
 
 namespace hydra::ui {
 
@@ -164,7 +165,7 @@ void draw_body(PathWindow& w, const report_frame::Frame& frame, const PathReport
         apply_filters(w);
     if (report_frame::dropdown("##timing", w.labels, w.timing)) apply_filters(w);
     ImGui::SameLine();
-    if (ImGui::Checkbox("Optimal paths only", &w.best_only)) apply_filters(w);
+    if (checkbox("Optimal paths only", &w.best_only)) apply_filters(w);
     report_frame::count_line(w.memory, view.count_line(path_view_rules::kNoun));
 
     if (view.visible().empty()) {
