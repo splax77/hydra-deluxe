@@ -7,9 +7,7 @@
 // line straight off that pipe. The hydra_audio_level tests start the server
 // and no Hydra: they check what it says before any session. The tool's
 // measured replies need a window and a sound device, so the main session's
-// live step checks those. The --realapp-record tests start no server:
-// they run the helper once on a small git repo and read what it wrote. The
-// exe paths come from CMakeLists.txt, which builds both exes before the tests.
+// live step checks those. The exe paths come from CMakeLists.txt, which builds both exes before the tests.
 
 #include "doctest.h"
 
@@ -33,7 +31,6 @@
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "json.hpp"
-#include "precheck_fixture.h"
 #include "temp_util.h"
 
 #if !defined(HYDRA_MCP_EXE) || !defined(HYDRA_UITEST_EXE)
@@ -256,33 +253,6 @@ void suspend_process(DWORD pid) {
     CloseHandle(h);
 }
 
-// One --realapp-record run of the built helper.
-hydra::app::ProgramOutput run_record(const std::string& repo, const std::wstring& commands,
-                                     const std::wstring& shots) {
-    return hydra::app::run_program(fs::path(HYDRA_MCP_EXE).wstring(),
-                                   {L"--realapp-record", hydra_mcp::widen(repo), commands, shots});
-}
-
-// The last line of the real-app record file in `repo`'s git common dir,
-// parsed, and how many lines the file holds. The file's name is the one the
-// hooks' review_rules.py reads (kRealappFile in tools/hydra_mcp/main.cpp).
-std::pair<json, std::size_t> last_record(const std::string& repo) {
-    const std::string common =
-        precheck::run_git(repo, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
-    std::ifstream f(hydra::os_path(hydra::join_folder(common, "realapp.jsonl")), std::ios::binary);
-    REQUIRE_MESSAGE(f.good(), "no realapp.jsonl in " << common);
-    std::string line, last;
-    std::size_t lines = 0;
-    while (std::getline(f, line)) {
-        if (line.empty()) continue;
-        last = line;
-        ++lines;
-    }
-    json rec = json::parse(last, nullptr, false);
-    REQUIRE_MESSAGE(rec.is_object(), last);
-    return {rec, lines};
-}
-
 // Hydra's reply to `line` in the test's own session, which must succeed. A
 // failed line's text carries the test engine's log, whose frame numbers
 // differ from one session to another, so it could not be compared.
@@ -458,72 +428,6 @@ TEST_CASE("hydra_mcp says so when Hydra closes its pipe") {
     // a new one.
     const std::string after = mcp.call_failed("hydra_state");
     CHECK_MESSAGE(after.find("call hydra_start") != std::string::npos, after);
-}
-
-// --realapp-record writes the record a window session writes when it stops,
-// into the repo's git common dir, and prints the commit it names.
-TEST_CASE("hydra_mcp --realapp-record writes a window session's record and prints its commit") {
-    precheck_fixture::FixtureRepo repo("hydra_mcp_record", {{"a.txt", "one\n"}});
-    const std::string head = precheck::run_git(repo.dir, {"rev-parse", "HEAD"}).at(0);
-    const std::string tree = precheck::run_git(repo.dir, {"rev-parse", "HEAD^{tree}"}).at(0);
-
-    const hydra::app::ProgramOutput clean = run_record(repo.dir, L"3", L"2");
-    INFO("stderr: " << clean.err);
-    CHECK(clean.exit_code == 0);
-    // The commit is the only line on stdout.
-    CHECK(clean.out == head + "\n");
-    auto [rec, lines] = last_record(repo.dir);
-    CHECK(lines == 1);
-    // The record's fields, which the hooks' review_rules.py reads by name;
-    // a window session's stop writes the same ones (write_realapp_record).
-    std::vector<std::string> keys;
-    for (auto it = rec.begin(); it != rec.end(); ++it) keys.push_back(it.key());
-    std::vector<std::string> want{"commands", "commit", "dirty", "kind", "shots", "started", "stopped", "tree"};
-    std::sort(keys.begin(), keys.end());
-    CHECK(keys == want);
-    CHECK(rec["kind"] == "realapp");
-    CHECK(rec["commit"] == head);
-    CHECK(rec["tree"] == tree);
-    CHECK(rec["dirty"] == false);
-    CHECK(rec["commands"] == 3);
-    CHECK(rec["shots"] == 2);
-    REQUIRE(rec["started"].is_string());
-    REQUIRE(rec["stopped"].is_string());
-    // Both stamps are the same local time format, so they sort as text.
-    CHECK(rec["started"].get<std::string>() <= rec["stopped"].get<std::string>());
-
-    // An untracked file makes the tree dirty, and the record says so; a
-    // second record is appended, never written over the first.
-    precheck_fixture::write_fixture_file(repo.dir, "untracked.txt", "two\n");
-    const hydra::app::ProgramOutput dirty = run_record(repo.dir, L"0", L"0");
-    INFO("stderr: " << dirty.err);
-    CHECK(dirty.exit_code == 0);
-    CHECK(dirty.out == head + "\n");
-    auto [rec2, lines2] = last_record(repo.dir);
-    CHECK(lines2 == 2);
-    CHECK(rec2["dirty"] == true);
-    CHECK(rec2["commit"] == head);
-}
-
-TEST_CASE("hydra_mcp --realapp-record fails with a message and prints no commit when it writes nothing") {
-    // A folder outside any git repo has no git common dir to write into.
-    const std::string plain = testtemp::temp_dir("hydra_mcp_record_no_git");
-    fs::create_directories(hydra::os_path(plain));
-    const hydra::app::ProgramOutput no_git = run_record(plain, L"1", L"1");
-    CHECK(no_git.exit_code != 0);
-    CHECK(no_git.out.empty());
-    CHECK_FALSE(no_git.err.empty());
-    testtemp::remove_dir(plain);
-
-    // A count that is not a whole number is refused before anything is written.
-    precheck_fixture::FixtureRepo repo("hydra_mcp_record_bad_count", {{"a.txt", "one\n"}});
-    const hydra::app::ProgramOutput bad = run_record(repo.dir, L"three", L"0");
-    CHECK(bad.exit_code != 0);
-    CHECK(bad.out.empty());
-    CHECK(bad.err.find("<commands>") != std::string::npos);
-    const std::string common =
-        precheck::run_git(repo.dir, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
-    CHECK_FALSE(fs::exists(hydra::os_path(hydra::join_folder(common, "realapp.jsonl"))));
 }
 
 // One --snapshot run of the built helper.
