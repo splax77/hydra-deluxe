@@ -1,6 +1,6 @@
 # Session index
 
-23 sessions are kept locally and have no line here.
+27 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -727,7 +727,12 @@
 - 2026-12-19 6222b442 CI run failure (2026-12-19) | ci, tests, review | Ended with the CI cause fixed and merged into local main as 54ef2f002. The main push was not done, so CI on GitHub stayed red.
 - 2026-12-19 696de249 Mutation runner: one crash hides later tests (2026-12-19) | tests, agents, review, planning | Ended with the runner fix merged into local main as a9a547f19, after the whole hydra_tests suite passed (3021 test cases, 0 failed) and the mutation gate refused none of its 15 changed tests. Nothing was pushed.
 - 2026-12-19 376da613 Preview and stamp fixes merge status (2026-12-19) | preview, scan, release | Ended with release 3.7.1 published as the latest GitHub release, the stale Preview message fixed and merged, and main pushed to GitHub.
+- 2026-12-19 dc76922a Dropdown placement overlapping content (2026-12-19) | ci, tests, ui-timings, docs, agents | Ended with the frame-count wait fix merged into main (b90f2cb31) and pushed to GitHub on the user's word "push". Whether GitHub's CI passes with it is not known yet.
 - 2026-12-19 ddec1ec7 Side chat (2026-12-19) | analysis-settings, settings-in-words, planning | Ended with the settings side column planned and reviewed, the user's answers written into the plan, and three build executors launched. No build or test ran in this session.
+- 2026-12-19 e6604113 Clone Hero note shuffle 1.0 vs 1.1 (2026-12-19) | clone-hero, chart, lane, sp-phrase, planning, hooks | The session ended with the Note Shuffle 1.0 work merged into local main at d2c353c1d, after a live window check of YYZ passed; nothing was pushed.
+- 2026-12-19 0e009c70 Clone Hero hit window visual (2026-12-19) | clone-hero, timing-step, drum-track | The session made a static PNG of the bottom graph, with a dark gray background, and sent it to the user. It is a scratch file, not kept.
+- 2026-12-19 470a35ff Hydra disk rebuild (2026-12-19) | installer, release | The session rebuilt the Hydra app on disk from the current main branch, and the build succeeded with no errors.
+- 2026-12-19 d2769b92 Settings layout spacing and alignment (2026-12-19) | analysis-settings, sp-cap, planning, review | Ended with the settings alignment work merged into main as a fast-forward to adc42e42a, not pushed.
 
 ## Proposed tags
 
