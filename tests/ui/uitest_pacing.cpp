@@ -327,7 +327,7 @@ void test_pacing_status_deadline(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK(h.decision.deadline.has_value());
     IM_CHECK_EQ(*h.decision.deadline,
-                h.app->library_ui.status_shown_at + AppState::kStatusFadeSeconds);
+                h.app->library_ui.status_fade(h.app->game_mode()).shown_at + AppState::kStatusFadeSeconds);
     IM_CHECK(wait_still(ctx));  // gone, with no input
 
     h.app->set_problem("The thing went wrong.");

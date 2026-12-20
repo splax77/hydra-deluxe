@@ -738,7 +738,7 @@ void test_status_line(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     ctx->ItemClick("**/X##dismissstatus");
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->status_message.empty());
+    IM_CHECK_NO_RET(h.app->status_message().empty());
 }
 
 // D72 item 4: when the store can't say which charts already have a result,
@@ -758,7 +758,7 @@ void test_analyze_db_fails(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     const std::string sentence = hydra::app::database_read_sentence();
     IM_CHECK_NO_RET(h.frame_text.text.find(sentence) != std::string::npos);
-    IM_CHECK_NO_RET(h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->status_is_problem());
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
     IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Batch));
     // Still running: the next frames draw.

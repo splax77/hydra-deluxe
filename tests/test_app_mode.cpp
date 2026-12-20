@@ -249,14 +249,14 @@ void check_stage_tour_without_install(AppState& app, const hydra::stagetour::Ins
     app.dismiss_status();
     app.start_scan();
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == search.reason);
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() == search.reason);
     app.dismiss_status();
     app.start_batch(false);
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Batch));
     CHECK_FALSE(app.batch_confirm_pending);
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == search.reason);
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() == search.reason);
     // Reads of the absent store answer nothing.
     app.reload_library();
     app.refresh_library_summaries();
@@ -290,6 +290,50 @@ TEST_CASE("app mode: with no Stage Tour install the switch goes through and the 
     CHECK(app.game_mode() == GameMode::CloneHero);
     CHECK(app.store_ready());
     CHECK_FALSE(app.stage_tour_without_install());
+}
+
+// Each game has its own status line, and the open line is the open game's
+// (AppState::status_line). It fails if the two games share one line: Clone
+// Hero's problem would then still be the open line on Stage Tour's tab, and
+// news written to Stage Tour's line would be on Clone Hero's.
+TEST_CASE("app mode: each game keeps its own status line across a switch") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_status_per_game");
+    const std::string steam = write_steam_without_stage_tour(paths.folder.path);
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+
+    AppState app;
+    app.wait_store_open();
+    REQUIRE(app.store_ready());
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    const std::string problem = "Clone Hero's own problem.";
+    app.set_problem(problem);
+
+    // Stage Tour's tab: Clone Hero's problem is not the open line, and it
+    // stays on Clone Hero's own line.
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    REQUIRE(app.game_mode() == GameMode::StageTour);
+    CHECK(app.status_message() != problem);
+    CHECK(app.status_line(GameMode::CloneHero).message == problem);
+    CHECK(app.status_line(GameMode::CloneHero).is_problem);
+
+    // Home again: the problem is the open line, still a problem.
+    REQUIRE(app.set_game_mode(GameMode::CloneHero));
+    app.tick(0.0);
+    app.wait_store_open();
+    REQUIRE(app.game_mode() == GameMode::CloneHero);
+    CHECK(app.status_message() == problem);
+    CHECK(app.status_is_problem());
+
+    // News on Stage Tour's line leaves Clone Hero's line empty.
+    app.dismiss_status();
+    const std::string news = "Stage Tour's own news.";
+    app.set_status(GameMode::StageTour, news);
+    CHECK(app.status_message().empty());
+    CHECK_FALSE(app.status_is_problem());
+    CHECK(app.status_line(GameMode::StageTour).message == news);
+    CHECK_FALSE(app.status_line(GameMode::StageTour).is_problem);
 }
 
 TEST_CASE("app mode: a start whose saved mode is Stage Tour opens in it with no install found") {
@@ -873,7 +917,7 @@ TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no s
     CHECK_FALSE(app.can_switch_mode());
     app.dismiss_status();
     CHECK_FALSE(app.set_game_mode(GameMode::StageTour));
-    CHECK(app.status_message == AppState::kScanRunningStatus);
+    CHECK(app.status_message() == AppState::kScanRunningStatus);
     CHECK(app.game_mode() == GameMode::CloneHero);
 
     let_go = true;
@@ -955,7 +999,7 @@ TEST_CASE("app mode: the other library's scan result shows only on its own game'
     CHECK(app.other_library_scan_result_to_show() == nullptr);
     detail::announce_other_library_scan(app);
     detail::announce_other_library_scan(app);
-    CHECK(app.status_message.empty());
+    CHECK(app.status_message().empty());
     REQUIRE(app.other_library_scan()->result.has_value());
 
     // Clone Hero's tab says it, in Clone Hero's words, then lets it go.
@@ -965,9 +1009,9 @@ TEST_CASE("app mode: the other library's scan result shows only on its own game'
     CHECK(app.other_library_scan_result_to_show() == &*app.other_library_scan()->result);
     app.dismiss_status();
     detail::announce_other_library_scan(app);
-    CHECK(app.status_message ==
+    CHECK(app.status_message() ==
           detail::scan_done_text(charts_found, hydra::app::game_rules(GameMode::CloneHero)));
-    CHECK_FALSE(app.status_is_problem);
+    CHECK_FALSE(app.status_is_problem());
     CHECK_FALSE(app.other_library_scan()->result.has_value());
     CHECK(app.other_library_scan_result_to_show() == nullptr);
 }
@@ -998,7 +1042,7 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         CHECK_FALSE(app.other_library_scan()->result.has_value());
         CHECK_FALSE(std::filesystem::exists(hydra::os_path(hydra::app::db_path(GameMode::StageTour))));
         // No install is no library to scan: the startup shows nothing for it.
-        CHECK_FALSE(app.status_is_problem);
+        CHECK_FALSE(app.status_is_problem());
     }
 
     SUBCASE("Clone Hero with no chart folder, or one that does not exist") {
@@ -1064,8 +1108,8 @@ TEST_CASE("app mode: the startup records why the other library could not be scan
         CHECK(app.can_switch_mode());
         // A failure fails loudly, on the status line's problem; no library
         // on that side shows nothing.
-        CHECK(app.status_is_problem == !expected_problem.empty());
-        if (!expected_problem.empty()) CHECK(app.status_message == expected_problem);
+        CHECK(app.status_is_problem() == !expected_problem.empty());
+        if (!expected_problem.empty()) CHECK(app.status_message() == expected_problem);
         // The open library's own settings stay as they loaded.
         CHECK(app.settings_error.empty());
     }
@@ -1105,14 +1149,14 @@ TEST_CASE("app mode: the other library's failure joins the open library's on the
     AppState app;
     app.wait_store_open();
     REQUIRE(app.game_mode() == GameMode::CloneHero);
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == open_problem);
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() == open_problem);
 
     run_startup_scans(app);
     REQUIRE(app.other_library_scan().has_value());
     CHECK(app.other_library_scan()->skip == AppState::OtherLibraryScanSkip::SettingsFileError);
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == open_problem + "\n" + other_problem);
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() == open_problem + "\n" + other_problem);
 }
 
 // "just dont allow the switch between clone hero and stage tour while scan is
@@ -1137,8 +1181,8 @@ TEST_CASE("app mode: no switch starts while a scan runs, and the scan is not can
 
     CHECK_FALSE(app.can_switch_mode());
     CHECK_FALSE(app.set_game_mode(GameMode::StageTour));
-    CHECK(app.status_message == AppState::kScanRunningStatus);
-    CHECK_FALSE(app.status_is_problem);
+    CHECK(app.status_message() == AppState::kScanRunningStatus);
+    CHECK_FALSE(app.status_is_problem());
     for (int i = 0; i < kHeldTicks; ++i) {
         app.tick(0.0);
         app.tick_library(0.0);

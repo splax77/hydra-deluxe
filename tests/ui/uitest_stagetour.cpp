@@ -174,7 +174,7 @@ void wait_open_scan(ImGuiTestContext* ctx) {
     IM_CHECK(wait_until(ctx, [&] {
         return !h.app->request_scan && !BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan);
     }, kSwitchWaitSeconds));
-    if (!h.app->status_is_problem) h.app->dismiss_status();
+    if (!h.app->status_is_problem()) h.app->dismiss_status();
     ctx->Yield(2);
 }
 
@@ -444,7 +444,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
         const hydra::app::PathBuilderArgs read = hydra::app::read_path_builder_args(launches[0].second);
         IM_CHECK_NO_RET(read.error.empty());
         IM_CHECK_NO_RET(read.song == std::optional<hydra::app::PathBuilderSong>(expected));
-        IM_CHECK_NO_RET(!h.app->status_is_problem);
+        IM_CHECK_NO_RET(!h.app->status_is_problem());
     }
 
     // ---- GC2: nothing Stage Tour reached Clone Hero's database ----
@@ -778,13 +778,15 @@ void test_stage_tour_scan_strip(ImGuiTestContext* ctx) {
 // Tour's library too, and that scan's strip is worded in Stage Tour's words
 // (no folders line), shows its elapsed time and Cancel, and keeps the mode
 // buttons greyed while it runs. "Stage Tour tab only" (session
-// 89dc36b0-da5b-44ab-a547-79f1d61fcc9e): once it ends, its result stays off
-// Clone Hero's tab and is said once on the status line when Stage Tour's tab
-// opens. Clone Hero starts with no chart folder, so the one scan is Stage
-// Tour's, which the test holds to read the strip. It fails if the strip shows
-// Clone Hero's folders line, if the switch stays enabled, if the result shows
-// on Clone Hero's tab or is let go there, or if Stage Tour's tab does not say
-// the Stage Tour sentence.
+// 89dc36b0-da5b-44ab-a547-79f1d61fcc9e): once it ends, its done sentence goes
+// on Stage Tour's own status line and shows only on Stage Tour's tab, with its
+// fade timed from the first time that tab draws it. Clone Hero starts with no
+// chart folder, so the one scan is Stage Tour's, which the test holds to read
+// the strip. It fails if the strip shows Clone Hero's folders line, if the
+// switch stays enabled, if the sentence is drawn on Clone Hero's tab or sits
+// on Clone Hero's line (one status line shared by both tabs fails here, after
+// the switch back), if Stage Tour's tab does not draw it, or if Stage Tour's
+// tab does not draw it again when reopened inside its fade.
 void test_other_library_scan_strip(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
@@ -822,20 +824,38 @@ void test_other_library_scan_strip(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(wait_until(ctx, [&] { return !h.app->other_library_scan_held(); }, kSwitchWaitSeconds), );
     ctx->Yield(3);
     IM_CHECK_NO_RET(h.app->can_switch_mode());
-    // Clone Hero's tab, frames after the scan was collected: nothing of it on
-    // the status line or in a strip, and the result is kept.
-    IM_CHECK_NO_RET(h.app->status_message != done);
+    // Clone Hero's tab, frames after the scan was collected: the sentence is
+    // on Stage Tour's line, not Clone Hero's, and not drawn.
+    IM_CHECK_NO_RET(h.app->status_message() != done);
+    IM_CHECK_NO_RET(h.app->status_line(GameMode::StageTour).message == done);
     IM_CHECK_NO_RET(!text_drawn(h, done));
-    IM_CHECK_RETV(h.app->other_library_scan()->result.has_value(), );
-
-    // Stage Tour's tab says it.
-    ctx->SetRef("//Hydra");
-    ctx->ItemClick("Stage Tour");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->status_message == done; }, kSwitchWaitSeconds));
-    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::StageTour);
-    IM_CHECK_NO_RET(!h.app->status_is_problem);
     // Said once: the result is let go with the sentence.
     IM_CHECK_NO_RET(!h.app->other_library_scan()->result.has_value());
+
+    // Stage Tour's tab draws it.
+    ctx->SetRef("//Hydra");
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK_RETV(wait_until(ctx, [&] { return text_drawn(h, done); }, kSwitchWaitSeconds), );
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::StageTour);
+    IM_CHECK_NO_RET(h.app->status_message() == done);
+    IM_CHECK_NO_RET(!h.app->status_is_problem());
+
+    // Back on Clone Hero's tab, the sentence is neither drawn nor on its line.
+    ctx->ItemClick("Clone Hero");
+    IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->game_mode() == GameMode::CloneHero && h.app->can_switch_mode(); },
+                             kSwitchWaitSeconds), );
+    ctx->Yield(3);
+    IM_CHECK_NO_RET(!text_drawn(h, done));
+    IM_CHECK_NO_RET(h.app->status_message() != done);
+
+    // Stage Tour's tab again, still inside the fade that started when it was
+    // first drawn: drawn again. A failure of the first check means the
+    // switches took longer than the fade, not that the line was lost.
+    IM_CHECK_RETV(ImGui::GetTime() - h.app->library_ui.status_fade(GameMode::StageTour).shown_at <
+                      hydra::ui::AppState::kStatusFadeSeconds, );
+    ctx->ItemClick("Stage Tour");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return text_drawn(h, done); }, kSwitchWaitSeconds));
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::StageTour);
 }
 
 // Only the real window's live session searches the real install at start

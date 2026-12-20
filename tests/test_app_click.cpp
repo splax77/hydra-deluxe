@@ -504,8 +504,8 @@ TEST_CASE("a click whose save fails shows the paths and says so") {
     click(*app, song);
 
     CHECK(app->viewed.ready());
-    CHECK(app->status_is_problem);
-    CHECK(app->status_message ==
+    CHECK(app->status_is_problem());
+    CHECK(app->status_message() ==
           "Analyzed, but saving failed. Hydra couldn't save to its database (hydra.db). Check "
           "that the disk isn't full and that no other copy of Hydra is running, then try "
           "again.");

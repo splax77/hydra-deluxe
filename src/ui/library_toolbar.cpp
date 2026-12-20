@@ -16,19 +16,22 @@
 
 namespace hydra::ui::detail {
 
-// The status line, on its own wrapping line under the toolbar. News is
-// neutral and fades (AppState::kStatusFadeSeconds); a problem is orange and
-// stays until its X is clicked.
+// The status line, on its own wrapping line under the toolbar: the open
+// game's own line (AppState::status_line). News is neutral and fades
+// (AppState::kStatusFadeSeconds), timed from the first frame its own tab
+// draws it; a problem is orange and stays until its X is clicked.
 void render_status_line(AppState& app) {
-    // The watcher starts at "seen" for this app's counter, so startup does
-    // not start a fade.
-    GenerationWatcher& generation = app.library_ui.status_watcher;
-    double& shown_at = app.library_ui.status_shown_at;
-    if (generation.changed(app.status_generation)) shown_at = ImGui::GetTime();
-    if (shown_at < 0.0 || app.status_message.empty()) return;
-    if (!app.status_is_problem && ImGui::GetTime() - shown_at > AppState::kStatusFadeSeconds) return;
-    if (!app.status_is_problem) app.deadlines.add(shown_at + AppState::kStatusFadeSeconds);
-    if (app.status_is_problem) {
+    const app::GameMode game = app.game_mode();
+    const AppState::StatusLine& line = app.status_line(game);
+    // Each game's watcher starts at "seen" for its line's counter, so startup
+    // does not start a fade.
+    LibraryViewState::StatusFade& fade = app.library_ui.status_fade(game);
+    if (fade.watcher.changed(line.generation)) fade.shown_at = ImGui::GetTime();
+    const double shown_at = fade.shown_at;
+    if (shown_at < 0.0 || line.message.empty()) return;
+    if (!line.is_problem && ImGui::GetTime() - shown_at > AppState::kStatusFadeSeconds) return;
+    if (!line.is_problem) app.deadlines.add(shown_at + AppState::kStatusFadeSeconds);
+    if (line.is_problem) {
         if (ImGui::SmallButton("X##dismissstatus")) {
             app.dismiss_status();
             return;
@@ -36,9 +39,9 @@ void render_status_line(AppState& app) {
         hint("Dismiss");
         ImGui::SameLine();
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, app.status_is_problem ? kWarningColor : kDefaultTextColor);
+    ImGui::PushStyleColor(ImGuiCol_Text, line.is_problem ? kWarningColor : kDefaultTextColor);
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(app.status_message.c_str());
+    ImGui::TextUnformatted(line.message.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
 }

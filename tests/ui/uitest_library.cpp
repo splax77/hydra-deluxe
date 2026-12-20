@@ -2614,7 +2614,7 @@ void test_scan_finished(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(h.app->last_scan->errors.empty());
     IM_CHECK_EQ_NO_RET(static_cast<size_t>(h.app->last_scan->charts_found), h.app->library.rows().size());
     const std::string news = hydra::ui::detail::scan_done_text(h.app->last_scan->charts_found, game);
-    IM_CHECK_NO_RET(h.app->status_message == news && !h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->status_message() == news && !h.app->status_is_problem());
     IM_CHECK_NO_RET(text_drawn(h, news));
     IM_CHECK_NO_RET(!ctx->ItemExists("**/X##dismissscan"));
     ctx->Yield(fade_frames);
@@ -2891,10 +2891,10 @@ void test_scan_missing_folder(ImGuiTestContext* ctx) {
     ctx->ItemClick("Scan library");
     ctx->Yield(2);
     IM_CHECK_NO_RET(!BackgroundJobsTestDoor::jobs(*h.app).held(JobKind::Scan));
-    IM_CHECK_NO_RET(h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->status_is_problem());
     const std::string notice =
         hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User);
-    IM_CHECK_NO_RET(h.app->status_message == notice);
+    IM_CHECK_NO_RET(h.app->status_message() == notice);
     IM_CHECK_NO_RET(text_drawn(h, notice));
     IM_CHECK_NO_RET(h.app->library_shown_count() == rows);
     IM_CHECK_NO_RET(hydra::store::RecordStoreTestDoor::record_count(*h.app->store) == records);

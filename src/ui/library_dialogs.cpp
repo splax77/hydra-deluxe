@@ -596,17 +596,19 @@ void announce_finished_scan(AppState& app) {
     if (!app.last_scan || scan_leaves_strip(*app.last_scan)) return;
     // A problem on the status line stays until its X is clicked, so a scan
     // nobody asked for never wipes it.
-    if (app.status_is_problem) return;
+    if (app.status_is_problem()) return;
     app.set_status(scan_done_text(app.last_scan->charts_found, app::game_rules(app.game_mode())));
 }
 
 void announce_other_library_scan(AppState& app) {
-    const ScanProgress* other = app.other_library_scan_result_to_show();
-    if (!other || scan_leaves_strip(*other)) return;
-    // The same rule as announce_finished_scan: a problem on the line stays.
-    if (!app.status_is_problem)
-        app.set_status(
-            scan_done_text(other->charts_found, app::game_rules(app.other_library_scan()->mode)));
+    const auto& other = app.other_library_scan();
+    if (!other || !other->result || scan_leaves_strip(*other->result)) return;
+    // Written to its own game's line whichever tab is open; that line's fade
+    // starts when its own tab first draws it (render_status_line). The same
+    // rule as announce_finished_scan: a problem on that line stays.
+    if (!app.status_line(other->mode).is_problem)
+        app.set_status(other->mode,
+                       scan_done_text(other->result->charts_found, app::game_rules(other->mode)));
     app.dismiss_other_library_scan_result();  // said once
 }
 

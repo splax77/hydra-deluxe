@@ -145,8 +145,8 @@ void AppState::start_other_library_scan() {
     if (!start.settings_error.empty()) {
         other.skip = Skip::SettingsFileError;
         other.reason = start.settings_error;
-        add_problem(app::ini_file_tool_text(app::settings_file_name(other.mode),
-                                            std::runtime_error(start.settings_error)));
+        add_problem(other.mode, app::ini_file_tool_text(app::settings_file_name(other.mode),
+                                                        std::runtime_error(start.settings_error)));
         return;
     }
     ScanStoreToOpen target{app::db_path(other.mode),
@@ -174,15 +174,16 @@ void AppState::start_other_library_scan() {
             app::first_missing_chart_folder(start.settings.chartfolders)) {
         other.skip = Skip::MissingChartFolder;
         other.reason = *missing;
-        add_problem(app::library_scan_blocked_notice(*missing, app::ScanAsker::User));
+        add_problem(other.mode, app::library_scan_blocked_notice(*missing, app::ScanAsker::User));
         return;
     }
     jobs_.start_other_library_scan(start.settings.chartfolders, std::move(target));
 }
 
-void AppState::add_problem(std::string message) {
-    if (status_is_problem && !status_message.empty()) message = status_message + "\n" + message;
-    set_problem(std::move(message));
+void AppState::add_problem(app::GameMode game, std::string message) {
+    const StatusLine& line = status_line(game);
+    if (line.is_problem && !line.message.empty()) message = line.message + "\n" + message;
+    set_problem(game, std::move(message));
 }
 
 std::optional<ScanProgress> AppState::other_library_scan_progress() const {
@@ -1646,22 +1647,25 @@ void AppState::mark_reports_out_of_date(
     if (dm) mark(dm_report, dm_report_build() == ReportBuild::Building);
 }
 
-void AppState::set_status(std::string message) {
-    status_message = std::move(message);
-    status_is_problem = false;
-    status_generation.bump();
+void AppState::set_status(app::GameMode game, std::string message) {
+    StatusLine& line = status_lines_[game_slot(game)];
+    line.message = std::move(message);
+    line.is_problem = false;
+    line.generation.bump();
 }
 
-void AppState::set_problem(std::string message) {
-    status_message = std::move(message);
-    status_is_problem = true;
-    status_generation.bump();
+void AppState::set_problem(app::GameMode game, std::string message) {
+    StatusLine& line = status_lines_[game_slot(game)];
+    line.message = std::move(message);
+    line.is_problem = true;
+    line.generation.bump();
 }
 
 void AppState::dismiss_status() {
-    status_message.clear();
-    status_is_problem = false;
-    status_generation.bump();
+    StatusLine& line = status_lines_[game_slot(game_mode())];
+    line.message.clear();
+    line.is_problem = false;
+    line.generation.bump();
 }
 
 void AppState::commit_settings() {
