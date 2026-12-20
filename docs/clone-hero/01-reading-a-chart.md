@@ -664,6 +664,26 @@ Hydra: no owner: Hydra never reads the game's `settings.ini`. Hydra's own ini re
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-12-20, session 3be0cc46.
 
+### CR-66 Which game copy the launcher's PLAY button starts
+
+Rule: The Clone Hero Launcher (1.0.12) keeps its game copies in `game_installs.json`, a JSON object with `version` ("20251222"), `defaultInstallId` and `installs`. When it loads the file, its default install is the install whose `id` equals `defaultInstallId`; a null or unmatched id leaves no default. The PLAY button starts the default install. With no default, it starts the first install of the file's list whose `disabled` is false, and with none of those it has no install to start. It starts a copy by running that install's `executablePath`. Three places set the default: the install row on the launcher's settings screen, adding an install, and finishing a download; under which conditions the last two do was not read. On this machine the file is `%APPDATA%\net.clonehero\ch_launcher\game_installs.json`; how the launcher picks that folder was not read.
+Label: Proven in the game's code
+Evidence: the launcher's code, not the game's: `code/launcher-1.0.12/`. `save_installs_2e4b00` writes the three keys, `defaultInstallId` from the default install slot's id. `load_installs_2e4d04` with `default_id_match_2f22d4` fills the slot from `defaultInstallId`, and with `enabled_filter_2f22c0` fills the enabled list (`enabled_installs_39827c`). `play_button_install_3ad75c` picks the slot's install, or the enabled list's first; `start_or_stop_3ad878` and `start_button_press_3adf5c` hand it to `play_game_install_3adf98`, which runs its `executablePath`. `game_install_from_json_2f1664` ties the fields to the JSON keys. Only those three functions use the text `defaultInstallId` (AOTopsy's string_refs.jsonl). The callers of `GameInstallManager.setDefaultInstall` come from AOTopsy's call_edges.jsonl: `_GameInstallRowState` (0x90113f), `GameInstallManager.addInstall` (0x80f67e) and `DownloadsService._finalizeDownload` (0x8e57e7). `code/README.md`, "The launcher", says how the code was read.
+Game code (6142): none: the launcher is a separate program. Launcher 1.0.12+28, `data\app.so` MD5 `F7E57931A13ECCE486E8E1463D5100A0`.
+Hydra: no owner: Hydra never reads the launcher's files.
+Ruling: none needed: no Hydra rule reads it yet.
+Found: 2026-12-20, session 3be0cc46.
+
+### CR-67 Where the launcher looks for an install's settings.ini
+
+Rule: For an install the launcher records as portable, the launcher's settings file is `<directoryPath>\PlayerData\settings.ini`; for any other install it is `settings.ini` in the Clone Hero documents folder. It treats a missing file as none. This matches where the game itself keeps the file (IN-128), but the launcher decides portable from the install type it stored, not by looking for `.fullInstall`.
+Label: Proven in the game's code
+Evidence: the launcher's code: `code/launcher-1.0.12/get_settings_file_3ca62c.asm` and its `.md`. How the launcher fills the stored type, and what `PathManager.getCloneHeroDocumentsDirectory` returns, were not read.
+Game code (6142): none: the launcher is a separate program; the game's own rule is IN-128.
+Hydra: no owner: Hydra never reads the launcher's files.
+Ruling: none needed: no Hydra rule reads it yet.
+Found: 2026-12-20, session 3be0cc46.
+
 ## Duplicate charts
 
 ### CR-53 The game hides a chart whose notes file matches one it already has

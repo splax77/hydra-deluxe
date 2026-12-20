@@ -512,3 +512,21 @@ The table was generated from the files, not typed, except the ten song folder ro
 | 0x20DA350 | measure lines up to a time | [code/6142/measure_lines_up_to_20DA350.asm](6142/measure_lines_up_to_20DA350.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x20DC060 | measure lines passed | [code/6142/measure_lines_passed_20DC060.asm](6142/measure_lines_passed_20DC060.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
 | 0x214BF10 | note constructor | [code/6142/note_ctor_214BF10.asm](6142/note_ctor_214BF10.asm) | 6142 | `dumpbin /DISASM:NOBYTES`, session 7da1a307 |
+
+## The launcher
+
+`code/launcher-1.0.12/` holds eleven listings of the Clone Hero Launcher 1.0.12+28, a Flutter program separate from the game: its logic is Dart compiled to x64 code in `C:\Program Files\Clone Hero Launcher\data\app.so` (Dart 3.11, MD5 `F7E57931A13ECCE486E8E1463D5100A0`), with no function names in the file. They were read on 2026-12-20, in session 3be0cc46, with AOTopsy v2.0.0 (github.com/BroNils/aotopsy, BSD-3), which rebuilds the Dart snapshot's function names, object pool and per-function disassembly without a Dart runtime. AOTopsy refuses a Windows snapshot: its target check (`internal/snapshot/snapshot.go` at v2.0.0, `targetFeaturesCompatible`) accepts only the OS words "android" and "linux" in the snapshot's features text. So it was run on a copy of `app.so` in which the two features strings `x64 windows no-compressed-pointers` read `x64 linux   no-compressed-pointers`, the same length, so no other byte moves (10 bytes changed). The user ran AOTopsy (`aotopsy.exe <copy of app.so> --out <folder> --decompile`), because it is a program from a small personal repository; the output stayed outside the repo. Each listing is AOTopsy's asm for one function, and its `.md` names the object pool strings AOTopsy's `string_refs.jsonl` gives at its addresses. That Dart code compiled for Windows reads the same as for Linux, apart from calls into the operating system, is how the copy was read; nine of the eleven listings were checked by hand against the machine code they cite; the field-to-key mapping of `game_install_from_json_2f1664` and the paths of `get_settings_file_3ca62c` rest on AOTopsy's pseudocode of those methods.
+
+| Address | Function | Listing |
+|---|---|---|
+| 0x8d831c | the PLAY button's install (closure in `_NavRailState._buildBottomSection`) | [code/launcher-1.0.12/play_button_install_3ad75c.asm](launcher-1.0.12/play_button_install_3ad75c.asm) |
+| 0x8d8438 | start or stop button (closure) | [code/launcher-1.0.12/start_or_stop_3ad878.asm](launcher-1.0.12/start_or_stop_3ad878.asm) |
+| 0x8d8b1c | start button press (closure in `_buildStartButton`) | [code/launcher-1.0.12/start_button_press_3adf5c.asm](launcher-1.0.12/start_button_press_3adf5c.asm) |
+| 0x8d8b58 | `GameProcessManager.playGameInstall` | [code/launcher-1.0.12/play_game_install_3adf98.asm](launcher-1.0.12/play_game_install_3adf98.asm) |
+| 0x80f6c0 | `GameInstallManager._saveInstalls` | [code/launcher-1.0.12/save_installs_2e4b00.asm](launcher-1.0.12/save_installs_2e4b00.asm) |
+| 0x80f8c4 | `GameInstallManager._loadInstalls` | [code/launcher-1.0.12/load_installs_2e4d04.asm](launcher-1.0.12/load_installs_2e4d04.asm) |
+| 0x81ce94 | default id match (closure in `_loadInstalls`) | [code/launcher-1.0.12/default_id_match_2f22d4.asm](launcher-1.0.12/default_id_match_2f22d4.asm) |
+| 0x81ce80 | enabled filter (closure in `_loadInstalls`) | [code/launcher-1.0.12/enabled_filter_2f22c0.asm](launcher-1.0.12/enabled_filter_2f22c0.asm) |
+| 0x8c2e3c | `GameInstallManager.get:enabledInstalls` | [code/launcher-1.0.12/enabled_installs_39827c.asm](launcher-1.0.12/enabled_installs_39827c.asm) |
+| 0x81c224 | `GameInstall.fromJson` | [code/launcher-1.0.12/game_install_from_json_2f1664.asm](launcher-1.0.12/game_install_from_json_2f1664.asm) |
+| 0x8f51ec | `GameInstall.getSettingsFile` | [code/launcher-1.0.12/get_settings_file_3ca62c.asm](launcher-1.0.12/get_settings_file_3ca62c.asm) |

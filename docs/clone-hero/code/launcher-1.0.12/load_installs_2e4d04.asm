@@ -1,0 +1,539 @@
+0x80f8c4: PUSH RBP
+0x80f8c5: MOV RBP, RSP
+0x80f8c8: SUB RSP, 0x1d8
+0x80f8cf: MOV RAX, [R14+0x80]
+0x80f8d6: MOV [RBP-0x8], RAX
+0x80f8da: MOV [RBP+0xfffffec8], RDI
+0x80f8e1: MOV RAX, [R10+0x1f]
+0x80f8e5: MOV RCX, [R10+0x37]
+0x80f8e9: CMP RCX, [R15+0x1104f]
+0x80f8f0: JNE .+17  ; -> 0x80f907
+0x80f8f6: MOV RCX, [R10+0x3f]
+0x80f8fa: SUB RAX, RCX
+0x80f8fd: MOV RCX, [RBP+4*RAX+0x8]
+0x80f902: JMP .+7  ; -> 0x80f90e
+0x80f907: MOV RCX, [R14+0x98]
+0x80f90e: MOV [RBP+0xfffffed0], RCX
+0x80f915: CMP RSP, [R14+0x48]
+0x80f919: JBE .+2636  ; -> 0x81036b
+0x80f91f: MOV RAX, [R15+0x3bbf]
+0x80f926: CALL .-2909955  ; -> InitAsync
+0x80f92b: MOV RDI, [RBP+0xfffffec8]
+0x80f932: CALL .+58829  ; -> GameInstallManager._getInstallFile@580003291_2f3344
+0x80f937: MOV RCX, RAX
+0x80f93a: MOV [RBP+0xfffffec0], RCX
+0x80f941: CALL .-2910558  ; -> Await
+0x80f946: MOV RSP, RBP
+0x80f949: POP RBP
+0x80f94a: RET
+0x80f94b: MOV [RBP+0xfffffec0], RAX
+0x80f952: MOV ECX, [RAX-0x1]
+0x80f955: SHR ECX, 0xc
+0x80f958: MOV RDI, RAX
+0x80f95b: MOV RAX, [R14+0x68]
+0x80f95f: CALL [RAX+8*RCX+0x9d50]
+0x80f966: MOV RCX, RAX
+0x80f969: MOV [RBP+0xfffffeb8], RCX
+0x80f970: CALL .-2910605  ; -> Await
+0x80f975: MOV RSP, RBP
+0x80f978: POP RBP
+0x80f979: RET
+0x80f97a: CMP RAX, [R14+0x90]
+0x80f981: JNE .+2487  ; -> 0x81033e
+0x80f987: MOV RDI, [RBP+0xfffffec0]
+0x80f98e: MOV R10L, 0x1
+0x80f994: CALL .+2715475  ; -> AllocateContext
+0x80f999: MOV RDX, RAX
+0x80f99c: MOV RAX, [RBP+0xfffffec0]
+0x80f9a3: MOV [RBP+0xfffffeb8], RDX
+0x80f9aa: MOV ECX, [RAX-0x1]
+0x80f9ad: SHR ECX, 0xc
+0x80f9b0: MOV RDI, RAX
+0x80f9b3: MOV R10, [R15+0x58f]
+0x80f9ba: MOV RAX, [R14+0x68]
+0x80f9be: CALL [RAX+8*RCX-0x30]
+0x80f9c2: MOV RCX, RAX
+0x80f9c5: MOV [RBP+0xfffffeb0], RCX
+0x80f9cc: CALL .-2910697  ; -> Await
+0x80f9d1: MOV RSP, RBP
+0x80f9d4: POP RBP
+0x80f9d5: RET
+0x80f9d6: MOV [RBP+0xfffffec0], RAX
+0x80f9dd: MOV RCX, [RAX+0x7]
+0x80f9e1: TEST RCX, RCX
+0x80f9e4: JNE .+19  ; -> 0x80f9fd
+0x80f9ea: MOV RDI, [R15+0x3bb7]
+0x80f9f1: XOR ESI, ESI
+0x80f9f3: CALL .-2988352  ; -> new _GrowableList@0150898._b4f8
+0x80f9f8: JMP .-2911409  ; -> ReturnAsyncNotFuture
+0x80f9fd: MOV RCX, [RBP+0xfffffeb8]
+0x80fa04: MOV RDI, RAX
+0x80fa07: CALL .+54320  ; -> jsonDecode_2f227c
+0x80fa0c: MOV RBX, RAX
+0x80fa0f: MOV RDX, [R14+0x80]
+0x80fa16: MOV RCX, [R14+0x80]
+0x80fa1d: MOV [RBP+0xfffffeb0], RBX
+0x80fa24: MOV RBX, [R15+0x515f]
+0x80fa2b: MOV R9, [R15+0x11057]
+0x80fa32: CALL .-2352639  ; -> TypeTestingStub_Map<String, dynamic>_a6878
+0x80fa37: MOV RAX, [RBP+0xfffffeb0]
+0x80fa3e: MOV RCX, [RBP+0xfffffeb8]
+0x80fa45: MOV [RCX+0x17], RAX
+0x80fa49: MOV R11B, [RCX-0x1]
+0x80fa4d: SHR R11L, 0x2
+0x80fa51: AND R11L, [R14+0x50]
+0x80fa55: TEST [RAX-0x1], R11B
+0x80fa59: JE .+5  ; -> 0x80fa60
+0x80fa5b: CALL .+2713601  ; -> WriteBarrierWrapper_rcx
+0x80fa60: MOV RDI, [R15+0x3bb7]
+0x80fa67: XOR ESI, ESI
+0x80fa69: CALL .-2988470  ; -> new _GrowableList@0150898._b4f8
+0x80fa6e: MOV RCX, RAX
+0x80fa71: MOV RAX, [RBP+0xfffffeb8]
+0x80fa78: MOV [RBP+0xfffffea8], RCX
+0x80fa7f: MOV RDX, [RAX+0x17]
+0x80fa83: MOV RDI, RDX
+0x80fa86: MOV [RBP+0xfffffeb0], RDX
+0x80fa8d: MOV RSI, [R15+0x11067]
+0x80fa94: CALL .+2366135  ; -> __Map&_HashVMBase&MapMixin&_HashBase&_OperatorEqualsAndHashCode&_LinkedHashMapMixin@3099033._getValueOrData@3099033_526990
+0x80fa99: MOV RCX, RAX
+0x80fa9c: MOV RAX, [RBP+0xfffffeb0]
+0x80faa3: MOV RDX, [RAX+0x17]
+0x80faa7: CMP RDX, RCX
+0x80faaa: JNE .+12  ; -> 0x80fabc
+0x80fab0: MOV RBX, [R14+0x80]
+0x80fab7: JMP .+3  ; -> 0x80fabf
+0x80fabc: MOV RBX, RCX
+0x80fabf: MOV RAX, RBX
+0x80fac2: MOV [RBP+0xfffffeb0], RBX
+0x80fac9: MOV RDX, [R14+0x80]
+0x80fad0: MOV RCX, [R14+0x80]
+0x80fad7: MOV RBX, [R15+0x1a27]
+0x80fade: MOV R9, [R15+0x1106f]
+0x80fae5: CALL .-2960082  ; -> TypeTestingStub_Iterable_12458
+0x80faea: MOV RDI, [RBP+0xfffffeb0]
+0x80faf1: MOV ECX, [RDI-0x1]
+0x80faf4: SHR ECX, 0xc
+0x80faf7: MOV RAX, [R14+0x68]
+0x80fafb: CALL [RAX+8*RCX+0x4dc18]
+0x80fb02: MOV [RBP+0xfffffeb0], RAX
+0x80fb09: MOV RSI, [RBP+0xfffffeb8]
+0x80fb10: MOV RBX, [RBP+0xfffffed0]
+0x80fb17: MOV RDX, [RBP+0xfffffea8]
+0x80fb1e: MOV [RBP+0xfffffec0], RSI
+0x80fb25: CMP RSP, [R14+0x48]
+0x80fb29: JBE .+2120  ; -> 0x810377
+0x80fb2f: MOV ECX, [RAX-0x1]
+0x80fb32: SHR ECX, 0xc
+0x80fb35: MOV RDI, RAX
+0x80fb38: MOV RAX, [R14+0x68]
+0x80fb3c: CALL [RAX+8*RCX+0x56b48]
+0x80fb43: TEST AL, 0x10
+0x80fb45: JNE .+1620  ; -> 0x81019f
+0x80fb4b: MOV RAX, [RBP+0xfffffeb0]
+0x80fb52: MOV ECX, [RAX-0x1]
+0x80fb55: SHR ECX, 0xc
+0x80fb58: MOV RDI, RAX
+0x80fb5b: MOV RAX, [R14+0x68]
+0x80fb5f: CALL [RAX+8*RCX+0x5daa8]
+0x80fb66: MOV RBX, RAX
+0x80fb69: MOV [RBP+0xfffffeb8], RBX
+0x80fb70: MOV RAX, RBX
+0x80fb73: MOV RDX, [R14+0x80]
+0x80fb7a: MOV RCX, [R14+0x80]
+0x80fb81: MOV RBX, [R15+0x515f]
+0x80fb88: MOV R9, [R15+0x1107f]
+0x80fb8f: CALL .-2352988  ; -> TypeTestingStub_Map<String, dynamic>_a6878
+0x80fb94: MOV RSI, [RBP+0xfffffeb8]
+0x80fb9b: MOV RDI, [R14+0x80]
+0x80fba2: CALL .+50813  ; -> new GameInstall.fromJson_2f1664
+0x80fba7: MOV [RBP+0xfffffe98], RAX
+0x80fbae: MOV RDI, [RAX+0xf]
+0x80fbb2: MOV [RBP+0xfffffea0], RDI
+0x80fbb9: CALL .-2937146  ; -> IOOverrides.get:current_17ec4
+0x80fbbe: CALL .-2938015  ; -> new _Directory@16069316_17b64
+0x80fbc3: MOV RCX, RAX
+0x80fbc6: MOV RAX, [RBP+0xfffffea0]
+0x80fbcd: MOV [RBP+0xfffffe90], RCX
+0x80fbd4: MOV [RCX+0x7], RAX
+0x80fbd8: MOV RDI, RAX
+0x80fbdb: CALL .-2937472  ; -> FileSystemEntity._toUtf8Array@16069316_17da0
+0x80fbe0: MOV RDX, RAX
+0x80fbe3: MOV RCX, [RBP+0xfffffe90]
+0x80fbea: MOV [RBP+0xfffffe88], RDX
+0x80fbf1: MOV [RCX+0xf], RAX
+0x80fbf5: MOV R11B, [RCX-0x1]
+0x80fbf9: SHR R11L, 0x2
+0x80fbfd: AND R11L, [R14+0x50]
+0x80fc01: TEST [RAX-0x1], R11B
+0x80fc05: JE .+5  ; -> 0x80fc0c
+0x80fc07: CALL .+2713173  ; -> WriteBarrierWrapper_rcx
+0x80fc0c: MOV R10L, 0x1
+0x80fc12: CALL .+2714837  ; -> AllocateContext
+0x80fc17: MOV RCX, RAX
+0x80fc1a: MOV RAX, [RBP+0xfffffe90]
+0x80fc21: MOV [RBP+0xfffffe80], RCX
+0x80fc28: MOV [RCX+0x17], RAX
+0x80fc2c: MOV RBX, [R14+0x80]
+0x80fc33: MOV R10L, 0x4
+0x80fc39: CALL .+2718790  ; -> AllocateArray
+0x80fc3e: MOV [RBP+0xfffffe78], RAX
+0x80fc45: MOV R11, [R14+0x80]
+0x80fc4c: MOV [RAX+0x17], R11
+0x80fc50: MOV RCX, [RBP+0xfffffe88]
+0x80fc57: MOV [RAX+0x1f], RCX
+0x80fc5b: MOV RDX, [R14+0x80]
+0x80fc62: CALL .+2714709  ; -> AllocateGrowableArray
+0x80fc67: MOV RCX, RAX
+0x80fc6a: MOV RAX, [RBP+0xfffffe78]
+0x80fc71: MOV [RCX+0x17], RAX
+0x80fc75: MOV [RCX+0xf], 0x4
+0x80fc7d: MOV RSI, RCX
+0x80fc80: MOV EDI, 0x25
+0x80fc85: CALL .+50246  ; -> _File@16069316._dispatchWithNamespace@16069316_2f1510
+0x80fc8a: MOV RDX, [RBP+0xfffffe80]
+0x80fc91: MOV RBX, [R15+0x10e7f]
+0x80fc98: MOV [RBP+0xfffffe88], RAX
+0x80fc9f: CALL .+2715552  ; -> AllocateClosure
+0x80fca4: MOV R11, [R15+0x2bbf]
+0x80fcab: MOV [RSP+Reg(0)+0x10], R11
+0x80fcb0: MOV R11, [RBP+0xfffffe88]
+0x80fcb7: MOV [RSP+Reg(0)+0x8], R11
+0x80fcbc: MOV [RSP+Reg(0)], RAX
+0x80fcc0: MOV R10, [R15+0x3f]
+0x80fcc4: CALL .+2382771  ; -> _Future@5048458.then_52acbc
+0x80fcc9: MOV RCX, RAX
+0x80fccc: MOV [RBP+0xfffffe88], RCX
+0x80fcd3: CALL .-2911472  ; -> Await
+0x80fcd8: MOV RSP, RBP
+0x80fcdb: POP RBP
+0x80fcdc: RET
+0x80fcdd: CMP RAX, [R14+0x90]
+0x80fce4: JNE .+521  ; -> 0x80fef3
+0x80fcea: MOV RAX, [RBP+0xfffffed0]
+0x80fcf1: TEST AL, 0x10
+0x80fcf3: JE .+506  ; -> 0x80fef3
+0x80fcf9: MOV RSI, [RBP+0xfffffea0]
+0x80fd00: MOV RBX, [R14+0x80]
+0x80fd07: MOV R10L, 0x4
+0x80fd0d: CALL .+2718578  ; -> AllocateArray
+0x80fd12: MOV R11, [R15+0x1108f]
+0x80fd19: MOV [RAX+0x17], R11
+0x80fd1d: MOV RSI, [RBP+0xfffffea0]
+0x80fd24: MOV [RAX+0x1f], RSI
+0x80fd28: MOV [RSP+Reg(0)], RAX
+0x80fd2c: CALL .-3004193  ; -> _StringBase@0150898._interpolate@0150898_7a50
+0x80fd31: MOV RCX, [R14+0x70]
+0x80fd35: MOV RCX, [RCX+0x5f8]
+0x80fd3c: MOV [RBP+0xfffffe90], RCX
+0x80fd43: CMP RCX, [R14+0x80]
+0x80fd4a: JNE .+13  ; -> 0x80fd5d
+0x80fd50: MOV RDI, RAX
+0x80fd53: CALL .-2851408  ; -> printToConsole_2cf48
+0x80fd58: JMP .+19  ; -> 0x80fd70
+0x80fd5d: MOV RDX, [RCX+0x27]
+0x80fd61: MOV RDI, RAX
+0x80fd64: MOV [RBP+0xfffffeb8], RDX
+0x80fd6b: CALL .-2851540  ; -> _printToZone@5048458_2cedc
+0x80fd70: MOV RSI, [RBP+0xfffffe98]
+0x80fd77: MOV RAX, [RSI+0x57]
+0x80fd7b: TEST AL, 0x10
+0x80fd7d: JNE .+349  ; -> 0x80fee0
+0x80fd83: MOV RAX, [RSI+0x3f]
+0x80fd87: CMP RAX, [R14+0x80]
+0x80fd8e: JE .+332  ; -> 0x80fee0
+0x80fd94: MOV RAX, [RBP+0xfffffea0]
+0x80fd9b: MOV RBX, [R14+0x80]
+0x80fda2: MOV R10L, 0x4
+0x80fda8: CALL .+2718423  ; -> AllocateArray
+0x80fdad: MOV R11, [R15+0x11097]
+0x80fdb4: MOV [RAX+0x17], R11
+0x80fdb8: MOV RSI, [RBP+0xfffffea0]
+0x80fdbf: MOV [RAX+0x1f], RSI
+0x80fdc3: MOV [RSP+Reg(0)], RAX
+0x80fdc7: CALL .-3004348  ; -> _StringBase@0150898._interpolate@0150898_7a50
+0x80fdcc: MOV RCX, [R14+0x70]
+0x80fdd0: MOV RCX, [RCX+0x5f8]
+0x80fdd7: MOV [RBP+0xfffffe90], RCX
+0x80fdde: CMP RCX, [R14+0x80]
+0x80fde5: JNE .+13  ; -> 0x80fdf8
+0x80fdeb: MOV RDI, RAX
+0x80fdee: CALL .-2851563  ; -> printToConsole_2cf48
+0x80fdf3: JMP .+19  ; -> 0x80fe0b
+0x80fdf8: MOV RDX, [RCX+0x27]
+0x80fdfc: MOV RDI, RAX
+0x80fdff: MOV [RBP+0xfffffeb8], RDX
+0x80fe06: CALL .-2851695  ; -> _printToZone@5048458_2cedc
+0x80fe0b: MOV RAX, [RBP+0xfffffea0]
+0x80fe12: MOV RDI, [RBP+0xfffffec8]
+0x80fe19: MOV RSI, [RBP+0xfffffe98]
+0x80fe20: MOV R10, [R15+0x32f]
+0x80fe27: CALL .+1832  ; -> GameInstallManager.validateLauncherInstall_2e5994
+0x80fe2c: MOV RCX, RAX
+0x80fe2f: MOV [RBP+0xfffffeb8], RCX
+0x80fe36: CALL .-2911827  ; -> Await
+0x80fe3b: MOV RSP, RBP
+0x80fe3e: POP RBP
+0x80fe3f: RET
+0x80fe40: MOV RBX, [R14+0x80]
+0x80fe47: MOV R10L, 0x8
+0x80fe4d: MOV [RBP+0xfffffeb8], RAX
+0x80fe54: CALL .+2718251  ; -> AllocateArray
+0x80fe59: MOV R11, [R15+0x1109f]
+0x80fe60: MOV [RAX+0x17], R11
+0x80fe64: MOV RSI, [RBP+0xfffffea0]
+0x80fe6b: MOV [RAX+0x1f], RSI
+0x80fe6f: MOV R11, [R15+0x2877]
+0x80fe76: MOV [RAX+0x27], R11
+0x80fe7a: MOV RCX, [RBP+0xfffffeb8]
+0x80fe81: MOV [RAX+0x2f], RCX
+0x80fe85: MOV [RSP+Reg(0)], RAX
+0x80fe89: CALL .-3004542  ; -> _StringBase@0150898._interpolate@0150898_7a50
+0x80fe8e: MOV RCX, [R14+0x70]
+0x80fe92: MOV RCX, [RCX+0x5f8]
+0x80fe99: MOV [RBP+0xfffffe88], RCX
+0x80fea0: CMP RCX, [R14+0x80]
+0x80fea7: JNE .+13  ; -> 0x80feba
+0x80fead: MOV RDI, RAX
+0x80feb0: CALL .-2851757  ; -> printToConsole_2cf48
+0x80feb5: JMP .+19  ; -> 0x80fecd
+0x80feba: MOV RDX, [RCX+0x27]
+0x80febe: MOV RDI, RAX
+0x80fec1: MOV [RBP+0xfffffe90], RDX
+0x80fec8: CALL .-2851889  ; -> _printToZone@5048458_2cedc
+0x80fecd: MOV RAX, [RBP+0xfffffeb8]
+0x80fed4: XOR RAX, 0x10
+0x80fed8: TEST AL, 0x10
+0x80feda: JE .+38  ; -> 0x80ff06
+0x80fee0: MOV RSI, [RBP+0xfffffea0]
+0x80fee7: MOV RAX, [R14+0x90]
+0x80feee: JMP .+349  ; -> 0x810050
+0x80fef3: MOV RAX, [RBP+0xfffffed0]
+0x80fefa: XOR RAX, 0x10
+0x80fefe: TEST AL, 0x10
+0x80ff00: JNE .+316  ; -> 0x810042
+0x80ff06: MOV RAX, [RBP+0xfffffe98]
+0x80ff0d: MOV RSI, [RBP+0xfffffea0]
+0x80ff14: MOV RCX, [RAX+0x7]
+0x80ff18: MOV [RBP+0xfffffeb8], RCX
+0x80ff1f: MOV RDX, [RAX+0x17]
+0x80ff23: MOV [RBP+0xfffffe90], RDX
+0x80ff2a: MOV RBX, [RAX+0x1f]
+0x80ff2e: MOV [RBP+0xfffffe88], RBX
+0x80ff35: MOV RDI, [RAX+0x27]
+0x80ff39: MOV [RBP+0xfffffe40], RDI
+0x80ff40: MOV R8, [RAX+0x2f]
+0x80ff44: MOV [RBP+0xfffffe48], R8
+0x80ff4b: MOV R9, [RAX+0x37]
+0x80ff4f: MOV [RBP+0xfffffe50], R9
+0x80ff56: MOV R10, [RAX+0x3f]
+0x80ff5a: MOV [RBP+0xfffffe58], R10
+0x80ff61: MOV R12, [RAX+0x47]
+0x80ff65: MOV [RBP+0xfffffe60], R12
+0x80ff6c: MOV R13, [RAX+0x4f]
+0x80ff70: MOV [RBP+0xfffffe68], R13
+0x80ff77: MOV RCX, [RAX+0x57]
+0x80ff7b: MOV [RBP+0xfffffe80], RCX
+0x80ff82: MOV RDX, [RAX+0x67]
+0x80ff86: MOV [RBP+0xfffffe78], RDX
+0x80ff8d: MOV RBX, [RAX+0x6f]
+0x80ff91: MOV [RBP+0xfffffe70], RBX
+0x80ff98: CALL .+58607  ; -> new GameInstall_2f38cc
+0x80ff9d: MOV RCX, RAX
+0x80ffa0: MOV RAX, [RBP+0xfffffeb8]
+0x80ffa7: MOV [RCX+0x7], RAX
+0x80ffab: MOV RSI, [RBP+0xfffffea0]
+0x80ffb2: MOV [RCX+0xf], RSI
+0x80ffb6: MOV RAX, [RBP+0xfffffe90]
+0x80ffbd: MOV [RCX+0x17], RAX
+0x80ffc1: MOV RAX, [RBP+0xfffffe88]
+0x80ffc8: MOV [RCX+0x1f], RAX
+0x80ffcc: MOV RAX, [RBP+0xfffffe40]
+0x80ffd3: MOV [RCX+0x27], RAX
+0x80ffd7: MOV RAX, [RBP+0xfffffe48]
+0x80ffde: MOV [RCX+0x2f], RAX
+0x80ffe2: MOV RAX, [RBP+0xfffffe50]
+0x80ffe9: MOV [RCX+0x37], RAX
+0x80ffed: MOV RAX, [RBP+0xfffffe58]
+0x80fff4: MOV [RCX+0x3f], RAX
+0x80fff8: MOV RAX, [RBP+0xfffffe60]
+0x80ffff: MOV [RCX+0x47], RAX
+0x810003: MOV RAX, [RBP+0xfffffe68]
+0x81000a: MOV [RCX+0x4f], RAX
+0x81000e: MOV RAX, [RBP+0xfffffe80]
+0x810015: MOV [RCX+0x57], RAX
+0x810019: MOV RAX, [R14+0x90]
+0x810020: MOV [RCX+0x5f], RAX
+0x810024: MOV RDX, [RBP+0xfffffe78]
+0x81002b: MOV [RCX+0x67], RDX
+0x81002f: MOV RDX, [RBP+0xfffffe70]
+0x810036: MOV [RCX+0x6f], RDX
+0x81003a: MOV RDX, RCX
+0x81003d: JMP .+21  ; -> 0x810057
+0x810042: MOV RSI, [RBP+0xfffffea0]
+0x810049: MOV RAX, [R14+0x90]
+0x810050: MOV RDX, [RBP+0xfffffe98]
+0x810057: MOV RCX, [RBP+0xfffffea8]
+0x81005e: MOV [RBP+0xfffffe98], RDX
+0x810065: MOV RBX, [RCX+0xf]
+0x810069: MOV [RBP+0xfffffeb8], RBX
+0x810070: MOV RDI, [RCX+0x17]
+0x810074: MOV R8, [RDI+0xf]
+0x810078: MOV R9, RBX
+0x81007b: SAR R9, 0x1
+0x81007e: MOV [RBP+0xfffffe68], R9
+0x810085: SAR R8, 0x1
+0x810088: CMP R9, R8
+0x81008b: JNE .+8  ; -> 0x810099
+0x810091: MOV RDI, RCX
+0x810094: CALL .-2990545  ; -> _GrowableList@0150898._growToNextCapacity@0150898_b308
+0x810099: MOV RCX, [RBP+0xfffffea8]
+0x8100a0: MOV RBX, [RBP+0xfffffe68]
+0x8100a7: MOV RAX, RBX
+0x8100aa: ADD RAX, 0x1
+0x8100ae: MOV RDX, RAX
+0x8100b1: ADD RDX, RDX
+0x8100b4: MOV [RCX+0xf], RDX
+0x8100b8: MOV RDX, [RCX+0x17]
+0x8100bc: MOV RAX, [RBP+0xfffffe98]
+0x8100c3: LEA R13, [RDX+8*RBX+0x17]
+0x8100c8: MOV [R13], RAX
+0x8100cc: TEST AL, 0x1
+0x8100ce: JE .+23  ; -> 0x8100e7
+0x8100d0: MOV R11B, [RDX-0x1]
+0x8100d4: SHR R11L, 0x2
+0x8100d8: AND R11L, [R14+0x50]
+0x8100dc: TEST [RAX-0x1], R11B
+0x8100e0: JE .+5  ; -> 0x8100e7
+0x8100e2: CALL .+2711233  ; -> ArrayWriteBarrier
+0x8100e7: MOV RDI, [RBP+0xfffffec8]
+0x8100ee: MOV RSI, [RBP+0xfffffea0]
+0x8100f5: CALL .+650  ; -> GameInstallManager.findIdFileInInstallDir_2e57c4
+0x8100fa: MOV RCX, RAX
+0x8100fd: MOV [RBP+0xfffffeb8], RCX
+0x810104: CALL .-2912545  ; -> Await
+0x810109: MOV RSP, RBP
+0x81010c: POP RBP
+0x81010d: RET
+0x81010e: MOV [RBP+0xfffffeb8], RAX
+0x810115: CMP RAX, [R14+0x80]
+0x81011c: JE .+44  ; -> 0x81014e
+0x810122: MOV RDX, [RBP+0xfffffe98]
+0x810129: MOV RCX, [RDX+0x7]
+0x81012d: MOV EBX, [RAX-0x1]
+0x810130: SHR EBX, 0xc
+0x810133: MOV [RSP+Reg(0)+0x8], RAX
+0x810138: MOV [RSP+Reg(0)], RCX
+0x81013c: MOV RCX, RBX
+0x81013f: MOV RAX, [R14+0x68]
+0x810143: CALL [RAX+8*RCX]
+0x810146: TEST AL, 0x10
+0x810148: JE .+62  ; -> 0x81018c
+0x81014e: MOV RAX, [RBP+0xfffffe98]
+0x810155: MOV RDX, [RAX+0x7]
+0x810159: MOV RDI, [RBP+0xfffffec8]
+0x810160: MOV RSI, [RBP+0xfffffea0]
+0x810167: CALL .+57232  ; -> GameInstallManager._addToInstallIdMap@580003291_2f353c
+0x81016c: MOV RCX, RAX
+0x81016f: MOV [RBP+0xfffffeb8], RCX
+0x810176: CALL .-2912659  ; -> Await
+0x81017b: MOV RSP, RBP
+0x81017e: POP RBP
+0x81017f: RET
+0x810180: JMP .+7  ; -> 0x81018c
+0x810185: LEA RSP, [RBP+0xfffffe28]
+0x81018c: MOV RSI, [RBP+0xfffffec0]
+0x810193: MOV RAX, [RBP+0xfffffeb0]
+0x81019a: JMP .-1679  ; -> 0x80fb10
+0x81019f: MOV RAX, [RBP+0xfffffec8]
+0x8101a6: MOV RDX, [RBP+0xfffffec0]
+0x8101ad: MOV RCX, [RAX+0x17]
+0x8101b1: MOV [RBP+0xfffffeb8], RCX
+0x8101b8: MOV RBX, [RCX+0x7]
+0x8101bc: MOV RDI, RBX
+0x8101bf: MOV RSI, [RBP+0xfffffea8]
+0x8101c6: MOV [RBP+0xfffffed0], RBX
+0x8101cd: CALL .-2792590  ; -> ValueNotifier.set:value_3b984
+0x8101d2: MOV RDX, [RBP+0xfffffec0]
+0x8101d9: MOV RAX, [RDX+0x17]
+0x8101dd: MOV RDI, RAX
+0x8101e0: MOV [RBP+0xfffffeb0], RAX
+0x8101e7: MOV RSI, [R15+0x110a7]
+0x8101ee: CALL .+2364253  ; -> __Map&_HashVMBase&MapMixin&_HashBase&_OperatorEqualsAndHashCode&_LinkedHashMapMixin@3099033._getValueOrData@3099033_526990
+0x8101f3: MOV RCX, RAX
+0x8101f6: MOV RAX, [RBP+0xfffffeb0]
+0x8101fd: MOV RDX, [RAX+0x17]
+0x810201: CMP RDX, RCX
+0x810204: JE .+168  ; -> 0x8102b2
+0x81020a: CMP RCX, [R14+0x80]
+0x810211: JE .+155  ; -> 0x8102b2
+0x810217: MOV RAX, [RBP+0xfffffed0]
+0x81021e: MOV RDI, [RAX+0x2f]
+0x810222: MOV RDX, [RBP+0xfffffec0]
+0x810229: MOV [RBP+0xfffffeb0], RDI
+0x810230: MOV RBX, [R15+0x110af]
+0x810237: CALL .+2714120  ; -> AllocateClosure
+0x81023c: MOV RDI, [RBP+0xfffffeb0]
+0x810243: MOV RSI, RAX
+0x810246: CALL .-757751  ; -> __Set&_HashVMBase&SetMixin@3099033.where_22c694
+0x81024b: MOV RDI, RAX
+0x81024e: MOV [RBP+0xfffffec0], RAX
+0x810255: CALL .-1137742  ; -> WhereIterable.get:iterator_1cfa4c
+0x81025a: MOV ECX, [RAX-0x1]
+0x81025d: SHR ECX, 0xc
+0x810260: MOV RDI, RAX
+0x810263: MOV RAX, [R14+0x68]
+0x810267: CALL [RAX+8*RCX+0x56b48]
+0x81026e: XOR RAX, 0x10
+0x810272: XOR RAX, 0x10
+0x810276: TEST AL, 0x10
+0x810278: JNE .+52  ; -> 0x8102b2
+0x81027e: MOV RAX, [RBP+0xfffffeb8]
+0x810285: MOV RCX, [RAX+0x17]
+0x810289: MOV RDI, [RBP+0xfffffec0]
+0x810290: MOV [RBP+0xfffffeb0], RCX
+0x810297: CALL .-1264912  ; -> Iterable.get:first_1b09cc
+0x81029c: MOV RDI, [RBP+0xfffffeb0]
+0x8102a3: MOV RSI, RAX
+0x8102a6: MOV [RBP+0xfffffeb0], RAX
+0x8102ad: CALL .-2792814  ; -> ValueNotifier.set:value_3b984
+0x8102b2: MOV RAX, [RBP+0xfffffeb8]
+0x8102b9: MOV RCX, [RBP+0xfffffed0]
+0x8102c0: MOV RDI, [RAX+0xf]
+0x8102c4: MOV [RBP+0xfffffeb0], RDI
+0x8102cb: MOV RAX, [RCX+0x2f]
+0x8102cf: MOV [RBP+0xfffffec0], RAX
+0x8102d6: MOV RBX, [R15+0x110b7]
+0x8102dd: MOV RDX, [R14+0x80]
+0x8102e4: CALL .+2713947  ; -> AllocateClosure
+0x8102e9: MOV RDI, [RBP+0xfffffec0]
+0x8102f0: MOV RSI, RAX
+0x8102f3: CALL .-757924  ; -> __Set&_HashVMBase&SetMixin@3099033.where_22c694
+0x8102f8: MOV [RBP+0xfffffeb8], RAX
+0x8102ff: MOV RCX, [RAX+0x7]
+0x810303: MOV RDI, RCX
+0x810306: MOV RSI, RAX
+0x810309: MOV [RBP+0xfffffec0], RCX
+0x810310: CALL .-2992089  ; -> new _GrowableList@0150898.of_af7c
+0x810315: MOV RDI, [RBP+0xfffffeb0]
+0x81031c: MOV RSI, RAX
+0x81031f: MOV [RBP+0xfffffec0], RAX
+0x810326: CALL .-2792935  ; -> ValueNotifier.set:value_3b984
+0x81032b: MOV RAX, [RBP+0xfffffed0]
+0x810332: MOV RCX, [RAX+0x2f]
+0x810336: MOV RAX, RCX
+0x810339: JMP .-2913778  ; -> ReturnAsyncNotFuture
+0x81033e: MOV RDI, [R15+0x3bb7]
+0x810345: XOR ESI, ESI
+0x810347: CALL .-2990740  ; -> new _GrowableList@0150898._b4f8
+0x81034c: JMP .-2913797  ; -> ReturnAsyncNotFuture
+0x810351: LEA RSP, [RBP+0xfffffe28]
+0x810358: MOV RDI, [R15+0x3bb7]
+0x81035f: XOR ESI, ESI
+0x810361: CALL .-2990766  ; -> new _GrowableList@0150898._b4f8
+0x810366: JMP .-2913823  ; -> ReturnAsyncNotFuture
+0x81036b: CALL [R14+0x238]
+0x810372: JMP .-2648  ; -> 0x80f91f
+0x810377: CALL [R14+0x238]
+0x81037e: JMP .-2132  ; -> 0x80fb2f
+0x810383: INT 0x3
