@@ -468,6 +468,45 @@ TEST_CASE("the song and stem halves share one container read and match the whole
     CHECK(none.reads.empty());
 }
 
+TEST_CASE("is_crowd_stem: the label crowd in any case, and nothing else") {
+    CHECK(is_crowd_stem("crowd"));
+    CHECK(is_crowd_stem("Crowd"));
+    CHECK(is_crowd_stem("CROWD"));
+    CHECK_FALSE(is_crowd_stem("crowd2"));
+    CHECK_FALSE(is_crowd_stem("song"));
+    CHECK_FALSE(is_crowd_stem(""));
+}
+
+// The crowd stem can hold a metronome or crowd noise, so the Preview never
+// plays it. Other users of a folder's stems (hydra_replay find) still see it.
+TEST_CASE("resolve_preview_stems leaves out the crowd stem, in a folder and a .sng") {
+    const std::string dir = make_subdir("crowd_loose");
+    write_bytes(dir + "\\notes.chart", bytes_of("[Song]"));
+    write_bytes(dir + "\\song.opus", bytes_of("OggS song"));
+    write_bytes(dir + "\\Crowd.opus", bytes_of("OggS crowd"));
+    write_bytes(dir + "\\drums.ogg", bytes_of("OggS drums"));
+
+    const std::vector<PreviewAudioStem> loose = resolve_preview_stems(dir + "\\notes.chart", nullptr);
+    REQUIRE(loose.size() == 2);
+    CHECK(loose[0].label == "drums");
+    CHECK(loose[1].label == "song");
+    CHECK(find_loose_audio(dir).size() == 3);
+
+    const std::vector<uint8_t> song = bytes_of("OggS the song bytes");
+    const std::string sng = fixture_dir() + "\\crowd.sng";
+    write_bytes(sng, testsng::make_sng({}, {{"notes.chart", chart_with_offset("0")},
+                                            {"song.ogg", song},
+                                            {"crowd.ogg", bytes_of("OggS the crowd bytes")}}));
+    CountingReader count;
+    const SharedBytes container = read_preview_container(count.reader(), sng);
+    REQUIRE(container != nullptr);
+    const std::vector<PreviewAudioStem> packed = resolve_preview_stems(sng, container);
+    REQUIRE(packed.size() == 1);
+    CHECK(packed[0].label == "song");
+    CHECK(packed[0].bytes == song);
+    CHECK(extract_sng_audio(sng).size() == 2);
+}
+
 TEST_CASE("container charts give the same Song, stems and offset as the chart inside") {
     // The reference: decode the notes entry and parse it with the .mid/.chart
     // byte loader. Each container must give exactly that Song, the audio bytes

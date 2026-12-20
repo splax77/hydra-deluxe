@@ -410,9 +410,15 @@ StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& inst
     return out;
 }
 
-std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,
-                                                    const SharedBytes& container,
-                                                    const KeepGoing& keep_going) {
+bool is_crowd_stem(const std::string& label) {
+    return to_lower_ascii(label) == "crowd";
+}
+
+namespace {
+
+// Every stem the chart has, before the Preview's own choice of what to play.
+std::vector<PreviewAudioStem> all_stems(const std::string& notespath, const SharedBytes& container,
+                                        const KeepGoing& keep_going) {
     if (!container) return find_loose_audio(parent_folder(notespath));
     if (chart_format_of(notespath) == ChartFormat::Sng)
         return sng_audio_from(*container, keep_going);
@@ -420,6 +426,18 @@ std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath
     // If decryption fails (wrong key, corrupt file, etc.) fall back to
     // loose audio files beside the .srb, same as a folder chart.
     if (stems.empty()) stems = find_loose_audio(parent_folder(notespath));
+    return stems;
+}
+
+}  // namespace
+
+std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,
+                                                    const SharedBytes& container,
+                                                    const KeepGoing& keep_going) {
+    std::vector<PreviewAudioStem> stems = all_stems(notespath, container, keep_going);
+    stems.erase(std::remove_if(stems.begin(), stems.end(),
+                               [](const PreviewAudioStem& s) { return is_crowd_stem(s.label); }),
+                stems.end());
     return stems;
 }
 
