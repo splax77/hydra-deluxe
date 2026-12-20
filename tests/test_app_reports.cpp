@@ -330,7 +330,7 @@ TEST_CASE("the path report goes out of date on a batch or a setting it was built
     app->update_background_jobs();
     finish_path_report(*app);
     CHECK(app->path_report.window_open);
-    CHECK(app->status_message.empty());  // the strip is up, so it shows the outcome
+    CHECK(app->status_message().empty());  // the strip is up, so it shows the outcome
 }
 
 TEST_CASE("a setting changed during a build leaves that build out of date") {

@@ -150,15 +150,25 @@ struct DetailsViewState {
     HeldRow path_picker;
 };
 
+// Each game's slot in a per-game array, such as its status line
+// (AppState::status_line) and that line's fade (LibraryViewState::status_fade).
+constexpr size_t game_slot(app::GameMode game) { return static_cast<size_t>(game); }
+constexpr size_t kGameSlots = 2;
+
 // Per-frame UI state of the main window's library view. Owned here, not as
 // statics in the draw code, for the same reason as DetailsViewState: a static
 // outlives this AppState, so the UI test runner's next app inherited the last
 // test's search text and dmleaderboards filter.
 struct LibraryViewState {
-    // The status line's fade. The watcher starts at "already seen" for this
-    // app's counter (0), so app startup does not start a fade.
-    GenerationWatcher status_watcher{/*seen=*/0};
-    double status_shown_at = -1.0;
+    // One game's status line fade. The watcher starts at "already seen" for
+    // this app's counter (0), so app startup does not start a fade. A line's
+    // fade starts the first frame its own game's tab draws it.
+    struct StatusFade {
+        GenerationWatcher watcher{/*seen=*/0};
+        double shown_at = -1.0;
+    };
+    std::array<StatusFade, kGameSlots> status_fades;
+    StatusFade& status_fade(app::GameMode game) { return status_fades[game_slot(game)]; }
     // The folder waiting on the "Remove folder?" confirm.
     std::optional<size_t> confirm_remove;
     // The search box's text and whether it was filled from `search` yet.
@@ -829,18 +839,19 @@ public:
         // NoStageTourInstall: the search's reason. SettingsFileError: the
         // settings error. MissingChartFolder: the folder. Empty otherwise.
         std::string reason;
-        // The finished scan's last snapshot, its errors included, until the
-        // window has shown it on `mode`'s own tab: its done strip's X, or its
-        // done line on the status line (dismiss_other_library_scan_result).
+        // The finished scan's last snapshot, its errors included, until it is
+        // said: its done strip's X on `mode`'s own tab, or its done line
+        // written to `mode`'s status line (dismiss_other_library_scan_result).
         // Empty while it runs and when it was skipped.
         std::optional<ScanProgress> result;
     };
     // Empty until the startup's other-library scan starts or is skipped.
     const std::optional<OtherLibraryScan>& other_library_scan() const { return other_library_scan_; }
-    // The other library's finished result to show now: only while that
-    // library's game is the open tab, and none otherwise, while the result
-    // is kept for that tab. Its done strip and its done line both ask here
-    // (render_scan_done, announce_other_library_scan).
+    // The other library's finished result for its done strip to show now:
+    // only while that library's game is the open tab, and none otherwise,
+    // while the result is kept for that tab (render_scan_done). Its done line
+    // needs no hold: it goes on its own game's status line, whose fade starts
+    // when that tab first draws it (announce_other_library_scan).
     const ScanProgress* other_library_scan_result_to_show() const;
     // True while the other library's scan job is held, running or finished
     // and not collected yet (its file stays open until it is let go).
@@ -1119,15 +1130,28 @@ public:
     // app::ScanAsker::Open. Cleared with scan_started_by_open.
     bool scan_for_older_version = false;
 
-    // The status line under the toolbar. set_status is news ("Path report
-    // saved"): neutral text that fades (kStatusFadeSeconds). set_problem is
-    // something the user should act on: orange, and it stays until dismissed.
-    // The view times the fade off status_generation changing.
-    std::string status_message;
-    bool status_is_problem = false;
-    Generation status_generation;
-    void set_status(std::string message);
-    void set_problem(std::string message);
+    // The status line under the toolbar. Each game has its own, and a tab
+    // draws only its own game's line (render_status_line), so a message about
+    // one game never shows on the other game's tab. set_status is news ("Path
+    // report saved"): neutral text that fades (kStatusFadeSeconds). set_problem
+    // is something the user should act on: orange, and it stays until
+    // dismissed. The view times the fade off a line's generation changing.
+    struct StatusLine {
+        std::string message;
+        bool is_problem = false;
+        Generation generation;
+    };
+    const StatusLine& status_line(app::GameMode game) const { return status_lines_[game_slot(game)]; }
+    // The open game's line.
+    const std::string& status_message() const { return status_line(game_mode()).message; }
+    bool status_is_problem() const { return status_line(game_mode()).is_problem; }
+    const Generation& status_generation() const { return status_line(game_mode()).generation; }
+    // These two write the open game's line.
+    void set_status(std::string message) { set_status(game_mode(), std::move(message)); }
+    void set_problem(std::string message) { set_problem(game_mode(), std::move(message)); }
+    void set_status(app::GameMode game, std::string message);
+    void set_problem(app::GameMode game, std::string message);
+    // Clears the open game's line: its X.
     void dismiss_status();
 
     // The one way to finish a settings change: write the INI (with a status
@@ -1364,11 +1388,13 @@ private:
     // Called by tick(): keeps a finished other-library scan's snapshot and
     // lets the job, and the file it opened, go.
     void collect_other_library_scan();
-    // A problem that must not wipe one already on the status line (set_problem
-    // replaces it): it goes on the line under the one there, or alone when
-    // none is there. start_other_library_scan's failures use it, because the
-    // open library's startup may have put its own problem there first.
-    void add_problem(std::string message);
+    // A problem that must not wipe one already on `game`'s status line
+    // (set_problem replaces it): it goes on the line under the one there, or
+    // alone when none is there. start_other_library_scan's failures use it on
+    // the other game's line.
+    void add_problem(app::GameMode game, std::string message);
+    // Each game's status line, by game_slot.
+    std::array<StatusLine, kGameSlots> status_lines_;
     // Clears scan_started_by_open and scan_for_older_version.
     void clear_open_scan_marks();
     // Asks app::first_missing_chart_folder before every scan starts

@@ -1046,9 +1046,9 @@ void check_path_builder_button(ImGuiTestContext* ctx, bool present) {
 
     ctx->ItemClick(label);
     ctx->Yield(2);
-    IM_CHECK_NO_RET(h.app->status_is_problem);
-    std::fprintf(stderr, "status: %s\n", h.app->status_message.c_str());
-    IM_CHECK_NO_RET(h.app->status_message.find("Path Builder") != std::string::npos);
+    IM_CHECK_NO_RET(h.app->status_is_problem());
+    std::fprintf(stderr, "status: %s\n", h.app->status_message().c_str());
+    IM_CHECK_NO_RET(h.app->status_message().find("Path Builder") != std::string::npos);
 }
 
 void test_open_in_path_builder_greyed(ImGuiTestContext* ctx) {

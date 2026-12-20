@@ -137,7 +137,7 @@ Harness::Harness() {
     };
     hooks.status_line = [this]() -> std::optional<std::string> {
         if (!app) return std::nullopt;
-        return app->status_message;
+        return app->status_message();
     };
 }
 
@@ -670,7 +670,7 @@ std::string state_text(Harness& h) {
         out.appendf("  preview: active=%s loading=%s playing=%s error=\"%s\"\n",
                     yes_no(a.preview->active()), yes_no(a.preview->loading()),
                     yes_no(a.preview->playing()), a.preview->error().c_str());
-    out.appendf("  status=\"%s\" dm_users=%zu\n", a.status_message.c_str(), a.dm_users.size());
+    out.appendf("  status=\"%s\" dm_users=%zu\n", a.status_message().c_str(), a.dm_users.size());
     return out.c_str();
 }
 
@@ -700,7 +700,7 @@ void scan_library(ImGuiTestContext* ctx) {
         for (const std::string& e : h.app->last_scan->errors) problems += "\n  " + e;
         if (problems.empty()) problems = " none";
         IM_ERRORF("the library is empty after the scan; status line: \"%s\"; scan problems:%s",
-                  h.app->status_message.c_str(), problems.c_str());
+                  h.app->status_message().c_str(), problems.c_str());
         return;
     }
     if (ctx->IsError()) return;
@@ -708,7 +708,7 @@ void scan_library(ImGuiTestContext* ctx) {
     // would fade on its own clock and move the library under a later click.
     ctx->Yield(2);
     if (ctx->ItemExists("**/X##dismissscan")) ctx->ItemClick("**/X##dismissscan");
-    if (!h.app->status_is_problem) h.app->dismiss_status();
+    if (!h.app->status_is_problem()) h.app->dismiss_status();
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->library_shown_count() > 0);
 }

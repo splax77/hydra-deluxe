@@ -689,10 +689,10 @@ TEST_CASE("a lookup the batch could not make shows the store's problem") {
     wait_until(
         [&] {
             app->tick_library(now += 1.0);
-            return app->status_is_problem;
+            return app->status_is_problem();
         },
         "the batch's lookup to fail");
-    const std::string from_tick = app->status_message;
+    const std::string from_tick = app->status_message();
     CHECK(row_of(*app, held_entry(0).md5).status == RecordStatus::NotAnalyzed);
     CHECK(shown_held(*app) == before);
     CHECK(app->library.counts().analyzed == 0);
@@ -700,8 +700,8 @@ TEST_CASE("a lookup the batch could not make shows the store's problem") {
     // The same failure through the window's own row read (read_store).
     app->dismiss_status();
     CHECK_FALSE(app->refresh_library_row(held_entry(0).md5));
-    CHECK(app->status_is_problem);
-    CHECK(app->status_message == from_tick);
+    CHECK(app->status_is_problem());
+    CHECK(app->status_message() == from_tick);
     CHECK_FALSE(from_tick.empty());
 
     hydra::test::exec_on_file(paths.db, "ALTER TABLE records_aside RENAME TO records");
@@ -931,14 +931,14 @@ TEST_CASE("a scan cannot start during a batch, and the status line says so") {
 
     CHECK_FALSE(app->can_scan());
     GenerationWatcher status;
-    status.changed(app->status_generation);
+    status.changed(app->status_generation());
     app->start_scan();
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(*app).held(JobKind::Scan));
-    CHECK(app->status_message == AppState::kBatchRunningStatus);
+    CHECK(app->status_message() == AppState::kBatchRunningStatus);
     // News, which fades: set_status's form, not set_problem's. The view
     // times the fade off the status generation changing.
-    CHECK_FALSE(app->status_is_problem);
-    CHECK(status.changed(app->status_generation));
+    CHECK_FALSE(app->status_is_problem());
+    CHECK(status.changed(app->status_generation()));
 
     stop_batch(*app);
     CHECK(app->can_scan());
@@ -1004,7 +1004,7 @@ TEST_CASE("a click right after a scan on a row the scan removed does nothing") {
     s.app->select(row_of(*s.app, s.removed.md5).entry, hydra::ui::SelectionSource::Click);
     CHECK_FALSE(s.app->open_song_entry().has_value());
     CHECK_FALSE(s.app->details_open());
-    CHECK(s.app->status_message.empty());
+    CHECK(s.app->status_message().empty());
 }
 
 // The confirm's count and the button's N count one thing, so they agree even
@@ -1218,7 +1218,7 @@ TEST_CASE("the startup open runs on its own thread and tick collects the store a
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::StoreOpen));
     CHECK_FALSE(app.any_job_running());
     CHECK(app.library_shown_count() == static_cast<size_t>(kChartCount));
-    CHECK(app.status_message.empty());
+    CHECK(app.status_message().empty());
     // The library's one chart count is the rows the model holds. The open's
     // steps and their counted bars are StoreOpenJob's own test's to check
     // ("jobs: the startup open reads saved paths with its own words, then the
@@ -1260,8 +1260,8 @@ TEST_CASE("a library read that fails after the startup open is the status line's
     app.wait_store_open();
     REQUIRE(app.store_ready());
     CHECK(app.library.rows().empty());
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == database_read_sentence());
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() == database_read_sentence());
 }
 
 // D115 A1-6b (user decision 2026-10-14): a library file older than 2.2.0 is
@@ -1339,8 +1339,8 @@ TEST_CASE("the scan after the set-aside box says the library needs a scan when a
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
-        CHECK(app.status_is_problem);
-        CHECK(app.status_message ==
+        CHECK(app.status_is_problem());
+        CHECK(app.status_message() ==
               hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::Open));
     }
     remove_aside();
@@ -1358,7 +1358,7 @@ void check_open_asked_startup_scan(AppState& app) {
     CHECK(app.request_scan);
     CHECK(app.scan_started_by_open);
     CHECK_FALSE(app.scan_for_older_version);
-    CHECK(app.status_message.empty());
+    CHECK(app.status_message().empty());
 }
 
 }  // namespace
@@ -1391,7 +1391,7 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         CHECK_FALSE(app.request_scan);
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
-        CHECK(app.status_message.empty());
+        CHECK(app.status_message().empty());
     }
     SUBCASE("a settings file that cannot be read") {
         const std::string bad = "chartfolder=" + corpus::root() + "\nsp_cap=abc\n";
@@ -1419,8 +1419,8 @@ TEST_CASE("an open that cannot scan asks for no scan and starts no job") {
         CHECK_FALSE(app.scan_started_by_open);
         CHECK_FALSE(app.scan_for_older_version);
         CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
-        CHECK(app.status_is_problem);
-        CHECK(app.status_message ==
+        CHECK(app.status_is_problem());
+        CHECK(app.status_message() ==
               hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
         CHECK(app.library_shown_count() == static_cast<size_t>(kChartCount));
     }
@@ -1550,8 +1550,8 @@ TEST_CASE("a library an older Hydra scanned with a chart folder that cannot be r
     CHECK_FALSE(app.request_scan);
     CHECK_FALSE(app.scan_started_by_open);
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message ==
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() ==
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
     CHECK(app.library_shown_count() == seeded);
     CHECK(RecordStoreTestDoor::record_count(*app.store) == records_before);
@@ -1585,8 +1585,8 @@ TEST_CASE("start_scan with a chart folder that cannot be read starts no scan and
     app.start_scan();
     CHECK_FALSE(BackgroundJobsTestDoor::jobs(app).held(JobKind::Scan));
     CHECK_FALSE(app.scan_started_by_open);
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message ==
+    CHECK(app.status_is_problem());
+    CHECK(app.status_message() ==
           hydra::app::library_scan_blocked_notice(missing, hydra::app::ScanAsker::User));
     app.tick_library(0.0);
     CHECK(app.library_shown_count() == seeded);
@@ -1631,8 +1631,8 @@ TEST_CASE("a running scan turns away the library analysis and a second scan") {
     CHECK_FALSE(app->can_scan());
     app->start_scan();
     CHECK(BackgroundJobsTestDoor::scan_job(*app).get() == running);
-    CHECK(app->status_message == AppState::kScanRunningStatus);
-    CHECK_FALSE(app->status_is_problem);  // news, which fades
+    CHECK(app->status_message() == AppState::kScanRunningStatus);
+    CHECK_FALSE(app->status_is_problem());  // news, which fades
     CHECK(app->scan_started_by_open == by_open);  // the running scan keeps its mark
 
     held.release();
@@ -1995,8 +1995,8 @@ TEST_CASE("Analyze library on a database that fails shows the sentence and opens
     hydra::test::exec_on_file(paths.db, "DROP TABLE records");
 
     app->open_batch_confirm();
-    CHECK(app->status_message == database_read_sentence());
-    CHECK(app->status_is_problem);
+    CHECK(app->status_message() == database_read_sentence());
+    CHECK(app->status_is_problem());
     CHECK_FALSE(app->batch_confirm_pending);
 
     app->start_batch(false);
@@ -2019,8 +2019,8 @@ TEST_CASE("a library reload whose reads fail keeps the library and says so") {
 
     app->reload_library();
 
-    CHECK(app->status_is_problem);
-    CHECK(app->status_message == database_read_sentence());
+    CHECK(app->status_is_problem());
+    CHECK(app->status_message() == database_read_sentence());
     CHECK(shown_notespaths(*app) == before);
     CHECK(row_of(*app, analyzed_md5).status == RecordStatus::Ready);
 }
@@ -2161,8 +2161,8 @@ TEST_CASE("a failed reader read shows the store's problem") {
     const auto chart =
         app->library_row_at(first_single_copy_row(*app, hydra::store::ChartHash())).entry;
     app->select(chart, hydra::ui::SelectionSource::Click);
-    CHECK(app->status_is_problem);
-    const std::string from_select = app->status_message;
+    CHECK(app->status_is_problem());
+    const std::string from_select = app->status_message();
     CHECK_FALSE(app->open_song_entry().has_value());  // the click selected nothing
 
     // The same failure, read straight from the reader.

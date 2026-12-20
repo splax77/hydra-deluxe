@@ -256,7 +256,7 @@ TEST_CASE("a settings change whose reads fail shows no other settings' record") 
     app->settings.sp_cap += 1;
     app->commit_settings();
 
-    CHECK(app->status_message == database_read_sentence());
+    CHECK(app->status_message() == database_read_sentence());
     // The library keeps the rows it showed; the panel shows nothing ready,
     // since its last answer was for the old cap.
     CHECK(app->library_row_at(0).status == RecordStatus::Ready);
