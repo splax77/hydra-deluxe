@@ -2002,10 +2002,7 @@ void test_stage_tour_safe_paths_switch(ImGuiTestContext* ctx) {
 void test_settings_grid_both_games(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
-                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
-    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+    const StageTourInstalled install(h);
     IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero);
     if (ctx->IsError()) return;
 
@@ -2051,10 +2048,7 @@ void test_settings_grid_both_games(ImGuiTestContext* ctx) {
 void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
-                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
-    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
+    const StageTourInstalled install(h);
     IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero);
     if (ctx->IsError()) return;
     // Each game's widest name in the box, measured as the box draws it.
