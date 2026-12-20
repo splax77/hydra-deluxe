@@ -2,7 +2,7 @@
 
 This page covers how Clone Hero finds and reads a chart: the notes file, the song id, tracks, song.ini keys, sections, solos and the song end.
 It describes build 1.1 (v1.1.0.6142); CR-59 describes build 1.0 (v1.0.0.4045).
-Last write-back: 2026-11-26.
+Last write-back: 2026-12-20.
 
 ## Finding the notes file
 
@@ -601,6 +601,38 @@ Game code (6142): not found: looked in the folder scan RVA `0x282C10`, the .srb 
 Hydra: `load_container_srb` in src/parse/song.cpp line 2388 names the format by `notes_file_format` and, for any other name, sniffs the bytes with `is_midi_header` (lines 2402 to 2409).
 Ruling: none found.
 Found: 2026-10-30, session b02ab3e6 (the reference build, as CR-08); split out 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+## The song folders
+
+### CR-60 The game's song folders are its own Songs folder, then each path of settings.ini's [directories]
+
+Rule: The game's song folder list starts with the `Songs` folder inside its documents folder (`Documents\Clone Hero\Songs` on Windows, or the "PlayerData" folder of IN-70 when that switch is on), which it creates when missing. After it come the `path` lines of the `[directories]` section of `settings.ini`, each tidied as CR-61 says. The song cache walks this list folder by folder.
+Label: Proven in the game's code
+Evidence: The settings loader `code/6142/settings_load_374D50.asm` gets the `[directories]` section at line 332 (its handle saved at line 342) and, at lines 2285 to 2295, builds a string-array setting named 'path' in that section and stores it at +0x220 of its statics. `code/6142/gv_default_folders_2344B0.asm` lines 54 to 65 join the folder method `0x307B40` (IN-70) with "Songs" into GlobalVariables.defaultSongPath, lines 79 to 81 create it when missing (`0x3081C0` calls Directory.Exists, then Directory.CreateDirectory), and lines 91 to 102 fill GlobalVariables.uniqueSongPaths from that folder and the +0x220 setting through `code/6142/path_list_build_237C00.asm`, which adds the default first (lines 45 to 75) and then each path (lines 79 to 187). `code/6142/song_list_rebuild_234410.asm` rebuilds the same list the same way. `code/6142/song_cache_folder_walk_27B7B0.asm` lines 258 to 296 read uniqueSongPaths and call Directory.Exists on each folder. How the string-array setting numbers its lines (`path0`, `path1` and on) is inside its constructor `0x2154110`, which was not read; this machine's `settings.ini` writes `path0 = C:\Clone Hero\songs` under `[directories]`. Where the bundled .srb songs join the scan was not traced: their folder is in neither list.
+Game code (6142): GlobalVariables method RVA `0x2344B0`, `code/6142/gv_default_folders_2344B0.asm` lines 54 to 102; list builder RVA `0x237C00`, `code/6142/path_list_build_237C00.asm`; song list rebuild RVA `0x234410`; song cache walk, class #1136, RVA `0x27B7B0`, `code/6142/song_cache_folder_walk_27B7B0.asm` lines 258 to 296; settings loader RVA `0x374D50` lines 332 to 342 and 2285 to 2295.
+Hydra: no owner: Hydra reads only its own song folder list, `Settings::chartfolders` in src/app/config.h line 256, and never reads the game's `settings.ini`.
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-12-20, session 3be0cc46.
+
+### CR-61 How the game tidies each song folder path before it uses it
+
+Rule: For each path in the setting, the game turns every `\` and `/` into the system's separator, skips the path when it holds a character a path may not hold (logging 'Bad char detected, Skipped ' and the path), skips it when empty, makes it absolute, removes one trailing separator, lower-cases it when the lower-cased default folder exists, and adds it only when the list does not already hold that exact text. The default folder itself is lower-cased under the same test and is added with no other check.
+Label: Proven in the game's code
+Evidence: `code/6142/path_list_build_237C00.asm`: lines 45 to 52 lower-case the default and keep it when Directory.Exists finds the lower-cased folder, with the answer kept in r13; lines 99 and 107 the two replacements; lines 115 to 139 the invalid-character test and line 191 the log text; lines 142 and 143 the empty test; line 150 Path.GetFullPath; lines 158 to 168 the trailing separator; lines 170 to 176 the lower-casing when r13 is set; lines 181 to 187 the List.Contains test and the add. `code/6142/path_list_build_237C00.md` explains the lines. On Windows the lower-cased folder exists whenever the folder does, so the game's paths are lower case there; this machine's `Player.log` writes song paths as `c:\clone hero\songs\...`.
+Game code (6142): list builder RVA `0x237C00`, `code/6142/path_list_build_237C00.asm` lines 40 to 191.
+Hydra: no owner: Hydra reads only its own song folder list, `Settings::chartfolders` in src/app/config.h line 256, and never reads the game's `settings.ini`.
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-12-20, session 3be0cc46.
+
+### CR-62 settings.ini's [custom_content_directories] is a separate list the song scan does not read
+
+Rule: `[custom_content_directories]` is built the same way as `[directories]` (CR-60, CR-61) into a second list, GlobalVariables.uniqueCustomContentPaths, whose default first folder is `Custom` inside the game's documents folder. The song cache reads the song list, not this one. Which game code reads this list was not traced in full: a byte scan found the in-game content folder menu (ContentPathsManager) reading the setting and the color classes reading the field.
+Label: Proven in the game's code
+Evidence: `code/6142/settings_load_374D50.asm` gets the `[custom_content_directories]` section at line 338 (its handle saved at line 348) and, at lines 2307 to 2318, builds the 'path' setting in it at +0x228. `code/6142/gv_default_folders_2344B0.asm` lines 68 to 78 join the documents folder with "Custom" into GlobalVariables.defaultCustomContentPath and create it when missing. `code/6142/content_list_rebuild_234370.asm` fills uniqueCustomContentPaths from that folder and the +0x228 setting through the same list builder. That the song scan does not read it is from a byte scan, not a full read: code that loads GlobalVariables and reads +0xA0 within 48 bytes was found in no method of the song cache class #1136, while `code/6142/song_cache_folder_walk_27B7B0.asm` reads +0x98 (`code/6142/song_cache_folder_walk_27B7B0.md`). The same scan found +0xA0 read in the color classes ColorManager and ColorProfileEditor; that each of those reads is this list was not checked. On this machine `Documents\Clone Hero\Custom` holds the folders Colors, Game Icons, Highways and Backgrounds.
+Game code (6142): GlobalVariables method RVA `0x2344B0` lines 68 to 78; custom content rebuild RVA `0x234370`, `code/6142/content_list_rebuild_234370.asm` lines 15 to 30; settings loader RVA `0x374D50` lines 338 to 348 and 2307 to 2318.
+Hydra: no owner: Hydra reads only its own song folder list, `Settings::chartfolders` in src/app/config.h line 256, and never reads the game's `settings.ini`.
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-12-20, session 3be0cc46.
 
 ## Duplicate charts
 

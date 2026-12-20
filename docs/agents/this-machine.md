@@ -34,7 +34,7 @@ Ghidra 12.1.3 is at `C:\Users\Patrick\Downloads\ghidra_12.1.3_PUBLIC_20260817\gh
 
 REA is a reverse-engineering toolkit that Claude Code reaches as the MCP server `rea` (an MCP server is a helper program that hands an agent extra tools). It is registered for this project only, at Claude Code's local scope, in `C:\Users\Patrick\.claude.json`. It starts as `npx -y rea-agents@6.5.0 mcp`, with its own GHIDRA_INSTALL_DIR set to the Ghidra folder above. Its skill sits in `C:\Users\Patrick\.claude\skills\reverse-engineer-anything`.
 
-Ghidra's full decompile of Clone Hero build 6142 lives outside the repo. `docs/clone-hero/code/README.md` names its path and says what it holds.
+Ghidra's decompile of 987 functions of Clone Hero build 6142 lives outside the repo. `docs/clone-hero/code/README.md` names its path and says what it holds.
 
 A tool that reports "not configured" says nothing about what is on disk. An unset variable does not mean Ghidra is not installed. Search the disk and the session cards before you say a tool is missing.
 
