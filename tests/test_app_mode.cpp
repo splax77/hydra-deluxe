@@ -861,11 +861,11 @@ TEST_CASE("app mode: a Clone Hero start scans Stage Tour's library too, and no s
     CHECK(app.can_switch_mode());
 
     // "Stage Tour tab only" (session 89dc36b0-da5b-44ab-a547-79f1d61fcc9e):
-    // on Clone Hero's tab Stage Tour's result is not shown, and the frames'
-    // status-line call keeps it for Stage Tour's tab.
+    // on Clone Hero's tab Stage Tour's result is not shown, and it is kept
+    // for Stage Tour's tab. (This install has no package file, so its scan
+    // ends with errors and leaves a strip, not a status line; the status-line
+    // call is tested where the scan ends clean.)
     CHECK(app.other_library_scan_result_to_show() == nullptr);
-    detail::announce_other_library_scan(app);
-    detail::announce_other_library_scan(app);
     REQUIRE(app.other_library_scan()->result.has_value());
     switch_and_wait(app, GameMode::StageTour);
     REQUIRE(app.game_mode() == GameMode::StageTour);
