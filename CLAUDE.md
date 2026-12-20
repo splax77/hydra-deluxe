@@ -40,7 +40,7 @@ Which check a GUI change needs is the first section of `docs/agents/ui-testing.m
 
 ### Rulings and this machine
 
-The user's rulings, in their own words, are in `docs/agents/rulings/`, indexed by its `README.md`. A ruling is filed only when the user clicks "File it" for that exact line in a question box, and git refuses any other; its `README.md` gives the steps. Only a line under `## Confirmed` may be cited as the user's ruling. Only the user changes what a `CONTEXT.md` term means; the full rule is in `docs/agents/agent-rules.md`, "Rulings and definitions". This machine's tools and paths are in `docs/agents/this-machine.md`.
+The user's rulings, in their own words, are in `docs/agents/rulings/`, indexed by its `README.md`. A ruling is filed only when the user clicks "File it" for that exact line in a question box; its `README.md` gives the steps. Only a line under `## Confirmed` may be cited as the user's ruling. Only the user changes what a `CONTEXT.md` term means; the full rule is in `docs/agents/agent-rules.md`, "Rulings and definitions". This machine's tools and paths are in `docs/agents/this-machine.md`.
 
 ### Public doc style
 
@@ -48,11 +48,11 @@ Anything a player reads (the four public pages and the GitHub release notes) fol
 
 ### Derive-once review
 
-Merges and commits on `main` that touch code need a review from a fresh agent first. The ref gate enforces it. A code change always goes on its own branch, in its own worktree, before it is reviewed; it is never reviewed staged on main, even for a one-line fix. The steps, and the user's waiver, are in `docs/agents/derive-once-review.md`, "For the orchestrator".
+Merges and commits on `main` that touch code need a review from a fresh agent first. A code change always goes on its own branch, in its own worktree, before it is reviewed; it is never reviewed staged on main, even for a one-line fix. The steps are in `docs/agents/derive-once-review.md`, "For the orchestrator".
 
 ### Doc review
 
-Only what outsiders read, and plans, get a review from a fresh agent, and each document gets it once. A document is reviewed as a committed file on a branch, the same way code is. Text goes to GitHub only through `C:\Users\Patrick\.claude\gates\publish.ps1`. The gated steps, how to send a document for review and the user's waiver are in `docs/agents/doc-review.md`, "What is gated".
+Only what outsiders read, and plans, get a review from a fresh agent, and each document gets it once. A document is reviewed as a committed file on a branch, the same way code is. What gets a review, and how to send a document for review, are in `docs/agents/doc-review.md`, "What gets a review".
 
 Every new plan carries a Premise map: one row per fact the plan stands on, each naming where it was read or marked `unchecked`, and every live step lists its tool calls. `docs/agents/premise-map.md` says the shape. A plan that changes what Hydra decides or shows is built from an Owner map a scout writes first: each question in game words, beside the existing code that answers it. A row with no owner, or a result that contradicts the user's words, stops the work and goes to the user. `docs/agents/owner-map.md` says the shape and the stops.
 

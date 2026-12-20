@@ -2,16 +2,16 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
-> **Posting goes through one script.** Text reaches GitHub only through `C:\Users\Patrick\.claude\gates\publish.ps1`, which checks the text the way the doc-review gate does and then runs `gh` itself; the settings refuse the posting `gh` commands typed by hand. Reading with `gh` is not restricted. `gh` is on the PATH and already signed in.
+> `gh` is on the PATH and already signed in.
 
 ## Conventions
 
-- **Create an issue**: write the body to a file, then `publish.ps1 -Kind issue -Title "..." -BodyFile <file>`.
+- **Create an issue**: write the body to a file, then `gh issue create --title "..." --body-file <file>`.
 - **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Comment on an issue**: `publish.ps1 -Kind issue-comment -Target <number> -BodyFile <file>`.
+- **Comment on an issue**: `gh issue comment <number> --body-file <file>`.
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: post any closing comment first with `publish.ps1 -Kind issue-comment -Target <number> -BodyFile <file>`, then `gh issue close <number>`, never with `--comment`.
+- **Close**: post any closing comment first with `gh issue comment <number> --body-file <file>`, then `gh issue close <number>`, never with `--comment`.
 
 Infer the repo from `git remote -v` — `gh` does this automatically when run inside a clone.
 
@@ -39,9 +39,9 @@ Run `gh issue view <number> --comments`.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Create it with `publish.ps1 -Kind issue`, then add the label with `gh issue edit <n> --add-label wayfinder:map`.
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Create it with `gh issue create`, then add the label with `gh issue edit <n> --add-label wayfinder:map`.
 - **Child ticket**: an issue listed in a task list in the map body, with `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every issue in that line is closed.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's task list), drop any with an open issue in its `Blocked by` line or with an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me` — the session's first write.
-- **Resolve**: `publish.ps1 -Kind issue-comment -Target <n> -BodyFile <file>` with the answer, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Resolve**: `gh issue comment <n> --body-file <file>` with the answer, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.

@@ -188,7 +188,7 @@ Claude reaches live mode through the project's MCP server, `hydra`. MCP (Model C
 
 ### Setting it up
 
-The server is itself a build: `.mcp.json` starts it through the launcher `tools/hydra_mcp.cmd`, which runs the main checkout's `build-cpp/Release/hydra_mcp.exe`, so the `hydra` tools, `hydra_build_pass` among them, answer only once the main session has built the `hydra_mcp` target there. The launcher never runs that exe in place. It copies the exe, with the mimalloc DLLs beside it, into a fresh folder under `%TEMP%\hydra_mcp` and runs the copy with `--checkout` naming the checkout, so the copy still runs that checkout's exes and writes its records. Windows will not let a build replace an exe that is running, so a server run in place would make every build of the main checkout fail while a session is open; with the copy, a build is never blocked by a running session. The copy is made when the server starts, so a new session picks up a new build, and a session already running keeps the build it started with. The launcher also removes the copies earlier sessions left, except those still running. In a checkout with nothing built, the main session asks for its first build pass from the shell instead, with `pwsh -NoProfile -File tools\build_slot.ps1 -NewPass` and the arguments that script's header gives, then builds `hydra_mcp` with it. Claude Code asks the user to approve the server the first time it is used. The helper runs the exes in `build-cpp\Release` of its own checkout, or of the worktree `hydra_start` names (see "A branch's check from the main checkout" below), and never builds them. When one is missing, its reply says to ask the main session, which makes it with `build_cpp.ps1`. The helper starts `hydra_uitest.exe`, so the server is the main session's too (agent rule 14).
+The server is itself a build: `.mcp.json` starts it through the launcher `tools/hydra_mcp.cmd`, which runs the main checkout's `build-cpp/Release/hydra_mcp.exe`, so the `hydra` tools, `hydra_build_pass` among them, answer only once the main session has built the `hydra_mcp` target there. The launcher never runs that exe in place. It copies the exe, with the mimalloc DLLs beside it, into a fresh folder under `%TEMP%\hydra_mcp` and runs the copy with `--checkout` naming the checkout, so the copy still runs that checkout's exes. Windows will not let a build replace an exe that is running, so a server run in place would make every build of the main checkout fail while a session is open; with the copy, a build is never blocked by a running session. The copy is made when the server starts, so a new session picks up a new build, and a session already running keeps the build it started with. The launcher also removes the copies earlier sessions left, except those still running. In a checkout with nothing built, the main session asks for its first build pass from the shell instead, with `pwsh -NoProfile -File tools\build_slot.ps1 -NewPass` and the arguments that script's header gives, then builds `hydra_mcp` with it. Claude Code asks the user to approve the server the first time it is used. The helper runs the exes in `build-cpp\Release` of its own checkout, or of the worktree `hydra_start` names (see "A branch's check from the main checkout" below), and never builds them. When one is missing, its reply says to ask the main session, which makes it with `build_cpp.ps1`. The helper starts `hydra_uitest.exe`, so the server is the main session's too (agent rule 14).
 
 ### The two modes
 
@@ -221,7 +221,7 @@ A step that did not happen comes back as an MCP error (`isError: true`), with th
 | Tool | Sends | Notes |
 |---|---|---|
 | `hydra_start(mode, library_dir=None, keep=False, worktree=None)` | launches the exe | `mode` is `headless` or `window`. Stops any running session first. `worktree` runs that worktree's build instead of the helper's own (see "A branch's check from the main checkout" below). The reply gives the pid, the engine's scratch folder, the wait cap, the log file and the helper's scratch folder, plus the snapshot list in window mode, and a `tree:` line naming the worktree and its commit when one was given. The helper's scratch folder is `hydra_live_<tag>` in the `claude` folder of the Windows temp folder. `keep=True` keeps it after `hydra_stop`. The SessionStart cleanup sweep removes a kept folder after a week with no writes |
-| `hydra_stop(keep_window=False)` | `quit` | waits for Hydra to exit, kills it if it does not, and returns the exit code. Then deletes the helper's scratch folder unless `keep` was set (see `hydra_start`). In window mode the reply adds a line naming the real-app record and its commit (see "The real-app record" below), or saying why none was written |
+| `hydra_stop(keep_window=False)` | `quit` | waits for Hydra to exit, kills it if it does not, and returns the exit code. Then deletes the helper's scratch folder unless `keep` was set (see `hydra_start`). |
 | `hydra_reset()` | `reset` | a fresh library in the same process |
 | `hydra_open_song(title)` | `open <title>` | the way to open a song. Clicking a row's title with the search box empty is refused (see the first guard above). Hydra types the title into the search box and waits until that search has applied and a frame has drawn, then opens the first row in the list's order whose title equals it, by that row's own ref (`library_row_ref` in `tests/ui/uitest_harness.cpp`), never by its label. When several rows carry the title, the reply's first line names the one it opened: `opened row 1 of <matches> titled "<title>": <artist>, charted by <charter>, <chart folder>`, the artist and charter as the table shows them and the chart folder the one holding the chart's notes file. With one match the reply is empty. `open_titled_reason` there owns both |
 | `hydra_click(ref)` | `click <ref>` | widgets below the toolbar need `**/`; a bare label that finds nothing is retried as `**/<label>`, unless several widgets carry it |
@@ -241,38 +241,13 @@ A step that did not happen comes back as an MCP error (`isError: true`), with th
 
 `hydra_run` exists so a known sequence (scan, wait, search, open) costs one tool call instead of four. To open one song, `hydra_open_song` does the search and the click in one call.
 
-### The real-app record
-
-A window session leaves a record that says which files were checked in the real app: it names the commit and that commit's git tree. It exists so a gate on merges that change `src/ui/` can tell a real-app check that happened from one that did not. The field names below are that gate's contract, so a change to them is a change to the gate too. Headless sessions write no record.
-
-The helper appends one JSON line per window session to a file named realapp.jsonl in the repo's git common dir. That is the `.git` folder of the main checkout (what `git rev-parse --git-common-dir` prints), so every worktree of the repo writes to the same file and git never tracks it. The record names the session's tree: the checkout the helper's own code sits in, or the worktree `hydra_start` named. That is always the tree whose `build-cpp\Release` exes the session ran.
-
-A line has eight fields:
-
-| Field | What it holds |
-|---|---|
-| `kind` | always `"realapp"` |
-| `commit` | the full hash of that tree's HEAD when the session ended |
-| `tree` | the id of that HEAD's git tree (`git rev-parse HEAD^{tree}`), git's own fingerprint of every file in it |
-| `dirty` | `true` when `git status --porcelain` in that tree printed anything, untracked files included, so the build may hold changes the commit does not |
-| `commands` | how many command lines Hydra answered in the session, screenshots and the `timeout` lines of a one-call timeout included |
-| `shots` | how many of those answers were a saved screenshot |
-| `started` | when the session started, local time with its UTC offset, to the second |
-| `stopped` | when the helper wrote the record, in the same form |
-
-Four endings write the record: `hydra_stop` when Hydra exits with code 0, `hydra_stop(keep_window=True)`, the stop a new `hydra_start` makes first, and the user closing the window (Hydra exits with code 0 and the next tool call notices). The helper's own exit writes one too, for a window session still open then (or one that already exited with code 0). A crash, a nonzero exit, a silent Hydra the helper killed, or a window that would not quit writes nothing, because a session that died is not a check. The reply says "no real-app record written" in those cases, and also when git cannot say what HEAD is. `record` in `tools/hydra_mcp/main.cpp` writes the line; `kRealappFile` there names the file.
-
-The gate reads a record by its `tree`, not its commit. A clean, used record covers any merge whose `src/ui/` files land the same as in that tree, apart from changes to comments only, whatever branch or worktree it was taken on, so one window check on a joined branch covers every branch whose UI files land unchanged. `realapp_checked` in `C:\Users\Patrick\.claude\gates\review_rules.py` owns that test, and `UI_CODE` in the same file owns which files count as UI code; the helper names no UI path.
-
-The record has three limits. `Hydra.exe` carries no commit of its own, so the record names the tree's HEAD, not the build: a stale exe is recorded under the current commit. The record shows that a window was opened and used on those files, not what anyone looked at. And when the user checks a copy of the exe by hand, no helper session runs, so no record is written.
-
 ### A branch's check from the main checkout
 
-The `hydra` server Claude Code starts runs from the main checkout. Without a worktree, its sessions run main's build and record main's HEAD. The main checkout also always reads dirty, because the `worktrees` folder and other untracked files sit in it. So a main session whose branches live in worktrees could never leave a record the ref gate accepts for a branch.
+The `hydra` server Claude Code starts runs from the main checkout. Without a worktree, its sessions run main's build. So a main session whose branches live in worktrees would check main's build, not the branch's.
 
-`hydra_start("window", worktree=<folder>)` fixes that. Give it the absolute path of the branch's worktree, after the main session has built that worktree's `Hydra.exe`. The session runs that worktree's `build-cpp\Release` exes, and its record names that worktree's HEAD and that worktree's own `git status`. The record still goes to the one realapp.jsonl in the repo's git common dir. Headless mode takes the option too and runs the worktree's `hydra_uitest.exe`, but it writes no record, as without it. The option holds for that one session; the next `hydra_start` without it goes back to the helper's own checkout.
+`hydra_start("window", worktree=<folder>)` fixes that. Give it the absolute path of the branch's worktree, after the main session has built that worktree's `Hydra.exe`. The session runs that worktree's `build-cpp\Release` exes. Headless mode takes the option too and runs the worktree's `hydra_uitest.exe`. The option holds for that one session; the next `hydra_start` without it goes back to the helper's own checkout.
 
-The helper refuses the folder, and says what was wrong and what to pass, unless it is exactly the top folder of a git worktree whose git common dir is the helper's own repo's. That rules out a relative or empty path, a missing folder, a folder git does not know, a folder inside a worktree, and a worktree of another repo, whose record would land where the gate never reads. A worktree with the exe not built gets the same "is not built" reply as the helper's own folder, naming the folder it looked in. `session_tree` in `tools/hydra_mcp/main.cpp` owns these checks.
+The helper refuses the folder, and says what was wrong and what to pass, unless it is exactly the top folder of a git worktree whose git common dir is the helper's own repo's. That rules out a relative or empty path, a missing folder, a folder git does not know, a folder inside a worktree, and a worktree of another repo. A worktree with the exe not built gets the same "is not built" reply as the helper's own folder, naming the folder it looked in. `session_tree` in `tools/hydra_mcp/main.cpp` owns these checks.
 
 ### An open dialog
 
@@ -317,7 +292,7 @@ The helper turns a reply into an MCP result. Each tool body hands `add` in `tool
 
 ### Who owns what
 
-Hydra's C++ side owns every command rule: what a verb means, how its arguments parse, which numbers it takes, the timeout, line numbers, the reply's wording, the filters, and where the log and crash dump go. The helper only carries messages. It owns launch and stop, the pipe name, the reply caps (worked out only from numbers Hydra reports), the snapshot, the real-app record, the audio level and the tool list. Its tests, `tests/test_hydra_mcp.cpp`, run it on the real headless `hydra_uitest --live`, with no stand-in Hydra.
+Hydra's C++ side owns every command rule: what a verb means, how its arguments parse, which numbers it takes, the timeout, line numbers, the reply's wording, the filters, and where the log and crash dump go. The helper only carries messages. It owns launch and stop, the pipe name, the reply caps (worked out only from numbers Hydra reports), the snapshot, the audio level and the tool list. Its tests, `tests/test_hydra_mcp.cpp`, run it on the real headless `hydra_uitest --live`, with no stand-in Hydra.
 
 So a question about a command is answered by Hydra's live channel, never by the helper. The full table and the reasons are in `docs/adr/0030-hydra-owns-every-live-command-rule.md`, and `docs/adr/0034-the-gui-server-is-cpp.md` says why the helper is C++.
 

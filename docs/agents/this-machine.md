@@ -6,9 +6,9 @@ This page says where the tools live on the user's Windows machine, and how to lo
 
 Python stays out of the repos, but sessions and agents may run Python scripts in their scratch folders. The user asked for this on 2026-12-13: "no python allowed in the main repo but sessions and agents can run python scripts in their scratch folders" (session 2e18f162).
 
-So an agent or a main session may run a script file that already exists inside its own scratch folder. Write the script in one call and run it in a later one. A main session may also run the hooks' own test command, in the form "Running the tests" in `C:\Users\Patrick\.claude\gates\README.md` gives, and a Python file git lists in Hydra, its side repos or the hooks repo (only the hooks repo still holds any). Inline code (`-c`), code on stdin and `-m` modules are not scripts in a scratch folder, so an agent is refused them. `_python_refusal` in `C:\Users\Patrick\.claude\gates\percall.py` owns which commands pass, with `_starts_scratch_script`, `_is_hook_test` and `_starts_listed` beside it. The ref gate's no-Python wall (`ref_judge.py`) refuses any commit that adds a Python file to Hydra or its side repos.
+So an agent or a main session may run a script file that already exists inside its own scratch folder. Write the script in one call and run it in a later one. A main session may also run the hooks' own test command, in the form "Running the tests" in `C:\Users\Patrick\.claude\gates\README.md` gives, and a Python file git lists in Hydra, its side repos or the hooks repo (only the hooks repo still holds any). Inline code (`-c`), code on stdin and `-m` modules are not scripts in a scratch folder, so an agent is refused them. `_python_refusal` in `C:\Users\Patrick\.claude\gates\percall.py` owns which commands pass, with `_starts_scratch_script`, `_is_hook_test` and `_starts_listed` beside it. No commit adds a Python file to Hydra or its side repos: that is the user's no-Python rule.
 
-Run every Python script as `py`. That starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4). The hooks' `publish.ps1` calls that same file by its full path.
+Run every Python script as `py`. That starts the system Python 3.14.5 at `C:\Users\Patrick\AppData\Local\Python\pythoncore-3.14-64\python.exe`, which the user named for general use. It has the `sqlite3` module (SQLite 3.50.4).
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
@@ -22,7 +22,7 @@ Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is bui
 
 `gh` is version 2.97.0, at `C:\Program Files\GitHub CLI\gh.exe`. A bare `gh` finds it from both PowerShell and Bash. It is already signed in, as the account `patseguin1-commits`, with its token in the Windows keyring and the scopes gist, read:org, repo and workflow. It needs no install and no login.
 
-The repo is `splax77/hydra-deluxe`. Text never goes to GitHub through a hand-typed `gh` command. It goes through `C:\Users\Patrick\.claude\gates\publish.ps1`, as the project CLAUDE.md's "Doc review" section says.
+The repo is `splax77/hydra-deluxe`.
 
 How a release is built, signed and uploaded is in `docs/development.md`, in its "Every release" sections. A release's tag and title are both `v` plus the version, such as `v3.0.0`, and it carries two files: the installer and its `.sig` signature. The version number is set in one place, the project line of `CMakeLists.txt`; read the version there.
 

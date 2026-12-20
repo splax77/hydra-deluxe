@@ -5,7 +5,7 @@ This folder holds the user's rulings, one topic file each. A ruling is filed her
 ## Topic files
 
 - agents-and-workflow.md: status lines, parallel work, agent counts, approvals before work, and how far an agent's or a handoff's word is trusted.
-- review-and-hooks.md: the one-reviewer rule, the review and doc gates, and what the hooks may and may not do.
+- review-and-hooks.md: the one-reviewer rule, the review rules, and what the hooks may and may not do.
 - ui-and-display.md: layouts, defaults and on-screen wording in Hydra, the Path Builder answers, and how a UI change is checked.
 - code-and-engine.md: derive once, one Star Power end, scoring rules, stored data, error lines and comments.
 - clone-hero.md: where Hydra follows the game, and how live runs of the game must work.
@@ -35,20 +35,21 @@ A session's reading of a ruling lives in the plan or page that applies it, never
 
 ## How to file a ruling: the approval step
 
-Only the user files a ruling, by clicking in a question box. A session that wants to file one does these four things in order.
+Only the user files a ruling, by clicking in a question box. A session that wants to file one does these three things in order.
 
-1. It writes the exact line into a scratch file and runs the by-hand check, `ruling_rules.py --check <file>` (in the hooks repo's `gates` folder). The check says whether the line has the right shape and whether its quoted words are in what the user typed in the session it names. It prints the question text to use.
+1. It writes the exact line, copying the user's words letter for letter from the words file or the session's transcript, with the session's first eight characters.
 2. It asks the user with the question box (the AskUserQuestion tool). The question reads `File this ruling in docs/agents/rulings/<topic file>?`, followed by the whole line. The two labels are `File it` and `Do not file`. One box may hold up to four lines, one question each.
 3. Only on `File it` does it add the line under `## Confirmed` in that file, and commit.
-4. Git's gate checks the commit. It refuses any added line that is not in the right shape, whose quote the user never typed, or that has no `File it` answer for that line and that file in a main session's transcript. An agent's transcript never counts.
+
+A line is filed only in the right shape, with a quote the user typed, and with a `File it` answer for that line and that file in a main session's question box. An agent's transcript never counts.
 
 A ruling counts only once it is committed. Removing a line is always allowed.
 
-No agent can approve a line, because the gate reads only main-session transcripts. An agent that hears the user's words puts them in its report, and the main session decides whether to ask the user.
+No agent can approve a line, because only a main session's question box files one. An agent that hears the user's words puts them in its report, and the main session decides whether to ask the user.
 
 ## The backfill route for old lines
 
-An old Unconfirmed line can be replaced by the user's original words without a click, through one narrow route. The user approved it on 2026-11-13 ("Yes, no click"). Scouts search the transcripts for the words behind the old line. A new line built from what they find passes the gate only when four things hold. Its quote passes the words test. Its date is before the day the gate was installed (`INSTALL_DATE` in `ruling_rules.py`, 2026-11-14). The words were typed before that day too, by the transcript's own time stamp on the message, so a line's written date alone proves nothing. The same commit deletes an old line under `## Unconfirmed` in the same file. Any other line needs the click. Moving or deleting the `## Unconfirmed` heading so old lines sit outside it counts as filing them, and is refused the same way.
+An old Unconfirmed line can be replaced by the user's original words without a click, through one narrow route. The user approved it on 2026-11-13 ("Yes, no click"). Scouts search the transcripts for the words behind the old line. A new line built from what they find may be filed without a click only when four things hold. Its quote passes the words test. Its date is before 2026-11-14. The words were typed before that day too, by the transcript's own time stamp on the message, so a line's written date alone proves nothing. The same commit deletes an old line under `## Unconfirmed` in the same file. Any other line needs the click. Moving or deleting the `## Unconfirmed` heading so old lines sit outside it counts as filing them, and needs the click the same way.
 
 ## How an Unconfirmed line reads
 
