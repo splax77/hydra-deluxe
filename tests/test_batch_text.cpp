@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/analysis.h"  // batch_cant_analyze_text
@@ -16,6 +17,7 @@
 #include "cli/batch_scope.h"
 #include "core/model.h"  // counted, format_ms_whole, fill_refuses, is_e0
 #include "core/fill_rule.h"  // FillDeadlineRule
+#include "parse/song.h"  // difficulty_name
 #include "scoped_game_mode.h"
 #include "search/graph.h"  // fill_rule_name
 #include "ui/library_parts.h"
@@ -114,20 +116,6 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
     using hydra::app::AnalysisSetting;
     using hydra::app::GameMode;
     const Settings s;
-    // The value each line shows, stated per setting.
-    const auto field = [](const BatchSettingsSummary& d, AnalysisSetting setting) -> std::string {
-        switch (setting) {
-        case AnalysisSetting::Difficulty: return d.difficulty;
-        case AnalysisSetting::SpCap: return d.sp_cap;
-        case AnalysisSetting::Fills: return d.fills;
-        case AnalysisSetting::EarlyFillWindow: return d.early_fill;
-        case AnalysisSetting::SongSpeed: return d.speed;
-        case AnalysisSetting::ScoreRange: return d.score_range;
-        case AnalysisSetting::PathLimit: return d.path_limit;
-        case AnalysisSetting::SafePaths: return d.safe_paths;
-        default: return "(no line of its own)";
-        }
-    };
     for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
         INFO("Stage Tour: " << (game == GameMode::StageTour));
         const bool early_fills = hydra::has_early_fill(hydra::app::game_rules(game));
@@ -144,9 +132,25 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
 
         const std::vector<BatchConfirmLine> lines = batch_confirm_lines(s, game);
         const std::vector<std::string> names = batch_confirm_names(game);
-        const BatchSettingsSummary d = batch_settings_summary(s, game);
+        // The value each line must show, read from the owners the summary
+        // wraps (describe_settings, cap_value_text, fill_rule_name), never
+        // from the summary's own fields, so a line given another setting's
+        // value fails here. Difficulty's line is checked on its own words
+        // below.
+        const hydra::app::SettingsText values = hydra::app::describe_settings(s.to_analysis_settings(game));
+        const std::vector<std::pair<AnalysisSetting, std::string>> owner_values{
+            {AnalysisSetting::SpCap, hydra::app::cap_value_text(s.sp_cap, game)},
+            {AnalysisSetting::Fills, hydra::fill_rule_name(s.fill_rule, hydra::FillRuleNameStyle::Long)},
+            {AnalysisSetting::EarlyFillWindow, values.early_fill},
+            {AnalysisSetting::SongSpeed, values.speed},
+            {AnalysisSetting::ScoreRange, values.depth},
+            {AnalysisSetting::PathLimit, values.timing},
+            {AnalysisSetting::SafePaths, values.safe_paths},
+        };
+        const std::string difficulty = hydra::difficulty_name(s.difficulty(game));
         REQUIRE(lines.size() == expected.size());
         REQUIRE(names.size() == lines.size());
+        std::vector<std::string> shown;
         for (size_t i = 0; i < lines.size(); ++i) {
             INFO(lines[i].name << ": " << lines[i].value);
             CHECK(lines[i].setting == expected[i]);
@@ -156,11 +160,27 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
             // for the fill rule's line.
             if (lines[i].setting != AnalysisSetting::Fills)
                 CHECK(lines[i].name == setting_name(lines[i].setting, game));
-            CHECK(lines[i].value == field(d, lines[i].setting));
+            if (lines[i].setting == AnalysisSetting::Difficulty) {
+                // The Difficulty line starts with the game's difficulty; its
+                // switches follow it ("the confirm lists the settings a
+                // batch runs with", above, checks their words).
+                CHECK(lines[i].value.rfind(difficulty, 0) == 0);
+            } else {
+                const auto owner = std::find_if(
+                    owner_values.begin(), owner_values.end(),
+                    [&](const std::pair<AnalysisSetting, std::string>& v) { return v.first == lines[i].setting; });
+                REQUIRE(owner != owner_values.end());
+                CHECK(lines[i].value == owner->second);
+            }
+            shown.push_back(lines[i].value);
             if (i > 0)
                 CHECK(static_cast<int>(setting_group(lines[i - 1].setting)) <=
                       static_cast<int>(setting_group(lines[i].setting)));
         }
+        // At these settings no two lines show the same value, so the value
+        // checks above can tell a line given another line's value.
+        std::sort(shown.begin(), shown.end());
+        CHECK(std::adjacent_find(shown.begin(), shown.end()) == shown.end());
         // The fill rule and the early fill window have a line exactly where
         // the game has an early fill.
         const auto count = [&lines](AnalysisSetting setting) {

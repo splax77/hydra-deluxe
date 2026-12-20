@@ -2044,33 +2044,37 @@ void test_settings_grid_both_games(ImGuiTestContext* ctx) {
 }
 
 // T3-A5: the Analyze library confirm's names keep the width of the widest
-// name in either game. In Stage Tour, every settings table in the box has a
-// name column at least as wide as kEarlyFillWindowName, a name only Clone
-// Hero's box shows (fails if the column is fitted to the open game's names).
+// name in either game. The box opens in the game whose own widest name is
+// the narrower of the two, and every settings table in it has a name column
+// at least as wide as the other game's widest name (fails if the column is
+// fitted to the open game's names).
 void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
-    using hydra::ui::detail::kEarlyFillWindowName;
     Harness& h = harness(ctx);
     reset_app(h);
     const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
                                                        std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::Decrypt::PassThrough);
-    // The name is one Stage Tour's box leaves out and Clone Hero's shows, so
-    // only the other game's names can widen the column to it.
-    const std::vector<std::string> stage_tour_names = hydra::ui::detail::batch_confirm_names(GameMode::StageTour);
-    const std::vector<std::string> clone_hero_names = hydra::ui::detail::batch_confirm_names(GameMode::CloneHero);
-    IM_CHECK_NO_RET(std::find(stage_tour_names.begin(), stage_tour_names.end(), kEarlyFillWindowName) ==
-                    stage_tour_names.end());
-    IM_CHECK_NO_RET(std::find(clone_hero_names.begin(), clone_hero_names.end(), kEarlyFillWindowName) !=
-                    clone_hero_names.end());
-    // Every name Stage Tour's own box shows is narrower than that one, so a
-    // column wide enough for it can only come from the other game's names.
-    const float early_fill_width = ImGui::CalcTextSize(kEarlyFillWindowName).x;
-    for (const std::string& name : stage_tour_names)
-        IM_CHECK_LT_NO_RET(ImGui::CalcTextSize(name.c_str()).x, early_fill_width);
+    IM_CHECK_NO_RET(h.app->game_mode() == GameMode::CloneHero);
     if (ctx->IsError()) return;
+    // Each game's widest name in the box, measured as the box draws it.
+    const auto widest_name = [](GameMode game) {
+        float widest = 0.0f;
+        for (const std::string& name : hydra::ui::detail::batch_confirm_names(game))
+            widest = std::max(widest, ImGui::CalcTextSize(name.c_str()).x);
+        return widest;
+    };
+    const float clone_hero_widest = widest_name(GameMode::CloneHero);
+    const float stage_tour_widest = widest_name(GameMode::StageTour);
+    ctx->LogInfo("widest name: Clone Hero %.1f, Stage Tour %.1f", clone_hero_widest, stage_tour_widest);
+    // With the two equal, a column fitted to either game's names would pass,
+    // so the test could not tell them apart.
+    IM_CHECK_NO_RET(clone_hero_widest != stage_tour_widest);
+    if (ctx->IsError()) return;
+    const GameMode open = clone_hero_widest < stage_tour_widest ? GameMode::CloneHero : GameMode::StageTour;
+    const float other_widest = std::max(clone_hero_widest, stage_tour_widest);
 
-    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (open == GameMode::StageTour) switch_mode(ctx, "Stage Tour", GameMode::StageTour);
     if (ctx->IsError()) return;
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -2082,7 +2086,7 @@ void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
     const std::vector<ImGuiTable*> tables = batch_confirm_tables(ctx);
     IM_CHECK_NO_RET(!tables.empty());
     for (const ImGuiTable* t : tables)
-        IM_CHECK_GE_NO_RET(t->Columns[0].WidthGiven, ImGui::CalcTextSize(kEarlyFillWindowName).x);
+        IM_CHECK_GE_NO_RET(t->Columns[0].WidthGiven, other_widest);
     if (ctx->IsError()) return;
 
     ctx->KeyPress(ImGuiKey_Escape);
@@ -2090,7 +2094,7 @@ void test_batch_confirm_names_both_games(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
     if (ctx->IsError()) return;
     // Clone Hero is left where the next test expects it.
-    switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
+    if (open == GameMode::StageTour) switch_mode(ctx, "Clone Hero", GameMode::CloneHero);
 }
 
 }  // namespace

@@ -544,6 +544,27 @@ void test_settings_safe_paths(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
 }
 
+// The settings form's columns, as the brief for the grid numbers them from
+// 1: the checkbox (1), the (?) (3), the control (4) and the unit (5), here
+// from 0.
+constexpr int kFormOnOffColumn = 0;
+constexpr int kFormHelpColumn = 2;
+constexpr int kFormControlColumn = 3;
+constexpr int kFormUnitColumn = 4;
+constexpr int kFormColumnCount = 5;
+
+// The middle of the (?) on a settings row, across: the (?) has no ID to find
+// it by, and it starts its row's cell in the form's (?) column, wherever the
+// grid puts that column. Zero, after a failed check, when the open panel
+// does not draw the form as one table.
+float settings_help_marker_x(ImGuiTestContext* ctx) {
+    const std::vector<ImGuiTable*> tables = settings_form_tables(ctx);
+    IM_CHECK_RETV(tables.size() == 1, 0.0f);
+    const ImGuiTable* form = tables.front();
+    IM_CHECK_RETV(form->ColumnsCount == kFormColumnCount, 0.0f);
+    return form->Columns[kFormHelpColumn].WorkMinX + ImGui::CalcTextSize("(?)").x * 0.5f;
+}
+
 // The panel's "Early fill window" row: its (?) shows the help text, whose top
 // edge is the timing step as the reports print it; the box moves the setting
 // and the button's label; a value outside the key table's range lands on its
@@ -556,7 +577,7 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
              std::string::npos);
 
     if (ctx->IsError()) return;
-    ImGuiWindow* panel = open_settings_panel(ctx);
+    open_settings_panel(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(on_screen(h, hydra::ui::detail::kEarlyFillWindowName));
     if (ctx->IsError()) return;
@@ -564,14 +585,8 @@ void test_settings_early_fill(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET((box.ItemFlags & ImGuiItemFlags_Disabled) == 0);
 
-    // The (?) has no ID to find it by. It sits on the box's line, after the
-    // row's name, which starts at the panel's left edge (begin_row; the form
-    // table has no outer padding).
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float marker_x = panel->ContentRegionRect.Min.x +
-                           ImGui::CalcTextSize(hydra::ui::detail::kEarlyFillWindowName).x +
-                           style.ItemInnerSpacing.x +
-                           ImGui::CalcTextSize("(?)").x * 0.5f;
+    // The row's (?) sits on the box's line, in the form's (?) column.
+    const float marker_x = settings_help_marker_x(ctx);
     if (ctx->IsError()) return;
     ctx->MouseMoveToPos(ImVec2(marker_x, box.RectFull.GetCenter().y));
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, help); }, 5));
@@ -619,19 +634,16 @@ void test_settings_legacy_fills_text(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->settings.fill_rule == hydra::FillDeadlineRule::Ch11);
     if (ctx->IsError()) return;
-    ImGuiWindow* panel = open_settings_panel(ctx);
+    open_settings_panel(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(on_screen(h, "1.0 rules"));
     if (ctx->IsError()) return;
     const ImGuiTestItemInfo box = ctx->ItemInfo("**/##legacyfills");
     if (ctx->IsError()) return;
 
-    // The (?) sits after the row's name, as on the early fill window's row.
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float marker_x = panel->ContentRegionRect.Min.x +
-                           ImGui::CalcTextSize(hydra::ui::detail::kLegacyFillsName).x +
-                           style.ItemInnerSpacing.x +
-                           ImGui::CalcTextSize("(?)").x * 0.5f;
+    // The (?) sits in the form's (?) column, as on the early fill window's row.
+    const float marker_x = settings_help_marker_x(ctx);
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(ImVec2(marker_x, box.RectFull.GetCenter().y));
     const std::string help = hydra::ui::detail::legacy_fills_help_text();
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, help); }, 5));
@@ -3436,13 +3448,6 @@ void test_library_search_tips(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
 }
-
-// The settings form's columns, as the brief for the grid numbers them from
-// 1: the checkbox (1), the control (4) and the unit (5), here from 0.
-constexpr int kFormOnOffColumn = 0;
-constexpr int kFormControlColumn = 3;
-constexpr int kFormUnitColumn = 4;
-constexpr int kFormColumnCount = 5;
 
 // The settings column lines up on one grid in Clone Hero. The three groups
 // are one table drawn once per group, so their columns are one set (fails if
