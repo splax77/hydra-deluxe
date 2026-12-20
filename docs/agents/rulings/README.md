@@ -5,7 +5,7 @@ This folder holds the user's rulings, one topic file each. A ruling is filed her
 ## Topic files
 
 - agents-and-workflow.md: status lines, parallel work, agent counts, approvals before work, and how far an agent's or a handoff's word is trusted.
-- review-and-hooks.md: the one-reviewer rule, the review and doc gates, and what the hooks may and may not do.
+- review-and-hooks.md: the one-reviewer rule, the review rules, and what the hooks may and may not do.
 - ui-and-display.md: layouts, defaults and on-screen wording in Hydra, the Path Builder answers, and how a UI change is checked.
 - code-and-engine.md: derive once, one Star Power end, scoring rules, stored data, error lines and comments.
 - clone-hero.md: where Hydra follows the game, and how live runs of the game must work.
@@ -35,13 +35,13 @@ A session's reading of a ruling lives in the plan or page that applies it, never
 
 ## How to file a ruling: the approval step
 
-Only the user files a ruling, by clicking in a question box. A session that wants to file one does these four things in order.
+Only the user files a ruling, by clicking in a question box. A session that wants to file one does these three things in order.
 
-1. It writes the exact line into a scratch file and runs the by-hand check, `ruling_rules.py --check <file>` (in the hooks repo's `gates` folder). The check says whether the line has the right shape and whether its quoted words are in what the user typed in the session it names. It prints the question text to use.
+1. It writes the exact line, copying the user's words letter for letter from the words file or the session's transcript, with the session's first eight characters.
 2. It asks the user with the question box (the AskUserQuestion tool). The question reads `File this ruling in docs/agents/rulings/<topic file>?`, followed by the whole line. The two labels are `File it` and `Do not file`. One box may hold up to four lines, one question each.
 3. Only on `File it` does it add the line under `## Confirmed` in that file, and commit.
 
-Only a line in the right shape, whose quote the user typed, and that has a `File it` answer for that line and that file in a main session's transcript, is filed. An agent's transcript never counts.
+A line is filed only in the right shape, with a quote the user typed, and with a `File it` answer for that line and that file in a main session's question box. An agent's transcript never counts.
 
 A ruling counts only once it is committed. Removing a line is always allowed.
 
