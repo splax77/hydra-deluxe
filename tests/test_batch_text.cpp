@@ -17,6 +17,7 @@
 #include "cli/batch_scope.h"
 #include "core/model.h"  // counted, format_ms_whole, fill_refuses, is_e0
 #include "core/fill_rule.h"  // FillDeadlineRule
+#include "core/strutil.h"  // starts_with
 #include "parse/song.h"  // difficulty_name
 #include "scoped_game_mode.h"
 #include "search/graph.h"  // fill_rule_name
@@ -164,7 +165,7 @@ TEST_CASE("batch confirm: the lines in each game, in order, under their groups")
                 // The Difficulty line starts with the game's difficulty; its
                 // switches follow it ("the confirm lists the settings a
                 // batch runs with", above, checks their words).
-                CHECK(lines[i].value.rfind(difficulty, 0) == 0);
+                CHECK(hydra::starts_with(lines[i].value, difficulty));
             } else {
                 const auto owner = std::find_if(
                     owner_values.begin(), owner_values.end(),
