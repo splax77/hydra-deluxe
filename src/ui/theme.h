@@ -121,6 +121,13 @@ void end_disabled_input(bool disabled);
 void begin_disabled_checkbox(bool disabled);
 void end_disabled_checkbox(bool disabled);
 
+// Every checkbox Hydra draws goes through this one: ImGui::Checkbox, plus the
+// greyed checkbox's thin border in kBorderColor on the box whenever it is not
+// ticked. A ticked live box keeps no border; a greyed box keeps the border
+// begin_disabled_checkbox gives it, ticked or not. Returns what
+// ImGui::Checkbox returns: true on the frame the user changed it.
+bool checkbox(const char* label, bool* value);
+
 }  // namespace hydra::ui
 
 #endif  // HYDRA_UI_THEME_H

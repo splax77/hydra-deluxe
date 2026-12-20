@@ -721,7 +721,7 @@ void render_activation_controls(const app::ActivationsView& view, app::PathsTabU
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.0f));
     place_control_at_line_end(checkbox_slot_width(kEffectiveFiguresLabel) + spacing +
                               button_slot_width(toggle));
-    ImGui::Checkbox(kEffectiveFiguresLabel, &ui.effective_figures);
+    checkbox(kEffectiveFiguresLabel, &ui.effective_figures);
     ImGui::PopStyleVar();
     ImGui::SameLine(0.0f, spacing);
     if (ImGui::SmallButton(toggle)) ui.set_all(!all);
@@ -833,7 +833,7 @@ void render_path_footer(AppState& app, const app::PathsTabCache::Details& d,
     // The backend tables' display window. Purely a filter on what the tables
     // draw: it never reaches the search, so it never re-keys a stored record.
     ImGui::Spacing();
-    if (ImGui::Checkbox("Hide backend rows beyond##backendlimit", &app.settings.backendlimit_enabled))
+    if (checkbox("Hide backend rows beyond##backendlimit", &app.settings.backendlimit_enabled))
         app.commit_settings();
     // On the checkbox, and shown even while the row is greyed out.
     overflow_tooltip("Hides backend rows beyond +/- this many ms; squeezed-out notes always "

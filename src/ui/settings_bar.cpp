@@ -176,7 +176,7 @@ void begin_unit_cell() { ImGui::TableSetColumnIndex(kUnitColumn); }
 // settings are locked. True when the user changed it.
 bool setting_checkbox(const char* id, bool* value, bool locked) {
     begin_disabled_checkbox(locked);
-    const bool changed = ImGui::Checkbox(id, value);
+    const bool changed = checkbox(id, value);
     end_disabled_checkbox(locked);
     return changed;
 }

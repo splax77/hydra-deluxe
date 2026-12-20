@@ -79,6 +79,14 @@ struct ChipDrawn {
     float label_width = 0.0f;
 };
 
+// What one hydra::ui::checkbox call drew, read from the vertices it added to
+// the draw list in the theme's border colour (ImGuiCol_Border).
+struct CheckboxDrawn {
+    int border = 0;      // all of them
+    int off_box = 0;     // those farther from the box than its inner spacing
+    bool ticked = false; // the value the call left, which is the state it drew
+};
+
 // What the windows were handed, and what they handed back.
 struct Fixture {
     bool path_open = false;
@@ -103,6 +111,13 @@ struct Fixture {
     // token (note_chips) and keeps what each drew.
     bool want_chips = false;
     std::vector<ChipDrawn> chips;
+    // checkbox-border: when set, each frame draws checkboxes through
+    // hydra::ui::checkbox (note_checkboxes) and keeps what each drew.
+    bool want_checkboxes = false;
+    CheckboxDrawn live_unticked, live_ticked, greyed_unticked, greyed_ticked;
+    bool clicked_box = false;  // the box the test clicks; it starts unticked
+    // What the clicked box drew on each frame a click changed it, in order.
+    std::vector<CheckboxDrawn> click_frames;
 };
 
 Fixture& fixture() {
@@ -175,6 +190,54 @@ void note_chips() {
     ImGui::End();
 }
 
+// What `hydra::ui::checkbox` draws for `label` in the current window: the
+// vertices it adds in the theme's border colour, and how many of them lie
+// off the box (beyond its inner spacing, toward the label). `changed` gets
+// what the call returned.
+CheckboxDrawn draw_checkbox(const char* label, bool* value, bool* changed = nullptr) {
+    const ImDrawList* list = ImGui::GetWindowDrawList();
+    const int before = list->VtxBuffer.Size;
+    const bool c = hydra::ui::checkbox(label, value);
+    if (changed) *changed = c;
+    const ImU32 border = ImGui::GetColorU32(ImGuiCol_Border);
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const float side = ImGui::GetFrameHeight();
+    ImRect near_box(min, ImVec2(min.x + side, min.y + side));
+    near_box.Expand(ImGui::GetStyle().ItemInnerSpacing.x);
+    CheckboxDrawn d;
+    d.ticked = *value;
+    for (int i = before; i < list->VtxBuffer.Size; ++i) {
+        const ImDrawVert& v = list->VtxBuffer[i];
+        if (v.col != border) continue;
+        ++d.border;
+        if (!near_box.Contains(v.pos)) ++d.off_box;
+    }
+    return d;
+}
+
+// Draws a live and a greyed checkbox, each unticked and ticked, and the box
+// the test clicks, in a window of their own, and notes what each drew.
+void note_checkboxes() {
+    Fixture& f = fixture();
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->WorkPos);
+    ImGui::SetNextWindowSize(ImVec2(400.0f, 400.0f));
+    ImGui::Begin("###checkboxborder", nullptr, ImGuiWindowFlags_NoSavedSettings);
+    bool off = false;
+    bool on = true;
+    f.live_unticked = draw_checkbox("Live unticked", &off);
+    f.live_ticked = draw_checkbox("Live ticked", &on);
+    off = false;
+    on = true;
+    hydra::ui::begin_disabled_checkbox(true);
+    f.greyed_unticked = draw_checkbox("Greyed unticked", &off);
+    f.greyed_ticked = draw_checkbox("Greyed ticked", &on);
+    hydra::ui::end_disabled_checkbox(true);
+    bool changed = false;
+    const CheckboxDrawn clicked = draw_checkbox("Click me", &f.clicked_box, &changed);
+    if (changed) f.click_frames.push_back(clicked);
+    ImGui::End();
+}
+
 // The test's GUI function: both windows, every frame, with their text kept.
 void draw_windows(ImGuiTestContext*) {
     Fixture& f = fixture();
@@ -185,6 +248,7 @@ void draw_windows(ImGuiTestContext*) {
     f.text.assign(g.LogBuffer.begin(), g.LogBuffer.end());
     ImGui::LogFinish();
     if (f.want_chips) note_chips();
+    if (f.want_checkboxes) note_checkboxes();
 }
 
 bool shows(const std::string& s) { return fixture().text.find(s) != std::string::npos; }
@@ -944,6 +1008,49 @@ void test_chip_outline(ImGuiTestContext* ctx) {
         IM_CHECK_GT_NO_RET(d.vertices, 0);
         IM_CHECK_GT_NO_RET(d.right - d.left, d.label_width);
     }
+}
+
+// Every unticked checkbox draws the greyed checkbox's border on its box, and
+// a ticked live one draws none. A greyed box keeps one border, ticked or not,
+// the same line an unticked live box draws, never two. On the frame a click
+// changes a box, the border matches the state the box shows that frame.
+void test_checkbox_border(ImGuiTestContext* ctx) {
+    reset_app(harness(ctx));
+    reset_fixture();
+    Fixture& f = fixture();
+    f.want_checkboxes = true;
+    ctx->Yield(3);
+    ImGuiWindow* boxes = window_named("###checkboxborder");
+    IM_CHECK_NO_RET(boxes != nullptr);
+    if (ctx->IsError()) {
+        f.want_checkboxes = false;
+        return;
+    }
+    ctx->SetRef(boxes);
+    ctx->ItemClick("Click me");  // ticks it
+    ctx->Yield(2);
+    ctx->ItemClick("Click me");  // unticks it
+    ctx->Yield(2);
+    f.want_checkboxes = false;
+
+    const CheckboxDrawn& unticked = f.live_unticked;
+    ctx->LogInfo("live unticked %d, live ticked %d, greyed unticked %d, greyed ticked %d border vertices",
+                 unticked.border, f.live_ticked.border, f.greyed_unticked.border, f.greyed_ticked.border);
+    IM_CHECK_GT_NO_RET(unticked.border, 0);
+    IM_CHECK_EQ_NO_RET(f.live_ticked.border, 0);
+    IM_CHECK_EQ_NO_RET(f.greyed_unticked.border, unticked.border);
+    IM_CHECK_EQ_NO_RET(f.greyed_ticked.border, unticked.border);
+    IM_CHECK_EQ_NO_RET(unticked.off_box, 0);
+    IM_CHECK_EQ_NO_RET(f.greyed_unticked.off_box, 0);
+    IM_CHECK_EQ_NO_RET(f.greyed_ticked.off_box, 0);
+
+    IM_CHECK_EQ(static_cast<int>(f.click_frames.size()), 2);
+    IM_CHECK_NO_RET(f.click_frames[0].ticked);
+    IM_CHECK_EQ_NO_RET(f.click_frames[0].border, 0);
+    IM_CHECK_NO_RET(!f.click_frames[1].ticked);
+    IM_CHECK_EQ_NO_RET(f.click_frames[1].border, unticked.border);
+    IM_CHECK_EQ_NO_RET(f.click_frames[1].off_box, 0);
+    IM_CHECK_NO_RET(!f.clicked_box);
 }
 
 // With the window wide, the path table follows the width rule
@@ -2058,6 +2165,7 @@ void register_report_window_tests(Harness& h) {
         {"report-window-export-note", test_export_note},
         {"report-window-chip-label", test_chip_label},
         {"report-window-chip-outline", test_chip_outline},
+        {"checkbox-border", test_checkbox_border},
         {"report-window-column-widths", test_column_widths},
         {"report-window-cells-left", test_cells_left},
         {"report-window-clear-lets-drag-go", test_clear_lets_drag_go},
